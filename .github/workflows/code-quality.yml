@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - name: Test quality checker
-        run: python3 -m unittest discover -s scripts -p test_code_quality.py
+      - name: Test quality checkers
+        run: python3 -m unittest discover -s scripts -p "test_*.py"
       - name: Check source conventions
         run: python3 scripts/check_code_quality.py
 
@@ -79,3 +79,41 @@ jobs:
           clang-tidy-diff.py -p1 -path build-tidy -j 2 -quiet \
             -regex '.*\.cpp' -only-check-in-db -warnings-as-errors '*' \
             < "$RUNNER_TEMP/clang-tidy.diff"
+
+  cpplint:
+    name: cpplint (changed C++ lines)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - name: Find changed C++ sources and headers
+        id: diff
+        env:
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          # PR checkout is a merge commit. For a multi-commit push, compare the
+          # whole push. Manual and nightly runs check the tip against its parent.
+          base=HEAD^1
+          if [[ "$GITHUB_EVENT_NAME" == push && "$PUSH_BASE" != 0000000000000000000000000000000000000000 ]]; then
+            base=$PUSH_BASE
+            if ! git cat-file -e "$base^{commit}"; then
+              git fetch --no-tags --depth=1 origin "$base"
+            fi
+          fi
+          git diff --no-ext-diff --no-color --unified=0 --diff-filter=AMR \
+            "$base" HEAD -- ':(glob)**/*.cpp' ':(glob)**/*.h' ':(glob)**/*.hpp' \
+            ':(exclude)gtsam/3rdparty' ':(exclude)wrap' \
+            ':(exclude)CppUnitLite' > "$RUNNER_TEMP/cpplint.diff"
+          if [[ -s "$RUNNER_TEMP/cpplint.diff" ]]; then
+            echo 'has_changes=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install cpplint
+        if: steps.diff.outputs.has_changes == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cpplint"
+          "$RUNNER_TEMP/cpplint/bin/pip" install cpplint==2.0.2
+          echo "$RUNNER_TEMP/cpplint/bin" >> "$GITHUB_PATH"
+      - name: Check changed lines
+        if: steps.diff.outputs.has_changes == 'true'
+        run: python3 scripts/cpplint_diff.py < "$RUNNER_TEMP/cpplint.diff"
