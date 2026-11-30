@@ -27,23 +27,18 @@ namespace {
  * Lateral and vertical velocity of the vehicle reference point,
  *   v_vehicle = bRv^T * (wRb^T * v_world + omega x leverArm),
  * returning the last two components of v_vehicle, with analytic Jacobians.
- * The pose and mounting Jacobians are for right perturbations of the
- * rotations; the pose translation block is zero.
+ * The pose Jacobian is for right perturbations of the rotation; its translation
+ * block is zero.
  */
 Vector2 lateralVerticalVelocity(const Pose3& pose, const Vector3& velocity,
                                 const Rot3& mountRotation,
                                 const Vector3& angularVelocity,
                                 const Vector3& leverArm,
                                 OptionalMatrixType H_pose,
-                                OptionalMatrixType H_velocity,
-                                OptionalMatrixType H_mountRotation) {
+                                OptionalMatrixType H_velocity) {
   const Matrix3 bRw = pose.rotation().matrix().transpose();
   const Vector3 bodyVelocity = bRw * velocity;
   const Vector3 pointVelocity = bodyVelocity + angularVelocity.cross(leverArm);
-
-  Matrix3 H_unrotate;
-  const Vector3 vehicleVelocity =
-      mountRotation.unrotate(pointVelocity, H_unrotate);
   const Matrix3 vRb = mountRotation.matrix().transpose();
 
   if (H_pose) {
@@ -52,8 +47,45 @@ Vector2 lateralVerticalVelocity(const Pose3& pose, const Vector3& velocity,
     *H_pose = H;
   }
   if (H_velocity) *H_velocity = Matrix23((vRb * bRw).bottomRows<2>());
-  if (H_mountRotation) *H_mountRotation = Matrix23(H_unrotate.bottomRows<2>());
-  return vehicleVelocity.tail<2>();
+  return mountRotation.unrotate(pointVelocity).tail<2>();
+}
+
+/**
+ * Velocity transverse to a Unit3 mounting direction, with analytic Jacobians.
+ * If Unit3::basis() is [b1 b2], [-b2 b1] is used as the transverse basis. This
+ * makes the residual [lateral, vertical] for the default body-x forward axis.
+ */
+Vector2 transverseVelocity(const Pose3& pose, const Vector3& velocity,
+                           const Unit3& mountDirection,
+                           const Vector3& angularVelocity,
+                           const Vector3& leverArm, OptionalMatrixType H_pose,
+                           OptionalMatrixType H_velocity,
+                           OptionalMatrixType H_mountDirection) {
+  const Matrix3 bRw = pose.rotation().matrix().transpose();
+  const Vector3 bodyVelocity = bRw * velocity;
+  const Vector3 pointVelocity = bodyVelocity + angularVelocity.cross(leverArm);
+
+  Matrix62 H_basis;
+  const Matrix32& basis =
+      mountDirection.basis(H_mountDirection ? &H_basis : nullptr);
+  Matrix32 transverseBasis;
+  transverseBasis.col(0) = -basis.col(1);
+  transverseBasis.col(1) = basis.col(0);
+  const Matrix23 vRb = transverseBasis.transpose();
+
+  if (H_pose) {
+    Matrix26 H;
+    H << vRb * skewSymmetric(bodyVelocity), Matrix23::Zero();
+    *H_pose = H;
+  }
+  if (H_velocity) *H_velocity = vRb * bRw;
+  if (H_mountDirection) {
+    Matrix2 H;
+    H.row(0) = -pointVelocity.transpose() * H_basis.block<3, 2>(3, 0);
+    H.row(1) = pointVelocity.transpose() * H_basis.block<3, 2>(0, 0);
+    *H_mountDirection = H;
+  }
+  return vRb * pointVelocity;
 }
 }  // namespace
 
@@ -90,16 +122,16 @@ Vector NhcFactor::evaluateError(const Pose3& pose, const Vector3& velocity,
                                 OptionalMatrixType H_velocity) const {
   return lateralVerticalVelocity(pose, velocity, mountRotation_,
                                  angularVelocity_, leverArm_, H_pose,
-                                 H_velocity, nullptr);
+                                 H_velocity);
 }
 
 /* ************************************************************************* */
 NhcFactorCalib::NhcFactorCalib(Key poseKey, Key velocityKey,
-                               Key mountRotationKey,
+                               Key mountDirectionKey,
                                const Vector3& angularVelocity,
                                const Vector3& leverArm,
                                const SharedNoiseModel& model)
-    : Base(model, poseKey, velocityKey, mountRotationKey),
+    : Base(model, poseKey, velocityKey, mountDirectionKey),
       angularVelocity_(angularVelocity),
       leverArm_(leverArm) {}
 
@@ -122,13 +154,12 @@ bool NhcFactorCalib::equals(const NonlinearFactor& expected, double tol) const {
 }
 
 Vector NhcFactorCalib::evaluateError(const Pose3& pose, const Vector3& velocity,
-                                     const Rot3& mountRotation,
+                                     const Unit3& mountDirection,
                                      OptionalMatrixType H_pose,
                                      OptionalMatrixType H_velocity,
-                                     OptionalMatrixType H_mountRotation) const {
-  return lateralVerticalVelocity(pose, velocity, mountRotation,
-                                 angularVelocity_, leverArm_, H_pose,
-                                 H_velocity, H_mountRotation);
+                                     OptionalMatrixType H_mountDirection) const {
+  return transverseVelocity(pose, velocity, mountDirection, angularVelocity_,
+                            leverArm_, H_pose, H_velocity, H_mountDirection);
 }
 
 }  // namespace gtsam

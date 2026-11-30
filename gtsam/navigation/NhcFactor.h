@@ -20,6 +20,7 @@
 
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/geometry/Rot3.h>
+#include <gtsam/geometry/Unit3.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 
 #include <string>
@@ -53,7 +54,7 @@ namespace gtsam {
  * model is expressed in the vehicle frame (lateral, vertical).
  *
  * Here bRv is a fixed constant; the default identity means the body and vehicle
- * frames are aligned. Use NhcFactorCalib to estimate bRv online.
+ * frames are aligned. Use NhcFactorCalib to estimate its forward axis online.
  *
  * @ingroup navigation
  */
@@ -137,36 +138,33 @@ template <>
 struct traits<NhcFactor> : public Testable<NhcFactor> {};
 
 /**
- * Non-holonomic constraint factor that also estimates the mounting rotation.
+ * Non-holonomic constraint factor that also estimates the mounting direction.
  *
- * Uses the same error model as NhcFactor, but the vehicle-to-body rotation bRv
- * is an estimated Rot3 variable. It is typically shared by all factors along a
- * trajectory and anchored by a loose prior, which supports online calibration
- * of an arbitrarily mounted sensor: a misaligned mounting makes forward motion
- * appear as lateral or vertical velocity.
+ * Uses the same point-velocity model as NhcFactor, but estimates only the
+ * vehicle forward axis d = bRv * e_x, expressed in the body frame, as a Unit3.
+ * The residual projects the reference-point velocity onto an orthonormal basis
+ * of the plane perpendicular to d. The basis is ordered so that the residual is
+ * [lateral, vertical] when d is the body x-axis. Its two noise components are
+ * expressed in this tangent basis.
  *
- * Only the pitch and yaw of bRv are observable, scaled by the forward speed.
- * Rotation about the vehicle's forward axis (roll) is never observable from
- * the NHC alone: whenever the constraint holds, the reference-point velocity
- * points along that axis and is unchanged by the rotation. Constrain the roll
- * with a tight prior or another sensor. Mounting pitch and yaw are also
- * correlated with errors in the body attitude, so the attitude must be
- * observable from other measurements.
+ * Unit3 gives the calibration state exactly two degrees of freedom. Unlike a
+ * full Rot3 mounting state, it has no unobservable roll coordinate and needs no
+ * artificial roll prior. It also avoids Euler-angle singularities for arbitrary
+ * sensor mounting directions. Mounting direction is correlated with errors in
+ * the body attitude, so the attitude must be observable from other measurements.
  *
- * The NHC also cannot tell the vehicle's forward axis from its backward axis:
- * a mounting rotated by pi about the vehicle's vertical or lateral axis, which
- * flips the forward axis, gives exactly the same error. Besides the roll
- * ambiguity, the cost therefore has two minima, and the optimizer converges to
- * the one nearest the initial estimate. Initialize bRv within 90 degrees of the
- * true forward axis, or add a measurement of the signed forward speed, such as
- * wheel odometry.
+ * The NHC cannot tell the vehicle's forward axis from its backward axis: d and
+ * -d produce the same cost. The cost therefore has two minima, and the optimizer
+ * converges to the one nearest the initial estimate. Initialize d within 90
+ * degrees of the true forward axis, or add a measurement of the signed forward
+ * speed, such as wheel odometry.
  *
  * @ingroup navigation
  */
 class GTSAM_EXPORT NhcFactorCalib
-    : public NoiseModelFactorN<Pose3, Vector3, Rot3> {
+    : public NoiseModelFactorN<Pose3, Vector3, Unit3> {
  private:
-  typedef NoiseModelFactorN<Pose3, Vector3, Rot3> Base;
+  typedef NoiseModelFactorN<Pose3, Vector3, Unit3> Base;
 
   Vector3 angularVelocity_;  ///< body-frame angular velocity [rad/s]
   Vector3 leverArm_;         ///< body origin -> vehicle reference point [m]
@@ -184,18 +182,17 @@ class GTSAM_EXPORT NhcFactorCalib
   ~NhcFactorCalib() override = default;
 
   /**
-   * Construct an NhcFactorCalib with an estimated mounting rotation.
+   * Construct an NhcFactorCalib with an estimated mounting direction.
    *
-   * @param poseKey          key of the body pose wTb.
-   * @param velocityKey      key of the world-frame velocity.
-   * @param mountRotationKey key of the vehicle-to-body rotation bRv.
-   * @param angularVelocity  bias-corrected body-frame angular velocity [rad/s].
-   * @param leverArm         body origin to vehicle reference point [m], body
-   *                         frame.
-   * @param model            2-D noise model (lateral, vertical) in the vehicle
-   *                         frame.
+   * @param poseKey           key of the body pose wTb.
+   * @param velocityKey       key of the world-frame velocity.
+   * @param mountDirectionKey key of the body-frame vehicle forward axis.
+   * @param angularVelocity   bias-corrected body-frame angular velocity [rad/s].
+   * @param leverArm          body origin to vehicle reference point [m], body
+   *                          frame.
+   * @param model             2-D noise model in the tangent plane.
    */
-  NhcFactorCalib(Key poseKey, Key velocityKey, Key mountRotationKey,
+  NhcFactorCalib(Key poseKey, Key velocityKey, Key mountDirectionKey,
                  const Vector3& angularVelocity, const Vector3& leverArm,
                  const SharedNoiseModel& model);
 
@@ -213,11 +210,11 @@ class GTSAM_EXPORT NhcFactorCalib
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  /// Return the lateral and vertical velocity of the vehicle reference point.
+  /// Return the reference-point velocity transverse to the mounting direction.
   Vector evaluateError(const Pose3& pose, const Vector3& velocity,
-                       const Rot3& mountRotation, OptionalMatrixType H_pose,
+                       const Unit3& mountDirection, OptionalMatrixType H_pose,
                        OptionalMatrixType H_velocity,
-                       OptionalMatrixType H_mountRotation) const override;
+                       OptionalMatrixType H_mountDirection) const override;
 
   /// Body-frame angular velocity [rad/s].
   const Vector3& angularVelocity() const { return angularVelocity_; }

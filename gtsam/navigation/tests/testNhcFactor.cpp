@@ -39,6 +39,7 @@ const SharedNoiseModel kModel = noiseModel::Diagonal::Sigmas(Vector2(0.05, 0.05)
 const Pose3 kPose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3(1, 2, 3));
 const Vector3 kVelocity(2.0, 0.3, -0.1);
 const Rot3 kMountRotation = Rot3::RzRyRx(0.02, -0.01, 0.03);
+const Unit3 kMountDirection(kMountRotation.rotate(Vector3::UnitX()));
 
 // Pure forward motion of the body has zero error at any speed.
 TEST(NhcFactor, ZeroErrorForForwardMotion) {
@@ -56,6 +57,16 @@ TEST(NhcFactor, ErrorIsLateralAndVerticalVelocity) {
                       factor.evaluateError(kPose, worldVelocity), 1e-9));
 }
 
+// The calibrated residual uses the same lateral/vertical order at identity.
+TEST(NhcFactorCalib, ErrorIsLateralAndVerticalVelocityAtIdentity) {
+  const NhcFactorCalib factor(X(0), V(0), M(0), Vector3::Zero(),
+                              Vector3::Zero(), kModel);
+  const Vector3 worldVelocity = kPose.rotation().rotate(Vector3(5.0, 0.2, -0.3));
+  EXPECT(assert_equal(Vector(Vector2(0.2, -0.3)),
+                      factor.evaluateError(kPose, worldVelocity, Unit3()),
+                      1e-9));
+}
+
 // Analytic Jacobians of NhcFactor match numerical derivatives.
 TEST(NhcFactor, Jacobians) {
   const NhcFactor factor(X(0), V(0), kAngularVelocity, kLeverArm, kModel,
@@ -66,41 +77,44 @@ TEST(NhcFactor, Jacobians) {
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
 }
 
-// Analytic Jacobians of NhcFactorCalib match numerical derivatives.
+// Analytic Jacobians with respect to Pose3, velocity, and Unit3 all match
+// numerical derivatives on the respective manifolds.
 TEST(NhcFactorCalib, Jacobians) {
   const NhcFactorCalib factor(X(0), V(0), M(0), kAngularVelocity, kLeverArm,
                               kModel);
   Values values;
   values.insert(X(0), kPose);
   values.insert(V(0), kVelocity);
-  values.insert(M(0), kMountRotation);
+  values.insert(M(0), kMountDirection);
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
 }
 
-// NhcFactor with a fixed mounting rotation gives the same error as
-// NhcFactorCalib evaluated at that rotation.
+// NhcFactorCalib preserves the fixed factor's isotropic cost at the same
+// forward axis, although their transverse residual axes may differ by roll.
 TEST(NhcFactor, MatchesCalibAtFixedMounting) {
   const NhcFactor fixedFactor(X(0), V(0), kAngularVelocity, kLeverArm, kModel,
                               kMountRotation);
   const NhcFactorCalib calibFactor(X(0), V(0), M(0), kAngularVelocity,
                                    kLeverArm, kModel);
-  EXPECT(assert_equal(fixedFactor.evaluateError(kPose, kVelocity),
-                      calibFactor.evaluateError(kPose, kVelocity,
-                                                kMountRotation),
-                      1e-12));
+  Values values;
+  values.insert(X(0), kPose);
+  values.insert(V(0), kVelocity);
+  values.insert(M(0), kMountDirection);
+  EXPECT_DOUBLES_EQUAL(fixedFactor.error(values), calibFactor.error(values),
+                       1e-12);
 }
 
-// When the constraint holds, rotation of the mounting about the forward axis
-// (roll) does not change the error, so that Jacobian column vanishes.
-TEST(NhcFactorCalib, ForwardAxisUnobservable) {
+// Without a roll coordinate, the 2x2 mounting-direction Jacobian is full rank
+// whenever the vehicle is moving along the estimated forward axis.
+TEST(NhcFactorCalib, FullRankMountDirectionJacobian) {
   const NhcFactorCalib factor(X(0), V(0), M(0), Vector3::Zero(),
                               Vector3::Zero(), kModel);
-  const Vector3 forwardVelocity = kPose.rotation().rotate(Vector3(7.0, 0, 0));
-  Matrix H_pose, H_velocity, H_mountRotation;
-  factor.evaluateError(kPose, forwardVelocity, Rot3(), H_pose, H_velocity,
-                       H_mountRotation);
-  EXPECT(assert_equal(Vector(Vector2::Zero()), Vector(H_mountRotation.col(0)),
-                      1e-9));
+  const Vector3 forwardVelocity =
+      kPose.rotation().rotate(7.0 * kMountDirection.unitVector());
+  Matrix H_pose, H_velocity, H_mountDirection;
+  factor.evaluateError(kPose, forwardVelocity, kMountDirection, H_pose,
+                       H_velocity, H_mountDirection);
+  EXPECT_DOUBLES_EQUAL(49.0, H_mountDirection.determinant(), 1e-9);
 }
 
 }  // namespace generic_state
@@ -187,23 +201,22 @@ TEST(NhcFactor, ProjectsVelocityOntoForwardAxis) {
                       result.at<Vector3>(V(0)), 1e-4));
 }
 
-// Epochs at several headings recover the yaw of the mounting rotation.
-TEST(NhcFactorCalib, RecoverMountRotation) {
+// Epochs at several headings recover the mounting direction without any prior
+// on M(0), since Unit3 has no unobservable roll coordinate.
+TEST(NhcFactorCalib, RecoverMountDirectionWithoutPrior) {
   const double speed = 4.0;
-  const Rot3 trueMountRotation = Rot3::Yaw(0.08);
+  const Rot3 trueMountRotation = Rot3::Ypr(0.08, -0.05, 0.0);
+  const Unit3 trueMountDirection(trueMountRotation.rotate(Vector3::UnitX()));
 
   NonlinearFactorGraph graph;
   Values initial;
-  initial.insert(M(0), Rot3());
-  // A loose prior keeps the unobservable roll finite.
-  graph.addPrior(M(0), Rot3(), noiseModel::Isotropic::Sigma(3, 1.0));
+  initial.insert(M(0), Unit3());
 
   const double headings[] = {0.0, 0.5, 1.0, -0.7, 2.0};
   for (size_t i = 0; i < 5; ++i) {
     const Pose3 pose(Rot3::Yaw(headings[i]), Point3::Zero());
-    const Vector3 bodyVelocity = trueMountRotation.rotate(Vector3(speed, 0, 0));
-    const Vector3 worldVelocity = pose.rotation().rotate(bodyVelocity);
-
+    const Vector3 worldVelocity =
+        pose.rotation().rotate(speed * trueMountDirection.unitVector());
     graph.addPrior(X(i), pose, noiseModel::Isotropic::Sigma(6, 1e-6));
     graph.addPrior(V(i), worldVelocity, noiseModel::Isotropic::Sigma(3, 1e-6));
     graph.emplace_shared<NhcFactorCalib>(
@@ -214,25 +227,27 @@ TEST(NhcFactorCalib, RecoverMountRotation) {
   }
 
   const Values result = LevenbergMarquardtOptimizer(graph, initial).optimize();
-  EXPECT_DOUBLES_EQUAL(trueMountRotation.yaw(), result.at<Rot3>(M(0)).yaw(),
-                       1e-3);
+  EXPECT(assert_equal(trueMountDirection, result.at<Unit3>(M(0)), 1e-3));
 }
 
-// A mounting that differs in both pitch and yaw has its forward axis recovered.
-// Rotating the initial estimate by pi in yaw converges to the flipped forward
-// axis instead, since the NHC cannot tell forward from backward.
-TEST(NhcFactorCalib, RecoverPitchAndYawMountingUpToForwardSign) {
+// A vertically mounted forward axis is recovered directly without Euler-angle
+// gimbal lock or a separate nominal-mount parameter.
+TEST(NhcFactorCalib, RecoverVerticalMountWithoutGimbalLock) {
   const double speed = 4.0;
-  const Rot3 trueMountRotation = Rot3::Ypr(0.08, -0.05, 0.0);
-  const Unit3 trueForwardAxis(trueMountRotation.rotate(Vector3::UnitX()));
+  const Rot3 nominalMount = Rot3::Pitch(M_PI_2);
+  const Rot3 trueMountRotation =
+      nominalMount * Rot3::Ypr(0.06, -0.04, 0.0);
+  const Unit3 trueMountDirection(trueMountRotation.rotate(Vector3::UnitX()));
 
   NonlinearFactorGraph graph;
   Values initial;
+  initial.insert(M(0), Unit3(nominalMount.rotate(Vector3::UnitX())));
+
   const double headings[] = {0.0, 0.5, 1.0, -0.7, 2.0};
   for (size_t i = 0; i < 5; ++i) {
     const Pose3 pose(Rot3::Yaw(headings[i]), Point3::Zero());
     const Vector3 worldVelocity =
-        pose.rotation().rotate(trueMountRotation.rotate(Vector3(speed, 0, 0)));
+        pose.rotation().rotate(speed * trueMountDirection.unitVector());
     graph.addPrior(X(i), pose, noiseModel::Isotropic::Sigma(6, 1e-6));
     graph.addPrior(V(i), worldVelocity, noiseModel::Isotropic::Sigma(3, 1e-6));
     graph.emplace_shared<NhcFactorCalib>(
@@ -242,22 +257,45 @@ TEST(NhcFactorCalib, RecoverPitchAndYawMountingUpToForwardSign) {
     initial.insert(V(i), worldVelocity);
   }
 
-  // Returns the estimated forward axis bRv * e_x from an initial mounting,
-  // anchored by a loose prior that keeps the unobservable roll finite.
-  const auto estimatedForwardAxis = [&](const Rot3& initialMountRotation) {
-    NonlinearFactorGraph anchoredGraph = graph;
-    anchoredGraph.addPrior(M(0), initialMountRotation,
-                           noiseModel::Isotropic::Sigma(3, 1.0));
+  const Values result = LevenbergMarquardtOptimizer(graph, initial).optimize();
+  EXPECT(assert_equal(trueMountDirection, result.at<Unit3>(M(0)), 1e-3));
+}
+
+// Starting near the backward axis converges to the flipped direction instead,
+// since the NHC cannot tell forward from backward.
+TEST(NhcFactorCalib, RecoverMountDirectionUpToForwardSign) {
+  const double speed = 4.0;
+  const Rot3 trueMountRotation = Rot3::Ypr(0.08, -0.05, 0.0);
+  const Unit3 trueMountDirection(trueMountRotation.rotate(Vector3::UnitX()));
+
+  NonlinearFactorGraph graph;
+  Values initial;
+  const double headings[] = {0.0, 0.5, 1.0, -0.7, 2.0};
+  for (size_t i = 0; i < 5; ++i) {
+    const Pose3 pose(Rot3::Yaw(headings[i]), Point3::Zero());
+    const Vector3 worldVelocity =
+        pose.rotation().rotate(speed * trueMountDirection.unitVector());
+    graph.addPrior(X(i), pose, noiseModel::Isotropic::Sigma(6, 1e-6));
+    graph.addPrior(V(i), worldVelocity, noiseModel::Isotropic::Sigma(3, 1e-6));
+    graph.emplace_shared<NhcFactorCalib>(
+        X(i), V(i), M(0), Vector3::Zero(), Vector3::Zero(),
+        noiseModel::Isotropic::Sigma(2, 1e-2));
+    initial.insert(X(i), pose);
+    initial.insert(V(i), worldVelocity);
+  }
+
+  const auto estimatedMountDirection = [&](const Unit3& initialDirection) {
     Values values = initial;
-    values.insert(M(0), initialMountRotation);
-    const Values result =
-        LevenbergMarquardtOptimizer(anchoredGraph, values).optimize();
-    return Unit3(result.at<Rot3>(M(0)).rotate(Vector3::UnitX()));
+    values.insert(M(0), initialDirection);
+    const Values result = LevenbergMarquardtOptimizer(graph, values).optimize();
+    return result.at<Unit3>(M(0));
   };
 
-  EXPECT(assert_equal(trueForwardAxis, estimatedForwardAxis(Rot3()), 1e-3));
-  EXPECT(assert_equal(Unit3(-trueForwardAxis.unitVector()),
-                      estimatedForwardAxis(Rot3::Yaw(M_PI)), 1e-3));
+  EXPECT(assert_equal(trueMountDirection, estimatedMountDirection(Unit3()),
+                      1e-3));
+  EXPECT(assert_equal(Unit3(-trueMountDirection.unitVector()),
+                      estimatedMountDirection(Unit3(-Vector3::UnitX())),
+                      1e-3));
 }
 
 }  // namespace optimization

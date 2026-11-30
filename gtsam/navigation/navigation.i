@@ -1379,7 +1379,7 @@ virtual class NhcFactor : gtsam::NoiseModelFactor {
 
 virtual class NhcFactorCalib : gtsam::NoiseModelFactor {
   NhcFactorCalib(gtsam::Key poseKey, gtsam::Key velocityKey,
-                 gtsam::Key mountRotationKey,
+                 gtsam::Key mountDirectionKey,
                  const gtsam::Vector3& angularVelocity,
                  const gtsam::Vector3& leverArm,
                  const gtsam::noiseModel::Base* model);
@@ -1387,7 +1387,7 @@ virtual class NhcFactorCalib : gtsam::NoiseModelFactor {
   // Standard Interface
   gtsam::Vector evaluateError(const gtsam::Pose3& pose,
                               const gtsam::Vector3& velocity,
-                              const gtsam::Rot3& mountRotation) const;
+                              const gtsam::Unit3& mountDirection) const;
   const gtsam::Vector3& angularVelocity() const;
   const gtsam::Vector3& leverArm() const;
 

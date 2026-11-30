@@ -28,6 +28,8 @@ class TestNhcFactor(GtsamTestCase):
         self.lever_arm = np.array([-1.3, 0.1, 0.2])
         self.model = gtsam.noiseModel.Isotropic.Sigma(2, 0.1)
         self.mount_rotation = gtsam.Rot3.RzRyRx(0.02, -0.01, 0.03)
+        self.mount_direction = gtsam.Unit3(
+            self.mount_rotation.rotate(np.array([1.0, 0.0, 0.0])))
         self.pose = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.1, -0.2, 0.3),
                                 gtsam.Point3(1, 2, 3))
 
@@ -47,42 +49,41 @@ class TestNhcFactor(GtsamTestCase):
         np.testing.assert_allclose(aligned.evaluateError(self.pose, velocity),
                                    [0.2, -0.3], atol=1e-9)
 
+    def test_calib_identity_error(self):
+        """Unit3 preserves the lateral/vertical residual order at identity."""
+        calib = gtsam.NhcFactorCalib(X(0), V(0), M(0), np.zeros(3),
+                                     np.zeros(3), self.model)
+        velocity = self.pose.rotation().rotate(np.array([5.0, 0.2, -0.3]))
+        np.testing.assert_allclose(
+            calib.evaluateError(self.pose, velocity, gtsam.Unit3()),
+            [0.2, -0.3], atol=1e-9)
+
     def test_calib_matches_fixed_factor(self):
-        """NhcFactorCalib matches NhcFactor at the same mounting rotation."""
+        """The Unit3 factor preserves the fixed factor's isotropic cost."""
         velocity = np.array([2.0, 0.3, -0.1])
         fixed = gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
                                 self.lever_arm, self.model,
                                 self.mount_rotation)
         calib = gtsam.NhcFactorCalib(X(0), V(0), M(0), self.angular_velocity,
                                      self.lever_arm, self.model)
-        np.testing.assert_allclose(
-            fixed.evaluateError(self.pose, velocity),
-            calib.evaluateError(self.pose, velocity, self.mount_rotation),
-            atol=1e-12)
-
         values = gtsam.Values()
         values.insert(X(0), self.pose)
         values.insert(V(0), velocity)
-        values.insert(M(0), self.mount_rotation)
+        values.insert(M(0), self.mount_direction)
         self.assertAlmostEqual(fixed.error(values), calib.error(values))
 
     def test_calib_forward_backward_ambiguity(self):
-        """Flipping a pitched and yawed mount front to back keeps the error."""
-        mount_rotation = gtsam.Rot3.Ypr(0.08, -0.05, 0.0)
-        flipped_mount_rotation = mount_rotation.compose(gtsam.Rot3.Yaw(np.pi))
-        np.testing.assert_allclose(
-            flipped_mount_rotation.rotate(np.array([1.0, 0.0, 0.0])),
-            -mount_rotation.rotate(np.array([1.0, 0.0, 0.0])), atol=1e-12)
-
+        """Flipping the estimated forward axis preserves the NHC cost."""
+        flipped_direction = gtsam.Unit3(-self.mount_direction.unitVector())
         calib = gtsam.NhcFactorCalib(X(0), V(0), M(0), self.angular_velocity,
                                      self.lever_arm, self.model)
         velocity = np.array([2.0, 0.3, -0.1])
         values = gtsam.Values()
         values.insert(X(0), self.pose)
         values.insert(V(0), velocity)
-        values.insert(M(0), mount_rotation)
+        values.insert(M(0), self.mount_direction)
         flipped_values = gtsam.Values(values)
-        flipped_values.update(M(0), flipped_mount_rotation)
+        flipped_values.update(M(0), flipped_direction)
         self.assertAlmostEqual(calib.error(values), calib.error(flipped_values))
 
     @unittest.skipUnless(hasattr(gtsam.Pose3, "serialize"),
