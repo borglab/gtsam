@@ -17,7 +17,9 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/TestableAssertions.h>
 #include <gtsam/base/numericalDerivative.h>
+#include <gtsam/constrained/QcqpProblem.h>
 #include <gtsam/geometry/Point3.h>
+#include <gtsam/geometry/Pose2.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
@@ -551,6 +553,102 @@ TEST(WnoaAugmentedPoint, RangeOnlyOptimization) {
 }
 
 }  // namespace optimization_fixture
+/* ************************************************************************* */
+namespace qcqp_fixture {
+
+using namespace wnoa_fixture;
+
+// Exact D=1 QCQP vectors of all AugmentedPoint and Vector3 entries.
+Values lift(const Values& typed) {
+  Values lifted;
+  for (const auto& [key, point] : typed.extract<Point>()) {
+    insertQcqpValue(key, point, lifted);
+  }
+  for (const auto& [key, velocity] : typed.extract<Vector3>()) {
+    insertQcqpValue(key, velocity, lifted);
+  }
+  return lifted;
+}
+
+// Verifies that the motion cost is exact on the canonical lift and that only
+// the pose keys add lift constraints.
+TEST(WnoaAugmentedPointQcqp, MotionCostMatchesNonlinear) {
+  const Vector3 psd = Vector3::Constant(0.2);
+  const Values values = knotValues();
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<WnoaMotionFactor<Point>>(fixtureLeft(), fixtureRight(),
+                                                psd);
+  const QcqpProblem problem(graph);
+
+  const Values lifted = lift(values);
+  CHECK(graph.error(values) > 1.0);
+  EXPECT_DOUBLES_EQUAL(graph.error(values), problem.costs().error(lifted),
+                       1e-9);
+  EXPECT_LONGS_EQUAL(1, problem.costs().size());
+  EXPECT_LONGS_EQUAL(6, problem.eConstraints().size());
+  for (const auto& constraint : problem.eConstraints()) {
+    EXPECT_LONGS_EQUAL(1, constraint->size());
+  }
+  EXPECT_DOUBLES_EQUAL(0.0, problem.eConstraints().violationNorm(lifted),
+                       1e-12);
+}
+
+// Verifies the coordinate offset: plain Point3 poses have no lifted rows.
+TEST(WnoaAugmentedPointQcqp, MotionCostWithPlainPoint3) {
+  Values values;
+  values.insert(fixtureLeft().pose, fixtureP0());
+  values.insert(fixtureLeft().velocity, fixtureV0());
+  values.insert(fixtureRight().pose, fixtureP1());
+  values.insert(fixtureRight().velocity, fixtureV1());
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<WnoaMotionFactor<Point3>>(fixtureLeft(), fixtureRight(),
+                                                 fixturePsd());
+  const QcqpProblem problem(graph);
+
+  const Values lifted = lift(values);
+  EXPECT_DOUBLES_EQUAL(graph.error(values), problem.costs().error(lifted),
+                       1e-9);
+  EXPECT_LONGS_EQUAL(0, problem.eConstraints().size());
+}
+
+// Verifies that anisotropic WNOA process noise preserves the exact motion cost.
+TEST(WnoaAugmentedPointQcqp, AnisotropicPsdMatchesNonlinear) {
+  const Values values = knotValues();
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<WnoaMotionFactor<Point>>(fixtureLeft(), fixtureRight(),
+                                                fixturePsd());
+  const QcqpProblem problem(graph);
+
+  const Values lifted = lift(values);
+  CHECK(graph.error(values) > 1.0);
+  EXPECT_DOUBLES_EQUAL(graph.error(values), problem.costs().error(lifted),
+                       1e-9);
+  EXPECT_DOUBLES_EQUAL(0.0, problem.eConstraints().violationNorm(lifted),
+                       1e-12);
+}
+
+// Verifies that unsupported configurations fail rather than approximating.
+TEST(WnoaAugmentedPointQcqp, RejectsUnsupportedConfigurations) {
+  NonlinearFactorGraph costs;
+  NonlinearEqualityConstraints constraints;
+  QcqpVariableConstraints variableConstraints;
+
+  const WnoaMotionFactor<Point> motion(fixtureLeft(), fixtureRight(),
+                                       fixturePsd());
+  CHECK_EXCEPTION(motion.qcqpFactors(costs, constraints, variableConstraints, 2),
+                  std::invalid_argument);
+  const auto interpolated = interpolated_range_fixture::interpolatedRange(true);
+  CHECK_EXCEPTION(
+      interpolated.qcqpFactors(costs, constraints, variableConstraints),
+      std::runtime_error);
+  const WnoaMotionFactor<Pose2> pose2Motion(Key(0), Key(1), Key(2), Key(3), kDt,
+                                            Vector3::Ones());
+  CHECK_EXCEPTION(
+      pose2Motion.qcqpFactors(costs, constraints, variableConstraints),
+      std::runtime_error);
+}
+
+}  // namespace qcqp_fixture
 /* ************************************************************************* */
 int main() {
   TestResult tr;

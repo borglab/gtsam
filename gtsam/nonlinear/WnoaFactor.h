@@ -254,6 +254,8 @@ class WnoaMotionFactor
       // Columns: [X1 (poseDim) | v1 | X2 (poseDim) | v2 | constant slot].
       constexpr int pose1 = 0, vel1 = poseDim, pose2 = poseDim + dim,
                     vel2 = 2 * poseDim + dim;
+
+      const auto kIdentity = Eigen::Matrix<double, dim, dim>::Identity();
       Matrix B = Matrix::Zero(2 * dim, liftedDim + 1);
       B.block<dim, dim>(0, pose1 + offset) = -kIdentity;
       B.block<dim, dim>(0, vel1) = -deltaT_ * kIdentity;
