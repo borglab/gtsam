@@ -1234,7 +1234,8 @@ virtual class DopplerFactorArm : gtsam::NoiseModelFactor {
 virtual class SingleDifferenceDopplerFactor : gtsam::NoiseModelFactor {
   SingleDifferenceDopplerFactor(
       gtsam::Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelength,
+      double measuredDopplerRef, double wavelengthTarget,
+      double wavelengthRef,
       const gtsam::Point3& satellitePosTarget,
       const gtsam::Point3& satelliteVelTarget,
       const gtsam::Point3& satellitePosRef,
@@ -1250,7 +1251,8 @@ virtual class SingleDifferenceDopplerFactor : gtsam::NoiseModelFactor {
 virtual class SingleDifferenceDopplerFactorArm : gtsam::NoiseModelFactor {
   SingleDifferenceDopplerFactorArm(
       gtsam::Key poseKey, gtsam::Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelength,
+      double measuredDopplerRef, double wavelengthTarget,
+      double wavelengthRef,
       const gtsam::Point3& satellitePosTarget,
       const gtsam::Point3& satelliteVelTarget,
       const gtsam::Point3& satellitePosRef,
@@ -1261,7 +1263,8 @@ virtual class SingleDifferenceDopplerFactorArm : gtsam::NoiseModelFactor {
       double satelliteClkDriftRef);
   SingleDifferenceDopplerFactorArm(
       gtsam::Key poseKey, gtsam::Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelength,
+      double measuredDopplerRef, double wavelengthTarget,
+      double wavelengthRef,
       const gtsam::Point3& satellitePosTarget,
       const gtsam::Point3& satelliteVelTarget,
       const gtsam::Point3& satellitePosRef,

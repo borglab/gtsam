@@ -23,6 +23,9 @@ inline constexpr double kLambdaL1 = 0.190293672798365;
 /// Speed of light in vacuum (m/s) -- matches gtsam::gnss::C_LIGHT.
 inline constexpr double kCLight = 299792458.0;
 
+/// GPS L5 wavelength (~0.2548 m), for cross-frequency SD tests.
+inline constexpr double kLambdaL5 = kCLight / 1176450000.0;
+
 /// Build an ECEF-from-ENU transform from a geodetic origin (WGS84).
 inline Pose3 makeEcefTnav(double lat_deg, double lon_deg, double h) {
   constexpr double deg2rad = M_PI / 180.0;

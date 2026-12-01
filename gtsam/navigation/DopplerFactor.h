@@ -328,7 +328,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
    * @param velocityKey             Receiver ECEF velocity node (Vector3, m/s).
    * @param measuredDopplerTarget   Measured Doppler for the target satellite [Hz].
    * @param measuredDopplerRef      Measured Doppler for the reference satellite [Hz].
-   * @param wavelength              Carrier wavelength [m/cycle] (same for both satellites).
+   * @param wavelengthTarget        Target satellite carrier wavelength [m/cycle].
+   * @param wavelengthRef           Reference satellite carrier wavelength [m/cycle].
    * @param satellitePosTarget      Target satellite ECEF position [m].
    * @param satelliteVelTarget      Target satellite ECEF velocity [m/s].
    * @param satellitePosRef         Reference satellite ECEF position [m].
@@ -340,7 +341,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
    */
   SingleDifferenceDopplerFactor(
       Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelength,
+      double measuredDopplerRef, double wavelengthTarget,
+      double wavelengthRef,
       const Point3& satellitePosTarget,
       const Point3& satelliteVelTarget, const Point3& satellitePosRef,
       const Point3& satelliteVelRef, const Point3& receiverPosition,
@@ -424,7 +426,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   /// Construct with an ECEF body pose key.
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelength,
+      double measuredDopplerRef, double wavelengthTarget,
+      double wavelengthRef,
       const Point3& satellitePosTarget,
       const Point3& satelliteVelTarget, const Point3& satellitePosRef,
       const Point3& satelliteVelRef, const Point3& receiverPosition,
@@ -437,7 +440,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   /// then a nav-frame velocity.
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelength,
+      double measuredDopplerRef, double wavelengthTarget,
+      double wavelengthRef,
       const Point3& satellitePosTarget,
       const Point3& satelliteVelTarget, const Point3& satellitePosRef,
       const Point3& satelliteVelRef, const Point3& receiverPosition,

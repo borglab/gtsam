@@ -299,8 +299,9 @@ void initSingleDifferenceGeometry(
 }
 
 double measuredRangeRateDifference(double dopplerTarget, double dopplerRef,
-                                   double wavelength) {
-  return -wavelength * (dopplerTarget - dopplerRef);
+                                   double wavelengthTarget,
+                                   double wavelengthRef) {
+  return -wavelengthTarget * dopplerTarget + wavelengthRef * dopplerRef;
 }
 
 }  // namespace
@@ -308,7 +309,8 @@ double measuredRangeRateDifference(double dopplerTarget, double dopplerRef,
 //***************************************************************************
 SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
     const Key velocityKey, const double measuredDopplerTarget,
-    const double measuredDopplerRef, const double wavelength,
+    const double measuredDopplerRef, const double wavelengthTarget,
+    const double wavelengthRef,
     const Point3& satellitePosTarget,
     const Point3& satelliteVelTarget, const Point3& satellitePosRef,
     const Point3& satelliteVelRef, const Point3& receiverPosition,
@@ -319,7 +321,7 @@ SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
       satellitePosTarget, satelliteVelTarget, satellitePosRef, satelliteVelRef,
       receiverPosition, satelliteClkDriftTarget, satelliteClkDriftRef,
       measuredRangeRateDifference(measuredDopplerTarget, measuredDopplerRef,
-                                  wavelength),
+                                  wavelengthTarget, wavelengthRef),
       &offset_, &velCoeff_);
 }
 
@@ -351,7 +353,8 @@ Vector1 SingleDifferenceDopplerFactor::evaluateError(
 //***************************************************************************
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const Key poseKey, const Key velocityKey, const double measuredDopplerTarget,
-    const double measuredDopplerRef, const double wavelength,
+    const double measuredDopplerRef, const double wavelengthTarget,
+    const double wavelengthRef,
     const Point3& satellitePosTarget,
     const Point3& satelliteVelTarget, const Point3& satellitePosRef,
     const Point3& satelliteVelRef, const Point3& receiverPosition,
@@ -363,7 +366,7 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
       satellitePosTarget, satelliteVelTarget, satellitePosRef, satelliteVelRef,
       receiverPosition, satelliteClkDriftTarget, satelliteClkDriftRef,
       measuredRangeRateDifference(measuredDopplerTarget, measuredDopplerRef,
-                                  wavelength),
+                                  wavelengthTarget, wavelengthRef),
       &offset_, &velCoeff_);
   leverVel_ = angularVelocity.cross(leverArm);
 }
@@ -371,7 +374,8 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
 //***************************************************************************
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const Key poseKey, const Key velocityKey, const double measuredDopplerTarget,
-    const double measuredDopplerRef, const double wavelength,
+    const double measuredDopplerRef, const double wavelengthTarget,
+    const double wavelengthRef,
     const Point3& satellitePosTarget,
     const Point3& satelliteVelTarget, const Point3& satellitePosRef,
     const Point3& satelliteVelRef, const Point3& receiverPosition,
@@ -386,7 +390,7 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
       satellitePosTarget, satelliteVelTarget, satellitePosRef, satelliteVelRef,
       receiverPosition, satelliteClkDriftTarget, satelliteClkDriftRef,
       measuredRangeRateDifference(measuredDopplerTarget, measuredDopplerRef,
-                                  wavelength),
+                                  wavelengthTarget, wavelengthRef),
       &offset_, &velCoeff_);
   leverVel_ = angularVelocity.cross(leverArm);
 }

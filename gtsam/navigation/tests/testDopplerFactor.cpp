@@ -370,7 +370,7 @@ Geometry expectedGeometry() {
 // *************************************************************************
 TEST(SingleDifferenceDopplerFactor, Model) {
   const auto factor = SingleDifferenceDopplerFactor(
-      Key(0), kDopplerTarget, kDopplerRef, kLambdaL1,
+      Key(0), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
       kSatPosTarget, kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos, kModel, kSatClkDriftTarget, kSatClkDriftRef);
 
   const Geometry g = expectedGeometry();
@@ -392,7 +392,10 @@ TEST(SingleDifferenceDopplerFactor, Model) {
 TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
   // Verify that SingleDifferenceDopplerFactor::evaluateError equals
   // DopplerFactor(target)::evaluateError - DopplerFactor(ref)::evaluateError
-  // This validates the model and demonstrates strict receiver clock drift cancellation.
+  // This validates the model and demonstrates strict receiver clock drift
+  // cancellation. The target uses L1 and the reference uses L5, so this also
+  // verifies that single-differencing converts each satellite with its own
+  // wavelength (-lambda_t*D_t + lambda_r*D_r), not a common wavelength.
 
   const double measDopplerTarget = -1500.0;
   const double measDopplerRef = -1400.0;
@@ -408,7 +411,7 @@ TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
       Key(0), Key(1), Key(2), measDopplerTarget, kLambdaL1,
       kSatPosTarget, kSatVelTarget, kReceiverPos, dt, satClkDriftTarget);
   const auto refFactor = DopplerFactor(
-      Key(0), Key(1), Key(2), measDopplerRef, kLambdaL1,
+      Key(0), Key(1), Key(2), measDopplerRef, kLambdaL5,
       kSatPosRef, kSatVelRef, kReceiverPos, dt, satClkDriftRef);
 
   // Evaluate errors
@@ -421,7 +424,7 @@ TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
   // Construct SingleDifferenceDopplerFactor
   const SharedNoiseModel model = noiseModel::Isotropic::Sigma(1, 0.05);
   const SingleDifferenceDopplerFactor sdFactor(
-      Key(0), measDopplerTarget, measDopplerRef, kLambdaL1,
+      Key(0), measDopplerTarget, measDopplerRef, kLambdaL1, kLambdaL5,
       kSatPosTarget, kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos,
       model, satClkDriftTarget, satClkDriftRef);
 
@@ -433,12 +436,12 @@ TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
 
 TEST(SingleDifferenceDopplerFactorArm, ReducesWithoutRotation) {
   const auto arm = SingleDifferenceDopplerFactorArm(
-      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1,
+      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
       kSatPosTarget, kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos,
       kLeverArm, Point3(0, 0, 0), kModel);
 
   const auto plain = SingleDifferenceDopplerFactor(
-      Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kSatPosTarget,
+      Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1, kSatPosTarget,
       kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos, kModel);
 
   const Pose3 pose;
@@ -450,7 +453,7 @@ TEST(SingleDifferenceDopplerFactorArm, ReducesWithoutRotation) {
 TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansEcef) {
   const Pose3 pose(Rot3::Ypr(0.1, -0.2, 0.3), Point3(1, 2, 3));
   const auto factor = SingleDifferenceDopplerFactorArm(
-      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1,
+      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
       kSatPosTarget, kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos,
       kLeverArm, kAngularVelocity, kModel, kSatClkDriftTarget, kSatClkDriftRef);
 
@@ -473,7 +476,7 @@ TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansNav) {
   const Pose3 ecefTnav = tokyo::ecefTnav();
   const Pose3 pose(Rot3::Ypr(0.1, -0.2, 0.3), Point3(1, 2, 3));
   const auto factor = SingleDifferenceDopplerFactorArm(
-      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1,
+      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
       kSatPosTarget, kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos,
       kLeverArm, ecefTnav, kAngularVelocity, kModel, kSatClkDriftTarget,
       kSatClkDriftRef);

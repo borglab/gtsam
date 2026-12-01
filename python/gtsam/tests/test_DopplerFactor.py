@@ -280,7 +280,7 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
 
     def _factor(self):
         return gtsam.SingleDifferenceDopplerFactor(
-            0, -1500.0, -1400.0, LAMBDA, SAT_POS_TARGET,
+            0, -1500.0, -1400.0, LAMBDA, LAMBDA, SAT_POS_TARGET,
             SAT_VEL_TARGET, SAT_POS_REF, SAT_VEL_REF, RECEIVER_POS,
             gtsam.noiseModel.Isotropic.Sigma(1, SIGMA), 1.2e-9, 0.8e-9)
 
@@ -296,7 +296,7 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         """An identity pose and zero angular rate match the plain factor."""
         plain = self._factor()
         arm = gtsam.SingleDifferenceDopplerFactorArm(
-            1, 0, -1500.0, -1400.0, LAMBDA, SAT_POS_TARGET,
+            1, 0, -1500.0, -1400.0, LAMBDA, LAMBDA, SAT_POS_TARGET,
             SAT_VEL_TARGET, SAT_POS_REF, SAT_VEL_REF, RECEIVER_POS,
             np.array([0.5, 0.1, -0.3]), np.zeros(3),
             gtsam.noiseModel.Isotropic.Sigma(1, SIGMA), 1.2e-9, 0.8e-9)
@@ -314,7 +314,7 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         ecef_t_nav = gtsam.Pose3(gtsam.Rot3.Ypr(0.3, -0.2, 0.5),
                                  gtsam.Point3(1, 2, 3))
         factor = gtsam.SingleDifferenceDopplerFactorArm(
-            1, 0, -1500.0, -1400.0, LAMBDA, SAT_POS_TARGET,
+            1, 0, -1500.0, -1400.0, LAMBDA, LAMBDA, SAT_POS_TARGET,
             SAT_VEL_TARGET, SAT_POS_REF, SAT_VEL_REF, RECEIVER_POS,
             np.array([0.5, 0.1, -0.3]), ecef_t_nav,
             np.array([0.01, -0.02, 0.05]),
