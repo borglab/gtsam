@@ -22,7 +22,9 @@ testMotion();
 testInterpolatedRange();
 testGraphHelpers2D();
 testRangeOnlyOptimization();
-fprintf('WNOA AugmentedPoint MATLAB tests passed (4 tests).\n');
+testQcqpConversion();
+testQcqpLiftedValues();
+fprintf('WNOA AugmentedPoint MATLAB tests passed (6 tests).\n');
 end
 
 function testMotion()
@@ -181,6 +183,61 @@ assert(norm(point.vector() - (p0 + times(1)*v)) < 1e-2, ...
     'Queried intermediate position is inaccurate.');
 fprintf('  Range-only optimization: passed (final error %.3g)\n', finalError);
 end
+
+function testQcqpConversion()
+% Motion factors convert to QCQPs; interpolated factors have no QCQP
+% conversion, and unsupported configurations raise catchable errors.
+left = gtsam.StateData(uint64(1), uint64(2), 0.0);
+mid = gtsam.StateData(uint64(5), uint64(6), 0.5);
+right = gtsam.StateData(uint64(3), uint64(4), 1.0);
+q = 0.2 * ones(3, 1);
+noise = gtsam.noiseModel.Isotropic.Sigma(1, 0.1);
+
+motionGraph = gtsam.NonlinearFactorGraph();
+motionGraph.add(gtsam.WnoaMotionFactorAugmentedPoint3(left, right, q));
+assert(isa(gtsam.QcqpProblem(motionGraph), 'gtsam.QcqpProblem'));
+assertThrows(@() gtsam.QcqpProblem(motionGraph, 2), 'only supports D=1');
+
+inner = gtsam.KnownLandmarkSquaredRangeFactorAugmentedPoint3( ...
+    uint64(5), [2; 0; 0], 1.5, noise);
+interpolated = gtsam.NonlinearFactorGraph();
+interpolated.add(gtsam.WnoaInterpFactorAugmentedPoint3( ...
+    inner, stateSet(left, right), stateSet(mid), q, true, true));
+assertThrows(@() gtsam.QcqpProblem(interpolated), 'not implemented');
+fprintf('  QCQP conversion and rejected configurations: passed\n');
+end
+
+function testQcqpLiftedValues()
+% The lifted position [h; x; u] used by the squared-range QCQP round-trips.
+point = gtsam.AugmentedPoint3([1; -2; 3]);
+lifted = gtsam.qcqpValue3(point);
+assert(isequal(size(lifted), [5, 1]), 'Lifted position must have 5 rows.');
+assert(norm(lifted - [1; 1; -2; 3; 14]) < 1e-12, 'Unexpected lifted position.');
+recovered = gtsam.fromQcqpValue3(lifted);
+assert(norm(recovered.vector() - [1; -2; 3]) < 1e-12, 'Lift round trip failed.');
+% Recovery also handles a sign-flipped column, although h = -1 is not feasible.
+flipped = gtsam.fromQcqpValue3(-lifted);
+assert(norm(flipped.vector() - [1; -2; 3]) < 1e-12, 'Sign-flipped lift not recovered.');
+
+values = gtsam.Values();
+gtsam.insertQcqpValue3(uint64(7), point, values);
+assert(norm(values.atMatrix(uint64(7)) - lifted) < 1e-12, 'Inserted lift mismatch.');
+fprintf('  Lifted position values: passed\n');
+end
+
+function assertThrows(action, expectedMessage)
+% Ensure C++ validation failures become catchable MATLAB errors.
+try
+    action();
+catch ME
+    assert(contains(ME.message, expectedMessage), ...
+        'Expected an error containing "%s"; received: %s', ...
+        expectedMessage, ME.message);
+    return;
+end
+error('Expected an error containing "%s", but none was thrown.', expectedMessage);
+end
+
 
 function insertState(values, positionKey, velocityKey, position, velocity)
 gtsam.insertAugmentedPoint3(positionKey, ...
