@@ -262,4 +262,190 @@ Vector DopplerFactorArm::evaluateError(
   return Vector1(error);
 }
 
+namespace {
+
+/**
+ * Range-rate geometry for a target/reference satellite pair.
+ *
+ * Uses the Sagnac-corrected geometric range for the line-of-sight and adds the
+ * Earth-rotation rate coefficients, following the single-difference range-rate
+ * model used by RTK receivers.
+ */
+void initSingleDifferenceGeometry(
+    const Point3& satPosTarget, const Point3& satVelTarget,
+    const Point3& satPosRef, const Point3& satVelRef,
+    const Point3& receiverPosition, double satClkDriftTarget,
+    double satClkDriftRef, double measRangeRateDiff, double* offset,
+    Point3* velCoeff) {
+  Point3 eTarget, eRef;
+  gnss::geodist(satPosTarget, receiverPosition, eTarget);
+  gnss::geodist(satPosRef, receiverPosition, eRef);
+
+  const double k = gnss::OMGE / gnss::C_LIGHT;
+  const double sagnacOffsetTarget =
+      k * (satVelTarget.y() * receiverPosition.x() -
+           satVelTarget.x() * receiverPosition.y());
+  const double sagnacOffsetRef =
+      k * (satVelRef.y() * receiverPosition.x() -
+           satVelRef.x() * receiverPosition.y());
+  const Point3 velSagnacTarget(k * satPosTarget.y(), -k * satPosTarget.x(), 0.0);
+  const Point3 velSagnacRef(k * satPosRef.y(), -k * satPosRef.x(), 0.0);
+
+  *offset = eTarget.dot(satVelTarget) - eRef.dot(satVelRef) +
+            sagnacOffsetTarget - sagnacOffsetRef -
+            gnss::C_LIGHT * (satClkDriftTarget - satClkDriftRef) -
+            measRangeRateDiff;
+  *velCoeff = (velSagnacTarget - velSagnacRef) - (eTarget - eRef);
+}
+
+double measuredRangeRateDifference(double dopplerTarget, double dopplerRef,
+                                   double wavelengthTarget,
+                                   double wavelengthRef) {
+  return -wavelengthTarget * dopplerTarget + wavelengthRef * dopplerRef;
+}
+
+}  // namespace
+
+//***************************************************************************
+SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
+    const Key velocityKey, const double measuredDopplerTarget,
+    const double measuredDopplerRef, const double wavelengthTarget,
+    const double wavelengthRef, const Point3& satellitePosTarget,
+    const Point3& satelliteVelTarget, const Point3& satellitePosRef,
+    const Point3& satelliteVelRef, const Point3& receiverPosition,
+    const double satelliteClkDriftTarget, const double satelliteClkDriftRef,
+    const SharedNoiseModel& model)
+    : Base(model, velocityKey) {
+  initSingleDifferenceGeometry(
+      satellitePosTarget, satelliteVelTarget, satellitePosRef, satelliteVelRef,
+      receiverPosition, satelliteClkDriftTarget, satelliteClkDriftRef,
+      measuredRangeRateDifference(measuredDopplerTarget, measuredDopplerRef,
+                                  wavelengthTarget, wavelengthRef),
+      &offset_, &velCoeff_);
+}
+
+//***************************************************************************
+void SingleDifferenceDopplerFactor::print(
+    const std::string& s, const KeyFormatter& keyFormatter) const {
+  Base::print(s, keyFormatter);
+  gtsam::print(offset_, "offset (m/s): ");
+  gtsam::print(Vector(velCoeff_), "velocity coefficient: ");
+  if (this->noiseModel_) this->noiseModel_->print("  noise model: ");
+}
+
+//***************************************************************************
+bool SingleDifferenceDopplerFactor::equals(const NonlinearFactor& expected,
+                                           double tol) const {
+  const This* e = dynamic_cast<const This*>(&expected);
+  return e != nullptr && Base::equals(*e, tol) &&
+         traits<double>::Equals(offset_, e->offset_, tol) &&
+         traits<Point3>::Equals(velCoeff_, e->velCoeff_, tol);
+}
+
+//***************************************************************************
+Vector1 SingleDifferenceDopplerFactor::evaluateError(
+    const Vector3& velocity, OptionalMatrixType Hvelocity) const {
+  if (Hvelocity) *Hvelocity = velCoeff_.transpose();
+  return Vector1(offset_ + velCoeff_.dot(velocity));
+}
+
+//***************************************************************************
+SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
+    const Key poseKey, const Key velocityKey, const double measuredDopplerTarget,
+    const double measuredDopplerRef, const double wavelengthTarget,
+    const double wavelengthRef, const Point3& satellitePosTarget,
+    const Point3& satelliteVelTarget, const Point3& satellitePosRef,
+    const Point3& satelliteVelRef, const Point3& receiverPosition,
+    const Point3& leverArm, const Point3& angularVelocity,
+    const double satelliteClkDriftTarget, const double satelliteClkDriftRef,
+    const SharedNoiseModel& model)
+    : Base(model, poseKey, velocityKey), leverArm_(leverArm) {
+  initSingleDifferenceGeometry(
+      satellitePosTarget, satelliteVelTarget, satellitePosRef, satelliteVelRef,
+      receiverPosition, satelliteClkDriftTarget, satelliteClkDriftRef,
+      measuredRangeRateDifference(measuredDopplerTarget, measuredDopplerRef,
+                                  wavelengthTarget, wavelengthRef),
+      &offset_, &velCoeff_);
+  leverVel_ = angularVelocity.cross(leverArm);
+}
+
+//***************************************************************************
+SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
+    const Key poseKey, const Key velocityKey, const double measuredDopplerTarget,
+    const double measuredDopplerRef, const double wavelengthTarget,
+    const double wavelengthRef, const Point3& satellitePosTarget,
+    const Point3& satelliteVelTarget, const Point3& satellitePosRef,
+    const Point3& satelliteVelRef, const Point3& receiverPosition,
+    const Point3& leverArm, const Pose3& ecef_T_nav,
+    const Point3& angularVelocity, const double satelliteClkDriftTarget,
+    const double satelliteClkDriftRef, const SharedNoiseModel& model)
+    : Base(model, poseKey, velocityKey),
+      leverArm_(leverArm),
+      ecefTnav_(ecef_T_nav) {
+  initSingleDifferenceGeometry(
+      satellitePosTarget, satelliteVelTarget, satellitePosRef, satelliteVelRef,
+      receiverPosition, satelliteClkDriftTarget, satelliteClkDriftRef,
+      measuredRangeRateDifference(measuredDopplerTarget, measuredDopplerRef,
+                                  wavelengthTarget, wavelengthRef),
+      &offset_, &velCoeff_);
+  leverVel_ = angularVelocity.cross(leverArm);
+}
+
+//***************************************************************************
+void SingleDifferenceDopplerFactorArm::print(
+    const std::string& s, const KeyFormatter& keyFormatter) const {
+  std::cout << (s.empty() ? "" : s + " ") << "SingleDifferenceDopplerFactorArm("
+            << keyFormatter(key<1>()) << "," << keyFormatter(key<2>()) << ")\n";
+  std::cout << "  offset: " << offset_ << "\n";
+  std::cout << "  velocityCoefficient: " << velCoeff_.transpose() << "\n";
+  std::cout << "  leverArm: " << leverArm_.transpose() << "\n";
+  if (this->noiseModel_) this->noiseModel_->print("  noise model: ");
+}
+
+//***************************************************************************
+bool SingleDifferenceDopplerFactorArm::equals(const NonlinearFactor& expected,
+                                              double tol) const {
+  const This* e = dynamic_cast<const This*>(&expected);
+  const bool same_nav = (!ecefTnav_ && !e->ecefTnav_) ||
+                        (ecefTnav_ && e->ecefTnav_ &&
+                         ecefTnav_->equals(*e->ecefTnav_, tol));
+  return e != nullptr && Base::equals(*e, tol) &&
+         traits<double>::Equals(offset_, e->offset_, tol) &&
+         traits<Point3>::Equals(velCoeff_, e->velCoeff_, tol) &&
+         traits<Point3>::Equals(leverArm_, e->leverArm_, tol) &&
+         same_nav && traits<Point3>::Equals(leverVel_, e->leverVel_, tol);
+}
+
+//***************************************************************************
+Vector SingleDifferenceDopplerFactorArm::evaluateError(
+    const Pose3& pose, const Vector3& velocity, OptionalMatrixType Hpose,
+    OptionalMatrixType Hvelocity) const {
+  Matrix3 Hrot;
+  Matrix3 Rvel = I_3x3;
+  Point3 leverVelEcef;
+  Vector3 velEcef;
+  if (ecefTnav_) {
+    Matrix3 Hinner;
+    const Point3 vNav = pose.rotation().rotate(leverVel_, Hinner);
+    Rvel = ecefTnav_->rotation().matrix();
+    leverVelEcef = ecefTnav_->rotation().rotate(vNav);
+    Hrot = Rvel * Hinner;
+    velEcef = Rvel * velocity;
+  } else {
+    leverVelEcef = pose.rotation().rotate(leverVel_, Hrot);
+    velEcef = velocity;
+  }
+  const Vector3 vAntenna = velEcef + Vector3(leverVelEcef);
+  const Vector3 g(velCoeff_);
+
+  if (Hpose) {
+    Matrix16 H = Matrix16::Zero();
+    H.block<1, 3>(0, 0) = g.transpose() * Hrot;
+    *Hpose = H;
+  }
+  if (Hvelocity) *Hvelocity = g.transpose() * Rvel;
+  return Vector(Vector1(offset_ + g.dot(vAntenna)));
+}
+
+
 }  // namespace gtsam

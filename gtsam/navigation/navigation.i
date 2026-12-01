@@ -1231,6 +1231,49 @@ virtual class DopplerFactorArm : gtsam::NoiseModelFactor {
   void serialize() const;
 };
 
+virtual class SingleDifferenceDopplerFactor : gtsam::NoiseModelFactor {
+  SingleDifferenceDopplerFactor(
+      gtsam::Key velocityKey, double measuredDopplerTarget,
+      double measuredDopplerRef, double wavelengthTarget, double wavelengthRef,
+      const gtsam::Point3& satellitePosTarget,
+      const gtsam::Point3& satelliteVelTarget,
+      const gtsam::Point3& satellitePosRef,
+      const gtsam::Point3& satelliteVelRef,
+      const gtsam::Point3& receiverPosition, double satelliteClkDriftTarget,
+      double satelliteClkDriftRef, const gtsam::noiseModel::Base* model);
+  double offset() const;
+  const gtsam::Point3& velocityCoefficient() const;
+  void serialize() const;
+};
+
+virtual class SingleDifferenceDopplerFactorArm : gtsam::NoiseModelFactor {
+  SingleDifferenceDopplerFactorArm(
+      gtsam::Key poseKey, gtsam::Key velocityKey, double measuredDopplerTarget,
+      double measuredDopplerRef, double wavelengthTarget, double wavelengthRef,
+      const gtsam::Point3& satellitePosTarget,
+      const gtsam::Point3& satelliteVelTarget,
+      const gtsam::Point3& satellitePosRef,
+      const gtsam::Point3& satelliteVelRef,
+      const gtsam::Point3& receiverPosition, const gtsam::Point3& leverArm,
+      const gtsam::Point3& angularVelocity, double satelliteClkDriftTarget,
+      double satelliteClkDriftRef, const gtsam::noiseModel::Base* model);
+  SingleDifferenceDopplerFactorArm(
+      gtsam::Key poseKey, gtsam::Key velocityKey, double measuredDopplerTarget,
+      double measuredDopplerRef, double wavelengthTarget, double wavelengthRef,
+      const gtsam::Point3& satellitePosTarget,
+      const gtsam::Point3& satelliteVelTarget,
+      const gtsam::Point3& satellitePosRef,
+      const gtsam::Point3& satelliteVelRef,
+      const gtsam::Point3& receiverPosition, const gtsam::Point3& leverArm,
+      const gtsam::Pose3& ecef_T_nav, const gtsam::Point3& angularVelocity,
+      double satelliteClkDriftTarget, double satelliteClkDriftRef,
+      const gtsam::noiseModel::Base* model);
+  double offset() const;
+  const gtsam::Point3& velocityCoefficient() const;
+  const gtsam::Point3& leverArm() const;
+  void serialize() const;
+};
+
 #include <gtsam/navigation/BarometricFactor.h>
 virtual class BarometricFactor : gtsam::NoiseModelFactor {
   BarometricFactor();
@@ -1367,8 +1410,6 @@ virtual class NhcFactor : gtsam::NoiseModelFactor {
             const gtsam::Rot3& mountRotation);
 
   // Standard Interface
-  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
-                              const gtsam::Vector3& velocity) const;
   const gtsam::Vector3& angularVelocity() const;
   const gtsam::Vector3& leverArm() const;
   const gtsam::Rot3& mountRotation() const;
