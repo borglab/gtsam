@@ -8,6 +8,7 @@ See LICENSE for the license information
 DopplerFactor / DopplerFactorArm python binding unit tests.
 Author: inuex35
 """
+import pickle
 import unittest
 
 import numpy as np
@@ -324,6 +325,15 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         values.insert(0, np.array([0.3, -0.1, 0.05]))
         self.assertGreater(factor.error(values), 0.0)
 
+
+
+    @unittest.skipUnless(hasattr(gtsam.SingleDifferenceDopplerFactor, 'serialize'),
+                         'Serialization not enabled')
+    def test_pickle(self):
+        """Pickle round-trip preserves factor equality."""
+        factor = self._factor()
+        unpickled = pickle.loads(pickle.dumps(factor))
+        self.assertTrue(factor.equals(unpickled, 1e-9))
 
 
 if __name__ == "__main__":

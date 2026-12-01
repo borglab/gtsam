@@ -387,6 +387,50 @@ TEST(SingleDifferenceDopplerFactor, Model) {
 }
 
 // *************************************************************************
+
+// *************************************************************************
+TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
+  // Verify that SingleDifferenceDopplerFactor::evaluateError equals
+  // DopplerFactor(target)::evaluateError - DopplerFactor(ref)::evaluateError
+  // This validates the model and demonstrates strict receiver clock drift cancellation.
+
+  const double measDopplerTarget = -1500.0;
+  const double measDopplerRef = -1400.0;
+  const double satClkDriftTarget = 1.2e-9;
+  const double satClkDriftRef = 0.8e-9;
+  const double dt = 1.0;
+  const double biasPrev = 1.0e-6;
+  const double biasCurr = biasPrev + 4.5e-9 * dt;
+  const Vector3 velocity(0.3, -0.1, 0.05);
+
+  // Create two DopplerFactor instances
+  const auto targetFactor = DopplerFactor(
+      Key(0), Key(1), Key(2), measDopplerTarget, kLambdaL1,
+      kSatPosTarget, kSatVelTarget, kReceiverPos, dt, satClkDriftTarget);
+  const auto refFactor = DopplerFactor(
+      Key(0), Key(1), Key(2), measDopplerRef, kLambdaL1,
+      kSatPosRef, kSatVelRef, kReceiverPos, dt, satClkDriftRef);
+
+  // Evaluate errors
+  const Vector1 targetError = targetFactor.evaluateError(velocity, biasPrev, biasCurr);
+  const Vector1 refError = refFactor.evaluateError(velocity, biasPrev, biasCurr);
+
+  // Single difference: target - reference
+  const double expectedSD = targetError(0) - refError(0);
+
+  // Construct SingleDifferenceDopplerFactor
+  const SharedNoiseModel model = noiseModel::Isotropic::Sigma(1, 0.05);
+  const SingleDifferenceDopplerFactor sdFactor(
+      Key(0), measDopplerTarget, measDopplerRef, kLambdaL1,
+      kSatPosTarget, kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos,
+      model, satClkDriftTarget, satClkDriftRef);
+
+  const Vector1 sdError = sdFactor.evaluateError(velocity);
+
+  // The single-difference error should equal the difference of undifferenced errors
+  EXPECT_DOUBLES_EQUAL(expectedSD, sdError(0), 1e-9);
+}
+
 TEST(SingleDifferenceDopplerFactorArm, ReducesWithoutRotation) {
   const auto arm = SingleDifferenceDopplerFactorArm(
       Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1,
