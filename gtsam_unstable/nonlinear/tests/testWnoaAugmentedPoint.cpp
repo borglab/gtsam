@@ -17,6 +17,7 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/TestableAssertions.h>
 #include <gtsam/base/numericalDerivative.h>
+#include <gtsam/constrained/AugmentedLagrangianOptimizer.h>
 #include <gtsam/constrained/QcqpProblem.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose2.h>
@@ -26,12 +27,14 @@
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/nonlinear/WnoaFactor.h>
+#include <gtsam/nonlinear/WnoaFactorGraph.h>
 #include <gtsam/nonlinear/WnoaInterpFactor.h>
 #include <gtsam/nonlinear/WnoaInterpolator.h>
 #include <gtsam/nonlinear/factorTesting.h>
 #include <gtsam_unstable/geometry/AugmentedPoint.h>
 #include <gtsam_unstable/slam/KnownLandmarkSquaredRangeFactor.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
@@ -649,6 +652,190 @@ TEST(WnoaAugmentedPointQcqp, RejectsUnsupportedConfigurations) {
 }
 
 }  // namespace qcqp_fixture
+/* ************************************************************************* */
+namespace full_gp_fixture {
+
+using Point = AugmentedPoint<3>;
+
+Vector3 fixturePsd() { return {0.2, 0.3, 0.25}; }
+std::array<Vector3, 4> fixtureLandmarks() {
+  return {Vector3(0.0, 0.0, 0.0), Vector3(3.0, 0.0, 0.0),
+          Vector3(0.0, 3.0, 0.0), Vector3(0.0, 0.0, 3.0)};
+}
+
+// Knots at t = 0, 1, 2, with three measurement times in the first interval and
+// one in the second.
+std::set<StateData> fixtureKnots() {
+  return {StateData(P(0), V(0), 0.0), StateData(P(1), V(1), 1.0),
+          StateData(P(2), V(2), 2.0)};
+}
+std::set<StateData> fixtureMeasurementStates() {
+  return {StateData(P(10), V(10), 0.25), StateData(P(11), V(11), 0.5),
+          StateData(P(12), V(12), 0.75), StateData(P(13), V(13), 1.4)};
+}
+
+Vector3 truePosition(double t) {
+  return Vector3(0.6 + 0.35 * t, -0.2 + 0.1 * t * t, 0.7 - 0.15 * t);
+}
+
+// Every distinct state: the knots and the measurement-time states.
+std::set<StateData> allStates() {
+  std::set<StateData> states = fixtureKnots();
+  const auto measurementStates = fixtureMeasurementStates();
+  states.insert(measurementStates.begin(), measurementStates.end());
+  return states;
+}
+
+// Squared ranges to all landmarks from the first knot and from each
+// measurement-time state, each on the state's own key.
+NonlinearFactorGraph measurementGraph() {
+  NonlinearFactorGraph graph;
+  const auto landmarks = fixtureLandmarks();
+  auto addRanges = [&graph, &landmarks](const StateData& state) {
+    for (size_t i = 0; i < landmarks.size(); ++i) {
+      const double noise = (i % 2 == 0) ? 0.01 : -0.01;
+      graph.emplace_shared<KnownLandmarkSquaredRangeFactor<Point>>(
+          state.pose, landmarks[i],
+          (truePosition(state.time) - landmarks[i]).norm() + noise,
+          noiseModel::Isotropic::Sigma(1, 0.05));
+    }
+  };
+  const auto knots = fixtureKnots();
+  addRanges(*knots.begin());
+  for (const StateData& state : fixtureMeasurementStates()) addRanges(state);
+  return graph;
+}
+
+// Knot values offset from the true trajectory.
+Values knotValues() {
+  Values values;
+  for (const StateData& state : fixtureKnots()) {
+    values.insert(state.pose,
+                  Point(truePosition(state.time) + Vector3(0.1, -0.05, 0.08)));
+    values.insert(state.velocity, Vector3(0.3, 0.2, -0.1));
+  }
+  return values;
+}
+
+using qcqp_fixture::lift;
+
+template <class FACTOR>
+size_t countFactors(const NonlinearFactorGraph& graph) {
+  return std::count_if(graph.begin(), graph.end(), [](const auto& factor) {
+    return std::dynamic_pointer_cast<FACTOR>(factor) != nullptr;
+  });
+}
+
+// Verifies the two partitions of one measurement graph: interpolating the
+// measurement-time states wraps their factors, while estimating every state
+// keeps the factors on their own states and links consecutive states.
+TEST(WnoaAugmentedPointFullGp, StatePartitions) {
+  const auto knots = fixtureKnots();
+  const auto measurementStates = fixtureMeasurementStates();
+  const auto psd = fixturePsd();
+  const NonlinearFactorGraph measurements = measurementGraph();
+  const NonlinearFactorGraph interpolated = interpolateFactorGraph<Point>(
+      measurements, knots, measurementStates, psd, true);
+  EXPECT_LONGS_EQUAL(2, countFactors<WnoaMotionFactor<Point>>(interpolated));
+  EXPECT_LONGS_EQUAL(16, countFactors<WnoaInterpFactor<Point>>(interpolated));
+  EXPECT_LONGS_EQUAL(6, interpolated.keys().size());
+
+  const NonlinearFactorGraph fullGp =
+      interpolateFactorGraph<Point>(measurements, allStates(), {}, psd);
+  EXPECT_LONGS_EQUAL(6, countFactors<WnoaMotionFactor<Point>>(fullGp));
+  EXPECT_LONGS_EQUAL(0, countFactors<WnoaInterpFactor<Point>>(fullGp));
+  EXPECT_LONGS_EQUAL(
+      20, countFactors<KnownLandmarkSquaredRangeFactor<Point>>(fullGp));
+  EXPECT_LONGS_EQUAL(14, fullGp.keys().size());
+}
+
+// Verifies that the full Gaussian process objective, with the measurement-time
+// states at their WNOA conditional mean, equals the fixed-noise interpolated
+// objective, and that the motion chain then equals the knot prior, so the
+// interval prior is not counted twice.
+TEST(WnoaAugmentedPointFullGp, ConditionalMeanMatchesFixedNoiseInterpolation) {
+  const auto knots = fixtureKnots();
+  const auto measurementStates = fixtureMeasurementStates();
+  const auto psd = fixturePsd();
+  const NonlinearFactorGraph measurements = measurementGraph();
+  const NonlinearFactorGraph interpolated = interpolateFactorGraph<Point>(
+      measurements, knots, measurementStates, psd, true);
+  const NonlinearFactorGraph fullGp =
+      interpolateFactorGraph<Point>(measurements, allStates(), {}, psd);
+  const Values initialKnots = knotValues();
+  const Values conditionalMean = updateInterpValues<Point>(
+      interpolated, initialKnots, knots, measurementStates, psd);
+
+  const double interpolatedError = interpolated.error(initialKnots);
+  CHECK(interpolatedError > 1.0);
+  EXPECT_DOUBLES_EQUAL(interpolatedError, fullGp.error(conditionalMean),
+                       1e-9 * interpolatedError);
+
+  const NonlinearFactorGraph knotPrior =
+      interpolateFactorGraph<Point>(NonlinearFactorGraph(), knots, {}, psd);
+  const NonlinearFactorGraph chainPrior =
+      interpolateFactorGraph<Point>(NonlinearFactorGraph(), allStates(), {}, psd);
+  CHECK(knotPrior.error(initialKnots) > 1e-3);
+  EXPECT_DOUBLES_EQUAL(knotPrior.error(initialKnots),
+                       chainPrior.error(conditionalMean), 1e-9);
+}
+
+// Verifies that the full Gaussian process QCQP, solved locally with an
+// augmented Lagrangian, reproduces the Levenberg-Marquardt solution of
+// the nonlinear full Gaussian process problem.
+TEST(WnoaAugmentedPointFullGp, AugmentedLagrangianMatchesLevenbergMarquardt) {
+  const auto knots = fixtureKnots();
+  const auto measurementStates = fixtureMeasurementStates();
+  const auto psd = fixturePsd();
+  const NonlinearFactorGraph measurements = measurementGraph();
+
+  const NonlinearFactorGraph interpolated = interpolateFactorGraph<Point>(
+      measurements, knots, measurementStates, psd, true);
+
+  const NonlinearFactorGraph fullGp =
+      interpolateFactorGraph<Point>(measurements, allStates(), {}, psd);
+
+  const Values initial = updateInterpValues<Point>(
+      interpolated, knotValues(), knots, measurementStates, psd);
+
+  const Values nonlinear =
+      LevenbergMarquardtOptimizer(fullGp, initial).optimize();
+
+  QcqpProblem problem(fullGp);
+
+  auto params = std::make_shared<AugmentedLagrangianParams>();
+  params->updatePolicy = AugmentedLagrangianUpdatePolicy::BCL;
+  params->maxIterations = 200;
+  params->absoluteViolationTolerance = 1e-9;
+  params->absoluteStationarityTolerance = 1e-5;
+
+  const auto state =
+      AugmentedLagrangianOptimizer(problem, lift(initial), params)
+          .optimizeWithState();
+
+  const Values solved = state.values;
+
+  EXPECT(state.converged);
+
+  EXPECT_DOUBLES_EQUAL(
+      0.0, problem.eConstraints().violationNorm(solved), 1e-6);
+
+  EXPECT_DOUBLES_EQUAL(
+      fullGp.error(nonlinear), problem.costs().error(solved), 1e-6);
+
+  for (const StateData& state : knots) {
+    EXPECT(assert_equal(
+        nonlinear.at<Point>(state.pose),
+        fromQcqpValue<Point>(solved.at<Matrix>(state.pose)), 1e-4));
+
+    const Vector3 velocity = solved.at<Matrix>(state.velocity).col(0);
+
+    EXPECT(assert_equal(
+        nonlinear.at<Vector3>(state.velocity), velocity, 1e-4));
+  }
+}
+
+}  // namespace full_gp_fixture
 /* ************************************************************************* */
 int main() {
   TestResult tr;
