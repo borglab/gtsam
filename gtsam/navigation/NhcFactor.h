@@ -149,12 +149,13 @@ struct traits<NhcFactor> : public Testable<NhcFactor> {};
  *
  * Unit3 gives the calibration state exactly two degrees of freedom. Unlike a
  * full Rot3 mounting state, it has no unobservable roll coordinate and needs no
- * artificial roll prior. It also avoids Euler-angle singularities for arbitrary
- * sensor mounting directions. Mounting direction is correlated with errors in
- * the body attitude, so the attitude must be observable from other measurements.
+ * artificial roll prior. It directly represents arbitrary mounting directions.
+ * Mounting direction is correlated with errors in the body attitude, so the
+ * attitude must be observable from other measurements.
  *
- * The NHC cannot tell the vehicle's forward axis from its backward axis: d and
- * -d produce the same cost. The cost therefore has two minima, and the optimizer
+ * The NHC cannot tell the vehicle's forward axis from its backward axis. Use a
+ * diagonal 2-D noise model in the tangent basis; with diagonal noise, d and -d
+ * produce the same cost. The cost therefore has two minima, and the optimizer
  * converges to the one nearest the initial estimate. Initialize d within 90
  * degrees of the true forward axis, or add a measurement of the signed forward
  * speed, such as wheel odometry.

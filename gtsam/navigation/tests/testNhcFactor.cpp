@@ -230,9 +230,8 @@ TEST(NhcFactorCalib, RecoverMountDirectionWithoutPrior) {
   EXPECT(assert_equal(trueMountDirection, result.at<Unit3>(M(0)), 1e-3));
 }
 
-// A vertically mounted forward axis is recovered directly without Euler-angle
-// gimbal lock or a separate nominal-mount parameter.
-TEST(NhcFactorCalib, RecoverVerticalMountWithoutGimbalLock) {
+// A vertically mounted forward axis is recovered directly as a Unit3.
+TEST(NhcFactorCalib, RecoverVerticalMountDirection) {
   const double speed = 4.0;
   const Rot3 nominalMount = Rot3::Pitch(M_PI_2);
   const Rot3 trueMountRotation =

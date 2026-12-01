@@ -73,10 +73,11 @@ class TestNhcFactor(GtsamTestCase):
         self.assertAlmostEqual(fixed.error(values), calib.error(values))
 
     def test_calib_forward_backward_ambiguity(self):
-        """Flipping the estimated forward axis preserves the NHC cost."""
+        """Flipping the axis preserves cost with unequal diagonal sigmas."""
         flipped_direction = gtsam.Unit3(-self.mount_direction.unitVector())
+        model = gtsam.noiseModel.Diagonal.Sigmas(np.array([0.1, 0.2]))
         calib = gtsam.NhcFactorCalib(X(0), V(0), M(0), self.angular_velocity,
-                                     self.lever_arm, self.model)
+                                     self.lever_arm, model)
         velocity = np.array([2.0, 0.3, -0.1])
         values = gtsam.Values()
         values.insert(X(0), self.pose)
