@@ -256,19 +256,6 @@ class TestDopplerFactorArm(GtsamTestCase):
                                         self.model)
         factor.serialize()
 
-
-if __name__ == "__main__":
-    unittest.main()
-"""
-GTSAM Copyright 2010-2026, Georgia Tech Research Corporation,
-Atlanta, Georgia 30332-0415
-All Rights Reserved
-
-See LICENSE for the license information.
-
-Unit tests for the single-difference Doppler factors.
-"""
-
 # pylint: disable=invalid-name, no-name-in-module, no-member
 
 import unittest
@@ -338,3 +325,6 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         self.assertGreater(factor.error(values), 0.0)
 
 
+
+if __name__ == "__main__":
+    unittest.main()
