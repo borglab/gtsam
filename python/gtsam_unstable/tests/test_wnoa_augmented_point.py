@@ -488,18 +488,30 @@ class TestWnoaFullGp(unittest.TestCase):
                 solved.atVector(state.velocity),
                 nonlinear.atPoint3(state.velocity), atol=1e-4)
 
-    @unittest.skipUnless(hasattr(gtsam, "MosekMonolithicSDP"), "GTSAM was built without MOSEK support")
+    @unittest.skipUnless(
+        hasattr(gtsam, "MosekMonolithicSDP"),
+        "GTSAM was built without MOSEK support",
+    )
     def test_sdp_accepts_full_gp_qcqp(self):
         interpolated, full_gp = self.graphs()
         initial = gtsam_unstable.updateInterpValuesAugmentedPoint3(
-            interpolated, self.knot_values(), self.knots, self.measurement_states, self.Q)
-        nonlinear = gtsam.LevenbergMarquardtOptimizer(full_gp, initial).optimize()
+            interpolated, self.knot_values(), self.knots,
+            self.measurement_states, self.Q)
+        nonlinear = gtsam.LevenbergMarquardtOptimizer(
+            full_gp, initial).optimize()
+
         problem = gtsam.QcqpProblem(full_gp)
-        # The relaxation's optimum is a lower bound on any feasible cost; tightness is not asserted.
-        for sdp in (gtsam.MosekMonolithicSDP(problem),
-                    gtsam.MosekChordalSDP(problem, gtsam.ChordalOrderingType.Colamd)):
-            sdp.solve()
-            self.assertLessEqual(sdp.objectiveValue(), full_gp.error(nonlinear) * (1 + 1e-6) + 1e-9)
+
+        for sdp in (
+            gtsam.MosekMonolithicSDP(problem),
+            gtsam.MosekChordalSDP(
+                problem, gtsam.ChordalOrderingType.Metis),
+        ):
+            with self.subTest(solver=type(sdp).__name__):
+                self.assertTrue(sdp.solve({"intpntCoTolRelGap": 1e-10}))
+                self.assertLessEqual(
+                    sdp.objectiveValue(),
+                    full_gp.error(nonlinear) * (1 + 1e-6) + 1e-9)
 
 
 if __name__ == "__main__":
