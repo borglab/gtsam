@@ -283,13 +283,13 @@ void initSingleDifferenceGeometry(
 
   const double k = gnss::OMGE / gnss::C_LIGHT;
   const double sagnacOffsetTarget =
-      k * (satVelTarget.y() * receiverPosition.x() -
-           satVelTarget.x() * receiverPosition.y());
+      k * (satVelTarget.x() * receiverPosition.y() -
+           satVelTarget.y() * receiverPosition.x());
   const double sagnacOffsetRef =
-      k * (satVelRef.y() * receiverPosition.x() -
-           satVelRef.x() * receiverPosition.y());
-  const Point3 velSagnacTarget(k * satPosTarget.y(), -k * satPosTarget.x(), 0.0);
-  const Point3 velSagnacRef(k * satPosRef.y(), -k * satPosRef.x(), 0.0);
+      k * (satVelRef.x() * receiverPosition.y() -
+           satVelRef.y() * receiverPosition.x());
+  const Point3 velSagnacTarget(-k * satPosTarget.y(), k * satPosTarget.x(), 0.0);
+  const Point3 velSagnacRef(-k * satPosRef.y(), k * satPosRef.x(), 0.0);
 
   *offset = eTarget.dot(satVelTarget) - eRef.dot(satVelRef) +
             sagnacOffsetTarget - sagnacOffsetRef -
@@ -406,10 +406,11 @@ void SingleDifferenceDopplerFactorArm::print(
 bool SingleDifferenceDopplerFactorArm::equals(const NonlinearFactor& expected,
                                               double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
+  if (e == nullptr) return false;
   const bool same_nav = (!ecefTnav_ && !e->ecefTnav_) ||
                         (ecefTnav_ && e->ecefTnav_ &&
                          ecefTnav_->equals(*e->ecefTnav_, tol));
-  return e != nullptr && Base::equals(*e, tol) &&
+  return Base::equals(*e, tol) &&
          traits<double>::Equals(offset_, e->offset_, tol) &&
          traits<Point3>::Equals(velCoeff_, e->velCoeff_, tol) &&
          traits<Point3>::Equals(leverArm_, e->leverArm_, tol) &&

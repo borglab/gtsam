@@ -49,13 +49,13 @@ Geometry expectedGeometry() {
 
   const double k = gnss::OMGE / gnss::C_LIGHT;
   const double sagnacTarget =
-      k * (kSatVelTarget.y() * kReceiverPos.x() -
-           kSatVelTarget.x() * kReceiverPos.y());
+      k * (kSatVelTarget.x() * kReceiverPos.y() -
+           kSatVelTarget.y() * kReceiverPos.x());
   const double sagnacRef =
-      k * (kSatVelRef.y() * kReceiverPos.x() -
-           kSatVelRef.x() * kReceiverPos.y());
-  const Point3 velSagnacTarget(k * kSatPosTarget.y(), -k * kSatPosTarget.x(), 0);
-  const Point3 velSagnacRef(k * kSatPosRef.y(), -k * kSatPosRef.x(), 0);
+      k * (kSatVelRef.x() * kReceiverPos.y() -
+           kSatVelRef.y() * kReceiverPos.x());
+  const Point3 velSagnacTarget(-k * kSatPosTarget.y(), k * kSatPosTarget.x(), 0);
+  const Point3 velSagnacRef(-k * kSatPosRef.y(), k * kSatPosRef.x(), 0);
 
   const double measDiff =
       -kLambdaL1 * kDopplerTarget + kLambdaL1 * kDopplerRef;

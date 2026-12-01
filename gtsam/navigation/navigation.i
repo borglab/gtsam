@@ -1410,6 +1410,8 @@ virtual class NhcFactor : gtsam::NoiseModelFactor {
             const gtsam::Rot3& mountRotation);
 
   // Standard Interface
+  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
+                              const gtsam::Vector3& velocity) const;
   const gtsam::Vector3& angularVelocity() const;
   const gtsam::Vector3& leverArm() const;
   const gtsam::Rot3& mountRotation() const;
