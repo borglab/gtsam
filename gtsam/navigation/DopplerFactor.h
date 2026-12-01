@@ -328,26 +328,25 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
    * @param velocityKey             Receiver ECEF velocity node (Vector3, m/s).
    * @param measuredDopplerTarget   Measured Doppler for the target satellite [Hz].
    * @param measuredDopplerRef      Measured Doppler for the reference satellite [Hz].
-   * @param wavelengthTarget        Target carrier wavelength [m/cycle].
-   * @param wavelengthRef           Reference carrier wavelength [m/cycle].
+   * @param wavelength              Carrier wavelength [m/cycle] (same for both satellites).
    * @param satellitePosTarget      Target satellite ECEF position [m].
    * @param satelliteVelTarget      Target satellite ECEF velocity [m/s].
    * @param satellitePosRef         Reference satellite ECEF position [m].
    * @param satelliteVelRef         Reference satellite ECEF velocity [m/s].
    * @param receiverPosition        Nominal receiver ECEF position [m].
-   * @param satelliteClkDriftTarget Target satellite clock drift [s/s].
-   * @param satelliteClkDriftRef    Reference satellite clock drift [s/s].
    * @param model                   1-D range-rate noise model.
+   * @param satelliteClkDriftTarget Target satellite clock drift [s/s] (optional, default 0).
+   * @param satelliteClkDriftRef    Reference satellite clock drift [s/s] (optional, default 0).
    */
   SingleDifferenceDopplerFactor(
       Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelengthTarget,
-      double wavelengthRef, const Point3& satellitePosTarget,
+      double measuredDopplerRef, double wavelength,
+      const Point3& satellitePosTarget,
       const Point3& satelliteVelTarget, const Point3& satellitePosRef,
       const Point3& satelliteVelRef, const Point3& receiverPosition,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1),
       double satelliteClkDriftTarget = 0.0,
-      double satelliteClkDriftRef = 0.0,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+      double satelliteClkDriftRef = 0.0);
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -425,27 +424,28 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   /// Construct with an ECEF body pose key.
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelengthTarget,
-      double wavelengthRef, const Point3& satellitePosTarget,
+      double measuredDopplerRef, double wavelength,
+      const Point3& satellitePosTarget,
       const Point3& satelliteVelTarget, const Point3& satellitePosRef,
       const Point3& satelliteVelRef, const Point3& receiverPosition,
       const Point3& leverArm, const Point3& angularVelocity,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1),
       double satelliteClkDriftTarget = 0.0,
-      double satelliteClkDriftRef = 0.0,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+      double satelliteClkDriftRef = 0.0);
 
   /// Construct with a local nav-frame pose key and ecef_T_nav; `velocity` is
   /// then a nav-frame velocity.
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelengthTarget,
-      double wavelengthRef, const Point3& satellitePosTarget,
+      double measuredDopplerRef, double wavelength,
+      const Point3& satellitePosTarget,
       const Point3& satelliteVelTarget, const Point3& satellitePosRef,
       const Point3& satelliteVelRef, const Point3& receiverPosition,
       const Point3& leverArm, const Pose3& ecef_T_nav,
-      const Point3& angularVelocity, double satelliteClkDriftTarget = 0.0,
-      double satelliteClkDriftRef = 0.0,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+      const Point3& angularVelocity,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1),
+      double satelliteClkDriftTarget = 0.0,
+      double satelliteClkDriftRef = 0.0);
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(

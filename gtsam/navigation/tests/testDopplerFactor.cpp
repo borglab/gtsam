@@ -370,9 +370,8 @@ Geometry expectedGeometry() {
 // *************************************************************************
 TEST(SingleDifferenceDopplerFactor, Model) {
   const auto factor = SingleDifferenceDopplerFactor(
-      Key(0), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
-      kSatPosTarget, kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos,
-      kSatClkDriftTarget, kSatClkDriftRef, kModel);
+      Key(0), kDopplerTarget, kDopplerRef, kLambdaL1,
+      kSatPosTarget, kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos, kModel, kSatClkDriftTarget, kSatClkDriftRef);
 
   const Geometry g = expectedGeometry();
   const double expected = g.offset + g.velCoeff.dot(kVelocity);
@@ -390,13 +389,13 @@ TEST(SingleDifferenceDopplerFactor, Model) {
 // *************************************************************************
 TEST(SingleDifferenceDopplerFactorArm, ReducesWithoutRotation) {
   const auto arm = SingleDifferenceDopplerFactorArm(
-      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
+      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1,
       kSatPosTarget, kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos,
-      kLeverArm, Point3(0, 0, 0), 0.0, 0.0, kModel);
+      kLeverArm, Point3(0, 0, 0), kModel);
 
   const auto plain = SingleDifferenceDopplerFactor(
-      Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1, kSatPosTarget,
-      kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos, 0.0, 0.0, kModel);
+      Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kSatPosTarget,
+      kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos, kModel);
 
   const Pose3 pose;
   EXPECT_DOUBLES_EQUAL(plain.evaluateError(kVelocity)[0],
@@ -407,9 +406,9 @@ TEST(SingleDifferenceDopplerFactorArm, ReducesWithoutRotation) {
 TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansEcef) {
   const Pose3 pose(Rot3::Ypr(0.1, -0.2, 0.3), Point3(1, 2, 3));
   const auto factor = SingleDifferenceDopplerFactorArm(
-      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
+      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1,
       kSatPosTarget, kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos,
-      kLeverArm, kAngularVelocity, kSatClkDriftTarget, kSatClkDriftRef, kModel);
+      kLeverArm, kAngularVelocity, kModel, kSatClkDriftTarget, kSatClkDriftRef);
 
   const Geometry g = expectedGeometry();
   const Point3 leverVel = kAngularVelocity.cross(kLeverArm);
@@ -430,10 +429,10 @@ TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansNav) {
   const Pose3 ecefTnav = tokyo::ecefTnav();
   const Pose3 pose(Rot3::Ypr(0.1, -0.2, 0.3), Point3(1, 2, 3));
   const auto factor = SingleDifferenceDopplerFactorArm(
-      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
+      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1,
       kSatPosTarget, kSatVelTarget, kSatPosRef, kSatVelRef, kReceiverPos,
-      kLeverArm, ecefTnav, kAngularVelocity, kSatClkDriftTarget,
-      kSatClkDriftRef, kModel);
+      kLeverArm, ecefTnav, kAngularVelocity, kModel, kSatClkDriftTarget,
+      kSatClkDriftRef);
 
   const Geometry g = expectedGeometry();
   const Point3 leverVel = kAngularVelocity.cross(kLeverArm);
