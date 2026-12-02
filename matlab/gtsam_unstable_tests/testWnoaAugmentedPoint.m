@@ -185,8 +185,9 @@ fprintf('  Range-only optimization: passed (final error %.3g)\n', finalError);
 end
 
 function testQcqpConversion()
-% Motion factors convert to QCQPs; interpolated factors have no QCQP
-% conversion, and unsupported configurations raise catchable errors.
+% QCQP motion factors convert to QCQPs; plain motion and interpolated factors
+% have no QCQP conversion, and unsupported configurations raise catchable
+% errors.
 left = gtsam.StateData(uint64(1), uint64(2), 0.0);
 mid = gtsam.StateData(uint64(5), uint64(6), 0.5);
 right = gtsam.StateData(uint64(3), uint64(4), 1.0);
@@ -194,9 +195,13 @@ q = 0.2 * ones(3, 1);
 noise = gtsam.noiseModel.Isotropic.Sigma(1, 0.1);
 
 motionGraph = gtsam.NonlinearFactorGraph();
-motionGraph.add(gtsam.WnoaMotionFactorAugmentedPoint3(left, right, q));
+motionGraph.add(gtsam.WnoaQcqpMotionFactorAugmentedPoint3(left, right, q));
 assert(isa(gtsam.QcqpProblem(motionGraph), 'gtsam.QcqpProblem'));
 assertThrows(@() gtsam.QcqpProblem(motionGraph, 2), 'only supports D=1');
+
+plainGraph = gtsam.NonlinearFactorGraph();
+plainGraph.add(gtsam.WnoaMotionFactorAugmentedPoint3(left, right, q));
+assertThrows(@() gtsam.QcqpProblem(plainGraph), 'not implemented');
 
 inner = gtsam.KnownLandmarkSquaredRangeFactorAugmentedPoint3( ...
     uint64(5), [2; 0; 0], 1.5, noise);

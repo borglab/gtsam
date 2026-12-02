@@ -484,6 +484,20 @@ typedef gtsam::WnoaMotionFactor<gtsam::AugmentedPoint<2>>
 typedef gtsam::WnoaMotionFactor<gtsam::AugmentedPoint<3>>
     WnoaMotionFactorAugmentedPoint3;
 
+// WNOA motion factor with QCQP conversion, for QcqpProblem and SDP relaxations.
+#include <gtsam_unstable/nonlinear/WnoaQcqpMotionFactor.h>
+template <POSE>
+virtual class WnoaQcqpMotionFactor : gtsam::NoiseModelFactor {
+  WnoaQcqpMotionFactor(const gtsam::StateData& state_k,
+                       const gtsam::StateData& state_kp1,
+                       const gtsam::Vector& q_psd_diag);
+};
+
+typedef gtsam::WnoaQcqpMotionFactor<gtsam::AugmentedPoint<2>>
+    WnoaQcqpMotionFactorAugmentedPoint2;
+typedef gtsam::WnoaQcqpMotionFactor<gtsam::AugmentedPoint<3>>
+    WnoaQcqpMotionFactorAugmentedPoint3;
+
 #include <gtsam/nonlinear/WnoaInterpFactor.h>
 template <POSE>
 virtual class WnoaInterpFactor : gtsam::NoiseModelFactor {

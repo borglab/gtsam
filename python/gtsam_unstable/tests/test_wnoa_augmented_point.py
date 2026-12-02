@@ -341,7 +341,7 @@ class TestWnoaQcqp(unittest.TestCase):
         left = gtsam.StateData(pose_key(0), velocity_key(0), 0.0)
         right = gtsam.StateData(pose_key(1), velocity_key(1), 0.3)
         graph = gtsam.NonlinearFactorGraph()
-        graph.add(gtsam_unstable.WnoaMotionFactorAugmentedPoint3(left, right, self.Q))
+        graph.add(gtsam_unstable.WnoaQcqpMotionFactorAugmentedPoint3(left, right, self.Q))
         problem = gtsam.QcqpProblem(graph)
 
         # Three lift equalities per AugmentedPoint, no inequalities.
@@ -378,9 +378,14 @@ class TestWnoaQcqp(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             gtsam.QcqpProblem(interpolated)
         motion = gtsam.NonlinearFactorGraph()
-        motion.add(gtsam_unstable.WnoaMotionFactorAugmentedPoint3(left, right, self.Q))
+        motion.add(gtsam_unstable.WnoaQcqpMotionFactorAugmentedPoint3(left, right, self.Q))
         with self.assertRaises(ValueError):
             gtsam.QcqpProblem(motion, 2)
+        # The plain WNOA motion factor has no QCQP conversion.
+        plain = gtsam.NonlinearFactorGraph()
+        plain.add(gtsam_unstable.WnoaMotionFactorAugmentedPoint3(left, right, self.Q))
+        with self.assertRaises(RuntimeError):
+            gtsam.QcqpProblem(plain)
 
 
 class TestWnoaFullGp(unittest.TestCase):
@@ -424,6 +429,15 @@ class TestWnoaFullGp(unittest.TestCase):
         full_gp = gtsam_unstable.interpolateFactorGraphAugmentedPoint3(measurements, self.all_states, set(), self.Q)
         return interpolated, full_gp
 
+    def qcqp_full_gp(self):
+        """The full-GP graph with QCQP motion factors between consecutive states."""
+        graph = gtsam.NonlinearFactorGraph()
+        states = sorted(self.all_states, key=lambda state: state.time)
+        for left, right in zip(states[:-1], states[1:]):
+            graph.add(gtsam_unstable.WnoaQcqpMotionFactorAugmentedPoint3(left, right, self.Q))
+        graph.push_back(self.measurement_graph())
+        return graph
+
     def lift(self, values):
         lifted = gtsam.Values()
         for state in self.all_states:
@@ -449,7 +463,9 @@ class TestWnoaFullGp(unittest.TestCase):
 
     def test_qcqp_matches_nonlinear_with_unary_constraints(self):
         _, full_gp = self.graphs()
-        problem = gtsam.QcqpProblem(full_gp)
+        qcqp_graph = self.qcqp_full_gp()
+        self.assertEqual(qcqp_graph.size(), full_gp.size())
+        problem = gtsam.QcqpProblem(qcqp_graph)
         # Only the three lift equalities of each AugmentedPoint: no coupling rows.
         self.assertEqual(problem.dim()[1:], (3 * len(self.all_states), 0))
         values = gtsam.Values()
@@ -468,7 +484,9 @@ class TestWnoaFullGp(unittest.TestCase):
             interpolated, self.knot_values(), self.knots, self.measurement_states, self.Q)
         nonlinear = gtsam.LevenbergMarquardtOptimizer(full_gp, initial).optimize()
 
-        problem = gtsam.QcqpProblem(full_gp)
+        qcqp_graph = self.qcqp_full_gp()
+        self.assertAlmostEqual(qcqp_graph.error(initial) / full_gp.error(initial), 1.0, places=10)
+        problem = gtsam.QcqpProblem(qcqp_graph)
         params = gtsam.AugmentedLagrangianParams()
         params.updatePolicy = gtsam.AugmentedLagrangianUpdatePolicy.BCL
         params.maxIterations = 200
@@ -500,7 +518,7 @@ class TestWnoaFullGp(unittest.TestCase):
         nonlinear = gtsam.LevenbergMarquardtOptimizer(
             full_gp, initial).optimize()
 
-        problem = gtsam.QcqpProblem(full_gp)
+        problem = gtsam.QcqpProblem(self.qcqp_full_gp())
 
         for sdp in (
             gtsam.MosekMonolithicSDP(problem),

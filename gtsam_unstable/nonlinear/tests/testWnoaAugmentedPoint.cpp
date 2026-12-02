@@ -32,6 +32,7 @@
 #include <gtsam/nonlinear/WnoaInterpolator.h>
 #include <gtsam/nonlinear/factorTesting.h>
 #include <gtsam_unstable/geometry/AugmentedPoint.h>
+#include <gtsam_unstable/nonlinear/WnoaQcqpMotionFactor.h>
 #include <gtsam_unstable/slam/KnownLandmarkSquaredRangeFactor.h>
 
 #include <algorithm>
@@ -579,9 +580,14 @@ TEST(WnoaAugmentedPointQcqp, MotionCostMatchesNonlinear) {
   const Vector3 psd = Vector3::Constant(0.2);
   const Values values = knotValues();
   NonlinearFactorGraph graph;
-  graph.emplace_shared<WnoaMotionFactor<Point>>(fixtureLeft(), fixtureRight(),
-                                                psd);
+  graph.emplace_shared<WnoaQcqpMotionFactor<Point>>(fixtureLeft(),
+                                                    fixtureRight(), psd);
   const QcqpProblem problem(graph);
+
+  // The nonlinear factor is that of WnoaMotionFactor.
+  const WnoaMotionFactor<Point> motion(fixtureLeft(), fixtureRight(), psd);
+  EXPECT(motion.keys() == graph.at(0)->keys());
+  EXPECT_DOUBLES_EQUAL(motion.error(values), graph.error(values), 1e-12);
 
   const Values lifted = lift(values);
   CHECK(graph.error(values) > 1.0);
@@ -604,8 +610,8 @@ TEST(WnoaAugmentedPointQcqp, MotionCostWithPlainPoint3) {
   values.insert(fixtureRight().pose, fixtureP1());
   values.insert(fixtureRight().velocity, fixtureV1());
   NonlinearFactorGraph graph;
-  graph.emplace_shared<WnoaMotionFactor<Point3>>(fixtureLeft(), fixtureRight(),
-                                                 fixturePsd());
+  graph.emplace_shared<WnoaQcqpMotionFactor<Point3>>(
+      fixtureLeft(), fixtureRight(), fixturePsd());
   const QcqpProblem problem(graph);
 
   const Values lifted = lift(values);
@@ -618,8 +624,8 @@ TEST(WnoaAugmentedPointQcqp, MotionCostWithPlainPoint3) {
 TEST(WnoaAugmentedPointQcqp, AnisotropicPsdMatchesNonlinear) {
   const Values values = knotValues();
   NonlinearFactorGraph graph;
-  graph.emplace_shared<WnoaMotionFactor<Point>>(fixtureLeft(), fixtureRight(),
-                                                fixturePsd());
+  graph.emplace_shared<WnoaQcqpMotionFactor<Point>>(
+      fixtureLeft(), fixtureRight(), fixturePsd());
   const QcqpProblem problem(graph);
 
   const Values lifted = lift(values);
@@ -636,16 +642,22 @@ TEST(WnoaAugmentedPointQcqp, RejectsUnsupportedConfigurations) {
   NonlinearEqualityConstraints constraints;
   QcqpVariableConstraints variableConstraints;
 
-  const WnoaMotionFactor<Point> motion(fixtureLeft(), fixtureRight(),
-                                       fixturePsd());
+  const WnoaQcqpMotionFactor<Point> motion(fixtureLeft(), fixtureRight(),
+                                           fixturePsd());
   CHECK_EXCEPTION(motion.qcqpFactors(costs, constraints, variableConstraints, 2),
                   std::invalid_argument);
+  // The stable WnoaMotionFactor has no QCQP conversion.
+  const WnoaMotionFactor<Point> plainMotion(fixtureLeft(), fixtureRight(),
+                                            fixturePsd());
+  CHECK_EXCEPTION(
+      plainMotion.qcqpFactors(costs, constraints, variableConstraints),
+      std::runtime_error);
   const auto interpolated = interpolated_range_fixture::interpolatedRange(true);
   CHECK_EXCEPTION(
       interpolated.qcqpFactors(costs, constraints, variableConstraints),
       std::runtime_error);
-  const WnoaMotionFactor<Pose2> pose2Motion(Key(0), Key(1), Key(2), Key(3), kDt,
-                                            Vector3::Ones());
+  const WnoaQcqpMotionFactor<Pose2> pose2Motion(Key(0), Key(1), Key(2), Key(3),
+                                                kDt, Vector3::Ones());
   CHECK_EXCEPTION(
       pose2Motion.qcqpFactors(costs, constraints, variableConstraints),
       std::runtime_error);
@@ -715,6 +727,20 @@ Values knotValues() {
     values.insert(state.velocity, Vector3(0.3, 0.2, -0.1));
   }
   return values;
+}
+
+// The full Gaussian process graph for QCQP conversion: the chain of motion
+// factors that interpolateFactorGraph adds, as QCQP motion factors, followed by
+// the measurements.
+NonlinearFactorGraph qcqpFullGp(const NonlinearFactorGraph& measurements) {
+  NonlinearFactorGraph graph;
+  const std::set<StateData> states = allStates();
+  for (auto it = states.begin(); std::next(it) != states.end(); ++it) {
+    graph.emplace_shared<WnoaQcqpMotionFactor<Point>>(*it, *std::next(it),
+                                                      fixturePsd());
+  }
+  graph.push_back(measurements);
+  return graph;
 }
 
 using qcqp_fixture::lift;
@@ -801,7 +827,24 @@ TEST(WnoaAugmentedPointFullGp, AugmentedLagrangianMatchesLevenbergMarquardt) {
   const Values nonlinear =
       LevenbergMarquardtOptimizer(fullGp, initial).optimize();
 
-  QcqpProblem problem(fullGp);
+  const NonlinearFactorGraph qcqpGraph = qcqpFullGp(measurements);
+  EXPECT_LONGS_EQUAL(fullGp.size(), qcqpGraph.size());
+  EXPECT_LONGS_EQUAL(6, countFactors<WnoaQcqpMotionFactor<Point>>(qcqpGraph));
+  EXPECT(fullGp.keys() == qcqpGraph.keys());
+  // The motion factors link the same consecutive states in both graphs.
+  auto motionKeys = [](const NonlinearFactorGraph& graph) {
+    std::set<KeyVector> keys;
+    for (const auto& factor : graph) {
+      if (std::dynamic_pointer_cast<WnoaMotionFactor<Point>>(factor)) {
+        keys.insert(factor->keys());
+      }
+    }
+    return keys;
+  };
+  EXPECT(motionKeys(fullGp) == motionKeys(qcqpGraph));
+  EXPECT_DOUBLES_EQUAL(fullGp.error(initial), qcqpGraph.error(initial),
+                       1e-9 * fullGp.error(initial));
+  QcqpProblem problem(qcqpGraph);
 
   auto params = std::make_shared<AugmentedLagrangianParams>();
   params->updatePolicy = AugmentedLagrangianUpdatePolicy::BCL;
