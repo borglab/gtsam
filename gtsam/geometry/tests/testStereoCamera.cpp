@@ -21,6 +21,8 @@
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/geometry/StereoCamera.h>
 
+#include <cmath>
+
 using namespace std;
 using namespace gtsam;
 
@@ -195,6 +197,118 @@ TEST( StereoCamera, backproject2_case2)
   CHECK(assert_equal(expected_jacobian_to_point, actual_jacobian_2, 1e-6));
 }
 
+/* ************************************************************************* */
+namespace backproject_with_covariance {
+
+// The stereo camera of Dümbgen, Holmes and Barfoot (WAFR 2024): focal length f
+// in pixels, baseline b in meters, principal point (cx, cy) at the center of a
+// 1280 x 720 image.
+constexpr double f = 1077.0, b = 0.12, cx = 640.0, cy = 360.0;
+
+// Pixel noise. It is not 1, so that confusing sigma with sigma^2 shows.
+constexpr double sigma = 1.5;
+
+StereoCamera wafrCamera(const Pose3& pose) {
+  return StereoCamera(pose,
+                      std::make_shared<Cal3_S2Stereo>(f, f, 0.0, cx, cy, b));
+}
+
+// A measurement of a point about 3 m in front of the camera, off its axis.
+StereoPoint2 measurement() { return StereoPoint2(712.4, 668.9, 301.7); }
+
+Pose3 rotatedPose() {
+  return Pose3(Rot3::RzRyRx(0.3, -0.5, 1.2), Point3(1.0, -2.0, 0.5));
+}
+
+// The covariance of Holmes, Dümbgen and Barfoot (T-RO 2024, App. E), derived in
+// the variables y = (u, v, d): pixel coordinates relative to the principal
+// point and the disparity d = uL - uR. The point (b / d) (u, v, f) has the
+// Jacobian G with respect to y, and independent noise sigma on (uL, uR, v)
+// gives y the covariance sigma^2 [1 0 1; 0 1 0; 1 0 2].
+Matrix3 holmesCovariance(const StereoPoint2& z) {
+  const double u = z.uL() - cx, v = z.v() - cy, d = z.uL() - z.uR();
+  const Matrix3 G = (b / d) * Matrix3{{1.0, 0.0, -u / d},
+                                      {0.0, 1.0, -v / d},
+                                      {0.0, 0.0, -f / d}};
+  const Matrix3 yCovariance = sigma * sigma * Matrix3{{1.0, 0.0, 1.0},
+                                                      {0.0, 1.0, 0.0},
+                                                      {1.0, 0.0, 2.0}};
+  return G * yCovariance * G.transpose();
+}
+
+// A camera at the origin gives the point and covariance of Holmes et al.'s
+// closed form.
+TEST(StereoCamera, BackprojectWithCovarianceMatchesClosedForm) {
+  const StereoPoint2 z = measurement();
+  const auto [point, covariance] =
+      wafrCamera(Pose3()).backprojectWithCovariance(z, sigma);
+
+  const double u = z.uL() - cx, v = z.v() - cy, d = z.uL() - z.uR();
+  EXPECT(assert_equal(Point3(b / d * Point3(u, v, f)), point, 1e-12));
+  EXPECT(assert_equal(holmesCovariance(z), covariance, 1e-12));
+}
+
+// A posed camera returns the point and its covariance in the world frame:
+// the pose transforms the point and rotates the covariance, R Sigma R^T.
+TEST(StereoCamera, BackprojectWithCovarianceInWorldFrame) {
+  const Pose3 pose = rotatedPose();
+  const auto [cameraPoint, cameraCovariance] =
+      wafrCamera(Pose3()).backprojectWithCovariance(measurement(), sigma);
+  const auto [point, covariance] =
+      wafrCamera(pose).backprojectWithCovariance(measurement(), sigma);
+
+  const Matrix3 R = pose.rotation().matrix();
+  EXPECT(assert_equal(pose.transformFrom(cameraPoint), point, 1e-12));
+  EXPECT(assert_equal(Matrix3(R * cameraCovariance * R.transpose()),
+                      covariance, 1e-12));
+}
+
+// The depth Z = f b / d depends only on the disparity d, whose variance is
+// 2 sigma^2, so its standard deviation is sqrt(2) sigma Z^2 / (f b).
+TEST(StereoCamera, BackprojectWithCovarianceDepthDeviation) {
+  const auto [point, covariance] =
+      wafrCamera(Pose3()).backprojectWithCovariance(measurement(), sigma);
+
+  const double depth = point.z();
+  EXPECT_DOUBLES_EQUAL(std::sqrt(2.0) * sigma * depth * depth / (f * b),
+                       std::sqrt(covariance(2, 2)), 1e-12);
+}
+
+// The isotropic overload equals the general one with covariance sigma^2 I.
+TEST(StereoCamera, BackprojectWithCovarianceIsotropicOverload) {
+  const StereoCamera camera = wafrCamera(rotatedPose());
+  const auto [point, covariance] =
+      camera.backprojectWithCovariance(measurement(), sigma);
+  const auto [expectedPoint, expectedCovariance] =
+      camera.backprojectWithCovariance(measurement(),
+                                       Matrix3(sigma * sigma * I_3x3));
+
+  EXPECT(assert_equal(expectedPoint, point, 1e-12));
+  EXPECT(assert_equal(expectedCovariance, covariance, 1e-12));
+}
+
+// A correlated, non-isotropic measurement covariance propagates through the
+// numerical derivative of backproject with respect to the measurement.
+TEST(StereoCamera, BackprojectWithCovarianceCorrelatedNoise) {
+  const StereoCamera camera = wafrCamera(rotatedPose());
+  const StereoPoint2 z = measurement();
+  const Matrix3 measurementCovariance{{2.0, 0.8, 0.3},
+                                      {0.8, 1.5, -0.2},
+                                      {0.3, -0.2, 0.7}};
+  const Matrix3 H = numericalDerivative11<Point3, StereoPoint2>(
+      [&camera](const StereoPoint2& measured) {
+        return camera.backproject(measured);
+      },
+      z);
+
+  const auto [point, covariance] =
+      camera.backprojectWithCovariance(z, measurementCovariance);
+  EXPECT(assert_equal(camera.backproject(z), point, 1e-12));
+  EXPECT(assert_equal(Matrix3(H * measurementCovariance * H.transpose()),
+                      covariance, 1e-9));
+}
+
+}  // namespace backproject_with_covariance
 /* ************************************************************************* */
   int main() { TestResult tr; return TestRegistry::runAllTests(tr);}
 /* ************************************************************************* */
