@@ -63,10 +63,28 @@ class CodeQualityTest(unittest.TestCase):
         self.assertTrue(list(check_source("gtsam/linear/Foo.cpp", f"throw {name}(key);")))
         self.assertEqual(list(check_source("gtsam/linear/linearExceptions.h", f"using {name} = IndeterminateSystemException;")), [])
 
+    def test_deprecated_attribute(self):
+        self.assertTrue(list(check_source(
+            "gtsam/base/Foo.h",
+            '[[deprecated("use Bar instead")]] void Foo();',
+        )))
+        self.assertTrue(list(check_source("gtsam/base/Foo.h", "[[deprecated]] void Foo();")))
+        self.assertEqual(
+            list(check_source(
+                "gtsam/base/Foo.h",
+                "#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43\n"
+                "/// @deprecated Use Bar instead.\n"
+                "using Foo = Bar;\n"
+                "#endif",
+            )),
+            [],
+        )
+
     def test_comments_and_literals(self):
         source = '''/*
 #include <gtsam_unstable/foo.h>
 GTSAM_UNSTABLE_EXPORT
+[[deprecated]]
 */
 // IndeterminantLinearSystemException
 const char* example = "GTSAM_UNSTABLE_EXPORT";

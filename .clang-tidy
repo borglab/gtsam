@@ -15,6 +15,14 @@
 #     argument are the near-universal Testable convention (confirmed in 88+
 #     headers), not an oversight.
 #
+# readability-function-cognitive-complexity implements "When reviewing
+# changes, flag overly complex or long functions and recommend breaking
+# them into smaller functions." Left at the tool's default threshold (25),
+# which was validated against a sample of real GTSAM files before enabling:
+# it flagged exactly the kind of function that instruction is about (e.g.
+# LevenbergMarquardtOptimizer::tryLambda at complexity 77), without being
+# so sensitive it flags ordinary functions.
+#
 # readability-identifier-naming is fully enabled below (every category), to
 # push the codebase toward one uniform naming scheme rather than carving out
 # permanent exceptions. This WILL surface real, expected failures wherever a
@@ -82,7 +90,8 @@ Checks: >-
   google-*,
   -google-runtime-references,
   -google-default-arguments,
-  readability-identifier-naming
+  readability-identifier-naming,
+  readability-function-cognitive-complexity
 
 CheckOptions:
   # --- Types ---

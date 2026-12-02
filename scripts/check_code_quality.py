@@ -90,7 +90,8 @@ TOKENS = re.compile(
     r'|"(?:\\[\s\S]|[^"\\])*"'
     r"|(?<!\w)(?:u8|[uUL])?'(?:\\[^\n]|[^'\\\n])*'"
     r'|(?P<identifier>\b(?:GTSAM_UNSTABLE_EXPORT|GTSAM_EXPORT|'
-    r'IndeterminantLinearSystemException)\b)',
+    r'IndeterminantLinearSystemException)\b)'
+    r'|(?P<deprecated_attr>\[\[[ \t]*deprecated\b)',
     re.MULTILINE,
 )
 
@@ -135,6 +136,7 @@ def check_source(path, source):
     for token in TOKENS.finditer(source):
         header = token.group("header")
         identifier = token.group("identifier")
+        deprecated_attr = token.group("deprecated_attr")
         message = None
         if header and stable:
             include = posixpath.normpath(header)
@@ -164,6 +166,14 @@ def check_source(path, source):
             and path not in DEPRECATED_EXCEPTION_FILES
         ):
             message = "Use IndeterminateSystemException (the supported spelling)."
+        elif deprecated_attr:
+            message = (
+                "Use GTSAM's versioned deprecation mechanism instead of a "
+                "standalone [[deprecated]] attribute: wrap the declaration, "
+                "definition, and any tests in "
+                "#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43 with a "
+                "/// @deprecated comment naming the replacement."
+            )
 
         if message:
             yield source.count("\n", 0, token.start()) + 1, message

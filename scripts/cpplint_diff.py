@@ -1,45 +1,55 @@
 #!/usr/bin/env python3
-"""Run cpplint (Google's reference linter for the C++ style guide,
-https://google.github.io/styleguide/cppguide.html) on only the added lines
-of a unified diff, mirroring the existing clang-tidy-diff.py-based gating in
-.github/workflows/code-quality.yml so this doesn't surface GTSAM's
-pre-existing style backlog on every PR that happens to touch an old file.
+"""Check added C++ lines of a unified diff against cpplint (Google's
+reference linter for the C++ style guide,
+https://google.github.io/styleguide/cppguide.html) plus a couple of
+GTSAM-specific conventions from .github/copilot-instructions.md that no
+off-the-shelf tool checks:
+  - single-line "/** ... */" comments should be "///" instead
+  - every TEST()/TEST_F() needs an immediately preceding "//" comment
+
+All of this is scoped to added lines only, mirroring the existing
+clang-tidy-diff.py-based gating in .github/workflows/code-quality.yml, so
+this doesn't surface GTSAM's pre-existing style backlog on every PR that
+happens to touch an old file. Diff line ranges are taken straight from each
+hunk's "@@ ... +start,count @@" header, the same way clang-tidy-diff.py
+does it: with the project's "--unified=0" convention (no context lines),
+a hunk's range *is* exactly its added lines, so there's no need to also
+walk +/-/context markers line by line.
 """
 
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 HUNK_HEADER = re.compile(r"^@@ -\d+(?:,\d+)? \+(?P<start>\d+)(?:,(?P<count>\d+))? @@")
 CPPLINT_DIAGNOSTIC = re.compile(
     r"^(?P<file>.+):(?P<line>\d+):\s+(?P<message>.*?)\s+\[(?P<category>[^\]]+)\]\s+\[\d+\]\s*$"
 )
+SINGLE_LINE_DOXYGEN_COMMENT = re.compile(r"^\s*/\*\*.*\*/\s*$")
+TEST_MACRO = re.compile(r"^\s*TEST(_F)?\(")
 
 
-def parse_added_lines(diff_text):
-    """Map each touched file to the set of its added (new-side) line numbers."""
-    added = {}
+def parse_added_ranges(diff_text):
+    """Map each touched file to its added-line (start, end) ranges."""
+    ranges = {}
     current_file = None
-    new_line = None
     for line in diff_text.splitlines():
         if line.startswith("+++ "):
             path = line[4:].strip()
             current_file = path[2:] if path.startswith("b/") else path
-            added.setdefault(current_file, set())
-            new_line = None
-        elif line.startswith("@@"):
+            ranges.setdefault(current_file, [])
+        elif line.startswith("@@") and current_file is not None:
             match = HUNK_HEADER.match(line)
-            if match:
-                new_line = int(match.group("start"))
-        elif current_file is not None and new_line is not None:
-            if line.startswith("+") and not line.startswith("+++"):
-                added[current_file].add(new_line)
-                new_line += 1
-            elif line.startswith(" "):
-                new_line += 1
-            elif line.startswith("-") and not line.startswith("---"):
-                pass  # Removed line: doesn't exist on the new side.
-    return added
+            if match and match.group("count") != "0":
+                start = int(match.group("start"))
+                count = int(match.group("count") or "1")
+                ranges[current_file].append((start, start + count - 1))
+    return ranges
+
+
+def line_in_ranges(line_number, file_ranges):
+    return any(start <= line_number <= end for start, end in file_ranges)
 
 
 def parse_cpplint_line(line):
@@ -50,23 +60,50 @@ def parse_cpplint_line(line):
     return match.group("file"), int(match.group("line"))
 
 
-def filter_cpplint_output(output_lines, added_lines):
-    """Keep only diagnostics whose (file, line) was actually added in the diff."""
+def filter_cpplint_output(output_lines, ranges):
+    """Keep only cpplint diagnostics whose (file, line) was actually added."""
     kept = []
     for line in output_lines:
         parsed = parse_cpplint_line(line)
         if parsed is None:
             continue
         path, line_number = parsed
-        if line_number in added_lines.get(path, ()):
+        if line_in_ranges(line_number, ranges.get(path, [])):
             kept.append(line)
     return kept
 
 
+def check_gtsam_conventions(path, file_ranges):
+    """Flag added lines violating the two GTSAM conventions cpplint can't check."""
+    try:
+        lines = Path(path).read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return []
+
+    findings = []
+    for start, end in file_ranges:
+        for line_number in range(start, min(end, len(lines)) + 1):
+            text = lines[line_number - 1]
+            if SINGLE_LINE_DOXYGEN_COMMENT.match(text):
+                findings.append(
+                    f"{path}:{line_number}:  Use /// for a single-line documentation "
+                    f"comment instead of /** ... */.  [gtsam/doxygen-single-line] [5]"
+                )
+            if TEST_MACRO.match(text):
+                previous = lines[line_number - 2].strip() if line_number > 1 else ""
+                if not previous.startswith("//"):
+                    findings.append(
+                        f"{path}:{line_number}:  Add a short // comment immediately "
+                        f"above TEST() explaining the behavior being verified.  "
+                        f"[gtsam/test-comment] [5]"
+                    )
+    return findings
+
+
 def main():
     diff_text = sys.stdin.read()
-    added = parse_added_lines(diff_text)
-    files = sorted(path for path, lines in added.items() if lines)
+    ranges = parse_added_ranges(diff_text)
+    files = sorted(path for path, file_ranges in ranges.items() if file_ranges)
     if not files:
         print("cpplint-diff: no added C++ lines to check.")
         return 0
@@ -77,7 +114,9 @@ def main():
         text=True,
         check=False,
     )
-    findings = filter_cpplint_output(result.stdout.splitlines() + result.stderr.splitlines(), added)
+    findings = filter_cpplint_output(result.stdout.splitlines() + result.stderr.splitlines(), ranges)
+    for path in files:
+        findings.extend(check_gtsam_conventions(path, ranges[path]))
 
     if findings:
         for finding in findings:
