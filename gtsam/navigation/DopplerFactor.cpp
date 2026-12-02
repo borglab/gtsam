@@ -361,7 +361,7 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const Point3& leverArm, const Point3& angularVelocity,
     const SharedNoiseModel& model,
     const double satelliteClkDriftTarget, const double satelliteClkDriftRef)
-    : Base(model, poseKey, velocityKey), leverArm_(leverArm) {
+    : Base(model, poseKey, velocityKey), arm_(leverArm) {
   initSingleDifferenceGeometry(
       satellitePosTarget, satelliteVelTarget, satellitePosRef, satelliteVelRef,
       receiverPosition, satelliteClkDriftTarget, satelliteClkDriftRef,
@@ -384,8 +384,7 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const SharedNoiseModel& model,
     const double satelliteClkDriftTarget, const double satelliteClkDriftRef)
     : Base(model, poseKey, velocityKey),
-      leverArm_(leverArm),
-      ecefTnav_(ecef_T_nav) {
+      arm_(leverArm, ecef_T_nav) {
   initSingleDifferenceGeometry(
       satellitePosTarget, satelliteVelTarget, satellitePosRef, satelliteVelRef,
       receiverPosition, satelliteClkDriftTarget, satelliteClkDriftRef,
@@ -403,7 +402,7 @@ void SingleDifferenceDopplerFactorArm::print(
   Base::print("", keyFormatter);
   gtsam::print(offset_, "offset (m/s): ");
   gtsam::print(Vector(velCoeff_), "velocity coefficient: ");
-  gtsam::print(Vector(leverArm_), "lever arm (body m): ");
+  gtsam::print(Vector(arm_.b), "lever arm (body m): ");
   gtsam::print(Vector(leverVel_), "lever velocity omega x b (m/s): ");
 }
 
@@ -412,14 +411,11 @@ bool SingleDifferenceDopplerFactorArm::equals(const NonlinearFactor& expected,
                                               double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   if (e == nullptr) return false;
-  const bool same_nav = (!ecefTnav_ && !e->ecefTnav_) ||
-                        (ecefTnav_ && e->ecefTnav_ &&
-                         ecefTnav_->equals(*e->ecefTnav_, tol));
   return Base::equals(*e, tol) &&
          traits<double>::Equals(offset_, e->offset_, tol) &&
          traits<Point3>::Equals(velCoeff_, e->velCoeff_, tol) &&
-         traits<Point3>::Equals(leverArm_, e->leverArm_, tol) &&
-         same_nav && traits<Point3>::Equals(leverVel_, e->leverVel_, tol);
+         arm_.equals(e->arm_, tol) &&
+         traits<Point3>::Equals(leverVel_, e->leverVel_, tol);
 }
 
 //***************************************************************************
@@ -430,11 +426,11 @@ Vector SingleDifferenceDopplerFactorArm::evaluateError(
   Matrix3 Rvel = I_3x3;
   Point3 leverVelEcef;
   Vector3 velEcef;
-  if (ecefTnav_) {
+  if (arm_.ecef_T_nav) {
     Matrix3 Hinner;
     const Point3 vNav = pose.rotation().rotate(leverVel_, Hinner);
-    Rvel = ecefTnav_->rotation().matrix();
-    leverVelEcef = ecefTnav_->rotation().rotate(vNav);
+    Rvel = arm_.ecef_T_nav->rotation().matrix();
+    leverVelEcef = arm_.ecef_T_nav->rotation().rotate(vNav);
     Hrot = Rvel * Hinner;
     velEcef = Rvel * velocity;
   } else {

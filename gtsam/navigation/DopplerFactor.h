@@ -410,8 +410,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
 
   double offset_ = 0.0;             ///< v-independent range-rate term [m/s].
   Point3 velCoeff_{0, 0, 0};        ///< Coefficient of the antenna velocity.
-  Point3 leverArm_{0, 0, 0};        ///< Antenna lever arm in body frame [m].
-  std::optional<Pose3> ecefTnav_;   ///< Optional ECEF-from-nav transform.
+  gnss::LeverArm arm_;              ///< Antenna lever arm and optional nav frame.
   Point3 leverVel_{0, 0, 0};        ///< omega x leverArm (body frame) [m/s].
 
  public:
@@ -473,9 +472,9 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   /// Coefficient of the antenna velocity [m/s per m/s].
   inline const Point3& velocityCoefficient() const { return velCoeff_; }
   /// Antenna lever arm in the body frame [m].
-  inline const Point3& leverArm() const { return leverArm_; }
+  inline const Point3& leverArm() const { return arm_.b; }
   /// Optional ECEF-from-nav transform.
-  inline const std::optional<Pose3>& ecefTnav() const { return ecefTnav_; }
+  inline const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -485,8 +484,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
     ar& BOOST_SERIALIZATION_NVP(offset_);
     ar& BOOST_SERIALIZATION_NVP(velCoeff_);
-    ar& BOOST_SERIALIZATION_NVP(leverArm_);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", ecefTnav_);
+    ar& BOOST_SERIALIZATION_NVP(arm_);
     ar& BOOST_SERIALIZATION_NVP(leverVel_);
   }
 #endif
