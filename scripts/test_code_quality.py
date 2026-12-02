@@ -80,6 +80,11 @@ class CodeQualityTest(unittest.TestCase):
             [],
         )
 
+    def test_deprecated_attribute_scoped_to_cpp_files(self):
+        source = '[[deprecated("use Bar instead")]] void Foo();'
+        self.assertEqual(list(check_source("gtsam/base/Foo.i", source)), [])
+        self.assertTrue(list(check_source("gtsam/base/Foo.h", source)))
+
     def test_comments_and_literals(self):
         source = '''/*
 #include <gtsam_unstable/foo.h>

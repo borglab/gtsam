@@ -1,78 +1,11 @@
 ---
-# google-* and readability-identifier-naming enforce the parts of the
-# Google C++ Style Guide (https://google.github.io/styleguide/cppguide.html)
-# that GTSAM's own stated convention builds on, per
-# .github/copilot-instructions.md: "Classes and types are UpperCamelCase;
-# methods and functions are lowerCamelCase. [...] Apart from those naming
-# conventions, follow Google C++ style."
+# Enables google-* and readability-identifier-naming per
+# copilot-instructions.md's stated C++ naming convention.
 #
-# google-runtime-references and google-default-arguments are disabled
-# because GTSAM's public API predates, and knowingly/pervasively departs
-# from, those specific stock-Google preferences (not naming -- API design):
-#   - non-const reference out-parameters are common and intentional (e.g.
-#     OptionalJacobian& H arguments throughout gtsam/geometry, gtsam/slam).
-#   - virtual print(const std::string& = "", ...) overrides with a default
-#     argument are the near-universal Testable convention (confirmed in 88+
-#     headers), not an oversight.
+# Disables google-runtime-references and google-default-arguments.
 #
-# readability-function-cognitive-complexity implements "When reviewing
-# changes, flag overly complex or long functions and recommend breaking
-# them into smaller functions." Left at the tool's default threshold (25),
-# which was validated against a sample of real GTSAM files before enabling:
-# it flagged exactly the kind of function that instruction is about (e.g.
-# LevenbergMarquardtOptimizer::tryLambda at complexity 77), without being
-# so sensitive it flags ordinary functions.
-#
-# readability-identifier-naming is fully enabled below (every category), to
-# push the codebase toward one uniform naming scheme rather than carving out
-# permanent exceptions. This WILL surface real, expected failures wherever a
-# future PR touches a line that doesn't conform yet -- that's intentional:
-# since this only checks diff lines (see .github/workflows/code-quality.yml),
-# enabling it now means new/touched code is held to the standard, and the
-# existing backlog gets fixed incrementally as those lines are touched again,
-# rather than needing one big retroactive rename pass. A broad empirical
-# check against real GTSAM files (Pose2, NoiseModel, HessianFactor,
-# LevenbergMarquardtParams/Optimizer, Values, FactorGraph, Key, and others)
-# before enabling this found the following known, pre-existing conflicts --
-# expect PRs touching these patterns to need follow-up fixes (a rename, or a
-# targeted NOLINT) rather than treating the failure as a config bug:
-#   - Functions/methods/class (static) methods (now enforced as camelBack,
-#     GTSAM's stated convention): static "named constructor" factories (e.g.
-#     LevenbergMarquardtParams::CeresDefaults()) are UpperCamelCase today,
-#     and some instance methods are too (e.g. NoiseModel::Whiten/
-#     WhitenSystem, HessianFactor::Allocate) -- these will need renaming (or
-#     an agreed-upon suppression if the named-constructor idiom is meant to
-#     stay UpperCamelCase).
-#   - Parameters/variables (now enforced as camelBack): GTSAM uses short
-#     mathematical notation pervasively for anything matrix/Jacobian-related
-#     (H, H1, H2, A, A1-3, R, M, B, G11-G33 for Gaussian blocks), confirmed
-#     in 40+ headers. This is a deliberate, load-bearing convention (it
-#     mirrors the math) -- worth an explicit decision in the follow-up about
-#     whether to keep it as a real exception (e.g. via IgnoredRegexp) rather
-#     than renaming math-notation parameters wholesale.
-#   - Typedefs/type aliases (now enforced as CamelCase): the nested
-#     "typedef std::shared_ptr<X> shared_ptr;" idiom appears in 140+
-#     headers and will all need renaming or an agreed exemption.
-#   - Template parameters (now enforced as CamelCase): predominantly
-#     UPPER_CASE today (CALIBRATION, CAMERA, POINT, LANDMARK, CONTAINER,
-#     ...), with some already CamelCase (Archive, Class).
-#   - Members (now enforced as camelBack with a trailing underscore):
-#     private/protected members are usually already lowerCamelCase_ (dim_,
-#     mu_), but genuine snake_case counter-examples exist even in core,
-#     actively-maintained files (NoiseModel::sqrt_information_).
-#   - Constants (now enforced as kCamelCase for global/static scope): the
-#     convention is real (kDelta, kInfinity, kTestTime) and widely followed,
-#     but clang-tidy's constant detection also flagged non-constant bindings
-#     (lambda init-captures named like "noise_"/"robust_") as false
-#     positives in real code during testing -- the follow-up should check
-#     whether that's a recurring source of noise worth a narrower
-#     diagnostic scope, not just renames.
-# Local constants are exempt from the k-prefix (GTSAM commonly writes
-# short-lived local constants in plain lowerCamelCase, e.g.
-# "constexpr double log2pi = ...", which is standard practice even under
-# Google style -- the k-prefix convention is for static/namespace-scope
-# constants, not locals), and enum constants only have counter-examples in
-# legacy enums that predate the current CamelCase convention.
+# Enables readability-function-cognitive-complexity at its default
+# threshold (25).
 Checks: >-
   -*,
   clang-analyzer-core.*,
@@ -110,8 +43,7 @@ CheckOptions:
   - key: readability-identifier-naming.TemplateParameterCase
     value: CamelCase
 
-  # --- Enum constants: modern-GTSAM convention; legacy ALL_CAPS enums
-  # predate it and may occasionally be flagged if extended ---
+  # --- Enum constants ---
   - key: readability-identifier-naming.EnumConstantCase
     value: CamelCase
 
@@ -122,7 +54,7 @@ CheckOptions:
   - key: readability-identifier-naming.MacroDefinitionCase
     value: UPPER_CASE
 
-  # --- Functions / methods: GTSAM's stated convention (see top comment) ---
+  # --- Functions / methods ---
   - key: readability-identifier-naming.FunctionCase
     value: camelBack
   - key: readability-identifier-naming.MethodCase
@@ -136,8 +68,7 @@ CheckOptions:
   - key: readability-identifier-naming.VariableCase
     value: camelBack
 
-  # --- Members: private/protected get a trailing underscore; public
-  # struct fields (e.g. *Params classes) use a plain lowerCamelCase name ---
+  # --- Members ---
   - key: readability-identifier-naming.PrivateMemberCase
     value: camelBack
   - key: readability-identifier-naming.PrivateMemberSuffix
@@ -149,8 +80,7 @@ CheckOptions:
   - key: readability-identifier-naming.PublicMemberCase
     value: camelBack
 
-  # --- Constants: Google's k-prefixed CamelCase, for namespace/static
-  # scope. Local constants are exempt (see note above). ---
+  # --- Constants ---
   - key: readability-identifier-naming.ConstantCase
     value: CamelCase
   - key: readability-identifier-naming.ConstantPrefix

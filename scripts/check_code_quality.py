@@ -9,6 +9,9 @@ import subprocess
 
 SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh", ".i"}
 
+# Real C++/CUDA source suffixes, excluding .i wrapper-interface files.
+CPP_SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh"}
+
 # Existing wrapper registration of an experimental filter.
 UNSTABLE_WRAPPER_INCLUDE = (
     "gtsam/navigation/navigation_geometric.i",
@@ -166,7 +169,7 @@ def check_source(path, source):
             and path not in DEPRECATED_EXCEPTION_FILES
         ):
             message = "Use IndeterminateSystemException (the supported spelling)."
-        elif deprecated_attr:
+        elif deprecated_attr and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES:
             message = (
                 "Use GTSAM's versioned deprecation mechanism instead of a "
                 "standalone [[deprecated]] attribute: wrap the declaration, "

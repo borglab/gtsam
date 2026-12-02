@@ -29,6 +29,9 @@ CPPLINT_DIAGNOSTIC = re.compile(
 SINGLE_LINE_DOXYGEN_COMMENT = re.compile(r"^\s*/\*\*.*\*/\s*$")
 TEST_MACRO = re.compile(r"^\s*TEST(_F)?\(")
 
+# Real C++ source suffixes this script checks, excluding .i wrapper files.
+CPP_EXTENSIONS = {".cpp", ".cc", ".cxx", ".h", ".hpp"}
+
 
 def parse_added_ranges(diff_text):
     """Map each touched file to its added-line (start, end) ranges."""
@@ -50,6 +53,14 @@ def parse_added_ranges(diff_text):
 
 def line_in_ranges(line_number, file_ranges):
     return any(start <= line_number <= end for start, end in file_ranges)
+
+
+def filter_cpp_files(ranges):
+    """Return sorted, C++-file paths from ranges that have added lines."""
+    return sorted(
+        path for path, file_ranges in ranges.items()
+        if file_ranges and Path(path).suffix in CPP_EXTENSIONS
+    )
 
 
 def parse_cpplint_line(line):
@@ -103,7 +114,7 @@ def check_gtsam_conventions(path, file_ranges):
 def main():
     diff_text = sys.stdin.read()
     ranges = parse_added_ranges(diff_text)
-    files = sorted(path for path, file_ranges in ranges.items() if file_ranges)
+    files = filter_cpp_files(ranges)
     if not files:
         print("cpplint-diff: no added C++ lines to check.")
         return 0

@@ -7,10 +7,26 @@ from pathlib import Path
 
 from cpplint_diff import (
     check_gtsam_conventions,
+    filter_cpp_files,
     filter_cpplint_output,
     parse_added_ranges,
     parse_cpplint_line,
 )
+
+
+class FilterCppFilesTest(unittest.TestCase):
+    def test_keeps_only_cpp_extensions(self):
+        ranges = {
+            "gtsam/base/Foo.h": [(1, 1)],
+            "gtsam/base/Foo.cpp": [(1, 1)],
+            "gtsam/base/Foo.i": [(1, 1)],
+            "scripts/check_code_quality.py": [(1, 1)],
+        }
+        self.assertEqual(filter_cpp_files(ranges), ["gtsam/base/Foo.cpp", "gtsam/base/Foo.h"])
+
+    def test_drops_files_with_no_added_lines(self):
+        ranges = {"gtsam/base/Foo.h": []}
+        self.assertEqual(filter_cpp_files(ranges), [])
 
 
 class ParseAddedRangesTest(unittest.TestCase):
