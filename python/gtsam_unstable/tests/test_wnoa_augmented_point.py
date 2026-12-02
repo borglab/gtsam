@@ -325,5 +325,212 @@ class TestWnoaAugmentedPoint(unittest.TestCase):
                                            at_point(point_updated, velocity), atol=1e-12)
 
 
+def lifted_state(values, state, position, velocity):
+    """Insert the exact QCQP columns [h, x, u] and an unlifted 3x1 velocity."""
+    gtsam_unstable.insertQcqpValue3(state.pose, gtsam_unstable.AugmentedPoint3(np.asarray(position, dtype=float)), values)
+    values.insert(state.velocity, np.asarray(velocity, dtype=float).reshape(3, 1))
+
+
+class TestWnoaQcqp(unittest.TestCase):
+    """QCQP conversion of the AugmentedPoint3 WNOA factors."""
+
+    Q = np.full(3, 0.2)
+    LANDMARK = np.array([2.0, 0.0, 0.0])
+
+    def test_motion_qcqp_matches_nonlinear_cost(self):
+        left = gtsam.StateData(pose_key(0), velocity_key(0), 0.0)
+        right = gtsam.StateData(pose_key(1), velocity_key(1), 0.3)
+        graph = gtsam.NonlinearFactorGraph()
+        graph.add(gtsam_unstable.WnoaQcqpMotionFactorAugmentedPoint3(left, right, self.Q))
+        problem = gtsam.QcqpProblem(graph)
+
+        # Three lift equalities per AugmentedPoint, no inequalities.
+        _, equality_dim, inequality_dim = problem.dim()
+        self.assertEqual((equality_dim, inequality_dim), (6, 0))
+
+        typed, lifted = gtsam.Values(), gtsam.Values()
+        states = [([0.1, -0.2, 0.3], [0.5, 0.1, -0.4]), ([0.4, 0.0, 0.1], [0.3, -0.2, 0.2])]
+        for state, (position, velocity) in zip((left, right), states):
+            insert_state(typed, state, position, velocity)
+            lifted_state(lifted, state, position, velocity)
+        cost, equality_violation, _ = problem.evaluate(lifted)
+        self.assertGreater(cost, 0.0)
+        self.assertAlmostEqual(cost, graph.error(typed), places=9)
+        self.assertAlmostEqual(equality_violation, 0.0, places=12)
+
+        # A lifted norm that disagrees with the coordinates violates a constraint.
+        broken = gtsam.Values()
+        lifted_state(broken, right, *states[1])
+        broken.insert(pose_key(0), np.array([[1.0], [0.1], [-0.2], [0.3], [5.0]]))
+        broken.insert(velocity_key(0), np.array(states[0][1]).reshape(3, 1))
+        self.assertGreater(problem.evaluate(broken)[1], 1.0)
+
+    def test_unsupported_configurations_are_rejected(self):
+        left = gtsam.StateData(pose_key(0), velocity_key(0), 0.0)
+        right = gtsam.StateData(pose_key(1), velocity_key(1), 1.0)
+        middle = gtsam.StateData(pose_key(2), velocity_key(2), 0.4)
+        # Interpolated factors have no QCQP conversion of their own.
+        inner = gtsam_unstable.KnownLandmarkSquaredRangeFactorAugmentedPoint3(
+            middle.pose, self.LANDMARK, 1.5, gtsam.noiseModel.Isotropic.Sigma(1, 0.1))
+        interpolated = gtsam.NonlinearFactorGraph()
+        interpolated.add(gtsam_unstable.WnoaInterpFactorAugmentedPoint3(
+            inner, {left, right}, {middle}, self.Q, True, True))
+        with self.assertRaises(RuntimeError):
+            gtsam.QcqpProblem(interpolated)
+        motion = gtsam.NonlinearFactorGraph()
+        motion.add(gtsam_unstable.WnoaQcqpMotionFactorAugmentedPoint3(left, right, self.Q))
+        with self.assertRaises(ValueError):
+            gtsam.QcqpProblem(motion, 2)
+        # The plain WNOA motion factor has no QCQP conversion.
+        plain = gtsam.NonlinearFactorGraph()
+        plain.add(gtsam_unstable.WnoaMotionFactorAugmentedPoint3(left, right, self.Q))
+        with self.assertRaises(RuntimeError):
+            gtsam.QcqpProblem(plain)
+
+
+class TestWnoaFullGp(unittest.TestCase):
+    """Interpolated and full Gaussian process graphs from one measurement graph."""
+
+    Q = np.array([0.2, 0.3, 0.25])
+    LANDMARKS = [np.array(p, dtype=float) for p in ((0, 0, 0), (3, 0, 0), (0, 3, 0), (0, 0, 3))]
+
+    def setUp(self):
+        self.knots = {gtsam.StateData(pose_key(i), velocity_key(i), float(i)) for i in range(3)}
+        self.measurement_states = {gtsam.StateData(pose_key(10 + i), velocity_key(10 + i), t)
+                                   for i, t in enumerate((0.25, 0.5, 0.75, 1.4))}
+        self.all_states = self.knots | self.measurement_states
+
+    @staticmethod
+    def true_position(t):
+        return np.array([0.6 + 0.35 * t, -0.2 + 0.1 * t * t, 0.7 - 0.15 * t])
+
+    def measurement_graph(self):
+        """Squared ranges from the first knot and each measurement-time state, on their own keys."""
+        graph = gtsam.NonlinearFactorGraph()
+        first_knot = min(self.knots, key=lambda state: state.time)
+        for state in [first_knot] + sorted(self.measurement_states, key=lambda s: s.time):
+            for i, landmark in enumerate(self.LANDMARKS):
+                measured = np.linalg.norm(self.true_position(state.time) - landmark) + (0.01 if i % 2 == 0 else -0.01)
+                graph.add(gtsam_unstable.KnownLandmarkSquaredRangeFactorAugmentedPoint3(
+                    state.pose, landmark, float(measured), gtsam.noiseModel.Isotropic.Sigma(1, 0.05)))
+        return graph
+
+    def knot_values(self):
+        values = gtsam.Values()
+        for state in self.knots:
+            insert_state(values, state, self.true_position(state.time) + np.array([0.1, -0.05, 0.08]),
+                         [0.3, 0.2, -0.1])
+        return values
+
+    def graphs(self):
+        measurements = self.measurement_graph()
+        interpolated = gtsam_unstable.interpolateFactorGraphAugmentedPoint3(
+            measurements, self.knots, self.measurement_states, self.Q, True)
+        full_gp = gtsam_unstable.interpolateFactorGraphAugmentedPoint3(measurements, self.all_states, set(), self.Q)
+        return interpolated, full_gp
+
+    def qcqp_full_gp(self):
+        """The full-GP graph with QCQP motion factors between consecutive states."""
+        graph = gtsam.NonlinearFactorGraph()
+        states = sorted(self.all_states, key=lambda state: state.time)
+        for left, right in zip(states[:-1], states[1:]):
+            graph.add(gtsam_unstable.WnoaQcqpMotionFactorAugmentedPoint3(left, right, self.Q))
+        graph.push_back(self.measurement_graph())
+        return graph
+
+    def lift(self, values):
+        lifted = gtsam.Values()
+        for state in self.all_states:
+            gtsam_unstable.insertQcqpValue3(state.pose, gtsam_unstable.atAugmentedPoint3(state.pose, values), lifted)
+            # atPoint3 reads both Python-inserted and C++-inserted (Vector3) velocities.
+            lifted.insert(state.velocity, values.atPoint3(state.velocity).reshape(3, 1))
+        return lifted
+
+    def test_state_partitions(self):
+        interpolated, full_gp = self.graphs()
+        self.assertEqual(interpolated.size(), 2 + 16 + 4)
+        self.assertEqual(interpolated.keys().size(), 6)
+        self.assertEqual(full_gp.size(), 6 + 20)
+        self.assertEqual(full_gp.keys().size(), 14)
+
+    def test_conditional_mean_matches_fixed_noise_interpolation(self):
+        interpolated, full_gp = self.graphs()
+        knots = self.knot_values()
+        conditional_mean = gtsam_unstable.updateInterpValuesAugmentedPoint3(
+            interpolated, knots, self.knots, self.measurement_states, self.Q)
+        self.assertGreater(interpolated.error(knots), 1.0)
+        self.assertAlmostEqual(full_gp.error(conditional_mean) / interpolated.error(knots), 1.0, places=10)
+
+    def test_qcqp_matches_nonlinear_with_unary_constraints(self):
+        _, full_gp = self.graphs()
+        qcqp_graph = self.qcqp_full_gp()
+        self.assertEqual(qcqp_graph.size(), full_gp.size())
+        problem = gtsam.QcqpProblem(qcqp_graph)
+        # Only the three lift equalities of each AugmentedPoint: no coupling rows.
+        self.assertEqual(problem.dim()[1:], (3 * len(self.all_states), 0))
+        values = gtsam.Values()
+        for state in self.all_states:
+            insert_state(values, state,
+                         self.true_position(state.time) + np.array([0.05 * state.time, -0.04, 0.03]),
+                         [0.3, 0.1 * state.time, -0.2])
+        cost, equality_violation, _ = problem.evaluate(self.lift(values))
+        self.assertGreater(cost, 1.0)
+        self.assertAlmostEqual(cost / full_gp.error(values), 1.0, places=10)
+        self.assertAlmostEqual(equality_violation, 0.0, places=12)
+
+    def test_augmented_lagrangian_matches_levenberg_marquardt(self):
+        interpolated, full_gp = self.graphs()
+        initial = gtsam_unstable.updateInterpValuesAugmentedPoint3(
+            interpolated, self.knot_values(), self.knots, self.measurement_states, self.Q)
+        nonlinear = gtsam.LevenbergMarquardtOptimizer(full_gp, initial).optimize()
+
+        qcqp_graph = self.qcqp_full_gp()
+        self.assertAlmostEqual(qcqp_graph.error(initial) / full_gp.error(initial), 1.0, places=10)
+        problem = gtsam.QcqpProblem(qcqp_graph)
+        params = gtsam.AugmentedLagrangianParams()
+        params.updatePolicy = gtsam.AugmentedLagrangianUpdatePolicy.BCL
+        params.maxIterations = 200
+        params.absoluteViolationTolerance = 1e-9
+        params.absoluteStationarityTolerance = 1e-5
+        solved = gtsam.AugmentedLagrangianOptimizer(problem, self.lift(initial), params).optimize()
+
+        cost, equality_violation, _ = problem.evaluate(solved)
+        self.assertAlmostEqual(equality_violation, 0.0, delta=1e-6)
+        self.assertAlmostEqual(cost, full_gp.error(nonlinear), delta=1e-6)
+        for state in self.knots:
+            np.testing.assert_allclose(
+                gtsam_unstable.fromQcqpValue3(solved.atMatrix(state.pose)).vector().reshape(3),
+                gtsam_unstable.atAugmentedPoint3(state.pose, nonlinear).vector().reshape(3), atol=1e-4)
+            np.testing.assert_allclose(
+                # A (3, 1) array inserted from Python is stored as a Vector.
+                solved.atVector(state.velocity),
+                nonlinear.atPoint3(state.velocity), atol=1e-4)
+
+    @unittest.skipUnless(
+        hasattr(gtsam, "MosekMonolithicSDP"),
+        "GTSAM was built without MOSEK support",
+    )
+    def test_sdp_accepts_full_gp_qcqp(self):
+        interpolated, full_gp = self.graphs()
+        initial = gtsam_unstable.updateInterpValuesAugmentedPoint3(
+            interpolated, self.knot_values(), self.knots,
+            self.measurement_states, self.Q)
+        nonlinear = gtsam.LevenbergMarquardtOptimizer(
+            full_gp, initial).optimize()
+
+        problem = gtsam.QcqpProblem(self.qcqp_full_gp())
+
+        for sdp in (
+            gtsam.MosekMonolithicSDP(problem),
+            gtsam.MosekChordalSDP(
+                problem, gtsam.ChordalOrderingType.Metis),
+        ):
+            with self.subTest(solver=type(sdp).__name__):
+                self.assertTrue(sdp.solve({"intpntCoTolRelGap": 1e-10}))
+                self.assertLessEqual(
+                    sdp.objectiveValue(),
+                    full_gp.error(nonlinear) * (1 + 1e-6) + 1e-9)
+
+
 if __name__ == "__main__":
     unittest.main()

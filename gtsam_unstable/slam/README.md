@@ -45,4 +45,6 @@ TODO: the dimensions seem to be hardcoded and the types defined in the SmartFact
 
 See the [3D localization example](../../python/gtsam_unstable/examples/slam/KnownLandmarkSquaredRangeLocalizationExample.ipynb) for nonlinear, QCQP, and optional SDP solutions.
 
-The MATLAB regression tests are in `matlab/gtsam_unstable_tests/`; add that directory to the MATLAB path and run `testAugmentedPoint` and `testKnownLandmarkSquaredRangeFactor` after building both toolboxes.
+The [continuous-time range-only example](../../python/gtsam_unstable/examples/slam/RangeOnlyWnoaExample.ipynb) uses the same factor with a WNOA motion prior. It compares nonlinear optimization over the knot states using interpolated range factors with a full Gaussian process formulation that includes states at the measurement times. The full-GP formulation supports QCQP conversion with single-variable constraints, augmented-Lagrangian optimization, and monolithic and chordal SDP relaxations when MOSEK is available. QCQP conversion of the full-GP graph requires `WnoaQcqpMotionFactor` for the motion factors; `WnoaMotionFactor` has no QCQP conversion. Additional trajectory states can be queried through GP interpolation after optimization.
+
+The MATLAB regression tests are in `matlab/gtsam_unstable_tests/`; add that directory to the MATLAB path and run `testAugmentedPoint`, `testKnownLandmarkSquaredRangeFactor`, and `testWnoaAugmentedPoint` after building both toolboxes.
