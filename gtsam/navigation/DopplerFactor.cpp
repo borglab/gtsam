@@ -400,10 +400,11 @@ void SingleDifferenceDopplerFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   std::cout << (s.empty() ? "" : s + " ") << "SingleDifferenceDopplerFactorArm("
             << keyFormatter(key<1>()) << "," << keyFormatter(key<2>()) << ")\n";
-  std::cout << "  offset: " << offset_ << "\n";
-  std::cout << "  velocityCoefficient: " << velCoeff_.transpose() << "\n";
-  std::cout << "  leverArm: " << leverArm_.transpose() << "\n";
-  if (this->noiseModel_) this->noiseModel_->print("  noise model: ");
+  Base::print("", keyFormatter);
+  gtsam::print(offset_, "offset (m/s): ");
+  gtsam::print(Vector(velCoeff_), "velocity coefficient: ");
+  gtsam::print(Vector(leverArm_), "lever arm (body m): ");
+  gtsam::print(Vector(leverVel_), "lever velocity omega x b (m/s): ");
 }
 
 //***************************************************************************
