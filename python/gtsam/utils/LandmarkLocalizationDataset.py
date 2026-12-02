@@ -9,7 +9,7 @@ See LICENSE for the license information
 Synthetic data for the known-landmark localization examples.
 """
 
-from typing import NamedTuple, Optional, Tuple
+from typing import NamedTuple, Optional, Sequence, Tuple
 
 import gtsam
 import numpy as np
@@ -58,6 +58,58 @@ class Measurements(NamedTuple):
 
     landmarks: Tuple[LandmarkMeasurement, ...]
     odometry: Tuple[OdometryMeasurement, ...]
+
+
+def write_g2o(
+    filename: str,
+    wTks: Sequence[gtsam.Pose3],
+    wLs: Sequence[np.ndarray],
+    measurements: Measurements,
+    odometry_sigma: float,
+) -> None:
+    """Write conventional wTk, wL, odometry, and landmark observations.
+
+    Pose k is written with key k and landmark l with key L(l). Each landmark
+    observation keeps its full information matrix. Each odometry measurement
+    has isotropic noise with standard deviation odometry_sigma, in meters and
+    radians.
+    """
+    graph = gtsam.NonlinearFactorGraph()
+    values = gtsam.Values()
+
+    for k, wTk in enumerate(wTks):
+        values.insert(k, wTk)
+    for l, wL in enumerate(wLs):
+        values.insertPoint3(L(l), wL)
+
+    for measurement in measurements.landmarks:
+        kP = measurement.kP
+        range_ = np.linalg.norm(kP)
+        bearing = gtsam.Unit3(kP)
+        J = np.column_stack((range_ * bearing.basis(), bearing.unitVector()))
+        bearing_range_information = J.T @ measurement.information @ J
+        graph.add(
+            gtsam.BearingRangeFactor3D(
+                measurement.k,
+                L(measurement.l),
+                bearing,
+                range_,
+                gtsam.noiseModel.Gaussian.Information(bearing_range_information),
+            )
+        )
+
+    odometry_model = gtsam.noiseModel.Isotropic.Sigma(6, odometry_sigma)
+    for measurement in measurements.odometry:
+        graph.add(
+            gtsam.BetweenFactorPose3(
+                measurement.i,
+                measurement.j,
+                measurement.iTj,
+                odometry_model,
+            )
+        )
+
+    gtsam.writeG2o(graph, values, filename)
 
 
 class LandmarkLocalizationDataset:
@@ -136,43 +188,11 @@ class LandmarkLocalizationDataset:
         return kP + LATERAL_SIGMA * lateral + radial_sigma * radial
 
     def write_g2o(self, filename: str, measurements: Measurements) -> None:
-        """Write conventional wTk, wL, odometry, and landmark observations."""
-        graph = gtsam.NonlinearFactorGraph()
-        values = gtsam.Values()
+        """Write this dataset's wTk and wL, with odometry noise ODOMETRY_SIGMA.
 
-        for k, wTk in enumerate(self.wTks):
-            values.insert(k, wTk)
-        for l, wL in enumerate(self.wLs):
-            values.insertPoint3(L(l), wL)
-
-        for measurement in measurements.landmarks:
-            kP = measurement.kP
-            range_ = np.linalg.norm(kP)
-            bearing = gtsam.Unit3(kP)
-            J = np.column_stack((range_ * bearing.basis(), bearing.unitVector()))
-            bearing_range_information = J.T @ measurement.information @ J
-            graph.add(
-                gtsam.BearingRangeFactor3D(
-                    measurement.k,
-                    L(measurement.l),
-                    bearing,
-                    range_,
-                    gtsam.noiseModel.Gaussian.Information(bearing_range_information),
-                )
-            )
-
-        odometry_model = gtsam.noiseModel.Isotropic.Sigma(6, ODOMETRY_SIGMA)
-        for measurement in measurements.odometry:
-            graph.add(
-                gtsam.BetweenFactorPose3(
-                    measurement.i,
-                    measurement.j,
-                    measurement.iTj,
-                    odometry_model,
-                )
-            )
-
-        gtsam.writeG2o(graph, values, filename)
+        This calls the module-level write_g2o.
+        """
+        write_g2o(filename, self.wTks, self.wLs, measurements, ODOMETRY_SIGMA)
 
     def _measurements(
         self,
