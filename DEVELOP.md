@@ -24,18 +24,6 @@ python -m pip install clang-tidy==23.1.4
 ```
 
 Run `clang-tidy -p build-tidy path/to/file.cpp` to inspect a translation unit.
-For a pre-commit check, run the following command from the repository root.
-It checks changed lines in tracked C++ sources against the merge base with
-`origin/develop`. Stage new files first so Git includes them in the diff.
-
-```bash
-set -o pipefail
-git diff --merge-base origin/develop --no-ext-diff --no-color --unified=0 \
-  --diff-filter=AMR -- ':(glob)**/*.cpp' \
-  ':(exclude)gtsam/3rdparty' ':(exclude)wrap' ':(exclude)CppUnitLite' |
-  clang-tidy-diff.py -p1 -path build-tidy -j 2 -quiet \
-    -regex '.*\.cpp' -only-check-in-db -warnings-as-errors '*'
-```
 
 ## Opt-in local cpplint
 
@@ -50,18 +38,25 @@ python3 -m venv cpplint-venv
 python -m pip install cpplint==2.0.2
 ```
 
-Run `cpplint --linelength=100 path/to/file.h` to check a single file. For a
-pre-commit check scoped to your changes (matching what CI does), run the
-following command from the repository root. It checks changed lines in
-tracked C++ sources and headers against the merge base with `origin/develop`.
-Stage new files first so Git includes them in the diff.
+Run `cpplint --linelength=100 path/to/file.h` to check a single file.
 
-```bash
-set -o pipefail
-git diff --merge-base origin/develop --no-ext-diff --no-color --unified=0 \
-  --diff-filter=AMR -- ':(glob)**/*.cpp' ':(glob)**/*.h' ':(glob)**/*.hpp' \
-  ':(exclude)gtsam/3rdparty' ':(exclude)wrap' ':(exclude)CppUnitLite' |
-  python3 scripts/cpplint_diff.py
+## Pre-commit check: both linters in one command
+
+Once Clang-Tidy and cpplint are set up as above, run both against your
+changes (scoped to the merge base with `origin/develop`, matching CI) with
+one command from the repository root. Stage new files first so Git includes
+them in the diff.
+
+```sh
+scripts/test_cpp_lint.sh
+```
+
+To call it repeatedly in an interactive shell instead, source it once to
+get a `test_cpp_lint` function:
+
+```sh
+source scripts/test_cpp_lint.sh
+test_cpp_lint
 ```
 
 ## Coding Conventions
