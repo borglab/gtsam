@@ -40,12 +40,13 @@ python -m pip install cpplint==2.0.2
 
 Run `cpplint --linelength=100 path/to/file.h` to check a single file.
 
-## Pre-commit check: both linters in one command
+## Pre-commit check: all C++ checks in one command
 
-Once Clang-Tidy and cpplint are set up as above, run both against your
-changes (scoped to the merge base with `origin/develop`, matching CI) with
-one command from the repository root. Stage new files first so Git includes
-them in the diff.
+Once Clang-Tidy and cpplint are set up as above, run them -- plus
+[scripts/check_code_quality.py](scripts/check_code_quality.py)'s own
+diff-scoped rules -- against your changes (scoped to the merge base with
+`origin/develop`, matching CI) with one command from the repository root.
+Stage new files first so Git includes them in the diff.
 
 ```sh
 scripts/test_cpp_lint.sh

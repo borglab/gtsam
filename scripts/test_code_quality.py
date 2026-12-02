@@ -2,7 +2,7 @@
 
 import unittest
 
-from check_code_quality import check_source
+from check_code_quality import check_source, line_in_ranges, parse_added_ranges
 
 
 class CodeQualityTest(unittest.TestCase):
@@ -98,6 +98,52 @@ const char* raw = R"doc(
 )doc";
 '''
         self.assertEqual(list(check_source("gtsam/base/Foo.h", source)), [])
+
+    def test_single_line_doxygen_comment(self):
+        self.assertTrue(list(check_source("gtsam/base/Foo.h", "/** does a thing */\nint x;", diff_mode=True)))
+        self.assertEqual(list(check_source("gtsam/base/Foo.h", "/**\n * does a thing\n */\nint x;", diff_mode=True)), [])
+        self.assertEqual(list(check_source("gtsam/base/Foo.h", "/* not doxygen */\nint x;", diff_mode=True)), [])
+        self.assertEqual(list(check_source("gtsam/base/Foo.i", "/** does a thing */\nint x;", diff_mode=True)), [])
+        self.assertEqual(list(check_source("gtsam/base/Foo.h", "/** does a thing */\nint x;")), [])
+
+    def test_test_macro_comment(self):
+        self.assertTrue(list(check_source("gtsam/base/tests/testFoo.cpp", "TEST(Suite, Case) {\n}\n", diff_mode=True)))
+        self.assertEqual(
+            list(check_source(
+                "gtsam/base/tests/testFoo.cpp",
+                "// Verifies the thing.\nTEST(Suite, Case) {\n}\n",
+                diff_mode=True,
+            )),
+            [],
+        )
+        self.assertEqual(list(check_source("gtsam/base/tests/testFoo.i", "TEST(Suite, Case) {\n}\n", diff_mode=True)), [])
+        self.assertEqual(list(check_source("gtsam/base/tests/testFoo.cpp", "TEST(Suite, Case) {\n}\n")), [])
+
+
+class DiffRangesTest(unittest.TestCase):
+    def test_parse_added_ranges_simple_hunk(self):
+        diff = """diff --git a/gtsam/base/Foo.h b/gtsam/base/Foo.h
+--- a/gtsam/base/Foo.h
++++ b/gtsam/base/Foo.h
+@@ -10,0 +11,2 @@
++added line one
++added line two
+"""
+        self.assertEqual(parse_added_ranges(diff), {"gtsam/base/Foo.h": [(11, 12)]})
+
+    def test_parse_added_ranges_zero_count_hunk_is_a_pure_deletion(self):
+        diff = """diff --git a/gtsam/base/Foo.cpp b/gtsam/base/Foo.cpp
+--- a/gtsam/base/Foo.cpp
++++ b/gtsam/base/Foo.cpp
+@@ -5,2 +5,0 @@
+-removed line one
+-removed line two
+"""
+        self.assertEqual(parse_added_ranges(diff), {"gtsam/base/Foo.cpp": []})
+
+    def test_line_in_ranges(self):
+        self.assertTrue(line_in_ranges(12, [(11, 12)]))
+        self.assertFalse(line_in_ranges(5, [(11, 12)]))
 
 
 if __name__ == "__main__":
