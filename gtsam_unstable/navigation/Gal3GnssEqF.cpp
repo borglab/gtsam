@@ -134,7 +134,10 @@ double GalileanFilter::delaySigma() const {
 }
 
 void GalileanFilter::predict(const IMUInput& imu, double dt) {
-  if (!initialized_ || dt <= 0.0) {
+  // Reject nonfinite input before touching the state or the Υ buffer.
+  // !(dt > 0) also catches a NaN dt.
+  if (!initialized_ || !(dt > 0.0) || !std::isfinite(dt) ||
+      !imu.gyr.allFinite() || !imu.acc.allFinite()) {
     return;
   }
 
@@ -186,7 +189,8 @@ bool GalileanFilter::update(const GnssMeasurement& measurement) {
         "GalileanFilter::update: GNSS covariance must be symmetric positive "
         "definite");
   }
-  if (!initialized_) {
+  // Reject a nonfinite fix before touching the state, the NIS or the counters.
+  if (!initialized_ || !measurement.position.allFinite()) {
     return false;
   }
 

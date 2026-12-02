@@ -142,10 +142,17 @@ class GTSAM_UNSTABLE_EXPORT UpsilonBuffer {
 
   /**
    * Preintegration matrix Υ(δ) from t-δ to now.
-   * @param delta Requested delay, clamped to [0, available window].
-   * @param wStart Optional: the input w̃ held at time t-δ, needed for ∂Υ/∂δ.
+   * Outside [0, span()] the end input is held: δ < 0 extrapolates past now
+   * with the last input, δ > span() before the history with the first. Υ is
+   * therefore continuous in δ and ∂Υ/∂δ = w̃(t-δ) everywhere. Size the
+   * window to cover the largest delay; extrapolation is only a fallback.
+   * @param delta Requested delay [s].
+   * @param wStart Output: the input w̃ held at time t-δ, needed for ∂Υ/∂δ.
    */
-  Gal3 at(double delta, Vector10* wStart = nullptr) const;
+  Gal3 at(double delta, Vector10* wStart) const;
+
+  /// Preintegration matrix Υ(δ) from t-δ to now (see the overload above).
+  Gal3 at(double delta) const { return at(delta, nullptr); }
 
   /// Length of history currently available, in seconds.
   double span() const;

@@ -198,7 +198,22 @@ Gal3 UpsilonBuffer::at(double delta, Vector10* wStart) const {
     if (wStart) wStart->setZero();
     return Gal3();
   }
-  const double s = now_ - std::clamp(delta, 0.0, span());
+  // Outside the history, extrapolate by holding the end input, so that Υ stays
+  // continuous in δ and ∂Υ/∂δ = wStart holds everywhere:
+  //   δ < 0:     Υ = exp(w̃_last δ)               (extends past now)
+  //   δ > span:  Υ = exp(w̃_first (δ - span)) Υ(span)  (extends before history)
+  if (delta < 0.0) {
+    const Vector10& wLast = entries_.back().input;
+    if (wStart) *wStart = wLast;
+    return Gal3::Expmap(wLast * delta);
+  }
+  const double available = span();
+  if (delta > available) {
+    const Vector10& wFirst = entries_.front().input;
+    if (wStart) *wStart = wFirst;
+    return Gal3::Expmap(wFirst * (delta - available)) * at(available);
+  }
+  const double s = now_ - delta;
   // Last entry whose held interval starts at or before s.
   auto it = std::upper_bound(
       entries_.begin(), entries_.end(), s,
@@ -206,7 +221,7 @@ Gal3 UpsilonBuffer::at(double delta, Vector10* wStart) const {
   if (it != entries_.begin()) --it;
   if (wStart) *wStart = it->input;
 
-  // Preserve the endpoint input above, even for a zero/negative delay.
+  // Zero delay: identity, but keep the endpoint input above for ∂Υ/∂δ.
   if (s == now_) return Gal3();
 
   // Only the first interval can be partial. Clamp roundoff at its ends.

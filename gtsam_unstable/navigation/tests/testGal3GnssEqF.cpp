@@ -21,6 +21,7 @@
 #include <gtsam_unstable/navigation/Gal3GnssEqF.h>
 
 #include <cmath>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -332,6 +333,91 @@ TEST(GalileanFilter, DelayRandomWalk) {
   const double extra = b.errorCovariance()(index::kDelay, index::kDelay) -
                        a.errorCovariance()(index::kDelay, index::kDelay);
   EXPECT_DOUBLES_EQUAL(1e-2, extra, 1e-6);
+}
+
+// The GNSS Jacobian matches the prediction inside the IMU history and at both
+// ends, where UpsilonBuffer::at() clamps the query (δ < 0 and δ > span).
+TEST(GalileanFilter, GnssJacobianAtHistoryEnds) {
+  GalileanFilterParams params;
+  params.gravity = kGravity;
+  params.antennaLever = Point3(0.1, -0.05, 0.2);
+  GalileanFilter filter(
+      params, Gal3(Rot3::Yaw(0.3), Point3(1, 2, 3), Vector3(1, 0, 0), 0.0),
+      0.1, Vector10::Zero(), Matrix20::Identity() * 0.01);
+  for (int k = 0; k < 40; ++k) {  // 0.2 s of history
+    filter.predict(IMUInput(Vector3(0, 0, 0.2), Vector3(0.5, 0, 9.81)), 0.005);
+  }
+  EXPECT_DOUBLES_EQUAL(0.2, filter.buffer().span(), 1e-9);
+
+  const State xiHat = filter.state();
+  const Gal3& F = galileanFrame(xiHat);
+  const auto h = [&](const State& xi) -> Point3 {
+    return filter.predictGnss(xi);
+  };
+  for (double delta : {-0.1, 0.1, 0.3}) {
+    const State xi(Gal3(F.rotation(), F.translation(), F.velocity(), delta),
+                   bias(xiHat));
+    Matrix3x20 H;
+    filter.predictGnss(xi, H);
+    EXPECT(assert_equal(numericalDerivative11<Point3, State>(h, xi), Matrix(H),
+                        1e-6));
+    // The delay column must not cancel: δ shifts the frame along its velocity.
+    EXPECT(H.col(index::kDelay).norm() > 0.5);
+  }
+}
+
+// A nonfinite GNSS position is rejected without touching state or counters.
+TEST(GalileanFilter, RejectsNonfiniteGnss) {
+  std::mt19937 rng(14);
+  GalileanFilter filter = exercisedFilter(rng);
+  const State before = filter.state();
+  const Matrix20 Pbefore = filter.errorCovariance();
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  const std::vector<Point3> bad = {Point3(nan, 0, 0), Point3(0, inf, 0),
+                                   Point3(0, 0, -inf)};
+  for (const Point3& p : bad) {
+    EXPECT(!filter.update(GnssMeasurement(p, I_3x3)));
+  }
+  EXPECT_LONGS_EQUAL(0, filter.acceptedUpdates());
+  EXPECT_LONGS_EQUAL(0, filter.consecutiveRejections());
+  EXPECT_DOUBLES_EQUAL(0.0, filter.lastNis(), 0.0);
+  EXPECT(assert_equal(before, filter.state(), 1e-15));
+  EXPECT(assert_equal(Matrix(Pbefore), Matrix(filter.errorCovariance()), 0.0));
+  EXPECT(filter.position().allFinite());
+}
+
+// Nonfinite dt or IMU samples are ignored: no change to state, covariance or
+// the Υ history.
+TEST(GalileanFilter, IgnoresNonfiniteImu) {
+  std::mt19937 rng(15);
+  GalileanFilter filter = exercisedFilter(rng);
+  const State before = filter.state();
+  const Matrix20 Pbefore = filter.errorCovariance();
+  const size_t size = filter.buffer().size();
+  const double span = filter.buffer().span();
+  const Gal3 upsilon = filter.buffer().at(span);
+
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  const IMUInput good(Vector3(0.1, 0, 0), Vector3(0, 0, 9.81));
+  filter.predict(good, nan);
+  filter.predict(good, inf);
+  filter.predict(good, -inf);
+  filter.predict(IMUInput(Vector3(nan, 0, 0), Vector3(0, 0, 9.81)), 0.005);
+  filter.predict(IMUInput(Vector3::Zero(), Vector3(0, inf, 9.81)), 0.005);
+
+  EXPECT(assert_equal(before, filter.state(), 1e-15));
+  EXPECT(assert_equal(Matrix(Pbefore), Matrix(filter.errorCovariance()), 0.0));
+  EXPECT_LONGS_EQUAL(size, filter.buffer().size());
+  EXPECT_DOUBLES_EQUAL(span, filter.buffer().span(), 0.0);
+  EXPECT(assert_equal(upsilon, filter.buffer().at(span), 1e-15));
+
+  // A good sample afterwards still propagates.
+  filter.predict(good, 0.005);
+  EXPECT(filter.navState().translation().allFinite());
+  EXPECT(galileanFrame(filter.state()).translation() !=
+         galileanFrame(before).translation());
 }
 
 TEST(GalileanFilter, EstimatesUnknownDelay) {

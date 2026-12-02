@@ -29,7 +29,7 @@ namespace galilean {
  * @brief Runtime parameters for the Galilean filter.
  *
  * Noise densities are continuous-time (per √Hz); variances are per-axis
- * scalars applied to identity blocks, as in VioEqFParams.
+ * scalars applied to identity blocks, as in EqVIOFilterParams.
  */
 struct GTSAM_UNSTABLE_EXPORT GalileanFilterParams {
   /// @name Physical model
@@ -147,12 +147,13 @@ class GTSAM_UNSTABLE_EXPORT GalileanFilter
                   const Vector10& bias = Vector10::Zero());
 
   /// Propagate across one IMU hold interval (Alg. 1, propagation).
-  /// No-op before initialization or for dt <= 0.
+  /// No-op before initialization, for dt <= 0, or for nonfinite dt or IMU.
   void predict(const IMUInput& imu, double dt);
 
   /**
    * @brief Fuse a delayed GNSS position (Alg. 1, update).
-   * @return false if not initialized or rejected by the outlier gate.
+   * @return false if not initialized, if the position is nonfinite, or if
+   *         rejected by the outlier gate. A rejected fix changes nothing.
    * @throws std::invalid_argument if the covariance is not positive definite.
    */
   bool update(const GnssMeasurement& measurement);

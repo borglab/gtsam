@@ -78,7 +78,8 @@ TEST(GalileanSymmetry, ActionJacobians) {
 // Dφ₀ = diag(I, -I), so the innovation lift S equals pinv(Dφ₀).
 TEST(GalileanSymmetry, OriginDifferentialAndInnovationLift) {
   Matrix20 Dphi0;
-  Symmetry::Orbit(State::Identity())(Group::Identity(), &Dphi0);
+  // Brace-init: with parentheses Clang parses this line as a declaration.
+  Symmetry::Orbit{State::Identity()}(Group::Identity(), &Dphi0);
   Matrix20 S = Matrix20::Identity();
   S.bottomRightCorner<10, 10>() *= -1.0;
   EXPECT(assert_equal(Matrix(S), Matrix(Dphi0), 1e-12));
@@ -302,10 +303,15 @@ TEST(GalileanSymmetry, UpsilonBufferMatchesReference) {
     for (int q = 0; q < 5; ++q) {
       // Includes negative delays and delays beyond the available span.
       const double delta = fraction(rng) * buffer.span();
-      const double s = reference.now - std::clamp(delta, 0.0, buffer.span());
+      const double span = buffer.span();
+      const double s = reference.now - std::clamp(delta, 0.0, span);
       Vector10 wActual, wExpected;
       const Gal3 actual = buffer.at(delta, &wActual);
-      const Gal3 expected = reference.upsilon(s, &wExpected);
+      Gal3 expected = reference.upsilon(s, &wExpected);
+      // Outside the history the end input is held (extrapolation).
+      if (delta < 0.0) expected = Gal3::Expmap(wExpected * delta);
+      if (delta > span)
+        expected = Gal3::Expmap(wExpected * (delta - span)) * expected;
       EXPECT(assert_equal(expected, actual, 1e-9));
       EXPECT(assert_equal(wExpected, wActual, 0.0));
     }
@@ -337,11 +343,13 @@ TEST(GalileanSymmetry, UpsilonBufferBoundaries) {
   const double now = 0.06640625;
   EXPECT_DOUBLES_EQUAL(now, buffer.span(), 0.0);
 
-  // Zero and negative delay: identity, but still the last input.
+  // Zero delay: identity, but still the last input. Negative delay
+  // extrapolates past now with the last input held.
   Vector10 w;
   EXPECT(assert_equal(Gal3(), buffer.at(0.0, &w), 1e-15));
   EXPECT(assert_equal(inputs.back(), w, 0.0));
-  EXPECT(assert_equal(Gal3(), buffer.at(-0.01, &w), 1e-15));
+  EXPECT(assert_equal(Gal3::Expmap(inputs.back() * -0.01), buffer.at(-0.01, &w),
+                      1e-15));
   EXPECT(assert_equal(inputs.back(), w, 0.0));
 
   // Exact internal boundary: selects the interval starting there, which is
@@ -358,13 +366,14 @@ TEST(GalileanSymmetry, UpsilonBufferBoundaries) {
                       buffer.at(0.00390625, &w), 1e-12));
   EXPECT(assert_equal(inputs[4], w, 0.0));
 
-  // Full span and beyond: clamped to the oldest interval.
+  // Full span, and beyond it the oldest input held before the history.
   Gal3 all;
   for (size_t k = 0; k < inputs.size(); ++k)
     all = all * Gal3::Expmap(inputs[k] * durations[k]);
   EXPECT(assert_equal(all, buffer.at(now, &w), 1e-12));
   EXPECT(assert_equal(inputs[0], w, 0.0));
-  EXPECT(assert_equal(all, buffer.at(10.0, &w), 1e-12));
+  EXPECT(assert_equal(Gal3::Expmap(inputs[0] * (0.1 - now)) * all,
+                      buffer.at(0.1, &w), 1e-12));
   EXPECT(assert_equal(inputs[0], w, 0.0));
 }
 
