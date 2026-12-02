@@ -37,6 +37,33 @@ git diff --merge-base origin/develop --no-ext-diff --no-color --unified=0 \
     -regex '.*\.cpp' -only-check-in-db -warnings-as-errors '*'
 ```
 
+## Opt-in local cpplint
+
+Pull request CI also runs [cpplint](https://github.com/cpplint/cpplint), Google's
+reference linter for the [C++ Style Guide](https://google.github.io/styleguide/cppguide.html),
+configured by [CPPLINT.cfg](CPPLINT.cfg). Unlike Clang-Tidy, it needs no compilation
+database -- just the tool itself:
+
+```sh
+python3 -m venv cpplint-venv
+. cpplint-venv/bin/activate
+python -m pip install cpplint==2.0.2
+```
+
+Run `cpplint --linelength=100 path/to/file.h` to check a single file. For a
+pre-commit check scoped to your changes (matching what CI does), run the
+following command from the repository root. It checks changed lines in
+tracked C++ sources and headers against the merge base with `origin/develop`.
+Stage new files first so Git includes them in the diff.
+
+```bash
+set -o pipefail
+git diff --merge-base origin/develop --no-ext-diff --no-color --unified=0 \
+  --diff-filter=AMR -- ':(glob)**/*.cpp' ':(glob)**/*.h' ':(glob)**/*.hpp' \
+  ':(exclude)gtsam/3rdparty' ':(exclude)wrap' ':(exclude)CppUnitLite' |
+  python3 scripts/cpplint_diff.py
+```
+
 ## Coding Conventions
 
 * Classes and types use `UpperCamelCase`; methods and functions use `lowerCamelCase`.
