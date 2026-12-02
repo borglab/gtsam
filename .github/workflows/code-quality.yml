@@ -116,7 +116,4 @@ jobs:
           echo "$RUNNER_TEMP/cpplint/bin" >> "$GITHUB_PATH"
       - name: Check changed lines
         if: steps.diff.outputs.has_changes == 'true'
-        run: python3 scripts/cpplint_diff.py < "$RUNNER_TEMP/cpplint.diff"
-      - name: Check GTSAM-specific conventions on changed lines
-        if: steps.diff.outputs.has_changes == 'true' && !cancelled()
         run: python3 scripts/check_code_quality.py --diff < "$RUNNER_TEMP/cpplint.diff"

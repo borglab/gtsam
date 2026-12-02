@@ -2,7 +2,14 @@
 
 import unittest
 
-from check_code_quality import check_source, line_in_ranges, parse_added_ranges
+from check_code_quality import (
+    check_source,
+    filter_cpp_files,
+    filter_cpplint_output,
+    line_in_ranges,
+    parse_added_ranges,
+    parse_cpplint_line,
+)
 
 
 class CodeQualityTest(unittest.TestCase):
@@ -144,6 +151,38 @@ class DiffRangesTest(unittest.TestCase):
     def test_line_in_ranges(self):
         self.assertTrue(line_in_ranges(12, [(11, 12)]))
         self.assertFalse(line_in_ranges(5, [(11, 12)]))
+
+
+class CpplintIntegrationTest(unittest.TestCase):
+    def test_filter_cpp_files_keeps_only_cpp_extensions(self):
+        ranges = {
+            "gtsam/base/Foo.h": [(1, 1)],
+            "gtsam/base/Foo.cpp": [(1, 1)],
+            "gtsam/base/Foo.i": [(1, 1)],
+            "scripts/check_code_quality.py": [(1, 1)],
+        }
+        self.assertEqual(filter_cpp_files(ranges), ["gtsam/base/Foo.cpp", "gtsam/base/Foo.h"])
+
+    def test_filter_cpp_files_drops_files_with_no_added_lines(self):
+        self.assertEqual(filter_cpp_files({"gtsam/base/Foo.h": []}), [])
+
+    def test_parse_cpplint_line(self):
+        line = "gtsam/base/Foo.h:42:  Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]"
+        self.assertEqual(parse_cpplint_line(line), ("gtsam/base/Foo.h", 42))
+
+    def test_parse_cpplint_line_ignores_non_diagnostics(self):
+        self.assertIsNone(parse_cpplint_line("Done processing gtsam/base/Foo.h"))
+        self.assertIsNone(parse_cpplint_line("Total errors found: 3"))
+
+    def test_filter_cpplint_output_keeps_only_added_lines(self):
+        output = [
+            "gtsam/base/Foo.h:5:  pre-existing issue, not touched  [runtime/explicit] [4]",
+            "gtsam/base/Foo.h:12:  new issue on an added line  [runtime/explicit] [4]",
+            "Done processing gtsam/base/Foo.h",
+        ]
+        ranges = {"gtsam/base/Foo.h": [(11, 12)]}
+        kept = filter_cpplint_output(output, ranges)
+        self.assertEqual(kept, ["gtsam/base/Foo.h:12:  new issue on an added line  [runtime/explicit] [4]"])
 
 
 if __name__ == "__main__":
