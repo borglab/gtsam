@@ -296,6 +296,7 @@ def main(argv=None):
         ).decode().split("\0")
 
     count = 0
+    checked = 0
     for path in paths:
         if (
             not path
@@ -304,6 +305,7 @@ def main(argv=None):
             or not (root / path).is_file()
         ):
             continue
+        checked += 1
         file_ranges = ranges.get(path) if ranges is not None else None
         source = (root / path).read_text(encoding="utf-8")
         for line, message in check_source(path, source, diff_mode=diff_mode):
@@ -317,6 +319,7 @@ def main(argv=None):
             print(finding)
             count += 1
 
+    print(f"Checked {checked} file(s).")
     if count:
         print(f"Found {count} GTSAM code quality violation(s).")
         return 1
