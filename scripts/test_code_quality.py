@@ -157,11 +157,22 @@ class DiffRangesTest(unittest.TestCase):
 
 
 class MainDiffModeTest(unittest.TestCase):
-    def test_refuses_to_block_on_an_interactive_terminal(self):
-        with patch("check_code_quality.sys.stdin") as stdin:
+    def test_computes_its_own_diff_instead_of_blocking_on_a_terminal(self):
+        with patch("check_code_quality.sys.stdin") as stdin, \
+             patch("check_code_quality.compute_local_diff", return_value="") as compute:
             stdin.isatty.return_value = True
-            self.assertEqual(main(["--diff"]), 2)
+            self.assertEqual(main(["--diff"]), 0)
             stdin.read.assert_not_called()
+            compute.assert_called_once()
+
+    def test_reads_a_piped_diff_instead_of_computing_one(self):
+        with patch("check_code_quality.sys.stdin") as stdin, \
+             patch("check_code_quality.compute_local_diff") as compute:
+            stdin.isatty.return_value = False
+            stdin.read.return_value = ""
+            self.assertEqual(main(["--diff"]), 0)
+            stdin.read.assert_called_once()
+            compute.assert_not_called()
 
 
 class CpplintIntegrationTest(unittest.TestCase):

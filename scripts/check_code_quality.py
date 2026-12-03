@@ -279,23 +279,31 @@ def check_source(path, source, diff_mode=False):
             yield source.count("\n", 0, token.start()) + 1, message
 
 
+DIFF_PATHSPEC = (
+    ":(glob)**/*.cpp", ":(glob)**/*.h", ":(glob)**/*.hpp",
+    ":(exclude)gtsam/3rdparty", ":(exclude)wrap", ":(exclude)CppUnitLite",
+)
+
+
+def compute_local_diff(root):
+    """Diff against the merge base with origin/develop, matching CI's scope."""
+    return subprocess.check_output(
+        ["git", "diff", "--merge-base", "origin/develop", "--no-ext-diff",
+         "--no-color", "--unified=0", "--diff-filter=AMR", "--", *DIFF_PATHSPEC],
+        cwd=root,
+    ).decode()
+
+
 def main(argv=None):
-    """Full-repo scan by default; --diff reads a unified diff from stdin
-    and reports only violations on its added lines."""
+    """Full-repo scan by default; --diff checks only added lines, read from
+    stdin if a diff is piped in, else computed against origin/develop."""
     argv = sys.argv[1:] if argv is None else argv
     root = Path(__file__).resolve().parents[1]
     diff_mode = "--diff" in argv
 
     if diff_mode:
-        if sys.stdin.isatty():
-            print(
-                "--diff reads a unified diff from stdin, e.g.:\n"
-                "  git diff ... | python3 scripts/check_code_quality.py --diff\n"
-                "No diff was piped in (stdin is a terminal), so there's nothing to read.",
-                file=sys.stderr,
-            )
-            return 2
-        ranges = parse_added_ranges(sys.stdin.read())
+        diff_text = compute_local_diff(root) if sys.stdin.isatty() else sys.stdin.read()
+        ranges = parse_added_ranges(diff_text)
         paths = sorted(path for path, file_ranges in ranges.items() if file_ranges)
     else:
         ranges = None
