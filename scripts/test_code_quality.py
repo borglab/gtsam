@@ -3,16 +3,7 @@
 import unittest
 from unittest.mock import patch
 
-from check_code_quality import (
-    check_source,
-    filter_cpp_files,
-    filter_cpplint_output,
-    line_in_ranges,
-    main,
-    parse_added_ranges,
-    parse_cpplint_line,
-    run_cpplint,
-)
+from check_code_quality import check_source, line_in_ranges, main, parse_added_ranges
 
 
 class CodeQualityTest(unittest.TestCase):
@@ -211,52 +202,6 @@ class SuggestModeTest(unittest.TestCase):
             )),
             [],
         )
-
-    def test_suggest_mode_skips_cpplint(self):
-        with patch("check_code_quality.sys.stdin") as stdin, \
-             patch("check_code_quality.run_cpplint") as run_cpplint_mock:
-            stdin.isatty.return_value = False
-            stdin.read.return_value = ""
-            self.assertEqual(main(["--diff", "--suggest"]), 0)
-            run_cpplint_mock.assert_not_called()
-
-
-class CpplintIntegrationTest(unittest.TestCase):
-    def test_run_cpplint_missing_binary_is_not_a_crash(self):
-        with patch("check_code_quality.subprocess.run", side_effect=FileNotFoundError):
-            findings = run_cpplint({"gtsam/base/Foo.h": [(1, 1)]})
-        self.assertEqual(len(findings), 1)
-        self.assertIn("cpplint", findings[0])
-
-    def test_filter_cpp_files_keeps_only_cpp_extensions(self):
-        ranges = {
-            "gtsam/base/Foo.h": [(1, 1)],
-            "gtsam/base/Foo.cpp": [(1, 1)],
-            "gtsam/base/Foo.i": [(1, 1)],
-            "scripts/check_code_quality.py": [(1, 1)],
-        }
-        self.assertEqual(filter_cpp_files(ranges), ["gtsam/base/Foo.cpp", "gtsam/base/Foo.h"])
-
-    def test_filter_cpp_files_drops_files_with_no_added_lines(self):
-        self.assertEqual(filter_cpp_files({"gtsam/base/Foo.h": []}), [])
-
-    def test_parse_cpplint_line(self):
-        line = "gtsam/base/Foo.h:42:  Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]"
-        self.assertEqual(parse_cpplint_line(line), ("gtsam/base/Foo.h", 42))
-
-    def test_parse_cpplint_line_ignores_non_diagnostics(self):
-        self.assertIsNone(parse_cpplint_line("Done processing gtsam/base/Foo.h"))
-        self.assertIsNone(parse_cpplint_line("Total errors found: 3"))
-
-    def test_filter_cpplint_output_keeps_only_added_lines(self):
-        output = [
-            "gtsam/base/Foo.h:5:  pre-existing issue, not touched  [runtime/explicit] [4]",
-            "gtsam/base/Foo.h:12:  new issue on an added line  [runtime/explicit] [4]",
-            "Done processing gtsam/base/Foo.h",
-        ]
-        ranges = {"gtsam/base/Foo.h": [(11, 12)]}
-        kept = filter_cpplint_output(output, ranges)
-        self.assertEqual(kept, ["gtsam/base/Foo.h:12:  new issue on an added line  [runtime/explicit] [4]"])
 
 
 if __name__ == "__main__":

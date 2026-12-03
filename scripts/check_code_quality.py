@@ -129,57 +129,6 @@ def line_in_ranges(line_number, file_ranges):
     return any(start <= line_number <= end for start, end in file_ranges)
 
 
-CPPLINT_DIAGNOSTIC = re.compile(
-    r"^(?P<file>.+):(?P<line>\d+):\s+(?P<message>.*?)\s+\[(?P<category>[^\]]+)\]\s+\[\d+\]\s*$"
-)
-
-
-def parse_cpplint_line(line):
-    """Return (file, line_number) for one cpplint diagnostic line, else None."""
-    match = CPPLINT_DIAGNOSTIC.match(line)
-    if not match:
-        return None
-    return match.group("file"), int(match.group("line"))
-
-
-def filter_cpplint_output(output_lines, ranges):
-    """Keep only cpplint diagnostics whose (file, line) was actually added."""
-    kept = []
-    for line in output_lines:
-        parsed = parse_cpplint_line(line)
-        if parsed is None:
-            continue
-        path, line_number = parsed
-        if line_in_ranges(line_number, ranges.get(path, [])):
-            kept.append(line)
-    return kept
-
-
-def filter_cpp_files(ranges):
-    """Return sorted, C++-file paths from ranges that have added lines."""
-    return sorted(
-        path for path, file_ranges in ranges.items()
-        if file_ranges and Path(path).suffix in CPP_SOURCE_SUFFIXES
-    )
-
-
-def run_cpplint(ranges):
-    """Run cpplint on C++ files with added lines, filtered to those lines."""
-    files = filter_cpp_files(ranges)
-    if not files:
-        return []
-    try:
-        result = subprocess.run(
-            ["cpplint", "--linelength=100", *files],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except FileNotFoundError:
-        return ["cpplint: command not found -- is it installed and on PATH?"]
-    return filter_cpplint_output(result.stdout.splitlines() + result.stderr.splitlines(), ranges)
-
-
 def allowed_dependencies(module):
     """Yield the modules below this module in the dependency graph."""
     for dependency in MODULE_DEPENDENCIES[module]:
@@ -350,11 +299,6 @@ def main(argv=None):
             if file_ranges is not None and not line_in_ranges(line, file_ranges):
                 continue
             print(f"{path}:{line}: {message}")
-            count += 1
-
-    if diff_mode and not suggest:
-        for finding in run_cpplint(ranges):
-            print(finding)
             count += 1
 
     print(f"Checked {checked} file(s).")
