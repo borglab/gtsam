@@ -122,6 +122,7 @@ virtual class Cal3Unified : gtsam::Cal3DS2_Base {
   bool equals(const gtsam::Cal3Unified& K, double tol) const;
 
   // Standard Interface
+  gtsam::Vector10 vector() const;
   double xi() const;
   gtsam::Point2 spaceToNPlane(const gtsam::Point2& p) const;
   gtsam::Point2 nPlaneToSpace(const gtsam::Point2& p) const;
@@ -156,6 +157,9 @@ virtual class Cal3Fisheye : gtsam::Cal3 {
 
   // Testable
   bool equals(const gtsam::Cal3Fisheye& K, double tol) const;
+
+  // Standard Interface
+  gtsam::Vector9 vector() const;
 
   // Manifold
   size_t dim() const;
@@ -236,6 +240,7 @@ virtual class Cal3f : gtsam::Cal3 {
                             gtsam::OptionalJacobian<2, 2> Dp = nullptr) const;
 
   // Standard Interface
+  gtsam::Vector1 vector() const;
   double f() const;
 
   // enabling serialization functionality
@@ -260,7 +265,16 @@ virtual class Cal3Bundler : gtsam::Cal3f {
   gtsam::Cal3Bundler retract(const gtsam::Vector& d) const;
   gtsam::Vector3 localCoordinates(const gtsam::Cal3Bundler& T2) const;
 
+  // Action on Point2
+  gtsam::Point2 calibrate(const gtsam::Point2& pi,
+                          gtsam::OptionalJacobian<2, 3> Dcal = nullptr,
+                          gtsam::OptionalJacobian<2, 2> Dp = nullptr) const;
+  gtsam::Point2 uncalibrate(const gtsam::Point2& p,
+                            gtsam::OptionalJacobian<2, 3> Dcal = nullptr,
+                            gtsam::OptionalJacobian<2, 2> Dp = nullptr) const;
+
   // Standard Interface
+  gtsam::Vector3 vector() const;
   double k1() const;
   double k2() const;
 
