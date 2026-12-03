@@ -157,22 +157,68 @@ class DiffRangesTest(unittest.TestCase):
 
 
 class MainDiffModeTest(unittest.TestCase):
-    def test_computes_its_own_diff_instead_of_blocking_on_a_terminal(self):
-        with patch("check_code_quality.sys.stdin") as stdin, \
-             patch("check_code_quality.compute_local_diff", return_value="") as compute:
+    def test_refuses_to_block_on_an_interactive_terminal(self):
+        with patch("check_code_quality.sys.stdin") as stdin:
             stdin.isatty.return_value = True
-            self.assertEqual(main(["--diff"]), 0)
+            self.assertEqual(main(["--diff"]), 2)
             stdin.read.assert_not_called()
-            compute.assert_called_once()
 
-    def test_reads_a_piped_diff_instead_of_computing_one(self):
-        with patch("check_code_quality.sys.stdin") as stdin, \
-             patch("check_code_quality.compute_local_diff") as compute:
+    def test_reads_a_piped_diff(self):
+        with patch("check_code_quality.sys.stdin") as stdin:
             stdin.isatty.return_value = False
             stdin.read.return_value = ""
             self.assertEqual(main(["--diff"]), 0)
             stdin.read.assert_called_once()
-            compute.assert_not_called()
+
+
+class SuggestModeTest(unittest.TestCase):
+    def test_suggest_appends_a_fix_for_mechanical_rules(self):
+        [(_, message)] = check_source(
+            "gtsam/base/Foo.h", "class GTSAM_UNSTABLE_EXPORT Foo {};", suggest=True,
+        )
+        self.assertIn("Suggested: GTSAM_EXPORT", message)
+
+    def test_suggest_echoes_the_deprecated_attribute_message(self):
+        [(_, message)] = check_source(
+            "gtsam/base/Foo.h",
+            '[[deprecated("use Bar instead")]] void Foo();',
+            suggest=True,
+        )
+        self.assertIn("Suggested: /// @deprecated use Bar instead", message)
+
+    def test_suggest_shows_the_single_line_comment_rewrite(self):
+        [(_, message)] = check_source(
+            "gtsam/base/Foo.h", "/** does a thing */\nint x;", diff_mode=True, suggest=True,
+        )
+        self.assertIn("- /** does a thing */", message)
+        self.assertIn("+ /// does a thing", message)
+
+    def test_suggest_hides_rules_without_a_mechanical_fix(self):
+        self.assertEqual(
+            list(check_source(
+                "gtsam/inference/Foo.h",
+                '#include "../nonlinear/Values.h"',
+                suggest=True,
+            )),
+            [],
+        )
+        self.assertEqual(
+            list(check_source(
+                "gtsam/base/tests/testFoo.cpp",
+                "TEST(Suite, Case) {\n}\n",
+                diff_mode=True,
+                suggest=True,
+            )),
+            [],
+        )
+
+    def test_suggest_mode_skips_cpplint(self):
+        with patch("check_code_quality.sys.stdin") as stdin, \
+             patch("check_code_quality.run_cpplint") as run_cpplint_mock:
+            stdin.isatty.return_value = False
+            stdin.read.return_value = ""
+            self.assertEqual(main(["--diff", "--suggest"]), 0)
+            run_cpplint_mock.assert_not_called()
 
 
 class CpplintIntegrationTest(unittest.TestCase):

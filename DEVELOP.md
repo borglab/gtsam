@@ -60,6 +60,21 @@ source scripts/test_cpp_lint.sh
 test_cpp_lint
 ```
 
+## Seeing suggested fixes
+
+A handful of `check_code_quality.py`'s rules (the ones with an
+unambiguous, mechanical fix: swapping `GTSAM_EXPORT`/
+`GTSAM_UNSTABLE_EXPORT`, the deprecated-exception rename, the
+`[[deprecated]]` attribute, and single-line `/** */` comments) can show
+the exact suggested replacement instead of just naming the violation.
+Most rules (module include-direction, the `TEST()`-comment reminder,
+and everything from `cpplint`) have no mechanical fix to suggest, so
+this only ever reports that smaller set:
+
+```sh
+scripts/correct_cpp_lint.sh
+```
+
 ## Coding Conventions
 
 * Classes and types use `UpperCamelCase`; methods and functions use `lowerCamelCase`.

@@ -101,6 +101,8 @@ TOKENS = re.compile(
     re.MULTILINE,
 )
 
+DEPRECATED_MESSAGE = re.compile(r'\[\[\s*deprecated\s*\(\s*"([^"]*)"\s*\)')
+
 HUNK_HEADER = re.compile(r"^@@ -\d+(?:,\d+)? \+(?P<start>\d+)(?:,(?P<count>\d+))? @@")
 
 
@@ -204,10 +206,11 @@ def check_module_include(path, header, module, allowed):
     return None
 
 
-def check_source(path, source, diff_mode=False):
+def check_source(path, source, diff_mode=False, suggest=False):
     """Yield (line number, diagnostic) for each convention violation.
     diff_mode also enables rules with too large a pre-existing backlog
-    to run unconditionally over the whole repo."""
+    to run unconditionally over the whole repo. suggest appends a
+    concrete fix to the subset of rules that have one."""
     parts = PurePosixPath(path).parts
     stable = path.startswith("gtsam/")
     module = parts[1] if stable and len(parts) >= 3 else None
@@ -225,7 +228,7 @@ def check_source(path, source, diff_mode=False):
         block_comment = token.group("block_comment")
         test_macro = token.group("test_macro")
         message = None
-        if header and stable:
+        if header and stable and not suggest:
             include = posixpath.normpath(header)
             if not include.startswith(("gtsam/", "gtsam_unstable/")):
                 include = posixpath.normpath(posixpath.join(posixpath.dirname(path), header))
@@ -246,13 +249,19 @@ def check_source(path, source, diff_mode=False):
                 message = check_module_include(path, include, module, allowed)
         elif identifier == "GTSAM_UNSTABLE_EXPORT" and stable:
             message = "Use GTSAM_EXPORT for symbols owned by the stable library."
+            if suggest:
+                message += "\n  Suggested: GTSAM_EXPORT"
         elif identifier == "GTSAM_EXPORT" and not stable:
             message = "Use GTSAM_UNSTABLE_EXPORT for symbols owned by the unstable library."
+            if suggest:
+                message += "\n  Suggested: GTSAM_UNSTABLE_EXPORT"
         elif (
             identifier == "IndeterminantLinearSystemException"
             and path not in DEPRECATED_EXCEPTION_FILES
         ):
             message = "Use IndeterminateSystemException (the supported spelling)."
+            if suggest:
+                message += "\n  Suggested: IndeterminateSystemException"
         elif deprecated_attr and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES:
             message = (
                 "Use GTSAM's versioned deprecation mechanism instead of a "
@@ -261,6 +270,10 @@ def check_source(path, source, diff_mode=False):
                 "#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43 with a "
                 "/// @deprecated comment naming the replacement."
             )
+            if suggest:
+                attr_message = DEPRECATED_MESSAGE.match(source, token.start())
+                replacement = attr_message.group(1) if attr_message else "<name the replacement>"
+                message += f"\n  Suggested: /// @deprecated {replacement}"
         elif (
             diff_mode
             and block_comment
@@ -269,41 +282,50 @@ def check_source(path, source, diff_mode=False):
             and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES
         ):
             message = "Use /// for a single-line documentation comment instead of /** ... */."
-        elif diff_mode and test_macro and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES:
+            if suggest:
+                content = block_comment[3:-2].strip()
+                suggested = f"/// {content}" if content else "///"
+                message += f"\n  - {block_comment}\n  + {suggested}"
+        elif (
+            diff_mode
+            and test_macro
+            and not suggest
+            and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES
+        ):
             line_index = source.count("\n", 0, token.start())
             previous_line = lines[line_index - 1].strip() if line_index > 0 else ""
             if not previous_line.startswith("//"):
-                message = "Add a short // comment immediately above TEST() explaining the behavior being verified."
+                message = (
+                    "Add a short // comment immediately above TEST() "
+                    "explaining the behavior being verified."
+                )
 
         if message:
             yield source.count("\n", 0, token.start()) + 1, message
 
 
-DIFF_PATHSPEC = (
-    ":(glob)**/*.cpp", ":(glob)**/*.h", ":(glob)**/*.hpp",
-    ":(exclude)gtsam/3rdparty", ":(exclude)wrap", ":(exclude)CppUnitLite",
-)
-
-
-def compute_local_diff(root):
-    """Diff against the merge base with origin/develop, matching CI's scope."""
-    return subprocess.check_output(
-        ["git", "diff", "--merge-base", "origin/develop", "--no-ext-diff",
-         "--no-color", "--unified=0", "--diff-filter=AMR", "--", *DIFF_PATHSPEC],
-        cwd=root,
-    ).decode()
-
-
 def main(argv=None):
-    """Full-repo scan by default; --diff checks only added lines, read from
-    stdin if a diff is piped in, else computed against origin/develop."""
+    """Full-repo scan by default; --diff reads a unified diff from stdin
+    and reports only violations on its added lines. --suggest (with
+    --diff) appends a concrete fix to rules that have one; see
+    scripts/correct_cpp_lint.sh for a self-contained way to run it."""
     argv = sys.argv[1:] if argv is None else argv
     root = Path(__file__).resolve().parents[1]
     diff_mode = "--diff" in argv
+    suggest = "--suggest" in argv
 
     if diff_mode:
-        diff_text = compute_local_diff(root) if sys.stdin.isatty() else sys.stdin.read()
-        ranges = parse_added_ranges(diff_text)
+        if sys.stdin.isatty():
+            print(
+                "--diff reads a unified diff from stdin, e.g.:\n"
+                "  git diff ... | python3 scripts/check_code_quality.py --diff\n"
+                "No diff was piped in (stdin is a terminal), so there's nothing "
+                "to read. For a self-contained local check, run "
+                "scripts/correct_cpp_lint.sh instead.",
+                file=sys.stderr,
+            )
+            return 2
+        ranges = parse_added_ranges(sys.stdin.read())
         paths = sorted(path for path, file_ranges in ranges.items() if file_ranges)
     else:
         ranges = None
@@ -324,13 +346,13 @@ def main(argv=None):
         checked += 1
         file_ranges = ranges.get(path) if ranges is not None else None
         source = (root / path).read_text(encoding="utf-8")
-        for line, message in check_source(path, source, diff_mode=diff_mode):
+        for line, message in check_source(path, source, diff_mode=diff_mode, suggest=suggest):
             if file_ranges is not None and not line_in_ranges(line, file_ranges):
                 continue
             print(f"{path}:{line}: {message}")
             count += 1
 
-    if diff_mode:
+    if diff_mode and not suggest:
         for finding in run_cpplint(ranges):
             print(finding)
             count += 1
