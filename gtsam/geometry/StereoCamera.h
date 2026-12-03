@@ -21,6 +21,8 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/geometry/StereoPoint2.h>
 
+#include <utility>
+
 namespace gtsam {
 
 class GTSAM_EXPORT StereoCheiralityException: public std::runtime_error {
@@ -148,11 +150,30 @@ public:
 
   /** Back-project the 2D point and compute optional derivatives
    * @param H1 derivative with respect to pose
-   * @param H2 derivative with respect to point
+   * @param H2 derivative with respect to the measurement z
    */
   Point3 backproject2(const StereoPoint2& z,
                       OptionalJacobian<3, 6> H1 = {},
                       OptionalJacobian<3, 3> H2 = {}) const;
+
+  /**
+   * Back-project a stereo measurement and propagate its noise to the point.
+   * The point covariance is H * measurementCovariance * H^T, where H is the
+   * derivative of backproject2 with respect to z, evaluated at z. This
+   * first-order approximation holds while the disparity uL - uR, which must be
+   * positive, is large compared with its noise.
+   * @param z measured stereo point (uL, uR, v), in pixels
+   * @param measurementCovariance covariance of (uL, uR, v), in pixels squared
+   * @return the point and its 3x3 covariance, both in the world frame in which
+   * pose() is expressed
+   */
+  std::pair<Point3, Matrix3> backprojectWithCovariance(
+      const StereoPoint2& z, const Matrix3& measurementCovariance) const;
+
+  /// The same, for independent noise of standard deviation pixelSigma on each
+  /// of uL, uR and v, which is a measurementCovariance of pixelSigma^2 I.
+  std::pair<Point3, Matrix3> backprojectWithCovariance(const StereoPoint2& z,
+                                                       double pixelSigma) const;
 
   /// @}
   /// @name Deprecated

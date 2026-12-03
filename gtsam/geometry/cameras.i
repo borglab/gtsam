@@ -602,6 +602,13 @@ class StereoCamera {
       gtsam::OptionalJacobian<3, 6> H1 = nullptr,
       gtsam::OptionalJacobian<3, 3> H2 = nullptr) const;
 
+  // back-project with the point covariance propagated from the pixel noise
+  pair<gtsam::Point3, gtsam::Matrix3> backprojectWithCovariance(
+      const gtsam::StereoPoint2& z,
+      const gtsam::Matrix3& measurementCovariance) const;
+  pair<gtsam::Point3, gtsam::Matrix3> backprojectWithCovariance(
+      const gtsam::StereoPoint2& z, double pixelSigma) const;
+
   // enabling serialization functionality
   void serialize() const;
 };

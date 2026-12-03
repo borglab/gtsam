@@ -133,4 +133,18 @@ namespace gtsam {
     return leftCamPose_.transformFrom(local);
   }
 
+  /* ************************************************************************* */
+  std::pair<Point3, Matrix3> StereoCamera::backprojectWithCovariance(
+      const StereoPoint2& z, const Matrix3& measurementCovariance) const {
+    Matrix3 H;
+    const Point3 point = backproject2(z, {}, H);
+    return {point, H * measurementCovariance * H.transpose()};
+  }
+
+  /* ************************************************************************* */
+  std::pair<Point3, Matrix3> StereoCamera::backprojectWithCovariance(
+      const StereoPoint2& z, double pixelSigma) const {
+    return backprojectWithCovariance(z, pixelSigma * pixelSigma * I_3x3);
+  }
+
 }
