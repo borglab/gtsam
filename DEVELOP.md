@@ -40,31 +40,27 @@ python -m pip install cpplint==2.0.2
 
 Run `cpplint --linelength=100 path/to/file.h` to check a single file.
 
-## Pre-commit check: quality and linting in one command
+## Pre-commit check: quality and linting
 
 [scripts/check_code_quality.py](scripts/check_code_quality.py) (our own
-GTSAM-specific rules, both the diff-scoped and full-repo checks) and
-linting (Clang-Tidy, cpplint) each run independently and report their
-own pass/fail. Once Clang-Tidy and cpplint are set up as above, run all
-four with one command from the repository root (scoped to the merge
-base with `origin/develop`, matching CI). Stage new files first so Git
-includes them in the diff.
+GTSAM-specific rules) and [scripts/test_cpp_lint.py](scripts/test_cpp_lint.py)
+(Clang-Tidy, cpplint) each run independently and report their own
+pass/fail. Each computes its own diff against `origin/develop` by
+default (matching CI) -- no piping needed. Stage new files first so Git
+includes them in the diff. Once Clang-Tidy and cpplint are set up as
+above, run both from the repository root:
 
 ```sh
-scripts/test_lint.sh
+python3 scripts/check_code_quality.py --diff
+python3 scripts/test_cpp_lint.py
 ```
 
-To call it repeatedly in an interactive shell instead, source it once to
-get a `test_lint` function:
-
-```sh
-source scripts/test_lint.sh
-test_lint
-```
+Either can also take an explicit `--base <ref>` instead of comparing
+against `origin/develop`.
 
 ## Seeing suggested fixes
 
-`scripts/correct_cpp_lint.sh` shows cpplint's own findings verbatim,
+`scripts/correct_cpp_lint.py` shows cpplint's own findings verbatim,
 plus the exact suggested replacement for the handful of
 `check_code_quality.py` rules that have an unambiguous, mechanical fix
 (swapping `GTSAM_EXPORT`/`GTSAM_UNSTABLE_EXPORT`, the
@@ -74,7 +70,7 @@ include-direction, the `TEST()`-comment reminder) has no mechanical fix
 to suggest, so it's left out of this command's output:
 
 ```sh
-scripts/correct_cpp_lint.sh
+python3 scripts/correct_cpp_lint.py
 ```
 
 ## Coding Conventions

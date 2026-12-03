@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Run cpplint (Google's reference linter for the C++ style guide,
 https://google.github.io/styleguide/cppguide.html) on GTSAM's C++ source.
-Full-repo scan by default; --diff checks only lines added vs a unified
-diff read from stdin, mirroring check_code_quality.py's interface.
+Full-repo scan by default; --diff compares against origin/develop (or
+--base <ref>) and checks only added lines, mirroring
+check_code_quality.py's interface.
 """
 
 import re
@@ -10,7 +11,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from check_code_quality import CPP_SOURCE_SUFFIXES, line_in_ranges, parse_added_ranges
+from check_code_quality import (
+    CPP_SOURCE_SUFFIXES,
+    compute_local_diff,
+    line_in_ranges,
+    parse_added_ranges,
+)
 
 CPPLINT_DIAGNOSTIC = re.compile(
     r"^(?P<file>.+):(?P<line>\d+):\s+(?P<message>.*?)\s+\[(?P<category>[^\]]+)\]\s+\[\d+\]\s*$"
@@ -72,23 +78,15 @@ def run_cpplint(files):
 
 
 def main(argv=None):
-    """Full-repo scan by default; --diff reads a unified diff from stdin
-    and reports only findings on its added lines."""
+    """Full-repo scan by default; --diff compares against origin/develop
+    (or --base <ref>) and reports only findings on added lines."""
     argv = sys.argv[1:] if argv is None else argv
     root = Path(__file__).resolve().parents[1]
     diff_mode = "--diff" in argv
+    base = argv[argv.index("--base") + 1] if "--base" in argv else None
 
     if diff_mode:
-        if sys.stdin.isatty():
-            print(
-                "--diff reads a unified diff from stdin, e.g.:\n"
-                "  git diff ... | python3 scripts/cpplint_diff.py --diff\n"
-                "No diff was piped in (stdin is a terminal), so there's "
-                "nothing to read.",
-                file=sys.stderr,
-            )
-            return 2
-        ranges = parse_added_ranges(sys.stdin.read())
+        ranges = parse_added_ranges(compute_local_diff(root, base))
         files = filter_cpp_files(ranges)
     else:
         ranges = None

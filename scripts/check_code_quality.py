@@ -129,6 +129,19 @@ def line_in_ranges(line_number, file_ranges):
     return any(start <= line_number <= end for start, end in file_ranges)
 
 
+def compute_local_diff(root, base=None, pathspecs=None):
+    """Return a unified diff of C++ changes vs base, or the merge base
+    with origin/develop when base is None."""
+    base_args = [base] if base else ["--merge-base", "origin/develop"]
+    pathspecs = pathspecs or ["**/*.cpp", "**/*.h", "**/*.hpp"]
+    cmd = [
+        "git", "diff", *base_args, "--no-ext-diff", "--no-color", "--unified=0",
+        "--diff-filter=AMR", "--", *[f":(glob){spec}" for spec in pathspecs],
+        ":(exclude)gtsam/3rdparty", ":(exclude)wrap", ":(exclude)CppUnitLite",
+    ]
+    return subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=True).stdout
+
+
 def allowed_dependencies(module):
     """Yield the modules below this module in the dependency graph."""
     for dependency in MODULE_DEPENDENCIES[module]:
@@ -254,27 +267,17 @@ def check_source(path, source, diff_mode=False, suggest=False):
 
 
 def main(argv=None):
-    """Full-repo scan by default; --diff reads a unified diff from stdin
-    and reports only violations on its added lines. --suggest (with
-    --diff) appends a concrete fix to rules that have one; see
-    scripts/correct_cpp_lint.sh for a self-contained way to run it."""
+    """Full-repo scan by default; --diff compares against origin/develop
+    (or --base <ref>) and reports only violations on added lines.
+    --suggest (with --diff) appends a concrete fix to rules that have one."""
     argv = sys.argv[1:] if argv is None else argv
     root = Path(__file__).resolve().parents[1]
     diff_mode = "--diff" in argv
     suggest = "--suggest" in argv
+    base = argv[argv.index("--base") + 1] if "--base" in argv else None
 
     if diff_mode:
-        if sys.stdin.isatty():
-            print(
-                "--diff reads a unified diff from stdin, e.g.:\n"
-                "  git diff ... | python3 scripts/check_code_quality.py --diff\n"
-                "No diff was piped in (stdin is a terminal), so there's nothing "
-                "to read. For a self-contained local check, run "
-                "scripts/correct_cpp_lint.sh instead.",
-                file=sys.stderr,
-            )
-            return 2
-        ranges = parse_added_ranges(sys.stdin.read())
+        ranges = parse_added_ranges(compute_local_diff(root, base))
         paths = sorted(path for path, file_ranges in ranges.items() if file_ranges)
     else:
         ranges = None

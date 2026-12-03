@@ -1,9 +1,15 @@
 """Regression tests for the lightweight GTSAM source checks."""
 
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
-from check_code_quality import check_source, line_in_ranges, main, parse_added_ranges
+from check_code_quality import (
+    check_source,
+    compute_local_diff,
+    line_in_ranges,
+    main,
+    parse_added_ranges,
+)
 
 
 class CodeQualityTest(unittest.TestCase):
@@ -147,19 +153,34 @@ class DiffRangesTest(unittest.TestCase):
         self.assertFalse(line_in_ranges(5, [(11, 12)]))
 
 
-class MainDiffModeTest(unittest.TestCase):
-    def test_refuses_to_block_on_an_interactive_terminal(self):
-        with patch("check_code_quality.sys.stdin") as stdin:
-            stdin.isatty.return_value = True
-            self.assertEqual(main(["--diff"]), 2)
-            stdin.read.assert_not_called()
+class ComputeLocalDiffTest(unittest.TestCase):
+    def test_uses_merge_base_origin_develop_by_default(self):
+        with patch("check_code_quality.subprocess.run") as run:
+            run.return_value.stdout = "diff text"
+            self.assertEqual(compute_local_diff("/repo"), "diff text")
+            args = run.call_args.args[0]
+            self.assertIn("--merge-base", args)
+            self.assertIn("origin/develop", args)
 
-    def test_reads_a_piped_diff(self):
-        with patch("check_code_quality.sys.stdin") as stdin:
-            stdin.isatty.return_value = False
-            stdin.read.return_value = ""
+    def test_uses_explicit_base_when_given(self):
+        with patch("check_code_quality.subprocess.run") as run:
+            run.return_value.stdout = ""
+            compute_local_diff("/repo", base="abc123")
+            args = run.call_args.args[0]
+            self.assertIn("abc123", args)
+            self.assertNotIn("--merge-base", args)
+
+
+class MainDiffModeTest(unittest.TestCase):
+    def test_diff_mode_computes_its_own_diff(self):
+        with patch("check_code_quality.compute_local_diff", return_value="") as diff_mock:
             self.assertEqual(main(["--diff"]), 0)
-            stdin.read.assert_called_once()
+            diff_mock.assert_called_once_with(ANY, None)
+
+    def test_diff_mode_forwards_an_explicit_base(self):
+        with patch("check_code_quality.compute_local_diff", return_value="") as diff_mock:
+            self.assertEqual(main(["--diff", "--base", "abc123"]), 0)
+            diff_mock.assert_called_once_with(ANY, "abc123")
 
 
 class SuggestModeTest(unittest.TestCase):

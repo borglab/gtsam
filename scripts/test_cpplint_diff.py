@@ -1,7 +1,7 @@
 """Regression tests for the diff-scoped cpplint wrapper."""
 
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from cpplint_diff import (
     filter_cpp_files,
@@ -58,20 +58,17 @@ class RunCpplintTest(unittest.TestCase):
 
 
 class MainModeTest(unittest.TestCase):
-    def test_diff_mode_refuses_to_block_on_a_terminal(self):
-        with patch("cpplint_diff.sys.stdin") as stdin:
-            stdin.isatty.return_value = True
-            self.assertEqual(main(["--diff"]), 2)
-            stdin.read.assert_not_called()
-
-    def test_diff_mode_reads_a_piped_diff(self):
-        with patch("cpplint_diff.sys.stdin") as stdin, \
+    def test_diff_mode_computes_its_own_diff(self):
+        with patch("cpplint_diff.compute_local_diff", return_value="") as diff_mock, \
              patch("cpplint_diff.run_cpplint", return_value=[]) as run_mock:
-            stdin.isatty.return_value = False
-            stdin.read.return_value = ""
             self.assertEqual(main(["--diff"]), 0)
-            stdin.read.assert_called_once()
+            diff_mock.assert_called_once_with(ANY, None)
             run_mock.assert_not_called()
+
+    def test_diff_mode_forwards_an_explicit_base(self):
+        with patch("cpplint_diff.compute_local_diff", return_value="") as diff_mock:
+            self.assertEqual(main(["--diff", "--base", "abc123"]), 0)
+            diff_mock.assert_called_once_with(ANY, "abc123")
 
     def test_full_repo_mode_lists_the_whole_repo(self):
         with patch("cpplint_diff.list_repo_cpp_files", return_value=["gtsam/base/Foo.cpp"]) as list_mock, \
