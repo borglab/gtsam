@@ -287,6 +287,14 @@ def main(argv=None):
     diff_mode = "--diff" in argv
 
     if diff_mode:
+        if sys.stdin.isatty():
+            print(
+                "--diff reads a unified diff from stdin, e.g.:\n"
+                "  git diff ... | python3 scripts/check_code_quality.py --diff\n"
+                "No diff was piped in (stdin is a terminal), so there's nothing to read.",
+                file=sys.stderr,
+            )
+            return 2
         ranges = parse_added_ranges(sys.stdin.read())
         paths = sorted(path for path, file_ranges in ranges.items() if file_ranges)
     else:

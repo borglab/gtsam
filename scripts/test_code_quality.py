@@ -8,6 +8,7 @@ from check_code_quality import (
     filter_cpp_files,
     filter_cpplint_output,
     line_in_ranges,
+    main,
     parse_added_ranges,
     parse_cpplint_line,
     run_cpplint,
@@ -153,6 +154,14 @@ class DiffRangesTest(unittest.TestCase):
     def test_line_in_ranges(self):
         self.assertTrue(line_in_ranges(12, [(11, 12)]))
         self.assertFalse(line_in_ranges(5, [(11, 12)]))
+
+
+class MainDiffModeTest(unittest.TestCase):
+    def test_refuses_to_block_on_an_interactive_terminal(self):
+        with patch("check_code_quality.sys.stdin") as stdin:
+            stdin.isatty.return_value = True
+            self.assertEqual(main(["--diff"]), 2)
+            stdin.read.assert_not_called()
 
 
 class CpplintIntegrationTest(unittest.TestCase):
