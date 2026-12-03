@@ -62,17 +62,19 @@ a large pre-existing backlog for the linting tools (cpplint, Clang-Tidy)
 
 ## Seeing suggested fixes
 
-`scripts/correct_cpp_lint.py` shows cpplint's own findings verbatim,
-plus the exact suggested replacement for the handful of
+`scripts/correct_code_quality.py` shows cpplint's own findings
+verbatim, plus the exact suggested replacement for the handful of
 `check_code_quality.py` rules that have an unambiguous, mechanical fix
 (swapping `GTSAM_EXPORT`/`GTSAM_UNSTABLE_EXPORT`, the
 deprecated-exception rename, the `[[deprecated]]` attribute, and
 single-line `/** */` comments). Everything else (module
 include-direction, the `TEST()`-comment reminder) has no mechanical fix
-to suggest, so it's left out of this command's output:
+to suggest, so it's left out of this command's output. Full-repo scan
+by default; `--diff` scopes to your changes, same as the other two
+scripts:
 
 ```sh
-python3 scripts/correct_cpp_lint.py
+python3 scripts/correct_code_quality.py --diff
 ```
 
 ## Coding Conventions
