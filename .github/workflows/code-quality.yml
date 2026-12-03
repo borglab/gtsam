@@ -67,4 +67,4 @@ jobs:
         run: python3 scripts/check_code_quality.py --diff --base "${{ steps.diff.outputs.base }}"
       - name: Check linting
         if: ${{ !cancelled() }}
-        run: python3 scripts/test_cpp_lint.py --base "${{ steps.diff.outputs.base }}"
+        run: python3 scripts/test_cpp_lint.py --diff --base "${{ steps.diff.outputs.base }}"

@@ -45,18 +45,20 @@ Run `cpplint --linelength=100 path/to/file.h` to check a single file.
 [scripts/check_code_quality.py](scripts/check_code_quality.py) (our own
 GTSAM-specific rules) and [scripts/test_cpp_lint.py](scripts/test_cpp_lint.py)
 (Clang-Tidy, cpplint) each run independently and report their own
-pass/fail. Each computes its own diff against `origin/develop` by
-default (matching CI) -- no piping needed. Stage new files first so Git
-includes them in the diff. Once Clang-Tidy and cpplint are set up as
-above, run both from the repository root:
+pass/fail. Both scan the whole codebase by default; `--diff` scopes to
+just your changes, computing its own diff against `origin/develop`
+(or an explicit `--base <ref>`) -- no piping needed. Stage new files
+first so Git includes them in the diff. Once Clang-Tidy and cpplint
+are set up as above, run both from the repository root:
 
 ```sh
 python3 scripts/check_code_quality.py --diff
-python3 scripts/test_cpp_lint.py
+python3 scripts/test_cpp_lint.py --diff
 ```
 
-Either can also take an explicit `--base <ref>` instead of comparing
-against `origin/develop`.
+Dropping `--diff` runs the full-repo scan instead, which will surface
+a large pre-existing backlog for the linting tools (cpplint, Clang-Tidy)
+-- CI and this diff-scoped form are the practical way to run them.
 
 ## Seeing suggested fixes
 
