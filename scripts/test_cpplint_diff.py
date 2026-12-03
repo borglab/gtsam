@@ -3,7 +3,13 @@
 import unittest
 from unittest.mock import patch
 
-from cpplint_diff import filter_cpp_files, filter_cpplint_output, parse_cpplint_line, run_cpplint
+from cpplint_diff import (
+    filter_cpp_files,
+    filter_cpplint_output,
+    main,
+    parse_cpplint_line,
+    run_cpplint,
+)
 
 
 class FilterCppFilesTest(unittest.TestCase):
@@ -49,6 +55,30 @@ class RunCpplintTest(unittest.TestCase):
             output = run_cpplint(["gtsam/base/Foo.h"])
         self.assertEqual(len(output), 1)
         self.assertIn("cpplint", output[0])
+
+
+class MainModeTest(unittest.TestCase):
+    def test_diff_mode_refuses_to_block_on_a_terminal(self):
+        with patch("cpplint_diff.sys.stdin") as stdin:
+            stdin.isatty.return_value = True
+            self.assertEqual(main(["--diff"]), 2)
+            stdin.read.assert_not_called()
+
+    def test_diff_mode_reads_a_piped_diff(self):
+        with patch("cpplint_diff.sys.stdin") as stdin, \
+             patch("cpplint_diff.run_cpplint", return_value=[]) as run_mock:
+            stdin.isatty.return_value = False
+            stdin.read.return_value = ""
+            self.assertEqual(main(["--diff"]), 0)
+            stdin.read.assert_called_once()
+            run_mock.assert_not_called()
+
+    def test_full_repo_mode_lists_the_whole_repo(self):
+        with patch("cpplint_diff.list_repo_cpp_files", return_value=["gtsam/base/Foo.cpp"]) as list_mock, \
+             patch("cpplint_diff.run_cpplint", return_value=[]) as run_mock:
+            self.assertEqual(main([]), 0)
+            list_mock.assert_called_once()
+            run_mock.assert_called_once_with(["gtsam/base/Foo.cpp"])
 
 
 if __name__ == "__main__":

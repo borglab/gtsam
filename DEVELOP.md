@@ -40,36 +40,38 @@ python -m pip install cpplint==2.0.2
 
 Run `cpplint --linelength=100 path/to/file.h` to check a single file.
 
-## Pre-commit check: all C++ checks in one command
+## Pre-commit check: quality and linting in one command
 
-Once Clang-Tidy and cpplint are set up as above, run them -- plus
-[scripts/check_code_quality.py](scripts/check_code_quality.py)'s own
-diff-scoped rules -- against your changes (scoped to the merge base with
-`origin/develop`, matching CI) with one command from the repository root.
-Stage new files first so Git includes them in the diff.
+[scripts/check_code_quality.py](scripts/check_code_quality.py) (our own
+GTSAM-specific rules, both the diff-scoped and full-repo checks) and
+linting (Clang-Tidy, cpplint) each run independently and report their
+own pass/fail. Once Clang-Tidy and cpplint are set up as above, run all
+four with one command from the repository root (scoped to the merge
+base with `origin/develop`, matching CI). Stage new files first so Git
+includes them in the diff.
 
 ```sh
-scripts/test_cpp_lint.sh
+scripts/test_lint.sh
 ```
 
 To call it repeatedly in an interactive shell instead, source it once to
-get a `test_cpp_lint` function:
+get a `test_lint` function:
 
 ```sh
-source scripts/test_cpp_lint.sh
-test_cpp_lint
+source scripts/test_lint.sh
+test_lint
 ```
 
 ## Seeing suggested fixes
 
-A handful of `check_code_quality.py`'s rules (the ones with an
-unambiguous, mechanical fix: swapping `GTSAM_EXPORT`/
-`GTSAM_UNSTABLE_EXPORT`, the deprecated-exception rename, the
-`[[deprecated]]` attribute, and single-line `/** */` comments) can show
-the exact suggested replacement instead of just naming the violation.
-Most rules (module include-direction, the `TEST()`-comment reminder,
-and everything from `cpplint`) have no mechanical fix to suggest, so
-this only ever reports that smaller set:
+`scripts/correct_cpp_lint.sh` shows cpplint's own findings verbatim,
+plus the exact suggested replacement for the handful of
+`check_code_quality.py` rules that have an unambiguous, mechanical fix
+(swapping `GTSAM_EXPORT`/`GTSAM_UNSTABLE_EXPORT`, the
+deprecated-exception rename, the `[[deprecated]]` attribute, and
+single-line `/** */` comments). Everything else (module
+include-direction, the `TEST()`-comment reminder) has no mechanical fix
+to suggest, so it's left out of this command's output:
 
 ```sh
 scripts/correct_cpp_lint.sh
