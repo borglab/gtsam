@@ -166,12 +166,15 @@ def run_cpplint(ranges):
     files = filter_cpp_files(ranges)
     if not files:
         return []
-    result = subprocess.run(
-        ["cpplint", "--linelength=100", *files],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            ["cpplint", "--linelength=100", *files],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return ["cpplint: command not found -- is it installed and on PATH?"]
     return filter_cpplint_output(result.stdout.splitlines() + result.stderr.splitlines(), ranges)
 
 

@@ -1,6 +1,7 @@
 """Regression tests for the lightweight GTSAM source checks."""
 
 import unittest
+from unittest.mock import patch
 
 from check_code_quality import (
     check_source,
@@ -9,6 +10,7 @@ from check_code_quality import (
     line_in_ranges,
     parse_added_ranges,
     parse_cpplint_line,
+    run_cpplint,
 )
 
 
@@ -154,6 +156,12 @@ class DiffRangesTest(unittest.TestCase):
 
 
 class CpplintIntegrationTest(unittest.TestCase):
+    def test_run_cpplint_missing_binary_is_not_a_crash(self):
+        with patch("check_code_quality.subprocess.run", side_effect=FileNotFoundError):
+            findings = run_cpplint({"gtsam/base/Foo.h": [(1, 1)]})
+        self.assertEqual(len(findings), 1)
+        self.assertIn("cpplint", findings[0])
+
     def test_filter_cpp_files_keeps_only_cpp_extensions(self):
         ranges = {
             "gtsam/base/Foo.h": [(1, 1)],

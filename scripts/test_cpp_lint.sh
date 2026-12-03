@@ -16,6 +16,13 @@ test_cpp_lint() {
     python3 scripts/check_code_quality.py --diff
   local gtsam_status=$?
 
+  local passed=0
+  [[ $clang_tidy_status == 0 ]] && passed=$((passed + 1))
+  [[ $gtsam_status == 0 ]] && passed=$((passed + 1))
+  echo "Clang-Tidy: $([[ $clang_tidy_status == 0 ]] && echo PASS || echo FAIL)"
+  echo "cpplint + GTSAM checks: $([[ $gtsam_status == 0 ]] && echo PASS || echo FAIL)"
+  echo "$passed/2 checks passed"
+
   [[ $clang_tidy_status == 0 && $gtsam_status == 0 ]]
 }
 
