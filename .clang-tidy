@@ -43,17 +43,6 @@ CheckOptions:
   - key: readability-identifier-naming.TemplateParameterCase
     value: CamelCase
 
-  # --- Enum constants ---
-  - key: readability-identifier-naming.EnumConstantCase
-    value: CamelCase
-
-  # --- Namespaces ---
-  - key: readability-identifier-naming.NamespaceCase
-    value: lower_case
-
-  - key: readability-identifier-naming.MacroDefinitionCase
-    value: UPPER_CASE
-
   # --- Functions / methods ---
   - key: readability-identifier-naming.FunctionCase
     value: camelBack
@@ -62,37 +51,7 @@ CheckOptions:
   - key: readability-identifier-naming.ClassMethodCase
     value: camelBack
 
-  # --- Parameters and locals ---
-  - key: readability-identifier-naming.ParameterCase
-    value: camelBack
-  - key: readability-identifier-naming.VariableCase
-    value: camelBack
-
-  # --- Members ---
-  - key: readability-identifier-naming.PrivateMemberCase
-    value: camelBack
-  - key: readability-identifier-naming.PrivateMemberSuffix
-    value: '_'
-  - key: readability-identifier-naming.ProtectedMemberCase
-    value: camelBack
-  - key: readability-identifier-naming.ProtectedMemberSuffix
-    value: '_'
+  # --- Public struct fields ---
   - key: readability-identifier-naming.PublicMemberCase
-    value: camelBack
-
-  # --- Constants ---
-  - key: readability-identifier-naming.ConstantCase
-    value: CamelCase
-  - key: readability-identifier-naming.ConstantPrefix
-    value: 'k'
-  - key: readability-identifier-naming.GlobalConstantCase
-    value: CamelCase
-  - key: readability-identifier-naming.GlobalConstantPrefix
-    value: 'k'
-  - key: readability-identifier-naming.StaticConstantCase
-    value: CamelCase
-  - key: readability-identifier-naming.StaticConstantPrefix
-    value: 'k'
-  - key: readability-identifier-naming.LocalConstantCase
     value: camelBack
 ...
