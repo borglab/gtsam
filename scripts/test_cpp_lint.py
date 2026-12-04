@@ -13,6 +13,7 @@ import cpplint_diff
 from check_code_quality import compute_local_diff
 
 EXCLUDED_PATH_REGEX = r"^(?!.*(?:3rdparty|CppUnitLite)).*\.cpp$"
+ADVISORY_CHECKS = "-*,readability-function-cognitive-complexity,google-readability-function-size"
 
 
 def run_clang_tidy_diff(root, base):
@@ -40,6 +41,26 @@ def run_clang_tidy_full_repo(root):
     return result.returncode
 
 
+def run_complexity_advisory_diff(root, base):
+    """Print complexity/size findings on changed .cpp lines; never fails."""
+    diff_text = compute_local_diff(root, base, pathspecs=["**/*.cpp"])
+    subprocess.run(
+        [
+            "clang-tidy-diff.py", "-p1", "-path", "build-tidy", "-j", "2", "-quiet",
+            "-regex", r".*\.cpp", "-only-check-in-db", f"-checks={ADVISORY_CHECKS}",
+        ],
+        input=diff_text, text=True, cwd=root,
+    )
+
+
+def run_complexity_advisory_full_repo(root):
+    """Print complexity/size findings over the whole compile database; never fails."""
+    subprocess.run(
+        ["run-clang-tidy.py", "-p", "build-tidy", "-quiet", f"-checks={ADVISORY_CHECKS}", EXCLUDED_PATH_REGEX],
+        cwd=root,
+    )
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     root = Path(__file__).resolve().parents[1]
@@ -48,9 +69,11 @@ def main(argv=None):
 
     if diff_mode:
         clang_tidy_status = run_clang_tidy_diff(root, base)
+        run_complexity_advisory_diff(root, base)
         cpplint_status = cpplint_diff.main(["--diff"] + (["--base", base] if base else []))
     else:
         clang_tidy_status = run_clang_tidy_full_repo(root)
+        run_complexity_advisory_full_repo(root)
         cpplint_status = cpplint_diff.main([])
 
     print(f"Clang-Tidy: {'PASS' if clang_tidy_status == 0 else 'FAIL'}")

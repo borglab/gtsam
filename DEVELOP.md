@@ -25,6 +25,10 @@ python -m pip install clang-tidy==23.1.4
 
 Run `clang-tidy -p build-tidy path/to/file.cpp` to inspect a translation unit.
 
+`scripts/test_cpp_lint.py` also prints a separate, non-blocking advisory for
+`readability-function-cognitive-complexity` and `google-readability-function-size`
+-- these are a signal to consider a refactor, not a gate.
+
 ## Opt-in local cpplint
 
 Pull request CI also runs [cpplint](https://github.com/cpplint/cpplint), Google's

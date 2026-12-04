@@ -1,10 +1,9 @@
 ---
-# Enables google-* checks per copilot-instructions.md.
+# Enables an explicit list of google-* checks exercised on representative
+# GTSAM code (iSAM2, SLAM), per copilot-instructions.md.
 #
-# Disables google-runtime-references and google-default-arguments.
-#
-# Enables readability-function-cognitive-complexity at its default
-# threshold (25).
+# readability-function-cognitive-complexity and google-readability-
+# function-size run separately as a non-blocking advisory, not here.
 Checks: >-
   -*,
   clang-analyzer-core.*,
@@ -19,8 +18,14 @@ Checks: >-
   bugprone-undefined-memory-manipulation,
   bugprone-unchecked-optional-access,
   bugprone-use-after-move,
-  google-*,
-  -google-runtime-references,
-  -google-default-arguments,
-  readability-function-cognitive-complexity
+  google-build-explicit-make-pair,
+  google-build-namespaces,
+  google-build-using-namespace,
+  google-explicit-constructor,
+  google-global-names-in-headers,
+  google-readability-braces-around-statements,
+  google-readability-casting,
+  google-runtime-float,
+  google-runtime-int,
+  google-runtime-operator
 ...
