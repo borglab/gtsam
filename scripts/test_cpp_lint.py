@@ -10,9 +10,8 @@ import sys
 from pathlib import Path
 
 import cpplint_diff
-from check_code_quality import compute_local_diff
+from check_code_quality import EXCLUDED_PATH_REGEX, compute_local_diff
 
-EXCLUDED_PATH_REGEX = r"^(?!.*(?:3rdparty|CppUnitLite)).*\.cpp$"
 ADVISORY_CHECKS = "-*,readability-function-cognitive-complexity,google-readability-function-size"
 
 

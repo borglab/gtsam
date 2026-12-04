@@ -13,6 +13,9 @@ SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh", ".i
 # Real C++/CUDA source suffixes, excluding .i wrapper-interface files.
 CPP_SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh"}
 
+# Shared by the Clang-Tidy wrappers in test_cpp_lint.py and suggest_code_fixes.py.
+EXCLUDED_PATH_REGEX = r"^(?!.*(?:3rdparty|CppUnitLite)).*\.cpp$"
+
 # Existing wrapper registration of an experimental filter.
 UNSTABLE_WRAPPER_INCLUDE = (
     "gtsam/navigation/navigation_geometric.i",

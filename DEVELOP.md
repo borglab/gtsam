@@ -20,10 +20,12 @@ cmake -S . -B build-tidy -DCMAKE_BUILD_TYPE=Release \
   -DGTSAM_ALLOW_DEPRECATED_SINCE_V43=OFF
 python3 -m venv build-tidy/venv
 . build-tidy/venv/bin/activate
-python -m pip install clang-tidy==23.1.4
+python -m pip install clang-tidy==23.1.4 pyyaml
 ```
 
 Run `clang-tidy -p build-tidy path/to/file.cpp` to inspect a translation unit.
+`pyyaml` is only needed for `scripts/suggest_code_fixes.py`, which reads
+Clang-Tidy's exported fix-its.
 
 `scripts/test_cpp_lint.py` also prints a separate, non-blocking advisory for
 `readability-function-cognitive-complexity` and `google-readability-function-size`
@@ -66,19 +68,22 @@ a large pre-existing backlog for the linting tools (cpplint, Clang-Tidy)
 
 ## Seeing suggested fixes
 
-`scripts/correct_code_quality.py` shows cpplint's own findings
-verbatim, plus the exact suggested replacement for the handful of
+`scripts/suggest_code_fixes.py` shows cpplint's own findings verbatim
+(it has no fix-it mechanism of its own); Clang-Tidy's own findings,
+with its exported fix-it replacement whenever one exists (e.g.
+inserting `explicit`, rewriting a C-style cast, adding missing
+braces); and the exact suggested replacement for the handful of
 `check_code_quality.py` rules that have an unambiguous, mechanical fix
 (swapping `GTSAM_EXPORT`/`GTSAM_UNSTABLE_EXPORT`, the
 deprecated-exception rename, the `[[deprecated]]` attribute, and
 single-line `/** */` comments). Everything else (module
-include-direction, the `TEST()`-comment reminder) has no mechanical fix
-to suggest, so it's left out of this command's output. Full-repo scan
-by default; `--diff` scopes to your changes, same as the other two
-scripts:
+include-direction, the `TEST()`-comment reminder, and any Clang-Tidy
+finding with no fix-it) has no mechanical fix to suggest, so only the
+plain message is shown for those. Full-repo scan by default; `--diff`
+scopes to your changes, same as the other two scripts:
 
 ```sh
-python3 scripts/correct_code_quality.py --diff
+python3 scripts/suggest_code_fixes.py --diff
 ```
 
 ## Coding Conventions
