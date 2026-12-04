@@ -24,12 +24,10 @@ python -m pip install clang-tidy==23.1.4 pyyaml
 ```
 
 Run `clang-tidy -p build-tidy path/to/file.cpp` to inspect a translation unit.
-`pyyaml` is only needed for `scripts/suggest_code_fixes.py`, which reads
-Clang-Tidy's exported fix-its.
+`pyyaml` is only needed for `scripts/suggest_code_fixes.py`.
 
 `scripts/test_cpp_lint.py` also prints a separate, non-blocking advisory for
-`readability-function-cognitive-complexity` and `google-readability-function-size`
--- these are a signal to consider a refactor, not a gate.
+`readability-function-cognitive-complexity` and `google-readability-function-size`.
 
 ## Opt-in local cpplint
 
@@ -62,25 +60,22 @@ python3 scripts/check_code_quality.py --diff
 python3 scripts/test_cpp_lint.py --diff
 ```
 
-Dropping `--diff` runs the full-repo scan instead, which will surface
-a large pre-existing backlog for the linting tools (cpplint, Clang-Tidy)
--- CI and this diff-scoped form are the practical way to run them.
+Dropping `--diff` runs the full-repo scan instead.
 
 ## Seeing suggested fixes
 
-`scripts/suggest_code_fixes.py` shows cpplint's own findings verbatim
-(it has no fix-it mechanism of its own); Clang-Tidy's own findings,
-with its exported fix-it replacement whenever one exists (e.g.
-inserting `explicit`, rewriting a C-style cast, adding missing
-braces); and the exact suggested replacement for the handful of
-`check_code_quality.py` rules that have an unambiguous, mechanical fix
-(swapping `GTSAM_EXPORT`/`GTSAM_UNSTABLE_EXPORT`, the
+`scripts/suggest_code_fixes.py` shows cpplint's own findings verbatim;
+Clang-Tidy's own findings, with its exported fix-it replacement
+whenever one exists (e.g. inserting `explicit`, rewriting a C-style
+cast, adding missing braces); and the exact suggested replacement for
+the handful of `check_code_quality.py` rules that have an unambiguous,
+mechanical fix (swapping `GTSAM_EXPORT`/`GTSAM_UNSTABLE_EXPORT`, the
 deprecated-exception rename, the `[[deprecated]]` attribute, and
 single-line `/** */` comments). Everything else (module
 include-direction, the `TEST()`-comment reminder, and any Clang-Tidy
-finding with no fix-it) has no mechanical fix to suggest, so only the
-plain message is shown for those. Full-repo scan by default; `--diff`
-scopes to your changes, same as the other two scripts:
+finding with no fix-it) only shows the plain message. Full-repo scan
+by default; `--diff` scopes to your changes, same as the other two
+scripts:
 
 ```sh
 python3 scripts/suggest_code_fixes.py --diff
