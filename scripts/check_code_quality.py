@@ -103,6 +103,11 @@ TOKENS = re.compile(
 
 DEPRECATED_MESSAGE = re.compile(r'\[\[\s*deprecated\s*\(\s*"([^"]*)"\s*\)')
 
+TEST_COMMENT_MESSAGE = (
+    "Add a short // comment immediately above TEST() "
+    "explaining the behavior being verified."
+)
+
 HUNK_HEADER = re.compile(r"^@@ -\d+(?:,\d+)? \+(?P<start>\d+)(?:,(?P<count>\d+))? @@")
 
 
@@ -122,6 +127,24 @@ def parse_added_ranges(diff_text):
                 count = int(match.group("count") or "1")
                 ranges[current_file].append((start, start + count - 1))
     return ranges
+
+
+def parse_deletion_candidate_lines(diff_text):
+    """Map each touched file to the first surviving line after each
+    pure-deletion hunk, for the TEST()-comment check only: a deleted
+    comment leaves the TEST() line itself unchanged, so it never shows
+    up as an added line."""
+    candidates = {}
+    current_file = None
+    for line in diff_text.splitlines():
+        if line.startswith("+++ "):
+            path = line[4:].strip()
+            current_file = path[2:] if path.startswith("b/") else path
+        elif line.startswith("@@") and current_file is not None:
+            match = HUNK_HEADER.match(line)
+            if match and match.group("count") == "0":
+                candidates.setdefault(current_file, set()).add(int(match.group("start")) + 1)
+    return candidates
 
 
 def line_in_ranges(line_number, file_ranges):
@@ -257,10 +280,7 @@ def check_source(path, source, diff_mode=False, suggest=False):
             line_index = source.count("\n", 0, token.start())
             previous_line = lines[line_index - 1].strip() if line_index > 0 else ""
             if not previous_line.startswith("//"):
-                message = (
-                    "Add a short // comment immediately above TEST() "
-                    "explaining the behavior being verified."
-                )
+                message = TEST_COMMENT_MESSAGE
 
         if message:
             yield source.count("\n", 0, token.start()) + 1, message
@@ -277,10 +297,16 @@ def main(argv=None):
     base = argv[argv.index("--base") + 1] if "--base" in argv else None
 
     if diff_mode:
-        ranges = parse_added_ranges(compute_local_diff(root, base))
-        paths = sorted(path for path, file_ranges in ranges.items() if file_ranges)
+        diff_text = compute_local_diff(root, base)
+        ranges = parse_added_ranges(diff_text)
+        deletion_candidates = parse_deletion_candidate_lines(diff_text)
+        paths = sorted(
+            path for path in set(ranges) | set(deletion_candidates)
+            if ranges.get(path) or path in deletion_candidates
+        )
     else:
         ranges = None
+        deletion_candidates = {}
         paths = subprocess.check_output(
             ["git", "ls-files", "-z", "--", "gtsam", "gtsam_unstable"], cwd=root
         ).decode().split("\0")
@@ -297,10 +323,12 @@ def main(argv=None):
             continue
         checked += 1
         file_ranges = ranges.get(path) if ranges is not None else None
+        path_deletion_candidates = deletion_candidates.get(path, set())
         source = (root / path).read_text(encoding="utf-8")
         for line, message in check_source(path, source, diff_mode=diff_mode, suggest=suggest):
             if file_ranges is not None and not line_in_ranges(line, file_ranges):
-                continue
+                if not (message == TEST_COMMENT_MESSAGE and line in path_deletion_candidates):
+                    continue
             print(f"{path}:{line}: {message}")
             count += 1
 

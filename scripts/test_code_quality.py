@@ -1,14 +1,18 @@
 """Regression tests for the lightweight GTSAM source checks."""
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import ANY, patch
 
 from check_code_quality import (
+    TEST_COMMENT_MESSAGE,
     check_source,
     compute_local_diff,
     line_in_ranges,
     main,
     parse_added_ranges,
+    parse_deletion_candidate_lines,
 )
 
 
@@ -153,6 +157,40 @@ class DiffRangesTest(unittest.TestCase):
         self.assertFalse(line_in_ranges(5, [(11, 12)]))
 
 
+class DeletionCandidateLinesTest(unittest.TestCase):
+    def test_pure_deletion_hunk_yields_the_first_surviving_line(self):
+        diff = """diff --git a/gtsam/base/tests/testFoo.cpp b/gtsam/base/tests/testFoo.cpp
+--- a/gtsam/base/tests/testFoo.cpp
++++ b/gtsam/base/tests/testFoo.cpp
+@@ -5 +4,0 @@ line4
+-// Verifies the expected result.
+"""
+        self.assertEqual(
+            parse_deletion_candidate_lines(diff), {"gtsam/base/tests/testFoo.cpp": {5}},
+        )
+
+    def test_deletion_at_the_start_of_the_file(self):
+        diff = """diff --git a/gtsam/base/tests/testFoo.cpp b/gtsam/base/tests/testFoo.cpp
+--- a/gtsam/base/tests/testFoo.cpp
++++ b/gtsam/base/tests/testFoo.cpp
+@@ -1 +0,0 @@
+-// Verifies the expected result.
+"""
+        self.assertEqual(
+            parse_deletion_candidate_lines(diff), {"gtsam/base/tests/testFoo.cpp": {1}},
+        )
+
+    def test_a_non_deletion_hunk_yields_no_candidates(self):
+        diff = """diff --git a/gtsam/base/Foo.h b/gtsam/base/Foo.h
+--- a/gtsam/base/Foo.h
++++ b/gtsam/base/Foo.h
+@@ -10,0 +11,2 @@
++added line one
++added line two
+"""
+        self.assertEqual(parse_deletion_candidate_lines(diff), {})
+
+
 class ComputeLocalDiffTest(unittest.TestCase):
     def test_uses_merge_base_origin_develop_by_default(self):
         with patch("check_code_quality.subprocess.run") as run:
@@ -181,6 +219,27 @@ class MainDiffModeTest(unittest.TestCase):
         with patch("check_code_quality.compute_local_diff", return_value="") as diff_mock:
             self.assertEqual(main(["--diff", "--base", "abc123"]), 0)
             diff_mock.assert_called_once_with(ANY, "abc123")
+
+    def test_deleting_the_comment_above_an_unchanged_test_is_caught(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            test_path = root / "gtsam" / "base" / "tests" / "testFoo.cpp"
+            test_path.parent.mkdir(parents=True)
+            test_path.write_text("line1\nline2\nTEST(Suite, Case) {\n}\n")
+            diff = (
+                "diff --git a/gtsam/base/tests/testFoo.cpp b/gtsam/base/tests/testFoo.cpp\n"
+                "--- a/gtsam/base/tests/testFoo.cpp\n"
+                "+++ b/gtsam/base/tests/testFoo.cpp\n"
+                "@@ -3 +2,0 @@ line2\n"
+                "-// Verifies the expected result.\n"
+            )
+            with patch("check_code_quality.__file__", str(root / "scripts" / "check_code_quality.py")), \
+                 patch("check_code_quality.compute_local_diff", return_value=diff), \
+                 patch("check_code_quality.print") as print_mock:
+                self.assertEqual(main(["--diff"]), 1)
+            printed = " ".join(str(call.args[0]) for call in print_mock.call_args_list)
+            self.assertIn("gtsam/base/tests/testFoo.cpp:3", printed)
+            self.assertIn(TEST_COMMENT_MESSAGE, printed)
 
 
 class SuggestModeTest(unittest.TestCase):
