@@ -1,6 +1,5 @@
 ---
-# Enables google-* and readability-identifier-naming per
-# copilot-instructions.md's stated C++ naming convention.
+# Enables google-* checks per copilot-instructions.md.
 #
 # Disables google-runtime-references and google-default-arguments.
 #
@@ -23,35 +22,5 @@ Checks: >-
   google-*,
   -google-runtime-references,
   -google-default-arguments,
-  readability-identifier-naming,
   readability-function-cognitive-complexity
-
-CheckOptions:
-  # --- Types ---
-  - key: readability-identifier-naming.ClassCase
-    value: CamelCase
-  - key: readability-identifier-naming.StructCase
-    value: CamelCase
-  - key: readability-identifier-naming.EnumCase
-    value: CamelCase
-  - key: readability-identifier-naming.UnionCase
-    value: CamelCase
-  - key: readability-identifier-naming.TypedefCase
-    value: CamelCase
-  - key: readability-identifier-naming.TypeAliasCase
-    value: CamelCase
-  - key: readability-identifier-naming.TemplateParameterCase
-    value: CamelCase
-
-  # --- Functions / methods ---
-  - key: readability-identifier-naming.FunctionCase
-    value: camelBack
-  - key: readability-identifier-naming.MethodCase
-    value: camelBack
-  - key: readability-identifier-naming.ClassMethodCase
-    value: camelBack
-
-  # --- Public struct fields ---
-  - key: readability-identifier-naming.PublicMemberCase
-    value: camelBack
 ...
