@@ -20,21 +20,65 @@ cmake -S . -B build-tidy -DCMAKE_BUILD_TYPE=Release \
   -DGTSAM_ALLOW_DEPRECATED_SINCE_V43=OFF
 python3 -m venv build-tidy/venv
 . build-tidy/venv/bin/activate
-python -m pip install clang-tidy==23.1.4
+python -m pip install clang-tidy==23.1.4 pyyaml
 ```
 
 Run `clang-tidy -p build-tidy path/to/file.cpp` to inspect a translation unit.
-For a pre-commit check, run the following command from the repository root.
-It checks changed lines in tracked C++ sources against the merge base with
-`origin/develop`. Stage new files first so Git includes them in the diff.
+`pyyaml` is only needed for `scripts/suggest_code_fixes.py`.
 
-```bash
-set -o pipefail
-git diff --merge-base origin/develop --no-ext-diff --no-color --unified=0 \
-  --diff-filter=AMR -- ':(glob)**/*.cpp' \
-  ':(exclude)gtsam/3rdparty' ':(exclude)wrap' ':(exclude)CppUnitLite' |
-  clang-tidy-diff.py -p1 -path build-tidy -j 2 -quiet \
-    -regex '.*\.cpp' -only-check-in-db -warnings-as-errors '*'
+`scripts/test_cpp_lint.py` also prints a separate, non-blocking advisory for
+`readability-function-cognitive-complexity` and `google-readability-function-size`.
+
+## Opt-in local cpplint
+
+Pull request CI also runs [cpplint](https://github.com/cpplint/cpplint), Google's
+reference linter for the [C++ Style Guide](https://google.github.io/styleguide/cppguide.html),
+configured by [CPPLINT.cfg](CPPLINT.cfg). Unlike Clang-Tidy, it needs no compilation
+database -- just the tool itself:
+
+```sh
+python3 -m venv cpplint-venv
+. cpplint-venv/bin/activate
+python -m pip install cpplint==2.0.2
+```
+
+Run `cpplint --linelength=100 path/to/file.h` to check a single file.
+
+## Pre-commit check: quality and linting
+
+[scripts/check_code_quality.py](scripts/check_code_quality.py) (our own
+GTSAM-specific rules) and [scripts/test_cpp_lint.py](scripts/test_cpp_lint.py)
+(Clang-Tidy, cpplint) each run independently and report their own
+pass/fail. Both scan the whole codebase by default; `--diff` scopes to
+just your changes, computing its own diff against `origin/develop`
+(or an explicit `--base <ref>`) -- no piping needed. Stage new files
+first so Git includes them in the diff. Once Clang-Tidy and cpplint
+are set up as above, run both from the repository root:
+
+```sh
+python3 scripts/check_code_quality.py --diff
+python3 scripts/test_cpp_lint.py --diff
+```
+
+Dropping `--diff` runs the full-repo scan instead.
+
+## Seeing suggested fixes
+
+`scripts/suggest_code_fixes.py` shows cpplint's own findings verbatim;
+Clang-Tidy's own findings, with its exported fix-it replacement
+whenever one exists (e.g. inserting `explicit`, rewriting a C-style
+cast, adding missing braces); and the exact suggested replacement for
+the handful of `check_code_quality.py` rules that have an unambiguous,
+mechanical fix (swapping `GTSAM_EXPORT`/`GTSAM_UNSTABLE_EXPORT`, the
+deprecated-exception rename, the `[[deprecated]]` attribute, and
+single-line `/** */` comments). Everything else (module
+include-direction, the `TEST()`-comment reminder, and any Clang-Tidy
+finding with no fix-it) only shows the plain message. Full-repo scan
+by default; `--diff` scopes to your changes, same as the other two
+scripts:
+
+```sh
+python3 scripts/suggest_code_fixes.py --diff
 ```
 
 ## Coding Conventions
