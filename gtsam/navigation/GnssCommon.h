@@ -7,6 +7,7 @@
 
 #include <gtsam/base/Matrix.h>
 #include <gtsam/base/OptionalJacobian.h>
+#include <gtsam/base/std_optional_serialization.h>
 #include <gtsam/dllexport.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
@@ -150,6 +151,16 @@ struct GTSAM_EXPORT LeverArm {
                                const PoseFrame& frame) const;
 
   bool equals(const LeverArm& other, double tol) const;
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class ARCHIVE>
+  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+    ar& BOOST_SERIALIZATION_NVP(b);
+    ar& BOOST_SERIALIZATION_NVP(ecef_T_nav);
+  }
+#endif
 };
 
 }  // namespace gnss
