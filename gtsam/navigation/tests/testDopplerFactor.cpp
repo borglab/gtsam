@@ -320,6 +320,193 @@ TEST(TestDopplerFactor, SagnacRateSignMatchesRangeDomain) {
 /* ************************************************************************* */
 
 // *************************************************************************
+
+namespace {
+const double kDopplerTarget = -1500.0;
+const double kDopplerRef = -1400.0;
+const double kSatClkDriftTarget = 1.2e-9;
+const double kSatClkDriftRef = 0.8e-9;
+
+struct Geometry {
+  double offset;
+  Point3 velCoeff;
+};
+
+struct SingleDiffTestFixture {
+  const Point3 kSatPosTarget = dd::kSatTargetRov;
+  const Point3 kSatPosRef = dd::kSatRefRov;
+  const Point3 kSatVelTarget{-1200.0, 2400.0, 800.0};
+  const Point3 kSatVelRef{-1300.0, 2500.0, 900.0};
+  const Point3 kReceiverPos = dd::kTruePos;
+  const Point3 kVelocity{0.3, -0.1, 0.05};
+  const Point3 kAngularVelocity{0.01, -0.02, 0.05};
+  const Point3 kLeverArm{0.5, 0.1, -0.3};
+  const SharedNoiseModel kModel = noiseModel::Isotropic::Sigma(1, 0.05);
+
+  Geometry expectedGeometry() const {
+  Point3 eTarget, eRef;
+  gnss::geodist(kSatPosTarget, kReceiverPos, eTarget);
+  gnss::geodist(kSatPosRef, kReceiverPos, eRef);
+
+  const double k = gnss::OMGE / gnss::C_LIGHT;
+  const double sagnacTarget =
+      k * (kSatVelTarget.x() * kReceiverPos.y() -
+           kSatVelTarget.y() * kReceiverPos.x());
+  const double sagnacRef =
+      k * (kSatVelRef.x() * kReceiverPos.y() -
+           kSatVelRef.y() * kReceiverPos.x());
+  const Point3 velSagnacTarget(-k * kSatPosTarget.y(), k * kSatPosTarget.x(), 0);
+  const Point3 velSagnacRef(-k * kSatPosRef.y(), k * kSatPosRef.x(), 0);
+
+  const double measDiff =
+      -kLambdaL1 * kDopplerTarget + kLambdaL1 * kDopplerRef;
+  Geometry g;
+  g.offset = eTarget.dot(kSatVelTarget) - eRef.dot(kSatVelRef) + sagnacTarget -
+             sagnacRef -
+             gnss::C_LIGHT * (kSatClkDriftTarget - kSatClkDriftRef) - measDiff;
+  g.velCoeff = (velSagnacTarget - velSagnacRef) - (eTarget - eRef);
+  return g;
+  }
+};
+}  // namespace
+
+// *************************************************************************
+TEST(SingleDifferenceDopplerFactor, Model) {
+  const SingleDiffTestFixture f;
+  const auto factor = SingleDifferenceDopplerFactor(
+      Key(0), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
+      f.kSatPosTarget, f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef, f.kReceiverPos, f.kModel, kSatClkDriftTarget, kSatClkDriftRef);
+
+  const Geometry g = f.expectedGeometry();
+  const double expected = g.offset + g.velCoeff.dot(f.kVelocity);
+  EXPECT_DOUBLES_EQUAL(expected, factor.evaluateError(f.kVelocity)[0], 1e-6);
+
+  Values values;
+  values.insert(Key(0), f.kVelocity);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-4, 1e-5);
+
+  EXPECT_DOUBLES_EQUAL(g.offset, factor.offset(), 1e-9);
+  EXPECT(assert_equal(Vector(g.velCoeff), Vector(factor.velocityCoefficient()),
+                      1e-9));
+}
+
+// *************************************************************************
+
+// *************************************************************************
+TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
+  const SingleDiffTestFixture f;
+  // Verify that SingleDifferenceDopplerFactor::evaluateError equals
+  // DopplerFactor(target)::evaluateError - DopplerFactor(ref)::evaluateError
+  // This validates the model and demonstrates strict receiver clock drift
+  // cancellation. The target uses L1 and the reference uses L5, so this also
+  // verifies that single-differencing converts each satellite with its own
+  // wavelength (-lambda_t*D_t + lambda_r*D_r), not a common wavelength.
+
+  const double measDopplerTarget = -1500.0;
+  const double measDopplerRef = -1400.0;
+  const double satClkDriftTarget = 1.2e-9;
+  const double satClkDriftRef = 0.8e-9;
+  const double dt = 1.0;
+  const double biasPrev = 1.0e-6;
+  const double biasCurr = biasPrev + 4.5e-9 * dt;
+  const Vector3 velocity(0.3, -0.1, 0.05);
+
+  // Create two DopplerFactor instances
+  const auto targetFactor = DopplerFactor(
+      Key(0), Key(1), Key(2), measDopplerTarget, kLambdaL1,
+      f.kSatPosTarget, f.kSatVelTarget, f.kReceiverPos, dt, satClkDriftTarget);
+  const auto refFactor = DopplerFactor(
+      Key(0), Key(1), Key(2), measDopplerRef, kLambdaL5,
+      f.kSatPosRef, f.kSatVelRef, f.kReceiverPos, dt, satClkDriftRef);
+
+  // Evaluate errors
+  const Vector1 targetError = targetFactor.evaluateError(velocity, biasPrev, biasCurr);
+  const Vector1 refError = refFactor.evaluateError(velocity, biasPrev, biasCurr);
+
+  // Single difference: target - reference
+  const double expectedSD = targetError(0) - refError(0);
+
+  // Construct SingleDifferenceDopplerFactor
+  const SharedNoiseModel model = noiseModel::Isotropic::Sigma(1, 0.05);
+  const SingleDifferenceDopplerFactor sdFactor(
+      Key(0), measDopplerTarget, measDopplerRef, kLambdaL1, kLambdaL5,
+      f.kSatPosTarget, f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef, f.kReceiverPos,
+      model, satClkDriftTarget, satClkDriftRef);
+
+  const Vector1 sdError = sdFactor.evaluateError(velocity);
+
+  // The single-difference error should equal the difference of undifferenced errors
+  EXPECT_DOUBLES_EQUAL(expectedSD, sdError(0), 1e-9);
+}
+
+TEST(SingleDifferenceDopplerFactorArm, ReducesWithoutRotation) {
+  const SingleDiffTestFixture f;
+  const auto arm = SingleDifferenceDopplerFactorArm(
+      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
+      f.kSatPosTarget, f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef, f.kReceiverPos,
+      f.kLeverArm, Point3(0, 0, 0), f.kModel);
+
+  const auto plain = SingleDifferenceDopplerFactor(
+      Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1, f.kSatPosTarget,
+      f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef, f.kReceiverPos, f.kModel);
+
+  const Pose3 pose;
+  EXPECT_DOUBLES_EQUAL(plain.evaluateError(f.kVelocity)[0],
+                       arm.evaluateError(pose, f.kVelocity)[0], 1e-9);
+}
+
+// *************************************************************************
+TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansEcef) {
+  const SingleDiffTestFixture f;
+  const Pose3 pose(Rot3::Ypr(0.1, -0.2, 0.3), Point3(1, 2, 3));
+  const auto factor = SingleDifferenceDopplerFactorArm(
+      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
+      f.kSatPosTarget, f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef, f.kReceiverPos,
+      f.kLeverArm, f.kAngularVelocity, f.kModel, kSatClkDriftTarget, kSatClkDriftRef);
+
+  const Geometry g = f.expectedGeometry();
+  const Point3 leverVel = f.kAngularVelocity.cross(f.kLeverArm);
+  const Point3 leverVelEcef = pose.rotation().rotate(leverVel);
+  const Vector3 vAntenna = f.kVelocity + Vector3(leverVelEcef);
+  const double expected = g.offset + g.velCoeff.dot(vAntenna);
+  EXPECT_DOUBLES_EQUAL(expected, factor.evaluateError(pose, f.kVelocity)[0],
+                       1e-6);
+
+  Values values;
+  values.insert(Key(1), pose);
+  values.insert(Key(2), f.kVelocity);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-4, 1e-5);
+}
+
+// *************************************************************************
+TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansNav) {
+  const SingleDiffTestFixture f;
+  const Pose3 ecefTnav = tokyo::ecefTnav();
+  const Pose3 pose(Rot3::Ypr(0.1, -0.2, 0.3), Point3(1, 2, 3));
+  const auto factor = SingleDifferenceDopplerFactorArm(
+      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
+      f.kSatPosTarget, f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef, f.kReceiverPos,
+      f.kLeverArm, ecefTnav, f.kAngularVelocity, f.kModel, kSatClkDriftTarget,
+      kSatClkDriftRef);
+
+  const Geometry g = f.expectedGeometry();
+  const Point3 leverVel = f.kAngularVelocity.cross(f.kLeverArm);
+  const Point3 leverVelNav = pose.rotation().rotate(leverVel);
+  const Point3 leverVelEcef = ecefTnav.rotation().rotate(leverVelNav);
+  const Vector3 vAntenna =
+      ecefTnav.rotation().matrix() * f.kVelocity + Vector3(leverVelEcef);
+  const double expected = g.offset + g.velCoeff.dot(vAntenna);
+  EXPECT_DOUBLES_EQUAL(expected, factor.evaluateError(pose, f.kVelocity)[0],
+                       1e-6);
+
+  Values values;
+  values.insert(Key(1), pose);
+  values.insert(Key(2), f.kVelocity);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-4, 1e-5);
+}
+
+// *************************************************************************
+
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

@@ -288,4 +288,211 @@ class GTSAM_EXPORT DopplerFactorArm
 template <>
 struct traits<DopplerFactorArm> : public Testable<DopplerFactorArm> {};
 
+/**
+ * Single-difference GNSS Doppler (range-rate) factor.
+ *
+ * Forms the difference between two satellite range-rate observations
+ * (target - reference), which cancels the receiver clock drift and leaves the
+ * receiver ECEF velocity:
+ *
+ *   error = offset + velCoeff . v_r
+ *
+ * where `offset` collects the satellite velocities, Earth-rotation (Sagnac)
+ * rate terms, the satellite clock-drift difference, and the measured
+ * single-difference range rate; `velCoeff` is the coefficient of the receiver
+ * velocity.  Satellite positions/velocities and the (nominal) receiver position
+ * are constants per factor; the line-of-sight is computed once.
+ *
+ * Keys: [velocity (Vector3, ECEF m/s)].
+ *
+ * @ingroup navigation
+ */
+class GTSAM_EXPORT SingleDifferenceDopplerFactor
+    : public NoiseModelFactorT<Vector1, Vector3> {
+ private:
+  typedef NoiseModelFactorT<Vector1, Vector3> Base;
+
+  double offset_ = 0.0;        ///< v_r-independent range-rate term [m/s].
+  Point3 velCoeff_{0, 0, 0};   ///< Coefficient of the receiver velocity.
+
+ public:
+  using Base::evaluateError;
+  typedef std::shared_ptr<SingleDifferenceDopplerFactor> shared_ptr;
+  typedef SingleDifferenceDopplerFactor This;
+
+  /** default constructor - only use for serialization */
+  SingleDifferenceDopplerFactor() = default;
+  virtual ~SingleDifferenceDopplerFactor() = default;
+
+  /**
+   * @param velocityKey             Receiver ECEF velocity node (Vector3, m/s).
+   * @param measuredDopplerTarget   Measured Doppler for the target satellite [Hz].
+   * @param measuredDopplerRef      Measured Doppler for the reference satellite [Hz].
+   * @param wavelengthTarget        Target satellite carrier wavelength [m/cycle].
+   * @param wavelengthRef           Reference satellite carrier wavelength [m/cycle].
+   * @param satellitePosTarget      Target satellite ECEF position [m].
+   * @param satelliteVelTarget      Target satellite ECEF velocity [m/s].
+   * @param satellitePosRef         Reference satellite ECEF position [m].
+   * @param satelliteVelRef         Reference satellite ECEF velocity [m/s].
+   * @param receiverPosition        Nominal receiver ECEF position [m].
+   * @param model                   1-D range-rate noise model.
+   * @param satelliteClkDriftTarget Target satellite clock drift [s/s] (optional, default 0).
+   * @param satelliteClkDriftRef    Reference satellite clock drift [s/s] (optional, default 0).
+   */
+  SingleDifferenceDopplerFactor(
+      Key velocityKey, double measuredDopplerTarget,
+      double measuredDopplerRef, double wavelengthTarget,
+      double wavelengthRef,
+      const Point3& satellitePosTarget,
+      const Point3& satelliteVelTarget, const Point3& satellitePosRef,
+      const Point3& satelliteVelRef, const Point3& receiverPosition,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1),
+      double satelliteClkDriftTarget = 0.0,
+      double satelliteClkDriftRef = 0.0);
+
+  gtsam::NonlinearFactor::shared_ptr clone() const override {
+    return std::static_pointer_cast<gtsam::NonlinearFactor>(
+        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  }
+
+  /// print
+  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
+                                            DefaultKeyFormatter) const override;
+  /// equals
+  bool equals(const NonlinearFactor& expected,
+              double tol = 1e-9) const override;
+
+  /// vector of errors
+  Vector1 evaluateError(const Vector3& velocity,
+                        OptionalMatrixType Hvelocity) const override;
+
+  /// v_r-independent range-rate term [m/s].
+  inline double offset() const { return offset_; }
+  /// Coefficient of the receiver velocity [m/s per m/s].
+  inline const Point3& velocityCoefficient() const { return velCoeff_; }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class ARCHIVE>
+  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
+    ar& BOOST_SERIALIZATION_NVP(offset_);
+    ar& BOOST_SERIALIZATION_NVP(velCoeff_);
+  }
+#endif
+};
+
+/// traits
+template <>
+struct traits<SingleDifferenceDopplerFactor>
+    : public Testable<SingleDifferenceDopplerFactor> {};
+
+/**
+ * Single-difference Doppler factor with a kinematic lever-arm correction.
+ *
+ * The antenna velocity is
+ *
+ *   v_antenna = v_body + R * (omega x leverArm)
+ *
+ * where `R` is the body attitude in ECEF (or ecef_R_nav when a local nav-frame
+ * pose is supplied).  The pose enters only through its rotation.  With
+ * omega = 0 the factor reduces to SingleDifferenceDopplerFactor.
+ *
+ * Keys: [pose (Pose3), velocity (Vector3, ECEF m/s; nav-frame with ecef_T_nav)].
+ *
+ * @ingroup navigation
+ */
+class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
+    : public NoiseModelFactorN<Pose3, Vector3> {
+ private:
+  typedef NoiseModelFactorN<Pose3, Vector3> Base;
+
+  double offset_ = 0.0;             ///< v-independent range-rate term [m/s].
+  Point3 velCoeff_{0, 0, 0};        ///< Coefficient of the antenna velocity.
+  gnss::LeverArm arm_;              ///< Antenna lever arm and optional nav frame.
+  Point3 leverVel_{0, 0, 0};        ///< omega x leverArm (body frame) [m/s].
+
+ public:
+  using Base::evaluateError;
+  typedef std::shared_ptr<SingleDifferenceDopplerFactorArm> shared_ptr;
+  typedef SingleDifferenceDopplerFactorArm This;
+
+  /** default constructor - only use for serialization */
+  SingleDifferenceDopplerFactorArm() = default;
+  virtual ~SingleDifferenceDopplerFactorArm() = default;
+
+  /// Construct with an ECEF body pose key.
+  SingleDifferenceDopplerFactorArm(
+      Key poseKey, Key velocityKey, double measuredDopplerTarget,
+      double measuredDopplerRef, double wavelengthTarget,
+      double wavelengthRef,
+      const Point3& satellitePosTarget,
+      const Point3& satelliteVelTarget, const Point3& satellitePosRef,
+      const Point3& satelliteVelRef, const Point3& receiverPosition,
+      const Point3& leverArm, const Point3& angularVelocity,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1),
+      double satelliteClkDriftTarget = 0.0,
+      double satelliteClkDriftRef = 0.0);
+
+  /// Construct with a local nav-frame pose key and ecef_T_nav; `velocity` is
+  /// then a nav-frame velocity.
+  SingleDifferenceDopplerFactorArm(
+      Key poseKey, Key velocityKey, double measuredDopplerTarget,
+      double measuredDopplerRef, double wavelengthTarget,
+      double wavelengthRef,
+      const Point3& satellitePosTarget,
+      const Point3& satelliteVelTarget, const Point3& satellitePosRef,
+      const Point3& satelliteVelRef, const Point3& receiverPosition,
+      const Point3& leverArm, const Pose3& ecef_T_nav,
+      const Point3& angularVelocity,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1),
+      double satelliteClkDriftTarget = 0.0,
+      double satelliteClkDriftRef = 0.0);
+
+  gtsam::NonlinearFactor::shared_ptr clone() const override {
+    return std::static_pointer_cast<gtsam::NonlinearFactor>(
+        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  }
+
+  /// print
+  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
+                                            DefaultKeyFormatter) const override;
+  /// equals
+  bool equals(const NonlinearFactor& expected,
+              double tol = 1e-9) const override;
+
+  /// vector of errors
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       OptionalMatrixType Hpose,
+                       OptionalMatrixType Hvelocity) const override;
+
+  /// v-independent range-rate term [m/s].
+  inline double offset() const { return offset_; }
+  /// Coefficient of the antenna velocity [m/s per m/s].
+  inline const Point3& velocityCoefficient() const { return velCoeff_; }
+  /// Antenna lever arm in the body frame [m].
+  inline const Point3& leverArm() const { return arm_.b; }
+  /// Optional ECEF-from-nav transform.
+  inline const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class ARCHIVE>
+  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
+    ar& BOOST_SERIALIZATION_NVP(offset_);
+    ar& BOOST_SERIALIZATION_NVP(velCoeff_);
+    ar& BOOST_SERIALIZATION_NVP(arm_);
+    ar& BOOST_SERIALIZATION_NVP(leverVel_);
+  }
+#endif
+};
+
+/// traits
+template <>
+struct traits<SingleDifferenceDopplerFactorArm>
+    : public Testable<SingleDifferenceDopplerFactorArm> {};
+
 }  // namespace gtsam
