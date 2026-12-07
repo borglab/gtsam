@@ -131,7 +131,9 @@ class GTSAM_UNSTABLE_EXPORT GalileanFilter
    *
    * The measured specific force is treated as -gravity (vehicle at rest) and
    * aligned with the Earth "up" direction. Position, velocity and biases start
-   * at zero with the initial sigmas from the parameters.
+   * at zero with the initial sigmas from the parameters. A nonfinite IMU
+   * sample is ignored without changing the current estimate or initialization
+   * status.
    */
   void initializeFromIMU(const IMUInput& imu);
 

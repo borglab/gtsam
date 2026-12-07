@@ -95,6 +95,10 @@ GalileanFilter::GalileanFilter(const Params& params, const Gal3& navState,
       initialized_(true) {}
 
 void GalileanFilter::initializeFromIMU(const IMUInput& imu) {
+  if (!imu.gyr.allFinite() || !imu.acc.allFinite()) {
+    return;
+  }
+
   // At rest the specific force is -gravity: rotate it onto Earth "up".
   const Vector3 up = -params_.gravity.normalized();
   Vector3 measured = imu.acc;

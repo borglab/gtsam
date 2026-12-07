@@ -194,6 +194,42 @@ TEST(GalileanFilter, InitializeFromIMU) {
                       Matrix(filter.errorCovariance()), 1e-12));
 }
 
+// Nonfinite IMU samples cannot initialize or reset the filter.
+TEST(GalileanFilter, IgnoresNonfiniteImuDuringInitialization) {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  const IMUInput invalid[] = {
+      IMUInput(Vector3::Zero(), Vector3(nan, 0, 9.81)),
+      IMUInput(Vector3(inf, 0, 0), Vector3(0, 0, 9.81)),
+  };
+
+  GalileanFilter fresh{GalileanFilterParams()};
+  for (const auto& imu : invalid) {
+    fresh.initializeFromIMU(imu);
+    EXPECT(!fresh.isInitialized());
+  }
+  fresh.initializeFromIMU(IMUInput(Vector3::Zero(), Vector3(0, 0, 9.81)));
+  EXPECT(fresh.isInitialized());
+
+  std::mt19937 rng(21);
+  GalileanFilter filter = exercisedFilter(rng);
+  const State before = filter.state();
+  const Matrix20 covariance = filter.errorCovariance();
+  const size_t historySize = filter.buffer().size();
+  const double span = filter.buffer().span();
+  const Gal3 history = filter.buffer().at(span);
+  for (const auto& imu : invalid) {
+    filter.initializeFromIMU(imu);
+    EXPECT(filter.isInitialized());
+    EXPECT(assert_equal(before, filter.state(), 1e-15));
+    EXPECT(assert_equal(Matrix(covariance), Matrix(filter.errorCovariance()),
+                        0.0));
+    EXPECT_LONGS_EQUAL(historySize, filter.buffer().size());
+    EXPECT_DOUBLES_EQUAL(span, filter.buffer().span(), 0.0);
+    EXPECT(assert_equal(history, filter.buffer().at(span), 1e-15));
+  }
+}
+
 // GNSS Jacobian w.r.t. the state chart (including ∂Υ/∂δ) and C.
 TEST(GalileanFilter, MeasurementJacobians) {
   std::mt19937 rng(7);
