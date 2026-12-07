@@ -11,7 +11,7 @@ namespace gtsam {
 virtual class MatlabCustomFactor : gtsam::NoiseModelFactor {
   MatlabCustomFactor(gtsam::noiseModel::Base* noiseModel,
                      const gtsam::KeyVector& keys,
-                     size_t callbackId);
+                     size_t callbackId, bool factorKeysOnly = false);
 };
 
 }  // namespace gtsam

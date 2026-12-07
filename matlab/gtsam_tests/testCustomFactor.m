@@ -76,3 +76,52 @@ delete(graph);
 delete(factor);
 delete(values);
 assert(gtsam.customFactorRegistry('count') == baselineCallbacks);
+
+% The optional values scope selects which values reach the callback.
+values = gtsam.Values;
+values.insert(1, [1; 2]);
+values.insert(2, [3]);
+values.insert(3, [4]);
+scopeCases = {{1}, 3; {1, 'all'}, 3; {1, 'factorKeys'}, 1; {1, "factorKeys"}, 1; ...
+              {[2 1], 'factorKeys'}, 2; {[1 1], 'factorKeys'}, 1; ...
+              {[], 'factorKeys'}, 0; {9}, 3};
+for i = 1:size(scopeCases, 1)
+    args = scopeCases{i, 1};
+    factor = gtsam.CustomFactor(model, args{1}, countValues, args{2:end});
+    assert(factor.unwhitenedError(values) == scopeCases{i, 2});
+    delete(factor);
+end
+
+% Jacobian blocks follow the factor's key order, not the order in Values. The
+% residual is one larger if the callback can see key 3.
+linearError = @(this, v) deal(3*v.atVector(2) + [4 5]*v.atVector(1) + ...
+                              double(v.exists(3)), {3, [4 5]});
+for scope = {'all', 'factorKeys'; 24, 23}
+    factor = gtsam.CustomFactor(model, [2 1], linearError, scope{1});
+    [A, b] = factor.linearize(values).jacobian();
+    assert(isequal(A, [3 4 5]) && b == -scope{2});
+    delete(factor);
+end
+
+% With 'factorKeys', a missing key is reported.
+factor = gtsam.CustomFactor(model, 9, countValues, 'factorKeys');
+message = '';
+try
+    factor.unwhitenedError(values);
+catch exception
+    message = exception.message;
+end
+assert(contains(message, 'does not exist'));
+delete(factor);
+
+% Any other scope is rejected.
+identifier = '';
+try
+    gtsam.CustomFactor(model, 1, countValues, 'other');
+catch exception
+    identifier = exception.identifier;
+end
+assert(strcmp(identifier, 'MATLAB:unrecognizedStringChoice'));
+
+delete(values);
+assert(gtsam.customFactorRegistry('count') == baselineCallbacks);

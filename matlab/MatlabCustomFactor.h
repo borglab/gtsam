@@ -44,6 +44,9 @@ class MatlabCustomFactor : public CustomFactor {
   /// Stable registry key owned by the MATLAB toolbox.
   size_t callback_id_;
 
+  /// Pass only the values of this factor's keys to the callback.
+  bool factor_keys_only_;
+
 #ifdef GTSAM_USE_TBB
   // MATLAB callback execution is not a good place to discover hidden
   // parallelism bugs. Serializing CustomFactor callback execution keeps the
@@ -63,6 +66,15 @@ class MatlabCustomFactor : public CustomFactor {
     }
   }
 
+  /// Copy all values, or only those of this factor's keys, for the callback.
+  std::shared_ptr<Values> callbackValues(const Values& values) const {
+    if (!factor_keys_only_) return std::make_shared<Values>(values);
+    auto subset = std::make_shared<Values>();
+    // Unlike Values::extract(), this allows repeated keys.
+    for (Key key : keys()) subset->insert_or_assign(key, values.at(key));
+    return subset;
+  }
+
   Vector invokeCallback(const Values& values, JacobianVector* jacobians) const {
     // Call back into MATLAB through a single registry entry point:
     //   gtsam.customFactorRegistry('invoke', callbackId, values)
@@ -73,7 +85,7 @@ class MatlabCustomFactor : public CustomFactor {
         mxCreateString(registryFunctionName().c_str()),
         mxCreateString("invoke"),
         wrap<size_t>(callback_id_),
-        wrap_shared_ptr(std::make_shared<Values>(values), "gtsam.Values", false),
+        wrap_shared_ptr(callbackValues(values), "gtsam.Values", false),
     };
 
     mxArray* outputs[2] = {nullptr, nullptr};
@@ -157,9 +169,11 @@ class MatlabCustomFactor : public CustomFactor {
    * @param noiseModel Shared noise model used by the factor.
    * @param keys Factor keys in callback Jacobian order.
    * @param callbackId Registry ID previously allocated in MATLAB.
+   * @param factorKeysOnly Pass only the values of the factor's keys.
    */
   MatlabCustomFactor(const noiseModel::Base::shared_ptr& noiseModel,
-                     const KeyVector& keys, size_t callbackId)
+                     const KeyVector& keys, size_t callbackId,
+                     bool factorKeysOnly = false)
       : CustomFactor(
             noiseModel, keys,
             [callbackId](const CustomFactor& factor, const Values& values,
@@ -169,7 +183,8 @@ class MatlabCustomFactor : public CustomFactor {
               return matlabFactor.invokeCallback(
                   values, jacobians ? &jacobians->get() : nullptr);
             }),
-        callback_id_(callbackId)
+        callback_id_(callbackId),
+        factor_keys_only_(factorKeysOnly)
 #ifdef GTSAM_USE_TBB
         ,
         tbb_serial_guard_(std::make_shared<tbb::global_control>(

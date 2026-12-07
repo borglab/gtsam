@@ -231,6 +231,14 @@ Rules for MATLAB `CustomFactor` callbacks:
 - The residual dimension must match the noise model dimension.
 - Keys may be passed either as a numeric array or as a `gtsam.KeyVector`.
 
+By default (`'all'`), each evaluation copies every value for the callback. If the
+callback reads only the factor's own keys, pass `'factorKeys'` to copy only
+those. They must all be present when the factor is evaluated.
+
+```matlab
+factor = CustomFactor(model, key, @myErrorFunction, 'factorKeys');
+```
+
 Practical notes:
 
 - `unwhitenedError(...)` exercises the residual-only path.
@@ -265,7 +273,7 @@ Files involved:
 Call path:
 
 1. `gtsam.CustomFactor(noiseModel, keys, errorFunc)` registers `errorFunc` in `gtsam.customFactorRegistry` and gets back a numeric callback ID.
-2. The MATLAB facade constructs the native `gtsam.MatlabCustomFactor`, passing only the noise model, keys, and callback ID into C++.
+2. The MATLAB facade constructs the native `gtsam.MatlabCustomFactor`, passing only the noise model, keys, callback ID, and values scope into C++.
 3. After construction, the MATLAB facade binds the final MATLAB `gtsam.CustomFactor` object into the registry under the same callback ID.
 4. When GTSAM evaluates the factor in C++, `MatlabCustomFactor` calls back into MATLAB with:
    `gtsam.customFactorRegistry('invoke', callbackId, values)`.

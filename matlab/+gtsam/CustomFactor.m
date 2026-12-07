@@ -8,6 +8,10 @@ classdef CustomFactor < gtsam.MatlabCustomFactor
     function obj = CustomFactor(varargin)
       % Public constructor:
       %   CustomFactor(noiseModel, keys, errorFunc)
+      %   CustomFactor(noiseModel, keys, errorFunc, valuesScope)
+      %
+      % valuesScope is 'all' (default) to pass the callback a copy of every
+      % value, or 'factorKeys' to copy only the values of this factor's keys.
       %
       % Internal pointer constructor:
       %   CustomFactor(uint64_magic, ptr[, 'void'])
@@ -27,15 +31,20 @@ classdef CustomFactor < gtsam.MatlabCustomFactor
           varargin{1} == uint64(5139824614673773682)
         constructedArgs = varargin;
       else
-        if nargin ~= 3
+        if nargin ~= 3 && nargin ~= 4
           error(['Arguments do not match any overload of gtsam.CustomFactor ', ...
                  'constructor']);
+        end
+        valuesScope = 'all';
+        if nargin == 4
+          valuesScope = validatestring(varargin{4}, {'all', 'factorKeys'});
         end
 
         noiseModel = varargin{1};
         keys = gtsam.CustomFactor.normalizeKeys(varargin{2});
         callbackId = gtsam.customFactorRegistry('register', varargin{3});
-        constructedArgs = {noiseModel, keys, callbackId};
+        constructedArgs = {noiseModel, keys, callbackId, ...
+                           strcmp(valuesScope, 'factorKeys')};
       end
 
       obj = obj@gtsam.MatlabCustomFactor(constructedArgs{:});
