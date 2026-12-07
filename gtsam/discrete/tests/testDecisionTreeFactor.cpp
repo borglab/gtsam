@@ -303,7 +303,7 @@ TEST(DecisionTreeFactor, Prune) {
 }
 
 // Check that pruning keeps the largest values regardless of where they appear
-// in the tree, and keeps every value tied with the N-th largest.
+// in the tree, and fills only the remaining slots with tied values.
 TEST(DecisionTreeFactor, PruneKeepsLargestValues) {
   DiscreteKey X(0, 5);
   DecisionTreeFactor f(X, "0.2 0.2 0.1 0.2 0.3");
@@ -314,8 +314,62 @@ TEST(DecisionTreeFactor, PruneKeepsLargestValues) {
   auto pruned =
       std::dynamic_pointer_cast<DecisionTreeFactor>(f.prune(3));
 
-  DecisionTreeFactor expected(X, "0.2 0.2 0.0 0.2 0.3");
+  DecisionTreeFactor expected(X, "0.2 0.2 0.0 0.0 0.3");
   EXPECT(assert_equal(expected, *pruned));
+}
+
+// Check that a uniform factor, which merges into a single leaf, is pruned to
+// exactly N assignments: the first N in table order.
+TEST(DecisionTreeFactor, PruneUniformToN) {
+  DiscreteKey X(0, 3), Y(1, 3);
+  DecisionTreeFactor f(X & Y, "1 1 1 1 1 1 1 1 1");
+  EXPECT_LONGS_EQUAL(1, f.nrLeaves());
+
+  auto pruned = std::dynamic_pointer_cast<DecisionTreeFactor>(f.prune(4));
+  DecisionTreeFactor expected(X & Y, "1 1 1 1 0 0 0 0 0");
+  EXPECT(assert_equal(expected, *pruned));
+}
+
+// Check that a tied leaf covering more assignments than the slots left is
+// split, keeping its first assignments, while larger values are all kept.
+TEST(DecisionTreeFactor, PruneSplitsTiedLeaf) {
+  DiscreteKey X(0, 2), Y(1, 2), Z(2, 2);
+  // The value for Y=0 is 0.5 regardless of Z, so each 0.5 leaf covers both
+  // values of Z. prune(4) keeps 0.9, the whole X=0 leaf, and only Z=0 of the
+  // X=1 leaf.
+  DecisionTreeFactor f(X & Y & Z, "0.5 0.5 0.1 0.1 0.5 0.5 0.1 0.9");
+
+  auto pruned = std::dynamic_pointer_cast<DecisionTreeFactor>(f.prune(4));
+  DecisionTreeFactor expected(X & Y & Z, "0.5 0.5 0 0 0.5 0 0 0.9");
+  EXPECT(assert_equal(expected, *pruned));
+}
+
+// Check that splitting a tied leaf covering 2^30 assignments builds a small
+// tree instead of expanding the leaf.
+TEST(DecisionTreeFactor, PruneSplitsCompressedLeafWithoutExpanding) {
+  DecisionTreeFactor f(DiscreteKey(0, 2), "0.4 0.4");
+  for (size_t k = 1; k < 30; ++k) {
+    f = f * DecisionTreeFactor(DiscreteKey(k, 2), "1 1");
+  }
+  EXPECT_LONGS_EQUAL(1, f.nrLeaves());
+
+  // Key 0 varies slowest in table order, so the first 5 assignments set only
+  // keys 27 to 29, as 000, 001, 010, 011 and 100.
+  const auto pruned = std::dynamic_pointer_cast<DecisionTreeFactor>(f.prune(5));
+  EXPECT(pruned->nrLeaves() < 100);
+
+  // Evaluate with the listed keys set to 1 and all others to 0.
+  auto evaluate = [&](const std::vector<Key>& ones) {
+    DiscreteValues values;
+    for (Key k = 0; k < 30; ++k) values[k] = 0;
+    for (Key k : ones) values[k] = 1;
+    return (*pruned)(values);
+  };
+  EXPECT_DOUBLES_EQUAL(0.4, evaluate({}), 1e-12);
+  EXPECT_DOUBLES_EQUAL(0.4, evaluate({28, 29}), 1e-12);
+  EXPECT_DOUBLES_EQUAL(0.4, evaluate({27}), 1e-12);
+  EXPECT_DOUBLES_EQUAL(0.0, evaluate({27, 29}), 1e-12);
+  EXPECT_DOUBLES_EQUAL(0.0, evaluate({0}), 1e-12);
 }
 
 // Check that each leaf counts all the assignments it covers, including those
@@ -346,7 +400,8 @@ TEST(DecisionTreeFactor, PruneToZero) {
 }
 
 // Check that a leaf's assignment count saturates instead of overflowing when
-// compression removes as many binary keys as size_t has bits.
+// compression removes as many binary keys as size_t has bits, and that only
+// one of the 0.9 leaf's 2^64 assignments survives pruning to 1.
 TEST(DecisionTreeFactor, PruneCompressedMultiplicityOverflow) {
   const size_t bits = std::numeric_limits<size_t>::digits;
   const DiscreteKey Y(bits, 2);
@@ -357,8 +412,17 @@ TEST(DecisionTreeFactor, PruneCompressedMultiplicityOverflow) {
   EXPECT_LONGS_EQUAL(2, f.nrLeaves());
   EXPECT_DOUBLES_EQUAL(0.9, f.computeThreshold(1), 1e-12);
   const auto pruned = f.prune(1);
-  EXPECT_DOUBLES_EQUAL(0.0, (*pruned)(DiscreteValues{{Y.first, 0}}), 1e-12);
-  EXPECT_DOUBLES_EQUAL(0.9, (*pruned)(DiscreteValues{{Y.first, 1}}), 1e-12);
+
+  // The first assignment in table order sets every other key to 0.
+  DiscreteValues values;
+  for (size_t k = 0; k < bits; ++k) values[k] = 0;
+  values[Y.first] = 1;
+  EXPECT_DOUBLES_EQUAL(0.9, (*pruned)(values), 1e-12);
+  values[bits - 1] = 1;
+  EXPECT_DOUBLES_EQUAL(0.0, (*pruned)(values), 1e-12);
+  values[bits - 1] = 0;
+  values[Y.first] = 0;
+  EXPECT_DOUBLES_EQUAL(0.0, (*pruned)(values), 1e-12);
 }
 
 // Check that the threshold is the N-th largest value over many leaves, both

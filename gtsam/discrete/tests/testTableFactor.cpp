@@ -672,16 +672,27 @@ TEST(TableFactor, Prune) {
   EXPECT(assert_equal(expected3, *pruned3));
 }
 
-// Check that pruning keeps every value tied with the N-th largest, matching
-// DecisionTreeFactor::prune.
-TEST(TableFactor, PruneKeepsTies) {
+// Check that pruning keeps the largest values and fills only the remaining
+// slots with tied values, lowest table index first.
+TEST(TableFactor, PruneCapsTies) {
   DiscreteKey X(0, 5);
   TableFactor f(X, "0.2 0.2 0.1 0.2 0.3");
 
   auto pruned = std::dynamic_pointer_cast<TableFactor>(f.prune(3));
 
-  TableFactor expected(X, "0.2 0.2 0.0 0.2 0.3");
+  TableFactor expected(X, "0.2 0.2 0.0 0.0 0.3");
   EXPECT(assert_equal(expected, *pruned));
+}
+
+// Check that a uniform factor is pruned to exactly N assignments.
+TEST(TableFactor, PruneUniformToN) {
+  DiscreteKey X(0, 3), Y(1, 3);
+  TableFactor f(X & Y, "1 1 1 1 1 1 1 1 1");
+
+  auto pruned = std::dynamic_pointer_cast<TableFactor>(f.prune(4));
+  TableFactor expected(X & Y, "1 1 1 1 0 0 0 0 0");
+  EXPECT(assert_equal(expected, *pruned));
+  EXPECT_LONGS_EQUAL(4, pruned->nrValues());
 }
 
 /* ************************************************************************* */

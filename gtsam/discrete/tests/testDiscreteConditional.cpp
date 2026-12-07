@@ -420,14 +420,16 @@ TEST(DiscreteConditional, Argmax) {
 }
 
 /* ************************************************************************* */
-// Pruning keeps every value tied with the N-th largest and renormalizes, for
-// both decision-tree and table-backed conditionals.
-TEST(DiscreteConditional, PruneKeepsTies) {
+// Pruning keeps at most N values, filling the slots left after the larger
+// values with tied ones, and renormalizes, for both decision-tree and
+// table-backed conditionals.
+TEST(DiscreteConditional, PruneCapsTies) {
   const DiscreteKey X(0, 5);
   const std::string spec = "0.2 0.2 0.1 0.2 0.3";
 
-  // The three 0.2 values tie for 3rd largest, so all of them survive.
-  const DiscreteConditional expected(1, DecisionTreeFactor(X, "2 2 0 2 3"));
+  // The three 0.2 values tie for 3rd largest, but only two slots remain after
+  // 0.3, so the first two survive.
+  const DiscreteConditional expected(1, DecisionTreeFactor(X, "2 2 0 0 3"));
   for (const DiscreteConditional& conditional :
        {DiscreteConditional(1, DecisionTreeFactor(X, spec)),
         DiscreteConditional(1, TableFactor(X, spec))}) {

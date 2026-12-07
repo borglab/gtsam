@@ -286,17 +286,18 @@ namespace gtsam {
     double computeThreshold(const size_t N) const;
 
     /**
-     * @brief Prune the decision tree of discrete variables.
+     * @brief Keep the `maxNrAssignments` assignments with the largest values
+     * and set all others to 0.
      *
-     * Pruning will set the leaves to be "pruned" to 0 indicating a 0
-     * probability. An assignment is pruned if its value is smaller than the
-     * `maxNrAssignments`-th largest value, counting duplicates.
+     * The result never has more than `maxNrAssignments` nonzero assignments.
+     * When several assignments have the same value and not all of them fit,
+     * the ones that come first in the tree are kept. For example, pruning
+     * (0.2, 0.2, 0.1, 0.2, 0.3) to 3 assignments keeps 0.3 and the first two
+     * 0.2s, giving (0.2, 0.2, 0, 0, 0.3). Pruning a factor whose values are
+     * all equal to N assignments keeps N of them.
      *
-     * Every assignment tied with that value is kept, so more than
-     * `maxNrAssignments` assignments survive when ties straddle the cutoff.
-     * For example, pruning (0.2, 0.2, 0.1, 0.2, 0.3) to 3 assignments gives
-     * (0.2, 0.2, 0, 0.2, 0.3), and a factor whose values are all equal is not
-     * pruned at all.
+     * TableFactor::prune keeps the same number of assignments, but when
+     * values are equal it may keep different ones.
      *
      * @param maxNrAssignments The maximum number of assignments to keep.
      * @return The pruned DecisionTreeFactor.
