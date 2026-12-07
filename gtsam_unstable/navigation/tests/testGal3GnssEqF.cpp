@@ -59,6 +59,8 @@ struct SimResult {
   double positionError;
   double velocityError;
   double attitudeError;
+  Vector3 gyroBias;
+  Vector3 accelBias;
   int rejected = 0;
 };
 
@@ -68,7 +70,9 @@ struct SimResult {
  * The filter starts from δ̂ = 0 with wrong position, velocity and attitude.
  */
 SimResult simulate(double trueDelay, double duration,
-                   const GalileanFilterParams& base, unsigned seed = 9) {
+                   const GalileanFilterParams& base, unsigned seed = 9,
+                   const Vector3& gyroBias = Vector3::Zero(),
+                   const Vector3& accelBias = Vector3::Zero()) {
   const double dt = 0.005, sigmaGyro = 1e-3, sigmaAcc = 1e-2, sigmaGnss = 0.02;
   const int gnssEvery = 10;
   std::mt19937 rng(seed);
@@ -123,9 +127,11 @@ SimResult simulate(double trueDelay, double duration,
     T = Dynamics(State(T, Vector10::Zero()), imu, gN, dt).first;
     truth.push_back(T);
 
+    // Apply the offsets to the measured IMU only, not to the truth.
     filter.predict(
-        IMUInput(imu.gyr + sigmaGyro * Vector3(n(rng), n(rng), n(rng)),
-                 imu.acc + sigmaAcc * Vector3(n(rng), n(rng), n(rng))),
+        IMUInput(
+            imu.gyr + gyroBias + sigmaGyro * Vector3(n(rng), n(rng), n(rng)),
+            imu.acc + accelBias + sigmaAcc * Vector3(n(rng), n(rng), n(rng))),
         dt);
 
     const double tNow = (k + 1) * dt;
@@ -142,6 +148,8 @@ SimResult simulate(double trueDelay, double duration,
 
   const Gal3 That = filter.navState();
   result.delay = filter.delay();
+  result.gyroBias = filter.gyroBias();
+  result.accelBias = filter.accelBias();
   result.positionError = (That.translation() - T.translation()).norm();
   result.velocityError = (That.velocity() - T.velocity()).norm();
   result.attitudeError =
@@ -462,6 +470,21 @@ TEST(GalileanFilter, EstimatesUnknownDelay) {
   EXPECT(r.positionError < 0.05);
   EXPECT(r.velocityError < 0.05);
   EXPECT(r.attitudeError < 0.01);
+}
+
+// A single run recovers the delay and both constant IMU biases from zero.
+TEST(GalileanFilter, EstimatesDelayAndImuBiases) {
+  constexpr double trueDelay = 0.12;
+  const Vector3 gyroBias(0.015, -0.012, 0.010);  // rad/s
+  const Vector3 accelBias(0.12, -0.09, 0.07);    // m/s^2
+  const SimResult result =
+      simulate(trueDelay, 40.0, GalileanFilterParams(), 9, gyroBias, accelBias);
+  EXPECT(std::isfinite(result.delay));
+  EXPECT(result.gyroBias.allFinite());
+  EXPECT(result.accelBias.allFinite());
+  EXPECT_DOUBLES_EQUAL(trueDelay, result.delay, 0.005);
+  EXPECT_DOUBLES_EQUAL(0.0, (result.gyroBias - gyroBias).norm(), 0.002);
+  EXPECT_DOUBLES_EQUAL(0.0, (result.accelBias - accelBias).norm(), 0.025);
 }
 
 TEST(GalileanFilter, EstimatesLargeDelay) {
