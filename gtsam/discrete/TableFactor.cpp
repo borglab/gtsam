@@ -975,28 +975,31 @@ string TableFactor::html(const KeyFormatter& keyFormatter,
 DiscreteFactor::shared_ptr TableFactor::prune(size_t maxNrAssignments) const {
   const size_t N = maxNrAssignments;
 
-  // Collect the stored values so we can find the N-th largest.
-  vector<double> values;
-  values.reserve(sparse_table_.nonZeros());
+  // Collect each nonzero value with its position in the table.
+  vector<pair<Eigen::Index, double>> entries;
+  entries.reserve(sparse_table_.nonZeros());
   for (SparseIt it(sparse_table_); it; ++it) {
-    values.push_back(it.value());
+    entries.emplace_back(it.index(), it.value());
   }
 
-  // The number of values can be lower than N, so there is nothing to prune.
-  if (values.size() <= N) return std::make_shared<TableFactor>(*this);
+  // With N or fewer nonzero values, there is nothing to prune.
+  if (entries.size() <= N) return std::make_shared<TableFactor>(*this);
 
-  // Keep every value at or above the N-th largest one, as
-  // DecisionTreeFactor::prune does. Values tied with the threshold are all
-  // kept, so more than N assignments can survive.
+  // Keep the N largest values. When values are equal, the one earlier in the
+  // table counts as larger, so the same entries are kept on every run and no
+  // more than N survive, even if all values are equal.
+  auto larger = [](const pair<Eigen::Index, double>& a,
+                   const pair<Eigen::Index, double>& b) {
+    return a.second > b.second || (a.second == b.second && a.first < b.first);
+  };
+  std::nth_element(entries.begin(), entries.begin() + N, entries.end(), larger);
+  entries.resize(N);
+
+  // Insert in index order, which is cheapest for a sparse vector.
+  std::sort(entries.begin(), entries.end());
   SparseVector pruned(sparse_table_.size());
-  if (N > 0) {
-    std::nth_element(values.begin(), values.begin() + (N - 1), values.end(),
-                     std::greater<double>());
-    const double threshold = values[N - 1];
-    for (SparseIt it(sparse_table_); it; ++it) {
-      if (it.value() >= threshold) pruned.insert(it.index()) = it.value();
-    }
-  }
+  pruned.reserve(N);
+  for (const auto& [index, value] : entries) pruned.insert(index) = value;
 
   return std::make_shared<TableFactor>(this->discreteKeys(), pruned);
 }
