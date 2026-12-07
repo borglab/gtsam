@@ -36,11 +36,14 @@ class gtsam::GaussianFactorGraph;
 class gtsam::NonlinearFactorGraph;
 class gtsam::Ordering;
 class gtsam::Values;
+class gtsam::StateData;
 class gtsam::Key;
 class gtsam::VectorValues;
 class gtsam::KeyList;
 class gtsam::KeySet;
 class gtsam::KeyVector;
+class gtsam::VectorField;
+class gtsam::Pose2Transition;
 class gtsam::LevenbergMarquardtParams;
 class gtsam::ISAM2Params;
 class gtsam::GaussianDensity;
@@ -49,6 +52,64 @@ class gtsam::FixedLagSmoother;
 class gtsam::StereoPoint2;
 
 namespace gtsam {
+
+#include <gtsam_unstable/geometry/AugmentedPoint.h>
+// Only the wrappers restrict spatial dimensions to 2 and 3.
+template <N = {2, 3}>
+class AugmentedPoint {
+  // Standard Constructors
+  AugmentedPoint();
+  AugmentedPoint(const gtsam::Vector& point);
+
+  // Group
+  static gtsam::AugmentedPoint<N> Identity();
+
+  // Standard Interface
+  int dim() const;
+  double norm() const;
+  double dot(const gtsam::AugmentedPoint<N>& other) const;
+
+  // MATLAB needs a numeric vector type; the lambda preserves the C++ return type.
+  @pybind_lambda
+  gtsam::Vector vector() const;
+
+  // Testable
+  void print(const std::string& s = "") const;
+  bool equals(const gtsam::AugmentedPoint<N>& other, double tol = 1e-9) const;
+};
+
+// Typed access belongs to unstable rather than the stable Values wrapper.
+template <N = {2, 3}>
+void insertAugmentedPoint(gtsam::Key key, const gtsam::AugmentedPoint<N>& point,
+                          gtsam::Values& values);
+
+template <N = {2, 3}>
+void updateAugmentedPoint(gtsam::Key key, const gtsam::AugmentedPoint<N>& point,
+                          gtsam::Values& values);
+
+template <N = {2, 3}>
+void insertOrAssignAugmentedPoint(gtsam::Key key,
+                                  const gtsam::AugmentedPoint<N>& point,
+                                  gtsam::Values& values);
+
+template <N = {2, 3}>
+gtsam::AugmentedPoint<N> atAugmentedPoint(gtsam::Key key,
+                                         const gtsam::Values& values);
+
+// Dimension overloads avoid nested type arguments in wrapped free functions.
+template <N = {2, 3}>
+gtsam::Matrix qcqpValue(const gtsam::AugmentedPoint<N>& typedValue);
+
+template <N = {2, 3}>
+void insertQcqpValue(gtsam::Key key,
+                     const gtsam::AugmentedPoint<N>& typedValue,
+                     gtsam::Values& qcqpValues);
+
+template <N = {2, 3}>
+gtsam::AugmentedPoint<N> fromQcqpValue(const gtsam::Matrix& qcqpValue);
+
+template <N = {2, 3}>
+gtsam::Values extractQcqpValues(const gtsam::Values& qcqpValues);
 
 #include <gtsam_unstable/geometry/Pose3Upright.h>
 class Pose3Upright {
@@ -286,6 +347,30 @@ virtual class TransformBtwRobotsUnaryFactor : gtsam::NonlinearFactor {
   void serializable() const; // enabling serialization functionality
 };
 
+#include <gtsam_unstable/slam/KnownLandmarkSquaredRangeFactor.h>
+
+// Instantiate the supported position types.
+template <POSITION>
+virtual class KnownLandmarkSquaredRangeFactor : gtsam::NoiseModelFactor {
+  KnownLandmarkSquaredRangeFactor(
+      gtsam::Key key, const gtsam::Vector& wL, double measuredRange,
+      const gtsam::noiseModel::Base* model);
+
+  gtsam::Vector evaluateError(const POSITION& wX) const;
+};
+
+// Ordinary nonlinear factors.
+typedef gtsam::KnownLandmarkSquaredRangeFactor<gtsam::Vector2>
+    KnownLandmarkSquaredRangeFactor2;
+typedef gtsam::KnownLandmarkSquaredRangeFactor<gtsam::Vector3>
+    KnownLandmarkSquaredRangeFactor3;
+
+// Factors supporting both nonlinear optimization and QCQP conversion.
+typedef gtsam::KnownLandmarkSquaredRangeFactor<gtsam::AugmentedPoint<2>>
+    KnownLandmarkSquaredRangeFactorAugmentedPoint2;
+typedef gtsam::KnownLandmarkSquaredRangeFactor<gtsam::AugmentedPoint<3>>
+    KnownLandmarkSquaredRangeFactorAugmentedPoint3;
+
 #include <gtsam_unstable/slam/SmartRangeFactor.h>
 virtual class SmartRangeFactor : gtsam::NoiseModelFactor {
   SmartRangeFactor(double s);
@@ -384,6 +469,55 @@ virtual class ConcurrentBatchSmoother : gtsam::ConcurrentSmoother {
   gtsam::Values calculateEstimate() const;
 };
 
+// WNOA motion and interpolation factors for AugmentedPoint positions. The
+// interpolator for these positions is instantiated in gtsam_unstable.
+#include <gtsam/nonlinear/WnoaFactor.h>
+template <POSE>
+virtual class WnoaMotionFactor : gtsam::NoiseModelFactor {
+  WnoaMotionFactor(const gtsam::StateData& state_k,
+                   const gtsam::StateData& state_kp1,
+                   const gtsam::Vector& q_psd_diag);
+};
+
+typedef gtsam::WnoaMotionFactor<gtsam::AugmentedPoint<2>>
+    WnoaMotionFactorAugmentedPoint2;
+typedef gtsam::WnoaMotionFactor<gtsam::AugmentedPoint<3>>
+    WnoaMotionFactorAugmentedPoint3;
+
+#include <gtsam/nonlinear/WnoaInterpFactor.h>
+template <POSE>
+virtual class WnoaInterpFactor : gtsam::NoiseModelFactor {
+  WnoaInterpFactor(gtsam::NoiseModelFactor* inner_factor,
+                   const gtsam::StateDataSet estimated_states,
+                   const gtsam::StateDataSet interp_states,
+                   const gtsam::Vector q_psd_diag,
+                   const bool fixed_noise_model = false,
+                   const bool precomp_interp_mats = true);
+};
+
+typedef gtsam::WnoaInterpFactor<gtsam::AugmentedPoint<2>>
+    WnoaInterpFactorAugmentedPoint2;
+typedef gtsam::WnoaInterpFactor<gtsam::AugmentedPoint<3>>
+    WnoaInterpFactorAugmentedPoint3;
+
+// Graph interpolation helpers for AugmentedPoint positions, mirroring the Point
+// and Pose instantiations in gtsam/nonlinear/nonlinear_continuous_time.i. The
+// AugmentedPoint2/3 aliases are declared in AugmentedPoint.h.
+#include <gtsam/nonlinear/WnoaFactorGraph.h>
+template <POSE = {gtsam::AugmentedPoint2, gtsam::AugmentedPoint3}>
+gtsam::NonlinearFactorGraph interpolateFactorGraph(
+    const gtsam::NonlinearFactorGraph& graph,
+    const gtsam::StateDataSet& estimated_states,
+    const gtsam::StateDataSet& interp_states, gtsam::Vector q_psd_diag,
+    bool fixed_noise = false);
+
+template <POSE = {gtsam::AugmentedPoint2, gtsam::AugmentedPoint3}>
+gtsam::Values updateInterpValues(
+    const gtsam::NonlinearFactorGraph& interp_graph,
+    const gtsam::Values& values, const gtsam::StateDataSet& estim_states,
+    const gtsam::StateDataSet& interp_states,
+    const gtsam::Vector q_psd_diag);
+
 //*************************************************************************
 // slam
 //*************************************************************************
@@ -395,6 +529,13 @@ virtual class RelativeElevationFactor: gtsam::NoiseModelFactor {
 
   double measured() const;
   //void print(string s) const;
+};
+
+#include <gtsam_unstable/slam/BiasedGPSFactor.h>
+virtual class BiasedGPSFactor : gtsam::NoiseModelFactor {
+  BiasedGPSFactor(gtsam::Key posekey, gtsam::Key biaskey, const gtsam::Point3& measured,
+                  const gtsam::noiseModel::Base* model);
+  const gtsam::Point3& measured() const;
 };
 
 #include <gtsam_unstable/slam/InvDepthFactorVariant1.h>
@@ -413,6 +554,14 @@ virtual class InvDepthFactorVariant3a : gtsam::NoiseModelFactor {
 };
 virtual class InvDepthFactorVariant3b : gtsam::NoiseModelFactor {
   InvDepthFactorVariant3b(gtsam::Key poseKey1, gtsam::Key poseKey2, gtsam::Key landmarkKey, const gtsam::Point2& measured, const gtsam::Cal3_S2* K, const gtsam::noiseModel::Base* model);
+};
+
+#include <gtsam_unstable/slam/GaussMarkov1stOrderFactor.h>
+template <VALUE = {gtsam::Vector, gtsam::Point3}>
+virtual class GaussMarkov1stOrderFactor : gtsam::NoiseModelFactor {
+  GaussMarkov1stOrderFactor(gtsam::Key key1, gtsam::Key key2, double delta_t,
+                            const gtsam::Vector& tau,
+                            const gtsam::noiseModel::Gaussian* model);
 };
 
 
@@ -741,5 +890,31 @@ virtual class LocalOrientedPlane3Factor : gtsam::NoiseModelFactor {
   void serialize() const;
 };
 
+
+// Dynamics models and factors for the point-mass and unicycle examples.
+#include <gtsam_unstable/planning/dynamics/models/PointMass.h>
+class PointMass {
+  PointMass(double dt);
+  static gtsam::Vector dynamics(const gtsam::Vector& state, const gtsam::Vector& control);
+  @pybind_lambda
+  gtsam::Vector predict(const gtsam::Vector& state, const gtsam::Vector& control) const;
+};
+virtual class PointMassDynamicsFactor : gtsam::NoiseModelFactor {
+  PointMassDynamicsFactor(gtsam::Key stateKey, gtsam::Key controlKey, gtsam::Key nextStateKey,
+                          const gtsam::PointMass* dynamics, const gtsam::noiseModel::Base* noiseModel);
+};
+#include <gtsam_unstable/planning/dynamics/models/Unicycle.h>
+class Unicycle {
+  Unicycle(double dt);
+  @pybind_lambda
+  gtsam::Pose2 predict(const gtsam::Pose2& state, const gtsam::Vector2& control) const;
+};
+virtual class UnicycleDynamicsFactor : gtsam::NoiseModelFactor {
+  UnicycleDynamicsFactor(gtsam::Key stateKey, gtsam::Key controlKey, gtsam::Key nextStateKey,
+                         const gtsam::Unicycle* dynamics, const gtsam::noiseModel::Base* noiseModel);
+};
+#include <gtsam_unstable/planning/wrap/ModelBindings.h>
+gtsam::VectorField pointMassVectorField();
+gtsam::Pose2Transition unicycleTransition(const gtsam::Unicycle& model);
 
 } //\namespace gtsam

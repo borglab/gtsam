@@ -24,6 +24,7 @@
 
 #include <functional>
 #include <limits>
+#include <set>
 
 namespace gtsam {
 
@@ -99,6 +100,9 @@ struct GTSAM_EXPORT StateData {
   }
 };
 
+/// Chronologically ordered states for WNOA interpolation.
+using StateDataSet = std::set<StateData>;
+
 }  // namespace gtsam
 
 /**
@@ -113,7 +117,7 @@ template <>
 struct hash<gtsam::StateData> {
   std::size_t operator()(const gtsam::StateData& p) const noexcept {
     return std::hash<uint64_t>()(p.pose) ^
-           (std::hash<uint64_t>()(p.velocity) << 1);
+           (std::hash<uint64_t>()(p.velocity) << 1u);
   }
 };
 }  // namespace std

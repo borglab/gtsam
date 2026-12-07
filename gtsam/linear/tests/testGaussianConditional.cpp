@@ -441,7 +441,7 @@ TEST(GaussianConditional, likelihood) {
 /* ************************************************************************* */
 // Test sampling
 TEST(GaussianConditional, Sample) {
-  Matrix A1{{1., 2.}, {3., 4.}};
+  Matrix2 A1{{1., 2.}, {3., 4.}};
   const Vector2 b(20, 40), x1(3, 4);
   const double sigma = 0.01;
 
@@ -549,6 +549,30 @@ TEST(GaussianConditional, Print) {
     "  logNormalizationConstant: -4.0351\n"
     "isotropic dim=2 sigma=3.0000\n";
   EXPECT(assert_print_equal(expected2, conditional2, "GaussianConditional"));
+}
+
+/* ************************************************************************* */
+// Recover the same conditional means as keyed back-substitution, including a root.
+TEST(GaussianConditional, AffineMean) {
+  const Matrix2 R{{2., -1.}, {0., 3.}};
+  const Vector2 d{5., 6.};
+  const GaussianConditional conditional(X(0), d, R, Y(1), Vector2{1., -2.},
+                                        Y(0), Matrix2::Identity());
+  VectorValues parents;
+  parents.insert(Y(0), Vector2{4., 5.});
+  parents.insert(Y(1), Vector1{-3.});
+  Vector intercept(2);
+  Matrix slope;
+  conditional.affineMean(intercept, slope);
+  EXPECT(assert_equal(conditional.solve(parents).at(X(0)),
+                      Vector(intercept + slope * Vector3{-3., 4., 5.})));
+  const GaussianConditional root(X(0), d, R);
+  root.affineMean(intercept, slope);
+  EXPECT(assert_equal(root.solve({}).at(X(0)), intercept));
+  EXPECT_LONGS_EQUAL(2, slope.rows());
+  EXPECT_LONGS_EQUAL(0, slope.cols());
+  Vector wrong(1);
+  CHECK_EXCEPTION(root.affineMean(wrong, slope), std::invalid_argument);
 }
 
 /* ************************************************************************* */

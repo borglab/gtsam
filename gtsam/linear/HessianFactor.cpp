@@ -390,6 +390,15 @@ std::pair<Matrix, Vector> HessianFactor::jacobian() const {
 }
 
 /* ************************************************************************* */
+void HessianFactor::addUnaryPriorShift(const_iterator variable,
+                                      const Matrix& precision,
+                                      const Vector& displacement) {
+  const Vector eta = precision * displacement;
+  info_.updateOffDiagonalBlock(variable - begin(), info_.nBlocks() - 1, eta);
+  constantTerm() += displacement.dot(eta);
+}
+
+/* ************************************************************************* */
 double HessianFactor::error(const VectorValues& c) const {
   // error 0.5*(f - 2*x'*g + x'*G*x)
   const double f = constantTerm();
@@ -597,7 +606,11 @@ VectorValues HessianFactor::solve() {
   // Do Cholesky Factorization
   const size_t n = size();
   assert(size_t(info_.nBlocks()) == n + 1);
-  info_.choleskyPartial(n);
+  try {
+    info_.choleskyPartial(n);
+  } catch (const CholeskyFailed&) {
+    throw IndeterminateSystemException(keys_.front());
+  }
   auto R = info_.triangularView(0, n);
   auto eta = linearTerm();
 

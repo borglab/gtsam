@@ -5,6 +5,8 @@ project:
   title: GTSAM Docs
   description: GTSAM is a library of C++ classes that implement smoothing and mapping (SAM) in robotics and vision, using factor graphs and Bayes networks as the underlying computing paradigm rather than sparse matrices.
   github: https://github.com/borglab/gtsam
+  static_files:
+    - gtsam/constrained/doc/qp-plots
   toc:
     - file: README.md
     - file: INSTALL.md
@@ -34,25 +36,42 @@ project:
         - pattern: ./gtsam/nonlinear/doc/*
       - file: ./gtsam/constrained/constrained.md
         children:
-        - pattern: ./gtsam/constrained/doc/*
+        - pattern: ./gtsam/constrained/doc/*.{md,ipynb}
+      - file: ./gtsam/certifiable/certifiable.md
+        children:
+        - pattern: ./gtsam/certifiable/doc/*.ipynb
       - file: ./gtsam/symbolic/symbolic.md
         children:
         - pattern: ./gtsam/symbolic/doc/*
       - file: ./gtsam/navigation/navigation.md
         children:
         - pattern: ./gtsam/navigation/doc/*.{md,ipynb}
+      - file: ./gtsam/planning/doc/PlanningOverview.md
+        title: Planning
+        children:
+        - file: ./gtsam/planning/doc/SamplingPlanner.ipynb
+        - file: ./gtsam/planning/doc/SamplingSearch.ipynb
+        - file: ./gtsam/planning/doc/MPPITracking.ipynb
+        - file: ./gtsam/planning/doc/MPPI.ipynb
+        - file: ./gtsam_unstable/planning/README.md
+          title: Dynamics factors (unstable)
+          children:
+          - file: ./gtsam_unstable/planning/doc/MPPIWithDynamicsFactors.ipynb
       - file: ./gtsam/sfm/sfm.md
         children:
         - pattern: ./gtsam/sfm/doc/*
+      - title: SAM Factors
+        children:
+        - pattern: ./gtsam/sam/doc/*.ipynb
       - file: ./gtsam/slam/slam.md
         children:
         - pattern: ./gtsam/slam/doc/*
       - file: ./gtsam/discrete/discrete.md
         children:
         - pattern: ./gtsam/discrete/doc/*
-      - file: ./gtsam/hybrid/hybrid.md
+      - file: ./gtsam_unstable/slam/README.md
         children:
-        - pattern: ./gtsam/hybrid/doc/*
+        - pattern: ./gtsam_unstable/slam/doc/*.ipynb
     - file: ./doc/examples.md
       children:
       - title: Geometry
@@ -64,6 +83,8 @@ project:
       - title: Linear
         children:
         - pattern: ./python/gtsam/examples/linear/*.ipynb
+        - title: Kalman Filtering and Smoothing (Interactive)
+          url: https://borglab.github.io/gtsam/KalmanFilteringAndSmoothing.html
       - title: Discrete
         children:
         - pattern: ./python/gtsam/examples/discrete/*.ipynb
@@ -82,12 +103,26 @@ project:
       - title: Navigation
         children:
         - pattern: ./python/gtsam/examples/navigation/*.ipynb
+      - title: Planning
+        file: ./gtsam_unstable/examples/mppi/README.md
+        children:
+        - file: ./python/gtsam_unstable/examples/planning/PointMassMPPITrajectoryOptimizationExample.ipynb
+        - file: ./python/gtsam_unstable/examples/planning/UnicycleMPPITrajectoryOptimizationExample.ipynb
+        - file: ./python/gtsam_unstable/examples/planning/UnicycleMPPIMPCExample.ipynb
+        - file: ./python/gtsam_unstable/examples/planning/CartPoleMPPI.ipynb
+        - file: ./python/gtsam_unstable/examples/planning/DoubleIntegratorCoRL.ipynb
+        - file: ./python/gtsam_unstable/examples/planning/DoubleIntegratorMPPI.ipynb
+        - file: ./python/gtsam_unstable/examples/planning/SamplingPlannerLQR.ipynb
+        - file: ./python/gtsam_unstable/examples/planning/UnicycleSamplingExample.ipynb
       - title: Structure from Motion
         children:
         - pattern: ./python/gtsam/examples/sfm/*.ipynb
       - title: SLAM
         children:
         - pattern: ./python/gtsam/examples/slam/*.ipynb
+      - title: Unstable SLAM
+        children:
+        - pattern: ./python/gtsam_unstable/examples/slam/*.ipynb
     - file: ./doc/expressions.md
 site:
   nav: 
