@@ -211,8 +211,9 @@ TEST(HybridSmoother, DeadModeRemoval) {
   Switching switching = InitializeEstimationProblem(
       K, 0.1, 0.1, measurements, "1/1 1/1", &graph, &initial);
 
-  // Smoother with dead mode removal enabled.
-  HybridSmoother smoother(true);
+  // Smoother with dead mode removal enabled: a mode is fixed once one of its
+  // values has a marginal probability above 0.99.
+  HybridSmoother smoother(0.99);
 
   constexpr size_t maxNrLeaves = 3;
   for (size_t k = 1; k < K; k++) {
@@ -228,9 +229,12 @@ TEST(HybridSmoother, DeadModeRemoval) {
     graph.resize(0);
   }
 
-  // Get the continuous delta update as well as
-  // the optimal discrete assignment.
-  HybridValues delta = smoother.hybridBayesNet().optimize();
+  // Every mode is decisive in this example, so all of them get fixed.
+  EXPECT_LONGS_EQUAL(K - 1, smoother.fixedValues().size());
+
+  // Get the continuous delta update as well as the optimal discrete
+  // assignment, which includes the fixed modes.
+  HybridValues delta = smoother.optimize();
 
   // Check discrete assignment
   DiscreteValues expected_discrete;
@@ -246,6 +250,44 @@ TEST(HybridSmoother, DeadModeRemoval) {
     expected_continuous.insert(X(k), measurements[k]);
   }
   EXPECT(assert_equal(expected_continuous, result));
+}
+
+/****************************************************************************/
+// Fixing a mode should also remove it from older conditionals that the update
+// did not re-eliminate. Here the second update fixes m0, but P(x0 | x1, m0)
+// from the first update is not part of it.
+TEST(HybridSmoother, FixedModeRemovedFromOlderConditionals) {
+  using namespace estimation_fixture;
+
+  const size_t K = 3;
+  HybridNonlinearFactorGraph graph;
+  Values initial;
+  Switching switching = InitializeEstimationProblem(
+      K, 0.3, 0.3, {0.0, 0.0, 0.0}, "1/1 1/1", &graph, &initial);
+
+  HybridSmoother smoother(0.99);
+  constexpr size_t maxNrLeaves = 2;
+  for (size_t k = 1; k < K; k++) {
+    if (k > 1) graph.push_back(switching.modeChain.at(k - 1));  // Mode chain
+    graph.push_back(switching.binaryFactors.at(k - 1));         // Motion Model
+    graph.push_back(switching.unaryFactors.at(k));              // Measurement
+    initial.insert(X(k), switching.linearizationPoint.at<double>(X(k)));
+    smoother.update(graph, initial, maxNrLeaves);
+    graph.resize(0);
+  }
+  EXPECT(smoother.fixedValues().count(M(0)) > 0);
+
+  // No conditional depends on a fixed mode anymore.
+  for (const auto& conditional : smoother.hybridBayesNet()) {
+    for (const auto& [key, cardinality] : conditional->discreteKeys()) {
+      EXPECT(smoother.fixedValues().count(key) == 0);
+    }
+  }
+
+  // So the Bayes net can be solved on its own, without the fixed values, and
+  // gives the same continuous solution as the smoother.
+  const HybridValues delta = smoother.hybridBayesNet().optimize();
+  EXPECT(assert_equal(smoother.optimize().continuous(), delta.continuous()));
 }
 
 /* ************************************************************************* */
