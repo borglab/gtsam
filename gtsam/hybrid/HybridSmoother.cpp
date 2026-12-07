@@ -182,10 +182,11 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
     fixedValues_.insert_or_assign(newlyFixedValues);
 
     // Pruning only restricted the conditionals that were just eliminated.
-    // Older conditionals that this update didn't touch can still depend on a newly
-    // fixed mode, so we restrict them to the fixed value as well. Otherwise they
-    // keep components for both values of the mode, and choosing among them
-    // fails because the mode no longer appears in any discrete conditional.
+    // Older conditionals that this update didn't touch can still depend on a
+    // newly fixed mode, so we restrict them to the fixed value as well.
+    // Otherwise they keep components for both values of the mode, and choosing
+    // among them fails because the mode no longer appears in any discrete
+    // conditional.
     if (!newlyFixedValues.empty()) {
       for (auto& conditional : hybridBayesNet_) {
         if (conditional->isHybrid()) {
