@@ -56,3 +56,23 @@ gtsam.EXPECT('registry recreate', gtsam.customFactorRegistry('count') == baselin
 delete(factor);
 clear factor;
 gtsam.EXPECT('registry final cleanup', gtsam.customFactorRegistry('count') == baselineCallbacks);
+
+% A graph that outlives its factor must not call a newer factor's callback.
+values = gtsam.Values;
+countValues = @(this, v) double(v.size());
+factor = gtsam.CustomFactor(model, key, countValues);
+graph = gtsam.NonlinearFactorGraph;
+graph.add(factor);
+delete(factor);
+factor = gtsam.CustomFactor(model, key, countValues);
+message = '';
+try
+    graph.error(values);
+catch exception
+    message = exception.message;
+end
+assert(contains(message, 'callback invocation failed'));
+delete(graph);
+delete(factor);
+delete(values);
+assert(gtsam.customFactorRegistry('count') == baselineCallbacks);

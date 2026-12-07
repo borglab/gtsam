@@ -13,6 +13,12 @@ persistent callbacks nextId
 
 if isempty(callbacks)
     callbacks = containers.Map('KeyType', 'uint64', 'ValueType', 'any');
+end
+
+% Set the first ID only once: isempty(callbacks) is also true after the last
+% factor is deleted, and a graph that still uses that factor would then call a
+% newer factor's callback.
+if isempty(nextId)
     nextId = uint64(1);
 end
 
