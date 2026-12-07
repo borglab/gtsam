@@ -22,6 +22,7 @@
 #include <unordered_set>
 
 // #define DEBUG_SMOOTHER
+
 namespace gtsam {
 
 /* ************************************************************************* */
@@ -142,7 +143,8 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
 #endif
 
   if (marginalThreshold_) {
-    // Remove fixed values for discrete keys which are introduced in newFactors
+    // Reintroduce discrete keys for previously fixed values.
+    // These discrete keys are introduced in newFactors.
     updatedGraph = removeFixedValues(updatedGraph, newFactors);
   }
 
@@ -155,14 +157,6 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
   HybridBayesNet bayesNetFragment = *updatedGraph.eliminateSequential(ordering);
 #if GTSAM_HYBRID_TIMING
   gttoc_(HybridSmootherEliminate);
-#endif
-
-#ifdef DEBUG_SMOOTHER_DETAIL
-  for (auto conditional : bayesNetFragment) {
-    auto e = std::dynamic_pointer_cast<HybridConditional::BaseConditional>(
-        conditional);
-    GTSAM_PRINT(*e);
-  }
 #endif
 
 #ifdef DEBUG_SMOOTHER
@@ -212,14 +206,6 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
     std::cout << DefaultKeyFormatter(key) << " ";
   }
   std::cout << std::endl << std::endl;
-#endif
-
-#ifdef DEBUG_SMOOTHER_DETAIL
-  for (auto conditional : bayesNetFragment) {
-    auto c = std::dynamic_pointer_cast<HybridConditional::BaseConditional>(
-        conditional);
-    GTSAM_PRINT(*c);
-  }
 #endif
 
   // Add the partial bayes net to the posterior bayes net.
