@@ -30,6 +30,7 @@
 #include <gtsam/linear/GaussianConditional.h>
 
 #include <memory>
+#include <tuple>
 #include <vector>
 
 // Include for test suite
@@ -358,6 +359,54 @@ TEST(HybridGaussianConditional, RestrictUnrelatedModes) {
       std::dynamic_pointer_cast<HybridConditional>(hc->restrict({{M(7), 1}}));
   CHECK(unrelatedMode);
   EXPECT(unrelatedMode->asHybrid() == two_mode_measurement::hgc);
+}
+
+// Restricting some but not all modes sets negLogConstant to the minimum over
+// the remaining components, keeping the conditional invariants intact.
+TEST(HybridGaussianConditional, RestrictPartialNegLogConstant) {
+  using two_mode_measurement::gcs;
+  const auto hc =
+      std::make_shared<HybridConditional>(two_mode_measurement::hgc);
+
+  // Each case: the assigned mode, the mode left free, and the index of the
+  // remaining component with the smallest sigma. M(1)=0 leaves sigmas 1 and 2;
+  // M(2)=1 leaves sigmas 2 and 4.
+  const std::vector<std::tuple<DiscreteValues, Key, size_t>> cases{
+      {{{M(1), 0}}, M(2), 0}, {{{M(2), 1}}, M(1), 1}};
+  for (const auto &[assignment, freeMode, smallest] : cases) {
+    const auto restricted =
+        std::dynamic_pointer_cast<HybridConditional>(hc->restrict(assignment));
+    CHECK(restricted && restricted->isHybrid());
+    const auto hybrid = restricted->asHybrid();
+    EXPECT_DOUBLES_EQUAL(gcs[smallest]->negLogConstant(),
+                         hybrid->negLogConstant(), 1e-9);
+
+    // Each remaining component keeps its density, and the result satisfies
+    // logProbability == -(negLogConstant + error).
+    for (size_t mode = 0; mode < 2; mode++) {
+      DiscreteValues modes = assignment;
+      modes[freeMode] = mode;
+      const HybridValues values{VectorValues{{Z(0), Vector1(2.5)}}, modes};
+      EXPECT_DOUBLES_EQUAL(two_mode_measurement::hgc->logProbability(values),
+                           hybrid->logProbability(values), 1e-9);
+      EXPECT(HybridGaussianConditional::CheckInvariants(*hybrid, values));
+    }
+  }
+}
+
+// Restricting some but not all modes of a pruned conditional keeps it marked
+// as pruned, so a HybridBayesTree does not prune it again.
+TEST(HybridGaussianConditional, RestrictPartialKeepsPruned) {
+  const DiscreteKeys modes = two_mode_measurement::modes;
+  const DecisionTreeFactor uniform(modes, std::vector<double>{1, 1, 1, 1});
+  const auto pruned = two_mode_measurement::hgc->prune(
+      DiscreteConditional(modes.size(), uniform));
+  CHECK(pruned && pruned->pruned());
+
+  const auto restricted = std::dynamic_pointer_cast<HybridConditional>(
+      HybridConditional(pruned).restrict({{M(1), 0}}));
+  CHECK(restricted && restricted->isHybrid());
+  EXPECT(restricted->asHybrid()->pruned());
 }
 
 /* ************************************************************************* */
