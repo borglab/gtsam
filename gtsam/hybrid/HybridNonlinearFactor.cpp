@@ -248,7 +248,6 @@ HybridNonlinearFactor::shared_ptr HybridNonlinearFactor::prune(
 /* ************************************************************************ */
 std::shared_ptr<Factor> HybridNonlinearFactor::restrict(
     const DiscreteValues& assignment) const {
-  auto restrictedFactors = factors_.restrict(assignment);
   auto filtered = assignment.filter(discreteKeys_);
   if (filtered.size() == discreteKeys_.size()) {
     auto [nonlinearFactor, val] = factors_(filtered);
