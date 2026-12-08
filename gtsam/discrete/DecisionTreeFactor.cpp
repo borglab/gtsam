@@ -462,7 +462,7 @@ namespace gtsam {
     const DiscreteKey& key = keys[index];
     const size_t q = count / nrRest, remainder = count % nrRest;
     std::vector<double> below(key.second, 0.0), atQ(key.second, 0.0);
-    std::fill(below.begin(), below.begin() + q, 1.0);
+    std::fill_n(below.begin(), q, 1.0);
     atQ[q] = 1.0;
 
     AlgebraicDecisionTree<Key> indicator({key}, below);

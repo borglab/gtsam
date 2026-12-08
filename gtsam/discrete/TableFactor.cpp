@@ -985,6 +985,10 @@ DiscreteFactor::shared_ptr TableFactor::prune(size_t maxNrAssignments) const {
   // With N or fewer nonzero values, there is nothing to prune.
   if (entries.size() <= N) return std::make_shared<TableFactor>(*this);
 
+  // Iterator offsets and Eigen sizes are signed. N is now below the number of
+  // nonzero values, itself an Eigen::Index, so the conversion cannot overflow.
+  const auto nrKept = static_cast<Eigen::Index>(N);
+
   // Keep the N largest values. When values are equal, the one earlier in the
   // table counts as larger, so the same entries are kept on every run and no
   // more than N survive, even if all values are equal.
@@ -992,13 +996,14 @@ DiscreteFactor::shared_ptr TableFactor::prune(size_t maxNrAssignments) const {
                    const pair<Eigen::Index, double>& b) {
     return a.second > b.second || (a.second == b.second && a.first < b.first);
   };
-  std::nth_element(entries.begin(), entries.begin() + N, entries.end(), larger);
+  std::nth_element(entries.begin(), entries.begin() + nrKept, entries.end(),
+                   larger);
   entries.resize(N);
 
   // Insert in index order, which is cheapest for a sparse vector.
   std::sort(entries.begin(), entries.end());
   SparseVector pruned(sparse_table_.size());
-  pruned.reserve(N);
+  pruned.reserve(nrKept);
   for (const auto& [index, value] : entries) pruned.insert(index) = value;
 
   return std::make_shared<TableFactor>(this->discreteKeys(), pruned);
