@@ -37,7 +37,7 @@ using OptionalJacobianVector = std::optional<std::reference_wrapper<JacobianVect
  * pybind11 will invoke a copy if this is `JacobianVector &`, and modifications in Python will not be reflected.
  *
  * A `std::optional<std::reference_wrapper<JacobianVector>>` keeps reference semantics -- `JacobianVector` is
- * opaque (see `preamble/custom.h`), so pybind11 maintains the `std::vector` memory layout and Python's writes
+ * opaque (see `optional_jacobian_pybind.h`), so Python accesses the original vector and its writes
  * are visible in C++ -- while also telling pybind11 that the argument is nullable. A bare pointer does not:
  * pybind11 renders pointer arguments without `Optional`, so the generated stub claims the callback always
  * receives a `JacobianVector`, and a correct `if H is not None` guard gets reported as unreachable.
@@ -58,7 +58,12 @@ using CustomParameterVjpFunction = std::function<std::optional<Vector>(
  * @addtogroup nonlinear
  * \nosubgrouping
  *
- * This factor is mainly for creating a custom factor in Python.
+ * This factor is mainly for creating custom factors in Python and MATLAB.
+ * Both wrappers expose borrowed Values to the error callback without
+ * enforcing C++ constness or extending the object's lifetime. The same rule
+ * applies to the optional Python parameter VJP. Do not modify or retain the
+ * borrowed Values; copy the data during the call if it is needed later.
+ * This restriction does not prevent filling the supplied Jacobians.
  */
 class GTSAM_EXPORT CustomFactor: public NoiseModelFactor {
 protected:
@@ -92,9 +97,9 @@ public:
         parameter_vjp_function_(parameterVjpFunction) {}
 
   /**
-    * Calls the errorFunction closure, which is a std::function object
-    * One can check if a derivative is needed in the errorFunction by checking the length of Jacobian array
-    */
+   * Invoke the error callback. If H is provided, fill its Jacobian blocks in
+   * factor key order; otherwise compute only the residual.
+   */
   Vector unwhitenedError(const Values &x, OptionalMatrixVecType H = nullptr) const override;
 
   /** Invoke the optional callback, or return std::nullopt when none is set. */

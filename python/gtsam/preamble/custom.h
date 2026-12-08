@@ -45,7 +45,8 @@ namespace pybind11::detail {
  * Python gtsam.Values that borrows the address. The standard adapter sees
  * a Python object already and only converts the other arguments and result.
  * The borrowed wrapper neither extends the C++ object's lifetime nor
- * enforces const. Do not save it for later or write through it.
+ * enforces const. Do not save it for later or write through it. To keep an
+ * independent snapshot, call gtsam.Values(values) before returning.
  */
 template <typename Return, typename... Args>
 struct type_caster<std::function<Return(const gtsam::CustomFactor&,

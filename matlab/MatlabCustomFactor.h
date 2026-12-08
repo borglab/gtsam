@@ -102,7 +102,8 @@ class MatlabCustomFactor : public CustomFactor {
     //
     // The MATLAB proxy exposes mutable methods, so the const_cast does not
     // enforce read-only access. The callback must neither modify the Values
-    // nor save the proxy for use after it returns.
+    // nor save the proxy for use after it returns. Copy the state explicitly
+    // with gtsam.Values(values) during the call if a snapshot is needed.
     mxArray* args[4] = {
         mxCreateString(registryFunctionName().c_str()),
         mxCreateString("invoke"),

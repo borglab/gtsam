@@ -206,6 +206,20 @@ graph = NonlinearFactorGraph;
 graph.add(factor);
 ```
 
+**Treat callback `values` as read-only and temporary.** MATLAB receives a
+proxy to the actual C++ `Values` that GTSAM is evaluating, not a copy. Calling
+a mutating method on it can corrupt the state seen by the optimizer and other
+factors. Do not save it in a persistent variable, capture it in a closure that
+outlives the call, or pass it to deferred work. The proxy does not keep the C++
+object alive; using it after the callback returns can access freed memory and
+crash MATLAB.
+
+If you need data later, extract the numeric values you need during the call,
+or make an independent copy with `gtsam.Values(values)` while the callback is
+running. Assigning `saved = values` does not copy the C++ state. A callback
+that previously relied on the implicit copy must now copy explicitly before
+retaining or mutating it.
+
 The callback signature is:
 
 ```matlab
@@ -225,7 +239,7 @@ end
 Rules for MATLAB `CustomFactor` callbacks:
 
 - `this` is the MATLAB `gtsam.CustomFactor` object.
-- `values` is a wrapped `gtsam.Values` object.
+- `values` is the borrowed `gtsam.Values` described above.
 - The first output must be the unwhitened residual vector.
 - If Jacobians are requested, the second output must be a cell array with one numeric matrix per factor key, in factor key order.
 - The residual dimension must match the noise model dimension.
@@ -272,6 +286,11 @@ Call path:
 5. The registry looks up the stored MATLAB factor object and function handle, then invokes:
    `errorFunc(this, values)` or `[error, H] = errorFunc(this, values)`.
 6. The native wrapper validates the residual size and Jacobian count, converts the outputs back into GTSAM types, and returns them to the optimizer.
+
+The MATLAB bridge builds its argument list directly. It wraps the original
+`Values` address with a deleter that does nothing when the proxy is destroyed.
+Unlike the [Python bridge](../python/gtsam/preamble/custom.h), MATLAB does not
+need a custom type caster to change how an argument is converted.
 
 Why there is a registry instead of storing the MATLAB function handle directly
 in C++:
