@@ -343,6 +343,23 @@ TEST(HybridGaussianConditional, Restrict) {
   EXPECT(gaussian->asGaussian());
 }
 
+// Restricting on no modes, or only on modes the conditional does not depend
+// on, returns the original conditional rather than a rebuilt copy.
+TEST(HybridGaussianConditional, RestrictUnrelatedModes) {
+  const auto hc =
+      std::make_shared<HybridConditional>(two_mode_measurement::hgc);
+
+  const auto noModes =
+      std::dynamic_pointer_cast<HybridConditional>(hc->restrict({}));
+  CHECK(noModes);
+  EXPECT(noModes->asHybrid() == two_mode_measurement::hgc);
+
+  const auto unrelatedMode =
+      std::dynamic_pointer_cast<HybridConditional>(hc->restrict({{M(7), 1}}));
+  CHECK(unrelatedMode);
+  EXPECT(unrelatedMode->asHybrid() == two_mode_measurement::hgc);
+}
+
 /* ************************************************************************* */
 int main() {
   TestResult tr;
