@@ -199,10 +199,11 @@ AlgebraicDecisionTree<Key> HybridNonlinearFactorGraph::errorTree(
       result = result + df->errorTree();
 
     } else {
+      auto& fr = *factor;  // dereference to avoid clang warning
       throw std::runtime_error(
           "HybridNonlinearFactorGraph::errorTree(Values) not implemented for "
           "factor type " +
-          demangle(typeid(factor).name()) + ".");
+          demangle(typeid(fr).name()) + ".");
     }
   }
 
