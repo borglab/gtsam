@@ -290,6 +290,47 @@ TEST(HybridSmoother, FixedModeRemovedFromOlderConditionals) {
   EXPECT(assert_equal(smoother.optimize().continuous(), delta.continuous()));
 }
 
+/****************************************************************************/
+// An update without pruning keeps the discrete chain, such as P(m0 | m1). When
+// a later pruning update fixes m1 without re-eliminating m0, that discrete
+// conditional must be restricted too, or the solution can contradict m1's
+// fixed value.
+TEST(HybridSmoother, FixedModeRemovedFromOlderDiscreteConditionals) {
+  using namespace estimation_fixture;
+
+  const size_t K = 4;
+  HybridNonlinearFactorGraph graph;
+  Values initial;
+  Switching switching = InitializeEstimationProblem(
+      K, 0.3, 0.3, {0.0, 1.0, 2.0, 3.0}, "1/1 1/1", &graph, &initial);
+
+  HybridSmoother smoother(0.6);
+  // Only the first and last updates prune.
+  const std::vector<std::optional<size_t>> maxNrLeaves{2, std::nullopt, 2};
+  for (size_t k = 1; k < K; k++) {
+    if (k > 1) graph.push_back(switching.modeChain.at(k - 1));  // Mode chain
+    graph.push_back(switching.binaryFactors.at(k - 1));         // Motion Model
+    graph.push_back(switching.unaryFactors.at(k));              // Measurement
+    initial.insert(X(k), switching.linearizationPoint.at<double>(X(k)));
+    smoother.update(graph, initial, maxNrLeaves.at(k - 1));
+    graph.resize(0);
+  }
+  EXPECT(smoother.fixedValues().count(M(1)) > 0);
+
+  // No conditional depends on a fixed mode anymore.
+  for (const auto& conditional : smoother.hybridBayesNet()) {
+    for (const auto& [key, cardinality] : conditional->discreteKeys()) {
+      EXPECT(smoother.fixedValues().count(key) == 0);
+    }
+  }
+
+  // So the solution agrees with every fixed mode.
+  const DiscreteValues solution = smoother.optimize().discrete();
+  for (const auto& [key, value] : smoother.fixedValues()) {
+    EXPECT_LONGS_EQUAL(value, solution.at(key));
+  }
+}
+
 /* ************************************************************************* */
 int main() {
   TestResult tr;

@@ -182,14 +182,13 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
     fixedValues_.insert_or_assign(newlyFixedValues);
 
     // Pruning only restricted the conditionals that were just eliminated.
-    // Older conditionals that this update didn't touch can still depend on a
-    // newly fixed mode, so we restrict them to the fixed value as well.
-    // Otherwise they keep components for both values of the mode, and choosing
-    // among them fails because the mode no longer appears in any discrete
-    // conditional.
+    // Older conditionals (hybrid and discrete) that pruning didn't touch
+    // can still depend on a newly fixed mode, so we restrict them to the fixed
+    // value as well. Otherwise they keep components for all values of the mode,
+    // and choosing among them fails, or contradicts the fixed value, because
+    // the mode no longer appears in any discrete conditional.
     if (!newlyFixedValues.empty()) {
       for (auto& conditional : hybridBayesNet_) {
-        if (!conditional->isHybrid()) continue;
         // Check if previous conditional has newly fixed discrete key, and only
         // restrict if it does so we don't unnecessarily reallocate.
         const DiscreteKeys& modes = conditional->discreteKeys();
@@ -197,9 +196,17 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
             modes.begin(), modes.end(), [&](const DiscreteKey& mode) {
               return newlyFixedValues.count(mode.first) > 0;
             });
-        if (dependsOnFixedMode) {
+        // This conditional doesn't need to be updated so continue on.
+        if (!dependsOnFixedMode) continue;
+
+        if (conditional->isHybrid()) {
           conditional = std::static_pointer_cast<HybridConditional>(
               conditional->restrict(newlyFixedValues));
+        } else if (auto discrete = conditional->asDiscrete()) {
+          // A fixed mode can only be a parent here and the conditional with it
+          // as a frontal was part of this update.
+          conditional = std::make_shared<HybridConditional>(
+              discrete->choose(newlyFixedValues));
         }
       }
     }
