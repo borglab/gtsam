@@ -183,25 +183,26 @@ std::shared_ptr<Factor> HybridConditional::restrict(
     throw std::runtime_error(
         "HybridConditional::restrict: conditional type not handled");
 
-  // Case 1: Fully determined, return corresponding Gaussian conditional
+  // Case 1: No discrete parent is assigned a fixed value, so the conditional is
+  // unchanged. Return it without rebuilding its tree of components.
   auto parentValues = assignment.filter(discreteKeys_);
+  if (parentValues.empty()) {
+    return std::make_shared<HybridConditional>(hgc);
+  }
+
+  // Case 2: Fully determined, return corresponding Gaussian conditional
   if (parentValues.size() == discreteKeys_.size()) {
     return std::make_shared<HybridConditional>(hgc->choose(parentValues));
   }
 
-  // Case 2: Some live parents remain, build a new tree
-  auto remainingKeys = assignment.missingKeys(discreteKeys_);
-  if (!remainingKeys.empty()) {
-    auto newTree = hgc->factors();
-    for (const auto &[key, value] : parentValues) {
-      newTree = newTree.choose(key, value);
-    }
-    return std::make_shared<HybridConditional>(
-        std::make_shared<HybridGaussianConditional>(remainingKeys, newTree));
+  // Case 3: Some live parents remain, build a new tree
+  auto newTree = hgc->factors();
+  for (const auto &[key, value] : parentValues) {
+    newTree = newTree.choose(key, value);
   }
-
-  // Case 3: No changes needed, return original
-  return std::make_shared<HybridConditional>(hgc);
+  return std::make_shared<HybridConditional>(
+      std::make_shared<HybridGaussianConditional>(
+          assignment.missingKeys(discreteKeys_), newTree));
 }
 
 /* ************************************************************************ */

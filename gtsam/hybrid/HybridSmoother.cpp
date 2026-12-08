@@ -189,7 +189,15 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
     // conditional.
     if (!newlyFixedValues.empty()) {
       for (auto& conditional : hybridBayesNet_) {
-        if (conditional->isHybrid()) {
+        if (!conditional->isHybrid()) continue;
+        // Check if previous conditional has newly fixed discrete key, and only
+        // restrict if it does so we don't unnecessarily reallocate.
+        const DiscreteKeys& modes = conditional->discreteKeys();
+        const bool dependsOnFixedMode = std::any_of(
+            modes.begin(), modes.end(), [&](const DiscreteKey& mode) {
+              return newlyFixedValues.count(mode.first) > 0;
+            });
+        if (dependsOnFixedMode) {
           conditional = std::static_pointer_cast<HybridConditional>(
               conditional->restrict(newlyFixedValues));
         }
