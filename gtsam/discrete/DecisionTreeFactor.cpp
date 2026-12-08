@@ -461,12 +461,13 @@ namespace gtsam {
     // those assignments, and values above q are not kept.
     const DiscreteKey& key = keys[index];
     const size_t q = count / nrRest, remainder = count % nrRest;
-    std::vector<double> below(key.second, 0.0), atQ(key.second, 0.0);
+    std::vector<double> below(key.second, 0.0);
     std::fill_n(below.begin(), q, 1.0);
-    atQ[q] = 1.0;
 
     AlgebraicDecisionTree<Key> indicator({key}, below);
     if (remainder > 0) {
+      std::vector<double> atQ(key.second, 0.0);
+      atQ[q] = 1.0;
       indicator = indicator + AlgebraicDecisionTree<Key>({key}, atQ) *
                                   firstAssignments(keys, index + 1, remainder);
     }

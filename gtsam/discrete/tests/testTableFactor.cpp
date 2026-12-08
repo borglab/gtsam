@@ -695,6 +695,17 @@ TEST(TableFactor, PruneUniformToN) {
   EXPECT_LONGS_EQUAL(4, pruned->nrValues());
 }
 
+// Check that keeping zero assignments prunes everything.
+TEST(TableFactor, PruneToZero) {
+  DiscreteKey X(0, 3);
+  TableFactor f(X, "0.2 0.5 0.3");
+
+  auto pruned = std::dynamic_pointer_cast<TableFactor>(f.prune(0));
+  TableFactor expected(X, "0 0 0");
+  EXPECT(assert_equal(expected, *pruned));
+  EXPECT_LONGS_EQUAL(0, pruned->nrValues());
+}
+
 /* ************************************************************************* */
 // Check markdown representation looks as expected.
 TEST(TableFactor, markdown) {
