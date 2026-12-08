@@ -91,7 +91,7 @@ int main(int argc, char* argv[]) {
   const auto truthAt = [&](double time) {  // exact under zero-order hold
     const size_t k = static_cast<size_t>(std::floor(time / dt + 1e-9));
     return Dynamics(State(truth[k], Vector10::Zero()), inputs[k], gN,
-                    time - k * dt)
+                    time - static_cast<double>(k) * dt)
         .first;
   };
 

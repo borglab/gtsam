@@ -30,12 +30,14 @@ using namespace gtsam;
 using namespace gtsam::galilean;
 
 namespace {
-const Vector3 kGravity(0, 0, -9.81);
+// Factory function, not a global: clang-tidy rejects possibly-throwing
+// static initialization (bugprone-throwing-static-initialization).
+Vector3 gravity() { return Vector3(0, 0, -9.81); }
 
 /// Filter driven with a few random inputs so the estimate is non-trivial.
 GalileanFilter exercisedFilter(std::mt19937& rng, int steps = 120) {
   GalileanFilterParams params;
-  params.gravity = kGravity;
+  params.gravity = gravity();
   params.earthRate = Vector3(1e-4, -2e-4, 7e-5);
   params.antennaLever = Point3(0.1, -0.05, 0.2);
   std::normal_distribution<double> n(0.0, 1.0);
@@ -79,7 +81,7 @@ SimResult simulate(double trueDelay, double duration,
   std::normal_distribution<double> n(0.0, 1.0);
 
   GalileanFilterParams params = base;
-  params.gravity = kGravity;
+  params.gravity = gravity();
   params.antennaLever = Point3(0.0, 0.1, -0.05);
   params.gyroNoiseDensity = sigmaGyro * std::sqrt(dt);
   params.accelNoiseDensity = sigmaAcc * std::sqrt(dt);
@@ -89,7 +91,7 @@ SimResult simulate(double trueDelay, double duration,
   params.virtualBiasRandomWalk = 1e-6;
   params.bufferWindow = std::max(0.6, trueDelay + 0.2);
 
-  const Vector10 gN = EarthInput(kGravity, Vector3::Zero());
+  const Vector10 gN = EarthInput(gravity(), Vector3::Zero());
   const double radius = 10.0, w = 0.5;
   Gal3 T(Rot3(), Point3(radius, 0, 0), Vector3(0, radius * w, 1.0), 0.0);
   std::vector<Gal3> truth{T};
@@ -109,7 +111,7 @@ SimResult simulate(double trueDelay, double duration,
   const auto truthAt = [&](double s) {  // exact under zero-order hold
     const size_t k = static_cast<size_t>(std::floor(s / dt + 1e-9));
     return Dynamics(State(truth[k], Vector10::Zero()), inputs[k], gN,
-                    s - k * dt)
+                    s - static_cast<double>(k) * dt)
         .first;
   };
 
@@ -122,7 +124,7 @@ SimResult simulate(double trueDelay, double duration,
                            -2.0 * std::sin(2.0 * t));
     const Vector3 omega(0.4 * std::sin(0.9 * t), 0.3 * std::cos(0.6 * t),
                         0.2 + 0.2 * std::sin(0.3 * t));
-    const IMUInput imu(omega, T.rotation().unrotate(accWorld - kGravity), t);
+    const IMUInput imu(omega, T.rotation().unrotate(accWorld - gravity()), t);
     inputs.push_back(imu);
     T = Dynamics(State(T, Vector10::Zero()), imu, gN, dt).first;
     truth.push_back(T);
@@ -383,7 +385,7 @@ TEST(GalileanFilter, DelayRandomWalk) {
 // ends, where UpsilonBuffer::at() clamps the query (δ < 0 and δ > span).
 TEST(GalileanFilter, GnssJacobianAtHistoryEnds) {
   GalileanFilterParams params;
-  params.gravity = kGravity;
+  params.gravity = gravity();
   params.antennaLever = Point3(0.1, -0.05, 0.2);
   GalileanFilter filter(
       params, Gal3(Rot3::Yaw(0.3), Point3(1, 2, 3), Vector3(1, 0, 0), 0.0),

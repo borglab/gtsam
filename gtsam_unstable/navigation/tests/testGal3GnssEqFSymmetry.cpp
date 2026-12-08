@@ -28,9 +28,13 @@ using namespace gtsam;
 using namespace gtsam::galilean;
 
 namespace {
-const Vector3 kGravity(0, 0, -9.81);
-const Vector10 kEarth = EarthInput(kGravity, Vector3(7e-5, 1e-5, -3e-5));
-const IMUInput kImu(Vector3(0.3, -0.1, 0.4), Vector3(1.0, -0.5, 9.0));
+// Factory functions, not globals: clang-tidy rejects possibly-throwing
+// static initialization (bugprone-throwing-static-initialization).
+Vector3 gravity() { return Vector3(0, 0, -9.81); }
+Vector10 earth() { return EarthInput(gravity(), Vector3(7e-5, 1e-5, -3e-5)); }
+IMUInput imu() {
+  return IMUInput(Vector3(0.3, -0.1, 0.4), Vector3(1.0, -0.5, 9.0));
+}
 const double kDt = 0.005;
 
 Vector10 randomVector10(std::mt19937& rng, double scale) {
@@ -95,8 +99,8 @@ TEST(GalileanSymmetry, LiftReproducesDynamics) {
   std::mt19937 rng(4);
   for (int i = 0; i < 5; ++i) {
     const State xi = randomState(rng);
-    EXPECT(assert_equal(Dynamics(xi, kImu, kEarth, 0.01),
-                        Symmetry()(xi, LiftDiscrete(xi, kImu, kEarth, 0.01)),
+    EXPECT(assert_equal(Dynamics(xi, imu(), earth(), 0.01),
+                        Symmetry()(xi, LiftDiscrete(xi, imu(), earth(), 0.01)),
                         1e-9));
   }
 }
@@ -109,8 +113,8 @@ TEST(GalileanSymmetry, DynamicsIsStrapdownKinematics) {
   const double dt = 0.1;
   const State next =
       Dynamics(State(Gal3(R, p, v, 0.0), Vector10::Zero()),
-               IMUInput(Vector3::Zero(), a), EarthInput(kGravity, Z_3x1), dt);
-  const Vector3 accWorld = R * a + kGravity;
+               IMUInput(Vector3::Zero(), a), EarthInput(gravity(), Z_3x1), dt);
+  const Vector3 accWorld = R * a + gravity();
   EXPECT(assert_equal(R, next.first.rotation(), 1e-12));
   EXPECT(
       assert_equal(Vector3(v + accWorld * dt), next.first.velocity(), 1e-12));
@@ -125,17 +129,17 @@ TEST(GalileanSymmetry, StateMatrixA) {
   const Group Xhat = randomGroup(rng);
   const State xi0 = State::Identity();
   const State xiHat = Symmetry()(xi0, Xhat);
-  const Group XhatNext = Xhat * LiftDiscrete(xiHat, kImu, kEarth, kDt);
+  const Group XhatNext = Xhat * LiftDiscrete(xiHat, imu(), earth(), kDt);
 
   const auto errorNext = [&](const Vector20& eps) -> Vector20 {
     const State xiTrue = Symmetry()(xi0.retract(eps), Xhat);
-    const State xiTrueNext = Dynamics(xiTrue, kImu, kEarth, kDt);
+    const State xiTrueNext = Dynamics(xiTrue, imu(), earth(), kDt);
     return xi0.localCoordinates(Symmetry()(xiTrueNext, XhatNext.inverse()));
   };
   const Matrix expected =
       numericalDerivative11<Vector20, Vector20>(errorNext, Vector20::Zero());
   const Matrix20 Phi =
-      EqFStateMatrixA(Xhat, kEarth, kImu.extended() - bias(xiHat), kDt);
+      EqFStateMatrixA(Xhat, earth(), imu().extended() - bias(xiHat), kDt);
   EXPECT(assert_equal(expected, Matrix(Phi), 1e-6));
 }
 
@@ -145,21 +149,21 @@ TEST(GalileanSymmetry, InputMatrixB) {
   const Group Xhat = randomGroup(rng);
   const State xi0 = State::Identity();
   const State xiHat = Symmetry()(xi0, Xhat);
-  const Group XhatNext = Xhat * LiftDiscrete(xiHat, kImu, kEarth, kDt);
+  const Group XhatNext = Xhat * LiftDiscrete(xiHat, imu(), earth(), kDt);
 
   // True system at zero error, driven by input minus noise η_w plus bias
   // random walk η_τ.
   const auto errorNext = [&](const Vector20& eta) -> Vector20 {
     State noisy = xiHat;
     noisy.second += eta.head<10>();  // w_N - η_w - b  ==  w_N - (b + η_w)
-    State xiTrue = Dynamics(noisy, kImu, kEarth, kDt);
+    State xiTrue = Dynamics(noisy, imu(), earth(), kDt);
     xiTrue.second = xiHat.second + eta.tail<10>() * kDt;
     return xi0.localCoordinates(Symmetry()(xiTrue, XhatNext.inverse()));
   };
   const Matrix expected =
       numericalDerivative11<Vector20, Vector20>(errorNext, Vector20::Zero());
   const Matrix20 B =
-      EqFInputMatrixB(Xhat, kEarth, kImu.extended() - bias(xiHat), kDt);
+      EqFInputMatrixB(Xhat, earth(), imu().extended() - bias(xiHat), kDt);
   EXPECT(assert_equal(expected, Matrix(B), 1e-6));
 }
 
@@ -171,10 +175,10 @@ TEST(GalileanSymmetry, StateAndInputMatricesShared) {
     const Vector10 wTilde = randomVector10(rng, 1.0);
     for (double dt : {0.0, 0.005, 0.1}) {
       Matrix20 Phi, B;
-      EqFStateAndInputMatrices(X, kEarth, wTilde, dt, Phi, B);
-      EXPECT(assert_equal(Matrix(EqFStateMatrixA(X, kEarth, wTilde, dt)),
+      EqFStateAndInputMatrices(X, earth(), wTilde, dt, Phi, B);
+      EXPECT(assert_equal(Matrix(EqFStateMatrixA(X, earth(), wTilde, dt)),
                           Matrix(Phi), 0.0));
-      EXPECT(assert_equal(Matrix(EqFInputMatrixB(X, kEarth, wTilde, dt)),
+      EXPECT(assert_equal(Matrix(EqFInputMatrixB(X, earth(), wTilde, dt)),
                           Matrix(B), 0.0));
     }
   }
