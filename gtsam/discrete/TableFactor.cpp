@@ -975,6 +975,12 @@ string TableFactor::html(const KeyFormatter& keyFormatter,
 DiscreteFactor::shared_ptr TableFactor::prune(size_t maxNrAssignments) const {
   const size_t N = maxNrAssignments;
 
+  // Keeping nothing leaves an all-zero table, so skip collecting the values.
+  if (N == 0) {
+    return std::make_shared<TableFactor>(this->discreteKeys(),
+                                         SparseVector(sparse_table_.size()));
+  }
+
   // Collect each nonzero value with its position in the table.
   vector<pair<Eigen::Index, double>> entries;
   entries.reserve(sparse_table_.nonZeros());
