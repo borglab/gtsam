@@ -60,6 +60,13 @@ class TestCal3Fisheye(GtsamTestCase):
         self.assertEqual(K.fx(), 1.)
         self.assertEqual(K.fy(), 1.)
 
+    def test_vector(self):
+        """vector() has all 9 parameters and builds the same calibration."""
+        K = gtsam.Cal3Fisheye(500, 520, 0.3, 320, 240, -0.05, 0.01, -0.002, 0.0005)
+        self.gtsamAssertEquals(K.vector(), np.array(
+            [500, 520, 0.3, 320, 240, -0.05, 0.01, -0.002, 0.0005]))
+        self.assertTrue(gtsam.Cal3Fisheye(K.vector()).equals(K, 1e-9))
+
     def test_distortion(self):
         """Fisheye distortion and rectification"""
         equidistant = gtsam.Cal3Fisheye()
