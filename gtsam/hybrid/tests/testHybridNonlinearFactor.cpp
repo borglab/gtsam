@@ -181,6 +181,7 @@ struct gtsam::traits<test_hnf_values_copy::CopyCounter>
 // copying it: a copy per call clones all variables, which grows with the
 // problem size rather than with the factor.
 TEST(HybridNonlinearFactor, DoesNotCopyValues) {
+  using namespace test_hnf_values_copy;
   auto hybridFactor = getHybridNonlinearFactor();
 
   Values continuousValues;
