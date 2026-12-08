@@ -657,6 +657,21 @@ TEST(DecisionTree, Restrict) {
   EXPECT(assert_equal(DT(8), restrictMore));
 }
 
+/* ************************************************************************** */
+// Restrict ignores labels the tree does not contain, so restricting a small
+// tree with a large assignment does not copy the tree once per entry.
+TEST(DecisionTree, RestrictWithOtherLabels) {
+  const vector<DT::LabelC> keys{DT::LabelC("C", 2), DT::LabelC("B", 2),
+                                DT::LabelC("A", 2)};
+  DT tree(keys, "1 2 3 4 5 6 7 8");
+
+  DT unrelated = tree.restrict({{"D", 1}, {"E", 0}});
+  EXPECT(unrelated.root_ == tree.root_);
+
+  DT mixed = tree.restrict({{"A", 0}, {"B", 1}, {"D", 1}});
+  EXPECT(assert_equal(DT({DT::LabelC("C", 2)}, "3 7"), mixed));
+}
+
 /* ************************************************************************* */
 int main() {
   TestResult tr;

@@ -393,10 +393,14 @@ namespace gtsam {
       return DecisionTree(newRoot);
     }
 
-    /** Choose multiple values. */
+    /** Choose multiple values, ignoring labels the tree does not contain. */
     DecisionTree restrict(const Assignment<L>& assignment) const {
+      // Each choose call rebuilds the tree, so skip labels it would not find.
       NodePtr newRoot = root_;
-      for (const auto& [l, v] : assignment) newRoot = newRoot->choose(l, v);
+      for (const L& label : labels()) {
+        auto it = assignment.find(label);
+        if (it != assignment.end()) newRoot = newRoot->choose(label, it->second);
+      }
       return DecisionTree(newRoot);
     }
 
