@@ -150,6 +150,53 @@ TEST(HybridNonlinearFactor, Restrict) {
 }
 
 /* ************************************************************************* */
+namespace test_hnf_values_copy {
+// A manifold value that counts its copies, so a test can detect when a
+// function clones the Values container holding it.
+struct CopyCounter {
+  inline static int copies = 0;
+  inline constexpr static auto dimension = 0;
+  CopyCounter() = default;
+  CopyCounter(const CopyCounter&) { ++copies; }
+  CopyCounter& operator=(const CopyCounter&) = default;
+  void print(const std::string& = "") const {}
+  bool equals(const CopyCounter&, double = 1e-9) const { return true; }
+  size_t dim() const { return 0; }
+  CopyCounter retract(const Vector&, OptionalJacobian<0, 0> = {},
+                      OptionalJacobian<0, 0> = {}) const {
+    return {};
+  }
+  Vector localCoordinates(const CopyCounter&, OptionalJacobian<0, 0> = {},
+                          OptionalJacobian<0, 0> = {}) const {
+    return Vector();
+  }
+};
+}  // namespace test_hnf_values_copy
+
+template <>
+struct gtsam::traits<test_hnf_values_copy::CopyCounter>
+    : public internal::Manifold<test_hnf_values_copy::CopyCounter> {};
+
+// errorTree and linearize evaluate every leaf against the given Values without
+// copying it: a copy per call clones all variables, which grows with the
+// problem size rather than with the factor.
+TEST(HybridNonlinearFactor, DoesNotCopyValues) {
+  auto hybridFactor = getHybridNonlinearFactor();
+
+  Values continuousValues;
+  continuousValues.insert<double>(X(1), 0);
+  continuousValues.insert<double>(X(2), 1);
+  continuousValues.insert(X(3), CopyCounter());
+
+  CopyCounter::copies = 0;
+  hybridFactor.errorTree(continuousValues);
+  EXPECT_LONGS_EQUAL(0, CopyCounter::copies);
+
+  hybridFactor.linearize(continuousValues);
+  EXPECT_LONGS_EQUAL(0, CopyCounter::copies);
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);
