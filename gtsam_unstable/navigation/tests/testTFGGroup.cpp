@@ -142,8 +142,10 @@ TEST(TwoFrameGroup, AdjointAtIdentityIsI15) {
 TEST(TwoFrameGroup, AdjointHomomorphism) {
   auto X = makeX(), Y = makeY();
   auto lhs = traits<TwoFrameGroup>::AdjointMap(X * Y);
-  auto rhs = traits<TwoFrameGroup>::AdjointMap(X) *
-             traits<TwoFrameGroup>::AdjointMap(Y);
+  // Store the product, not an Eigen expression referring to temporaries.
+  const auto rhs = (traits<TwoFrameGroup>::AdjointMap(X) *
+                    traits<TwoFrameGroup>::AdjointMap(Y))
+                       .eval();
   EXPECT(meq(lhs, rhs, kTolL));
 }
 
