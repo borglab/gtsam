@@ -237,11 +237,26 @@ namespace gtsam {
       return f;
     }
 
+    /**
+     * Merge a just-built node whose branches are already merged, as when a
+     * tree is built bottom-up. Unlike Unique, it does not revisit the
+     * branches, so building a tree this way stays linear in its size.
+     */
+    static NodePtr MergeBranches(const std::shared_ptr<Choice>& f) {
+      // Same order as in Unique: allSame_ is meaningless with one branch.
+      if (f->nrChoices() == 1 || f->allSame_) return f->branches_[0];
+      return f;
+    }
+
     #else
 
     static NodePtr Unique(const NodePtr& node) {
       // No-op when GTSAM_DT_MERGING is not defined
       return node;
+    }
+
+    static NodePtr MergeBranches(const std::shared_ptr<Choice>& f) {
+      return f;
     }
 
     #endif
@@ -426,14 +441,14 @@ namespace gtsam {
     /// apply unary operator.
     NodePtr apply(const Unary& op) const override {
       auto r = std::make_shared<Choice>(label_, *this, op);
-      return Unique(r);
+      return MergeBranches(r);
     }
 
     /// Apply unary operator with assignment
     NodePtr apply(const UnaryAssignment& op,
                   const Assignment<L>& assignment) const override {
       auto r = std::make_shared<Choice>(label_, *this, op, assignment);
-      return Unique(r);
+      return MergeBranches(r);
     }
 
     // Apply binary operator "h = f op g" on Choice node
@@ -450,13 +465,13 @@ namespace gtsam {
       auto h = std::make_shared<Choice>(label(), nrChoices());
       for (auto&& branch : branches_)
         h->push_back(fL.apply_f_op_g(*branch, op));
-      return Unique(h);
+      return MergeBranches(h);
     }
 
     // If second argument of binary op is Choice, call constructor
     NodePtr apply_g_op_fC(const Choice& fC, const Binary& op) const override {
       auto h = std::make_shared<Choice>(fC, *this, op);
-      return Unique(h);
+      return MergeBranches(h);
     }
 
     // If second argument of binary op is Leaf
@@ -465,7 +480,7 @@ namespace gtsam {
       auto h = std::make_shared<Choice>(label(), nrChoices());
       for (auto&& branch : branches_)
         h->push_back(branch->apply_f_op_g(gL, op));
-      return Unique(h);
+      return MergeBranches(h);
     }
 
     /** choose a branch, recursively */
@@ -478,7 +493,7 @@ namespace gtsam {
         r->push_back(branch->choose(label, index));
       }
 
-      return Unique(r);
+      return MergeBranches(r);
     }
 
    private:
@@ -772,7 +787,7 @@ namespace gtsam {
       newChoice->push_back(convertFrom<X>(branch, Y_of_X));
     }
 
-    return Choice::Unique(newChoice);
+    return Choice::MergeBranches(newChoice);
   }
 
   /****************************************************************************/
