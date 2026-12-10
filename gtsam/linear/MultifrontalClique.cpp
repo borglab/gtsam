@@ -1789,16 +1789,18 @@ double MultifrontalClique::constantTermError() const {
 
 void MultifrontalClique::checkPivots(
     const VectorValues& originalDiagonal) const {
-  if (numFrontals() == 0) return;
+  const DenseIndex frontalCount = static_cast<DenseIndex>(numFrontals());
+  if (frontalCount == 0) return;
   assert(RSdReady_);
   const double tolerance =
       useQR() ? internal::CholeskyCheck::qrMinimumNormalizedPivotSquared
               : internal::CholeskyCheck::minimumNormalizedPivotSquared;
-  const auto R = RSd_.range(0, numFrontals());
+  const auto R = RSd_.range(0, frontalCount);
   DenseIndex row = 0;
-  for (size_t idx = 0; idx < numFrontals(); ++idx) {
-    const Key key = orderedKeys_[idx];
-    const DenseIndex dim = RSd_(idx).cols();
+  for (DenseIndex frontalIndex = 0; frontalIndex < frontalCount;
+       ++frontalIndex) {
+    const Key key = orderedKeys_[frontalIndex];
+    const DenseIndex dim = RSd_(frontalIndex).cols();
     const auto entry = originalDiagonal.find(key);
     if (entry == originalDiagonal.end()) {
       row += dim;
