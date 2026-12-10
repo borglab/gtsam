@@ -192,6 +192,31 @@ TEST(TwoFrameGroup, LogmapJacobian) {
 // Retract / Local round-trip
 // ---------------------------------------------------------------------------
 
+// Retraction Jacobians agree with independent finite differences in both
+// inputs.
+TEST(TwoFrameGroup, RetractJacobians) {
+  const TwoFrameGroup state = makeX();
+  Vec15 increment;
+  increment << 0.2, -0.1, 0.3, 0.1, 0.2, -0.1, 0.5, 0.4, -0.3, 0.01, -0.02,
+      0.03, 0.05, -0.04, 0.02;
+  auto retract = [](const TwoFrameGroup& origin, const Vec15& delta) {
+    return traits<TwoFrameGroup>::Retract(origin, delta);
+  };
+  TwoFrameGroup::Jacobian H1, H2;
+  const TwoFrameGroup corrected =
+      traits<TwoFrameGroup>::Retract(state, increment, H1, H2);
+  EXPECT(traits<TwoFrameGroup>::Equals(corrected, retract(state, increment),
+                                       kTol));
+  EXPECT(
+      assert_equal(numericalDerivative21<TwoFrameGroup, TwoFrameGroup, Vec15>(
+                       retract, state, increment),
+                   H1, 1e-8));
+  EXPECT(
+      assert_equal(numericalDerivative22<TwoFrameGroup, TwoFrameGroup, Vec15>(
+                       retract, state, increment),
+                   H2, 1e-8));
+}
+
 TEST(TwoFrameGroup, RetractLocalFromIdentity) {
   Vec15 d;
   d << 0.05, -0.1, 0.03, 0.2, -0.3, 0.1, -0.1, 0.2, -0.05, 0.01, 0.02, -0.01,

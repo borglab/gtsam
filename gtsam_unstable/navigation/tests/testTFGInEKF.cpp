@@ -753,8 +753,7 @@ TEST(TFGInEKF, ResetJacobianMatchesNumericalDerivative) {
                       1e-8));
 }
 
-/// One measurement update from rotatedState() and correlatedPrior(), run by the
-/// filter and, with the reset skipped, by the base InvariantEKF.
+/// Compare a filter update with an independent Joseph covariance and H2 reset.
 struct ResetCheck {
   bool same_state;      // both reach the same corrected estimate
   Vector15 eta;         // the correction the update applied
@@ -763,43 +762,37 @@ struct ResetCheck {
   Cov15 filtered;       // the covariance the filter ships
 };
 
-ResetCheck resetCheck(
-    const std::function<void(TFGInEKF&)>& update,
-    const std::function<void(gtsam::InvariantEKF<TwoFrameGroup>&)>&
-        baseUpdate) {
+ResetCheck resetCheck(const std::function<void(TFGInEKF&)>& update,
+                      const Vector& prediction, const Matrix& H,
+                      const Vector& z, const Matrix& R) {
   const TwoFrameGroup X0 = rotatedState();
-  TFGInEKF ekf(X0, correlatedPrior());
-  update(ekf);
-  gtsam::InvariantEKF<TwoFrameGroup> base(X0, correlatedPrior());
-  baseUpdate(base);
-
-  const Vector15 eta = traits<TwoFrameGroup>::Local(X0, base.state());
+  const Cov15 prior = correlatedPrior();
+  const Matrix gain =
+      prior * H.transpose() * (H * prior * H.transpose() + R).inverse();
+  const Vector15 eta = gain * (z - prediction);
+  const TwoFrameGroup corrected = traits<TwoFrameGroup>::Retract(X0, eta);
+  const Cov15 residualJacobian = Cov15::Identity() - gain * H;
+  const Cov15 posterior =
+      residualJacobian * prior * residualJacobian.transpose() +
+      gain * R * gain.transpose();
   const Cov15 B = TFGInEKF::resetJacobian(eta);
-  return {traits<TwoFrameGroup>::Equals(base.state(), ekf.state(), 1e-12), eta,
-          base.covariance(), B * base.covariance() * B.transpose(),
-          ekf.covariance()};
-}
-
-/// updatePosition without the reset: body-frame residual and rotated noise.
-void basePositionUpdate(gtsam::InvariantEKF<TwoFrameGroup>& base,
-                        const Vector3& pi, const Cov3& R_pos) {
-  const TwoFrameGroup X = base.state();
-  const Matrix3 R = X.R.matrix();
-  base.updateWithVector(PositionOutput::predict(X, pi),
-                        PositionOutput::jacobian(X, pi), Vector3::Zero(),
-                        R.transpose() * R_pos * R, /*performReset=*/false);
+  TFGInEKF ekf(X0, prior);
+  update(ekf);
+  return {traits<TwoFrameGroup>::Equals(corrected, ekf.state(), 1e-12), eta,
+          posterior, B * posterior * B.transpose(), ekf.covariance()};
 }
 
 // A position update transports the Joseph-updated covariance by the reset
-// Jacobian of the applied correction, unlike the untransported base update.
+// Jacobian of the applied correction, exactly once.
 TEST(TFGInEKF, PositionUpdateAppliesCovarianceReset) {
   const Eigen::Vector3d fix(1.6, 1.5, -2.6);
   const Cov3 R_pos = Cov3::Identity() * 0.01;
-  const ResetCheck c =
-      resetCheck([&](TFGInEKF& ekf) { ekf.updatePosition(fix, R_pos); },
-                 [&](gtsam::InvariantEKF<TwoFrameGroup>& base) {
-                   basePositionUpdate(base, fix, R_pos);
-                 });
+  const TwoFrameGroup prior = rotatedState();
+  const Matrix3 R = prior.R.matrix();
+  const ResetCheck c = resetCheck(
+      [&](TFGInEKF& ekf) { ekf.updatePosition(fix, R_pos); },
+      PositionOutput::predict(prior, fix), PositionOutput::jacobian(prior, fix),
+      Vector3::Zero(), R.transpose() * R_pos * R);
 
   EXPECT(c.same_state);
   EXPECT(c.eta.head<3>().norm() > 1e-3);  // the fix corrected attitude
@@ -811,13 +804,10 @@ TEST(TFGInEKF, PositionUpdateAppliesCovarianceReset) {
 TEST(TFGInEKF, DvlUpdateAppliesCovarianceReset) {
   const Eigen::Vector3d z_dvl(0.8, -0.5, 0.3);
   const Cov3 R_dvl = Cov3::Identity() * 0.01;
-  const ResetCheck c = resetCheck(
-      [&](TFGInEKF& ekf) { ekf.updateDvl(z_dvl, R_dvl); },
-      [&](gtsam::InvariantEKF<TwoFrameGroup>& base) {
-        base.updateWithVector(BodyVelocityOutput::predict(base.state()),
-                              BodyVelocityOutput::jacobian(base.state()), z_dvl,
-                              R_dvl, /*performReset=*/false);
-      });
+  const ResetCheck c =
+      resetCheck([&](TFGInEKF& ekf) { ekf.updateDvl(z_dvl, R_dvl); },
+                 BodyVelocityOutput::predict(rotatedState()),
+                 BodyVelocityOutput::jacobian(rotatedState()), z_dvl, R_dvl);
 
   EXPECT(c.same_state);
   EXPECT(c.eta.head<3>().norm() > 1e-3);
@@ -835,12 +825,8 @@ TEST(TFGInEKF, DepthUpdateAppliesCovarianceReset) {
   R_depth(0, 0) = 0.01;
   const ResetCheck c = resetCheck(
       [&](TFGInEKF& ekf) { ekf.updateDepthDirect(z_depth, R_depth); },
-      [&](gtsam::InvariantEKF<TwoFrameGroup>& base) {
-        const TwoFrameGroup X = base.state();
-        base.updateWithVector(Vector1{DepthOutput::predict(X)},
-                              DepthOutput::jacobian(X), Vector1{z_depth},
-                              R_depth, /*performReset=*/false);
-      });
+      Vector1{DepthOutput::predict(rotatedState())},
+      DepthOutput::jacobian(rotatedState()), Vector1{z_depth}, R_depth);
 
   EXPECT(c.same_state);
   EXPECT(c.eta.head<3>().norm() > 1e-3);

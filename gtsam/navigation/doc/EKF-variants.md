@@ -105,6 +105,20 @@ and the state is updated via the retract operation
 
 ```ManifoldEKF``` contains two ```update``` overloads. One ```update``` takes in a measurement model with $h$ and computes its Jacobian $H$. The second version takes in $h$ and a pre-computed Jacobian $H$.
 
+Both overloads and the Python/MATLAB `updateWithVector(prediction, H, z, R)`
+bridge always recenter the posterior covariance at the corrected state. After
+the Joseph update, `reset(delta_xi)` injects the correction and transports the
+remaining uncertainty using the retraction's increment Jacobian H2. Manifolds
+without analytic H2 use central differences. A custom C++ measurement update
+can call `JosephUpdate(K, H, R)` followed by `reset(delta_xi)` for the same
+correction behavior.
+
+The former `performReset` argument has been removed. Callers should remove that
+argument and let the update perform the complete correction; an additional
+`reset()` would apply the correction twice. Standalone `reset()` now also uses
+H2. To propagate uncertainty through a fixed motion, compute its next state and
+starting-state Jacobian H1, then call `predict(nextState, H1, Q)` instead.
+
 The ```LieGroupEKF``` and ```InvariantEKF``` inherit the predict and update logic from this code. 
 
 ## LieGroupEKF

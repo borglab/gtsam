@@ -20,7 +20,9 @@
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose2.h>
+#include <gtsam/geometry/Rot3.h>
 #include <gtsam/geometry/Unit3.h>
+#include <gtsam/navigation/LieGroupEKF.h>
 #include <gtsam/navigation/ManifoldEKF.h>
 
 #include <Eigen/Cholesky>
@@ -110,6 +112,7 @@ TEST(ManifoldEKF_Unit3, Predict) {
 }
 
 //==============================================================================
+// Verifies correction recentering also works without an analytic H2.
 TEST(ManifoldEKF_Unit3, Update) {
   Unit3EKFTest data;
 
@@ -145,7 +148,12 @@ TEST(ManifoldEKF_Unit3, Update) {
   // 5. Expected Updated State and Covariance
   Unit3 p_updated_expected = p_start.retract(delta_xi);
   Matrix2 I_KH = I_2x2 - K * H;
-  Matrix2 P_updated_expected = I_KH * P_start;
+  auto retractCorrection = [&](const Vector2& correction) {
+    return p_start.retract(correction);
+  };
+  const Matrix2 B = numericalDerivative11<Unit3, Vector2>(retractCorrection,
+                                                        delta_xi);
+  Matrix2 P_updated_expected = B * (I_KH * P_start) * B.transpose();
 
   // --- Compare EKF result with manual calculation ---
   EXPECT(assert_equal(p_updated_expected, ekf.state(), 1e-8));
@@ -160,7 +168,8 @@ const Vector3 eta = Vector3{15, -5, 30} * 1e-2;
 }  // namespace pose2_manifold_ekf_example
 
 //==============================================================================
-TEST(ManifoldEKF_Pose2, ResetUsesRetractJacobian) {
+// Verifies that a fixed motion propagates starting-state uncertainty with H1.
+TEST(ManifoldEKF_Pose2, PredictFixedMotionUsesStartingStateJacobian) {
   using namespace pose2_manifold_ekf_example;
   ManifoldEKF<Pose2> ekf(X0, P0);
 
@@ -168,7 +177,7 @@ TEST(ManifoldEKF_Pose2, ResetUsesRetractJacobian) {
   Pose2 expected_state = traits<Pose2>::Retract(X0, eta, &B);
   Matrix3 expected_covariance = B * P0 * B.transpose();
 
-  ekf.reset(eta);
+  ekf.predict(expected_state, B, Matrix3::Zero());
 
   EXPECT(assert_equal(expected_state, ekf.state(), 1e-9));
   EXPECT(assert_equal(expected_covariance, ekf.covariance(), 1e-9));
@@ -176,10 +185,11 @@ TEST(ManifoldEKF_Pose2, ResetUsesRetractJacobian) {
 }
 
 //==============================================================================
-TEST(ManifoldEKF_Pose2, ResetCovarianceMonteCarlo) {
+// Compares prediction with uncertain starting poses under a fixed motion.
+TEST(ManifoldEKF_Pose2, FixedMotionCovarianceMonteCarlo) {
   Pose2 X0(0.2, -0.4, 0.3);
   Matrix3 P0 = Matrix3{{20, 3, -1}, {3, 25, 2}, {-1, 2, 15}} * 1e-5;
-  Vector3 eta{1e-3, -8e-4, 1.2e-3};
+  Vector3 eta{0.3, -0.2, 0.4};
   ManifoldEKF<Pose2> ekf(X0, P0);
 
   Matrix3 B;
@@ -209,10 +219,126 @@ TEST(ManifoldEKF_Pose2, ResetCovarianceMonteCarlo) {
                         static_cast<double>(kNumSamples - 1)) *
                        (mean * mean.transpose());
 
-  ekf.reset(eta);
+  ekf.predict(X1, B, Matrix3::Zero());
   EXPECT(assert_equal(expected_covariance, ekf.covariance(), 1e-9));
-  EXPECT(assert_equal(expected_covariance, sample_covariance, 1e-2));
+  EXPECT((expected_covariance - sample_covariance).norm() /
+             expected_covariance.norm() <
+         0.03);
 }
+
+/* ************************************************************************* */
+namespace rotation_measurement_update {
+
+struct Fixture {
+  const Rot3 initialState;
+  const Matrix3 priorCovariance = Vector3{4e-4, 1e-4, 1.8e-3}.asDiagonal();
+  const Matrix13 measurementJacobian{{0.0, 0.0, 1.0}};
+  const Matrix1 measurementCovariance{{1.8e-3}};
+  const double measurement = 0.4;
+  const Vector3 correction{0.0, 0.0, 0.2};
+  const Matrix3 posteriorCovariance = Vector3{4e-4, 1e-4, 9e-4}.asDiagonal();
+  const Rot3 updatedState = traits<Rot3>::Retract(initialState, correction);
+
+  // Differentiate the remaining old-chart error in the configured new chart.
+  Matrix3 recenteredCovariance() const {
+    auto recenteredError = [this](const Vector3& error) -> Vector3 {
+      return traits<Rot3>::Local(
+          updatedState, traits<Rot3>::Retract(initialState, correction + error));
+    };
+    const Matrix3 B = numericalDerivative11<Vector3, Vector3>(
+        recenteredError, Vector3::Zero());
+    return B * posteriorCovariance * B.transpose();
+  }
+};
+
+// Verifies update transports posterior errors through the increment derivative.
+TEST(ManifoldEKF_Rot3, UpdateRecentersPosteriorCovariance) {
+  const Fixture data;
+  ManifoldEKF<Rot3> ekf(data.initialState, data.priorCovariance);
+  ekf.update(0.0, data.measurementJacobian, data.measurement,
+             data.measurementCovariance);
+
+  EXPECT(assert_equal(data.updatedState, ekf.state(), 1e-12));
+  EXPECT(assert_equal(data.recenteredCovariance(), ekf.covariance(), 1e-10));
+}
+
+// Verifies the inherited vector bridge also recenters posterior covariance.
+TEST(ManifoldEKF_Rot3, InheritedVectorUpdateRecentersPosteriorCovariance) {
+  const Fixture data;
+  LieGroupEKF<Rot3> ekf(data.initialState, data.priorCovariance);
+  ekf.updateWithVector(Vector1{0.0}, data.measurementJacobian,
+                       Vector1{data.measurement}, data.measurementCovariance);
+
+  EXPECT(assert_equal(data.updatedState, ekf.state(), 1e-12));
+  EXPECT(assert_equal(data.recenteredCovariance(), ekf.covariance(), 1e-10));
+}
+
+// Verifies a custom Joseph update followed by reset matches the full update.
+TEST(ManifoldEKF_Rot3, ManualUpdateAndResetRecentersPosteriorCovariance) {
+  const Fixture data;
+  ManifoldEKF<Rot3> ekf(data.initialState, data.priorCovariance);
+  const Matrix31 gain =
+      ekf.KalmanGain(data.measurementJacobian, data.measurementCovariance);
+  ekf.JosephUpdate(gain, data.measurementJacobian, data.measurementCovariance);
+  ekf.reset(gain * data.measurement);
+
+  EXPECT(assert_equal(data.updatedState, ekf.state(), 1e-12));
+  EXPECT(assert_equal(data.recenteredCovariance(), ekf.covariance(), 1e-10));
+}
+
+}  // namespace rotation_measurement_update
+/* ************************************************************************* */
+
+namespace starting_state_jacobian_only {
+struct State {
+  Pose2 pose;
+};
+}  // namespace starting_state_jacobian_only
+
+namespace gtsam {
+// Runtime-sized traits providing H1 but no increment Jacobian H2.
+template <>
+struct traits<starting_state_jacobian_only::State> {
+  static constexpr int dimension = Eigen::Dynamic;
+  using ManifoldType = starting_state_jacobian_only::State;
+  using TangentVector = Vector;
+  using structure_category = manifold_tag;
+
+  static size_t GetDimension(const ManifoldType&) { return 3; }
+
+  static ManifoldType Retract(const ManifoldType& origin, const Vector& v,
+                             OptionalJacobian<3, 3> H1 = {}) {
+    return {traits<Pose2>::Retract(origin.pose, v, H1)};
+  }
+
+  static Vector Local(const ManifoldType& origin, const ManifoldType& other) {
+    return traits<Pose2>::Local(origin.pose, other.pose);
+  }
+};
+}  // namespace gtsam
+
+/* ************************************************************************* */
+namespace starting_state_jacobian_only {
+
+// Verifies numerical recentering is used instead of H1 when H2 is unavailable.
+TEST(ManifoldEKF, UpdateWithoutIncrementJacobian) {
+  const rotation_measurement_update::Fixture data;
+  const State initial{Pose2(0.2, -0.4, 0.3)};
+  ManifoldEKF<State> ekf(initial, data.priorCovariance);
+  ekf.update(0.0, data.measurementJacobian, data.measurement,
+             data.measurementCovariance);
+
+  EXPECT(assert_equal(initial.pose.retract(data.correction), ekf.state().pose,
+                      1e-12));
+  Matrix3 B;
+  traits<Pose2>::Retract(initial.pose, data.correction, {}, B);
+  const Matrix3 expectedCovariance =
+      B * data.posteriorCovariance * B.transpose();
+  EXPECT(assert_equal(expectedCovariance, ekf.covariance(), 1e-10));
+}
+
+}  // namespace starting_state_jacobian_only
+/* ************************************************************************* */
 
 //==============================================================================
 // Define simple dynamics and measurement for a 2x2 Matrix state

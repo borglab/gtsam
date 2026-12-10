@@ -211,7 +211,12 @@ T::TangentVector T::Logmap(const G& X, ChartJacobian H) {
 
 T::Jacobian T::AdjointMap(const G& X) { return X.AdjointMap(); }
 
-G T::Retract(const G& X, const TangentVector& xi) { return X * G::Expmap(xi); }
+G T::Retract(const G& X, const TangentVector& xi, ChartJacobian H1,
+             ChartJacobian H2) {
+  const G increment = Expmap(xi, H2);
+  if (H1) *H1 = increment.inverse().AdjointMap();
+  return X * increment;
+}
 
 T::TangentVector T::Local(const G& X, const G& Y) {
   return (X.inverse() * Y).Logmap();

@@ -20,8 +20,7 @@
  *   p+ = p + v dt
  * F: finite-diff of discrete map in local coords, re-evaluated each step.
  *
- * Attitude correction via Retract, followed by the posterior-mean covariance
- * reset P <- B P B^T, B = resetJacobian(eta).
+ * Measurement correction and posterior covariance recentering use ManifoldEKF.
  */
 
 #include <gtsam/base/Matrix.h>
@@ -124,14 +123,14 @@ void MEKF::propagate(const Vector3& omega, const Vector3& accel,
 void MEKF::updatePosition(const Vector3& pi, const Covariance3& R_pos) {
   const Vector3 prediction = PositionOutput::predict(this->state());
   const PositionOutput::Jacobian H = PositionOutput::jacobian();
-  updateWithReset(prediction, H, pi, R_pos);
+  updateWithVector(prediction, H, pi, R_pos);
 }
 
 void MEKF::updateDvl(const Vector3& z_dvl, const Covariance3& R_dvl) {
   const Vector3 prediction = BodyVelocityOutput::predict(this->state());
   const BodyVelocityOutput::Jacobian H =
       BodyVelocityOutput::jacobian(this->state());
-  updateWithReset(prediction, H, z_dvl, R_dvl);
+  updateWithVector(prediction, H, z_dvl, R_dvl);
 }
 
 void MEKF::updateDepth(double z_depth, const Covariance1& R_depth,
@@ -150,24 +149,13 @@ void MEKF::updateDepth(double z_depth, const Covariance1& R_depth,
 void MEKF::updateDepthDirect(double z_depth, const Covariance1& R_depth) {
   const Vector1 prediction{DepthOutput::predict(this->state())};
   const Vector1 z{z_depth};
-  updateWithReset(prediction, DepthOutput::jacobian(), z, R_depth);
+  updateWithVector(prediction, DepthOutput::jacobian(), z, R_depth);
 }
 
 MEKF::Jacobian MEKF::resetJacobian(const TangentVector& eta) {
   Jacobian B = Jacobian::Identity();
   B.block<3, 3>(0, 0) = gtsam::Rot3::ExpmapDerivative(eta.head<3>());
   return B;
-}
-
-void MEKF::updateWithReset(const gtsam::Vector& prediction,
-                           const gtsam::Matrix& H, const gtsam::Vector& z,
-                           const gtsam::Matrix& R) {
-  const MEKFState prior = this->state();
-  this->updateWithVector(prediction, H, z, R, /*performReset=*/false);
-  const TangentVector eta =
-      gtsam::traits<MEKFState>::Local(prior, this->state());
-  const Jacobian B = resetJacobian(eta);
-  this->P_ = B * this->P_ * B.transpose();
 }
 
 MEKF::TangentVector MEKF::errorStateVector(const MEKFState& X_true) const {

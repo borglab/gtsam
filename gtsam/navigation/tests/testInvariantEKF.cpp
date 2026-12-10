@@ -32,6 +32,7 @@ Vector2 h_gps(const Pose2& X, OptionalJacobian<2, 3> H = {}) {
   return X.translation(H);
 }
 
+// Verifies prediction and correction covariances use each updated state's chart.
 TEST(IEKF_Pose2, PredictUpdateSequence) {
   // GIVEN: Initial state, covariance, noises, motions, measurements
   // (from IEKF_SE2Example.cpp)
@@ -63,7 +64,7 @@ TEST(IEKF_Pose2, PredictUpdateSequence) {
   EXPECT(assert_equal(P1_expected, ekf.covariance(), 1e-9));
 
   // --- First Update ---
-  ekf.update(h_gps, z1, R, false);
+  ekf.update(h_gps, z1, R);
 
   // Calculate expected state and covariance (manual Kalman steps)
   Matrix H1;  // H = dh/dlocal(X) -> 2x3
@@ -72,10 +73,10 @@ TEST(IEKF_Pose2, PredictUpdateSequence) {
   Matrix S1 = H1 * P1_expected * H1.transpose() + R;
   Matrix K1 = P1_expected * H1.transpose() * S1.inverse();  // Gain (3x2)
   Vector3 delta_xi1 = -K1 * y1;  // Correction (tangent space)
-  Pose2 X1_updated_expected = X1_expected.retract(delta_xi1);
+  Matrix3 B1;
+  Pose2 X1_updated_expected = X1_expected.retract(delta_xi1, {}, B1);
   Matrix3 I_KH1 = Matrix3::Identity() - K1 * H1;
-  Matrix3 P1_updated_expected =
-      I_KH1 * P1_expected;  // Standard form P = (I-KH)P
+  Matrix3 P1_updated_expected = B1 * (I_KH1 * P1_expected) * B1.transpose();
 
   // Verify
   EXPECT(assert_equal(X1_updated_expected, ekf.state(), 1e-9));
@@ -95,7 +96,7 @@ TEST(IEKF_Pose2, PredictUpdateSequence) {
   EXPECT(assert_equal(P2_expected, ekf.covariance(), 1e-9));
 
   // --- Second Update ---
-  ekf.update(h_gps, z2, R, false);
+  ekf.update(h_gps, z2, R);
 
   // Calculate expected state and covariance (manual Kalman steps)
   Matrix H2;  // 2x3
@@ -104,9 +105,10 @@ TEST(IEKF_Pose2, PredictUpdateSequence) {
   Matrix S2 = H2 * P2_expected * H2.transpose() + R;
   Matrix K2 = P2_expected * H2.transpose() * S2.inverse();  // Gain (3x2)
   Vector3 delta_xi2 = -K2 * y2;  // Correction (tangent space)
-  Pose2 X2_updated_expected = X2_expected.retract(delta_xi2);
+  Matrix3 B2;
+  Pose2 X2_updated_expected = X2_expected.retract(delta_xi2, {}, B2);
   Matrix3 I_KH2 = Matrix3::Identity() - K2 * H2;
-  Matrix3 P2_updated_expected = I_KH2 * P2_expected;  // Standard form
+  Matrix3 P2_updated_expected = B2 * (I_KH2 * P2_expected) * B2.transpose();
 
   // Verify
   EXPECT(assert_equal(X2_updated_expected, ekf.state(), 1e-9));

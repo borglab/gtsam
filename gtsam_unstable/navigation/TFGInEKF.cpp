@@ -225,7 +225,7 @@ void TFGInEKF::updatePosition(const Vector3& pi, const Covariance3& R_pos,
   const Matrix3 Rm = X.R.matrix();
   const Covariance3 R_meas = Rm.transpose() * R_pos * Rm;
 
-  updateWithReset(prediction, H, z, R_meas);
+  updateWithVector(prediction, H, z, R_meas);
 }
 
 void TFGInEKF::updateDvl(const Vector3& z_dvl, const Covariance3& R_dvl) {
@@ -235,7 +235,7 @@ void TFGInEKF::updateDvl(const Vector3& z_dvl, const Covariance3& R_dvl) {
   const Vector3 prediction = BodyVelocityOutput::predict(X);
   const BodyVelocityOutput::Jacobian H = BodyVelocityOutput::jacobian(X);
 
-  updateWithReset(prediction, H, z_dvl, R_dvl);
+  updateWithVector(prediction, H, z_dvl, R_dvl);
 }
 
 void TFGInEKF::updateDepth(double z_depth, const Covariance1& R_depth,
@@ -255,24 +255,13 @@ void TFGInEKF::updateDepthDirect(double z_depth, const Covariance1& R_depth) {
   const TwoFrameGroup& X = this->state();
   const Vector1 prediction{DepthOutput::predict(X)};
   const Vector1 z{z_depth};
-  updateWithReset(prediction, DepthOutput::jacobian(X), z, R_depth);
+  updateWithVector(prediction, DepthOutput::jacobian(X), z, R_depth);
 }
 
 TFGInEKF::Jacobian TFGInEKF::resetJacobian(const TangentVector& eta) {
   Jacobian B;
   gtsam::traits<TwoFrameGroup>::Expmap(eta, B);
   return B;
-}
-
-void TFGInEKF::updateWithReset(const gtsam::Vector& prediction,
-                               const gtsam::Matrix& H, const gtsam::Vector& z,
-                               const gtsam::Matrix& R) {
-  const TwoFrameGroup prior = this->state();
-  this->updateWithVector(prediction, H, z, R, /*performReset=*/false);
-  const TangentVector eta =
-      gtsam::traits<TwoFrameGroup>::Local(prior, this->state());
-  const Jacobian B = resetJacobian(eta);
-  this->P_ = B * this->P_ * B.transpose();
 }
 
 TFGInEKF::TangentVector TFGInEKF::errorStateVector(
