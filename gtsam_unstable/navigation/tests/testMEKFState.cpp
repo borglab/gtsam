@@ -7,6 +7,7 @@
  */
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/TestableAssertions.h>
+#include <gtsam/base/numericalDerivative.h>
 #include <gtsam_unstable/navigation/MEKFGeometry.h>
 
 using namespace gtsam::mekf;
@@ -128,6 +129,30 @@ TEST(MEKFState, RetractAttitudeIsRightMultiplicative) {
   d.segment<3>(0) = dtheta;
   MEKFState r = traits<MEKFState>::Retract(xi, d);
   EXPECT(r.R.equals(R0 * Rot3::Expmap(dtheta), kTol));
+}
+
+// Retraction Jacobians agree with independent finite differences in both
+// inputs.
+TEST(MEKFState, RetractJacobians) {
+  const MEKFState state(Rot3::RzRyRx(0.3, -0.2, 0.5), Vector3{0.3, 0.1, -0.4},
+                        Vector3{1.0, -2.0, 0.5}, Vector3{0.1, -0.1, 0.05},
+                        Vector3{-0.2, 0.3, 0.0});
+  Tangent increment;
+  increment << 0.2, -0.1, 0.3, 0.1, 0.2, -0.1, 0.5, 0.4, -0.3, 0.01, -0.02,
+      0.03, 0.05, -0.04, 0.02;
+  auto retract = [](const MEKFState& origin, const Tangent& delta) {
+    return traits<MEKFState>::Retract(origin, delta);
+  };
+  MEKFState::Jacobian H1, H2;
+  const MEKFState corrected =
+      traits<MEKFState>::Retract(state, increment, H1, H2);
+  EXPECT(traits<MEKFState>::Equals(corrected, retract(state, increment), kTol));
+  EXPECT(assert_equal(numericalDerivative21<MEKFState, MEKFState, Tangent>(
+                          retract, state, increment),
+                      H1, 1e-8));
+  EXPECT(assert_equal(numericalDerivative22<MEKFState, MEKFState, Tangent>(
+                          retract, state, increment),
+                      H2, 1e-8));
 }
 
 // Local(ref, Retract(ref, delta)) == delta at the identity origin.

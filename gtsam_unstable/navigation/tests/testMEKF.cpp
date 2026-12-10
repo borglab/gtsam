@@ -433,8 +433,7 @@ TEST(MEKF, ResetJacobianMatchesNumericalDerivative) {
       assert_equal((Matrix)numerical, (Matrix)MEKF::resetJacobian(eta), 1e-8));
 }
 
-/// One measurement update from rotatedState() and correlatedPrior(), run by the
-/// filter and, with the reset skipped, by the base ManifoldEKF.
+/// Compare a filter update with an independent Joseph covariance and H2 reset.
 struct ResetCheck {
   bool same_state;      // both reach the same corrected estimate
   Vector15 eta;         // the correction the update applied
@@ -443,34 +442,35 @@ struct ResetCheck {
   Cov15 filtered;       // the covariance the filter ships
 };
 
-ResetCheck resetCheck(
-    const std::function<void(MEKF&)>& update,
-    const std::function<void(gtsam::ManifoldEKF<MEKFState>&)>& baseUpdate) {
+ResetCheck resetCheck(const std::function<void(MEKF&)>& update,
+                      const Vector& prediction, const Matrix& H,
+                      const Vector& z, const Matrix& R) {
   const MEKFState X0 = rotatedState();
-  MEKF ekf(X0, correlatedPrior());
-  update(ekf);
-  gtsam::ManifoldEKF<MEKFState> base(X0, correlatedPrior());
-  baseUpdate(base);
-
-  const Vector15 eta = traits<MEKFState>::Local(X0, base.state());
+  const Cov15 prior = correlatedPrior();
+  const Matrix gain =
+      prior * H.transpose() * (H * prior * H.transpose() + R).inverse();
+  const Vector15 eta = gain * (z - prediction);
+  const MEKFState corrected = traits<MEKFState>::Retract(X0, eta);
+  const Cov15 residualJacobian = Cov15::Identity() - gain * H;
+  const Cov15 posterior =
+      residualJacobian * prior * residualJacobian.transpose() +
+      gain * R * gain.transpose();
   const Cov15 B = MEKF::resetJacobian(eta);
-  return {traits<MEKFState>::Equals(base.state(), ekf.state(), 1e-12), eta,
-          base.covariance(), B * base.covariance() * B.transpose(),
-          ekf.covariance()};
+  MEKF ekf(X0, prior);
+  update(ekf);
+  return {traits<MEKFState>::Equals(corrected, ekf.state(), 1e-12), eta,
+          posterior, B * posterior * B.transpose(), ekf.covariance()};
 }
 
 // A position update transports the Joseph-updated covariance by the reset
-// Jacobian of the applied correction, unlike the untransported base update.
+// Jacobian of the applied correction, exactly once.
 TEST(MEKF, PositionUpdateAppliesCovarianceReset) {
   const Eigen::Vector3d fix(1.6, 1.5, -2.6);
   const Cov3 R_pos = Cov3::Identity() * 0.01;
   const ResetCheck c =
       resetCheck([&](MEKF& ekf) { ekf.updatePosition(fix, R_pos); },
-                 [&](gtsam::ManifoldEKF<MEKFState>& base) {
-                   base.updateWithVector(PositionOutput::predict(base.state()),
-                                         PositionOutput::jacobian(), fix, R_pos,
-                                         /*performReset=*/false);
-                 });
+                 PositionOutput::predict(rotatedState()),
+                 PositionOutput::jacobian(), fix, R_pos);
 
   EXPECT(c.same_state);
   EXPECT(c.eta.head<3>().norm() > 1e-3);  // the fix corrected attitude
@@ -482,13 +482,10 @@ TEST(MEKF, PositionUpdateAppliesCovarianceReset) {
 TEST(MEKF, DvlUpdateAppliesCovarianceReset) {
   const Eigen::Vector3d z_dvl(0.8, -0.5, 0.3);
   const Cov3 R_dvl = Cov3::Identity() * 0.01;
-  const ResetCheck c = resetCheck(
-      [&](MEKF& ekf) { ekf.updateDvl(z_dvl, R_dvl); },
-      [&](gtsam::ManifoldEKF<MEKFState>& base) {
-        base.updateWithVector(BodyVelocityOutput::predict(base.state()),
-                              BodyVelocityOutput::jacobian(base.state()), z_dvl,
-                              R_dvl, /*performReset=*/false);
-      });
+  const ResetCheck c =
+      resetCheck([&](MEKF& ekf) { ekf.updateDvl(z_dvl, R_dvl); },
+                 BodyVelocityOutput::predict(rotatedState()),
+                 BodyVelocityOutput::jacobian(rotatedState()), z_dvl, R_dvl);
 
   EXPECT(c.same_state);
   EXPECT(c.eta.head<3>().norm() > 1e-3);
@@ -503,13 +500,10 @@ TEST(MEKF, DepthUpdateAppliesCovarianceReset) {
   const double z_depth = -2.6;
   MEKF::Covariance1 R_depth;
   R_depth(0, 0) = 0.01;
-  const ResetCheck c = resetCheck(
-      [&](MEKF& ekf) { ekf.updateDepthDirect(z_depth, R_depth); },
-      [&](gtsam::ManifoldEKF<MEKFState>& base) {
-        base.updateWithVector(Vector1{DepthOutput::predict(base.state())},
-                              DepthOutput::jacobian(), Vector1{z_depth},
-                              R_depth, /*performReset=*/false);
-      });
+  const ResetCheck c =
+      resetCheck([&](MEKF& ekf) { ekf.updateDepthDirect(z_depth, R_depth); },
+                 Vector1{DepthOutput::predict(rotatedState())},
+                 DepthOutput::jacobian(), Vector1{z_depth}, R_depth);
 
   EXPECT(c.same_state);
   EXPECT(c.eta.head<3>().norm() > 1e-3);

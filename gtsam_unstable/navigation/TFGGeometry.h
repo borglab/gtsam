@@ -114,8 +114,14 @@ struct GTSAM_UNSTABLE_EXPORT traits<tfg::TwoFrameGroup> {
   static Jacobian AdjointMap(const tfg::TwoFrameGroup& X);
 
   // Manifold
+  /**
+   * Apply X * Expmap(xi), with Jacobians for the starting state H1 and
+   * increment H2 in the resulting state's local chart.
+   */
   static tfg::TwoFrameGroup Retract(const tfg::TwoFrameGroup& X,
-                                    const TangentVector& xi);
+                                    const TangentVector& xi,
+                                    ChartJacobian H1 = {},
+                                    ChartJacobian H2 = {});
   static TangentVector Local(const tfg::TwoFrameGroup& X,
                              const tfg::TwoFrameGroup& Y);
 };

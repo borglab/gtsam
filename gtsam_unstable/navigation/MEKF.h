@@ -197,12 +197,6 @@ class GTSAM_UNSTABLE_EXPORT MEKF : public gtsam::ManifoldEKF<MEKFState> {
    * TGEqF::resetMatrix.
    */
   static Jacobian resetJacobian(const TangentVector& eta);
-
- private:
-  /// Kalman update in the current chart followed by the covariance reset
-  /// P <- B P B^T with B = resetJacobian(eta).
-  void updateWithReset(const gtsam::Vector& prediction, const gtsam::Matrix& H,
-                       const gtsam::Vector& z, const gtsam::Matrix& R);
 };
 
 }  // namespace mekf
