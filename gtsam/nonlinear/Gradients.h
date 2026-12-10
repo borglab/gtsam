@@ -215,6 +215,18 @@ class GTSAM_EXPORT Gradients {
   Errors pullback(const VectorValues& stateCotangents) const;
 
  private:
+  friend class BatchedGradients;
+  /// Accumulate a tag's factor VJPs from an already computed pullback.
+  std::optional<Vector> accumulateParameter(
+      const Errors& whitenedCotangents, const ParameterTag& parameter) const;
+  /// Validate a noise parameter and return its differentiable diagonal model.
+  static const noiseModel::Diagonal& diagonalParameter(
+      const SharedNoiseModel& model);
+  /// Accumulate sigma derivatives from an already computed pullback.
+  std::optional<Vector> accumulateNoise(
+      const Errors& whitenedCotangents,
+      const noiseModel::Diagonal& model) const;
+
   GaussianFactorGraph graph_;
   VectorValues::Dims dimensions_;
   std::shared_ptr<const GaussianBayesTree> bayesTree_;
