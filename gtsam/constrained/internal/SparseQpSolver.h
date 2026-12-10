@@ -49,10 +49,10 @@ struct SparseQpData {
 /** Per-call sparse QP workspace, used by ActiveSetSolver in Sparse mode.
  * Jacobian-native objectives retain square-root elimination. Active row changes
  * update the cached tree; proximal-center changes use its cached RHS solve.
- * Both paths apply one original-gradient residual correction through cached
- * triangular solves to improve weak-direction accuracy without another
- * numerical elimination. The batch option rebuilds the same working graph
- * and factorization for each call, using the same elimination policy.
+ * Both paths refine the working solution through cached triangular solves.
+ * A free least-squares solution that fails certification can also be refined
+ * with a fresh QR of the residual equations. The batch option rebuilds the
+ * working graph for each call using the same elimination policy.
  */
 class GTSAM_EXPORT SparseQpSolver {
  public:
@@ -72,6 +72,13 @@ class GTSAM_EXPORT SparseQpSolver {
    * regularization. Numerical failures propagate; discard a failed workspace.
    */
   VectorValues solve(const std::vector<bool>& active, const VectorValues& center);
+
+  /** After a working solve, refine an uncertified free least-squares candidate
+   * by solving for a correction in the original residual equations. Returns
+   * nullopt for proximal objectives, active constraints, or Hessian costs.
+   */
+  std::optional<VectorValues> refineUnconstrainedMinimum(
+      const VectorValues& candidate, const std::vector<bool>& active) const;
 
  private:
   struct Impl;

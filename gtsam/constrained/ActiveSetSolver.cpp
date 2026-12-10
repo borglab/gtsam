@@ -295,6 +295,15 @@ ActiveSetSolver::InternalState ActiveSetSolver::iterate(
                      originalQpKktSatisfied(
                          candidate, state.activeInequalityRows, next.duals,
                          originalGradient.size() == 0 ? nullptr : &originalGradient);
+    if (!next.converged && workspace->sparse) {
+      auto refined = workspace->sparse->refineUnconstrainedMinimum(
+          candidate, state.activeInequalityRows);
+      if (refined && originalQpKktSatisfied(
+                         *refined, state.activeInequalityRows, next.duals)) {
+        next.values = std::move(*refined);
+        next.converged = true;
+      }
+    }
   }
   return next;
 }
