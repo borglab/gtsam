@@ -19,6 +19,7 @@
  */
 
 #include <gtsam/base/utilities.h>
+#include <gtsam/config.h>  // for GTSAM_USE_TBB
 #include <gtsam/discrete/Assignment.h>
 #include <gtsam/discrete/DiscreteEliminationTree.h>
 #include <gtsam/discrete/DiscreteFactorGraph.h>
@@ -42,12 +43,19 @@
 #include <gtsam/linear/HessianFactor.h>
 #include <gtsam/linear/JacobianFactor.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
+
+#ifdef GTSAM_USE_TBB
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+#endif
 
 namespace gtsam {
 
@@ -408,6 +416,75 @@ static std::shared_ptr<Factor> createHybridGaussianFactor(
 }
 
 /* *******************************************************************************/
+// Eliminate the continuous `keys` from one leaf of the product factor.
+static Result eliminateLeaf(const GaussianFactorGraphValuePair &leaf,
+                            const Ordering &keys) {
+  const auto &[graph, scalar] = leaf;
+
+  // Check if a factor is null
+  auto isNull = [](const GaussianFactor::shared_ptr &ptr) { return !ptr; };
+
+  // If any product contains a pruned factor, prune it here. Done here as it's
+  // non-trivial to do within collectProductFactor.
+  if (graph.empty() || std::any_of(graph.begin(), graph.end(), isNull)) {
+    return {nullptr, 0.0, nullptr, 0.0};
+  }
+
+  // Expensive elimination of product factor.
+  auto [conditional, factor] =
+      EliminatePreferCholesky(graph, keys);  /// <<<<<< MOST COMPUTE IS HERE
+
+  // We pass on the scalar unmodified.
+  return {conditional, conditional->negLogConstant(), factor, scalar};
+}
+
+/* *******************************************************************************/
+// Eliminate every leaf of the product factor. The results are in the
+// depth-first order in which DecisionTree visits leaves, which is also the
+// order in which its converting constructor consumes them.
+static std::vector<Result> eliminateLeaves(
+    const HybridGaussianProductFactor &productFactor, const Ordering &keys) {
+  std::vector<const GaussianFactorGraphValuePair *> leaves;
+  productFactor.visit([&](const GaussianFactorGraphValuePair &leaf) {
+    leaves.push_back(&leaf);
+  });
+  std::vector<Result> results(leaves.size());
+
+#ifdef GTSAM_USE_TBB
+  // Leaves are independent, so eliminating them in parallel gives the same
+  // results. Leaves are often tiny, so small trees stay sequential and threads
+  // take leaves in batches, keeping the scheduling overhead small.
+  constexpr size_t kMinLeavesForParallel = 64, kLeavesPerTask = 16;
+  if (leaves.size() >= kMinLeavesForParallel) {
+    TbbOpenMPMixedScope threadLimiter;  // Limits OpenMP threads under TBB
+    // Keep every leaf's exception and rethrow the one sequential elimination
+    // would have thrown first, so the error does not depend on thread timing.
+    std::vector<std::exception_ptr> errors(leaves.size());
+    tbb::parallel_for(
+        tbb::blocked_range<size_t>(0, leaves.size(), kLeavesPerTask),
+        [&](const tbb::blocked_range<size_t> &range) {
+          for (size_t i = range.begin(); i != range.end(); ++i) {
+            try {
+              results[i] = eliminateLeaf(*leaves[i], keys);
+            } catch (...) {
+              errors[i] = std::current_exception();
+            }
+          }
+        });
+    for (const auto &error : errors) {
+      if (error) std::rethrow_exception(error);
+    }
+    return results;
+  }
+#endif
+
+  for (size_t i = 0; i < leaves.size(); ++i) {
+    results[i] = eliminateLeaf(*leaves[i], keys);
+  }
+  return results;
+}
+
+/* *******************************************************************************/
 /// Get the discrete keys from the HybridGaussianFactorGraph as DiscreteKeys.
 static auto GetDiscreteKeys =
     [](const HybridGaussianFactorGraph &hfg) -> DiscreteKeys {
@@ -435,40 +512,27 @@ HybridGaussianFactorGraph::eliminate(const Ordering &keys) const {
   gttoc_(HybridCollectProductFactor);
 #endif
 
-  // Check if a factor is null
-  auto isNull = [](const GaussianFactor::shared_ptr &ptr) { return !ptr; };
-
-  // This is the elimination method on the leaf nodes
-  bool someContinuousLeft = false;
-  auto eliminate =
-      [&](const std::pair<GaussianFactorGraph, double> &pair) -> Result {
-    const auto &[graph, scalar] = pair;
-
-    // If any product contains a pruned factor, prune it here. Done here as it's
-    // non non-trivial to do within collectProductFactor.
-    if (graph.empty() || std::any_of(graph.begin(), graph.end(), isNull)) {
-      return {nullptr, 0.0, nullptr, 0.0};
-    }
-
-    // Expensive elimination of product factor.
-    auto [conditional, factor] =
-        EliminatePreferCholesky(graph, keys);  /// <<<<<< MOST COMPUTE IS HERE
-
-    // Record whether there any continuous variables left
-    someContinuousLeft |= !factor->empty();
-
-    // We pass on the scalar unmodified.
-    return {conditional, conditional->negLogConstant(), factor, scalar};
-  };
-
 #if GTSAM_HYBRID_TIMING
   gttic_(HybridEliminate);
 #endif
   // Perform elimination!
-  const ResultTree eliminationResults(productFactor, eliminate);
+  const std::vector<Result> results = eliminateLeaves(productFactor, keys);
+
+  // Build the result tree, consuming the results in the same leaf order.
+  size_t nextResult = 0;
+  const ResultTree eliminationResults(
+      productFactor, [&](const GaussianFactorGraphValuePair &) {
+        return results[nextResult++];
+      });
 #if GTSAM_HYBRID_TIMING
   gttoc_(HybridEliminate);
 #endif
+
+  // Record whether there are any continuous variables left
+  const bool someContinuousLeft =
+      std::any_of(results.begin(), results.end(), [](const Result &result) {
+        return result.factor && !result.factor->empty();
+      });
 
   // If there are no more continuous parents we create a DiscreteFactor with the
   // error for each discrete choice. Otherwise, create a HybridGaussianFactor
