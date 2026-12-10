@@ -62,10 +62,10 @@ class GTSAM_EXPORT SparseLevenbergMarquardtParams
  * Optimize independent graphs on the calling thread's current CUDA device.
  * Graphs share the same keys, tangent dimensions, factor slots, ordered factor
  * keys, residual dimensions, and sendability. Measurements, initial values,
- * and LM trajectories are independent. A mismatch throws std::invalid_argument
- * identifying the input before optimization, or the factor during
- * linearization. DenseCholesky explicitly requests dense storage for each
- * normal matrix.
+ * and LM trajectories are independent. Active factors must linearize to
+ * unconstrained JacobianFactors on the CUDA path. A topology mismatch or an
+ * incompatible linearization throws std::invalid_argument identifying the
+ * input. DenseCholesky requests dense storage for each normal matrix.
  */
 GTSAM_EXPORT BatchedLevenbergMarquardtResult
 optimizeBatch(const std::vector<NonlinearFactorGraph>& graphs,

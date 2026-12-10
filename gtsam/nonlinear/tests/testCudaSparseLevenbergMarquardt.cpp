@@ -862,9 +862,8 @@ TEST(SparseLevenbergMarquardt, FallsBackForDirectJacobianSemanticFailure) {
                    DirectJacobianFailure::ConstrainedFactor, 0);
 }
 
-// Verifies SparseLevenbergMarquardt::FallsBackForReturnedHessianWithExactFactorStatus.
-TEST(SparseLevenbergMarquardt,
-     FallsBackForReturnedHessianWithExactFactorStatus) {
+// A Hessian linearization triggers scalar fallback and is invalid in a batch.
+TEST(SparseLevenbergMarquardt, ReturnedHessianFallsBackOnlyForScalarLM) {
   if (!CanRunSparseLevenbergMarquardt()) return;
 
   NonlinearFactorGraph graph;
@@ -877,7 +876,9 @@ TEST(SparseLevenbergMarquardt,
   CheckCpuFallback(result_, name_, graph, initial,
                    SparseLevenbergMarquardtFallbackReason::DirectJacobianUnsupported,
                    DirectJacobianFailure::UnsupportedGaussianFactor, 1,
-                   "linearization result is not a JacobianFactor");
+                   "expected JacobianFactor, got " +
+                       demangle(typeid(HessianFactor).name()));
+  CHECK_EXCEPTION(optimizeBatch({graph}, {initial}), std::invalid_argument);
 }
 
 // Verifies SparseLevenbergMarquardt::ChangingRowsRestartCpuFromOriginalAfterAcceptedCudaPrefix.
@@ -1696,27 +1697,6 @@ TEST(BatchedLM, RejectsChangingJacobianDespiteFallback) {
     CHECK(std::string(error.what()).find("batch[0]") != std::string::npos);
     CHECK(std::string(error.what()).find("factor 1") != std::string::npos);
   }
-}
-
-// The same declared slot can produce a supported Jacobian or a CPU-only
-// Hessian.
-TEST(BatchedLM, FallbackIsLocalToTheGraph) {
-  if (!CanRunCudaSparsePcg()) return;
-  NonlinearFactorGraph supported, unsupported;
-  supported.addPrior(kScalar0, 3.0, noiseModel::Unit::Create(1));
-  unsupported.emplace_shared<HessianOnlyScalarFactor>(kScalar0, 2.0);
-  Values initial;
-  initial.insert(kScalar0, -1.0);
-  SparseLevenbergMarquardtParams params;
-  params.linear.backend = LinearSolverType::Pcg;
-  const auto result =
-      optimizeBatch({unsupported, supported}, {initial, initial}, params);
-  CHECK(result.diagnostics[0].backend ==
-        SparseLevenbergMarquardtBackend::CpuFallback);
-  CHECK(result.diagnostics[1].backend ==
-        SparseLevenbergMarquardtBackend::Device);
-  EXPECT_DOUBLES_EQUAL(2.0, result.values[0].at<double>(kScalar0), 1e-7);
-  EXPECT_DOUBLES_EQUAL(3.0, result.values[1].at<double>(kScalar0), 1e-7);
 }
 
 // The quadratic residual needs damping retries near zero. The linear residual

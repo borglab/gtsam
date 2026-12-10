@@ -33,6 +33,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -103,9 +104,10 @@ DirectJacobianStatus scatterOneFactor(
 
   const auto* jacobian = dynamic_cast<const JacobianFactor*>(gaussian.get());
   if (!jacobian) {
-    return factorFailureStatus(DirectJacobianFailure::UnsupportedGaussianFactor,
-                         factorIndex,
-                         "linearization result is not a JacobianFactor");
+    const GaussianFactor& factor = *gaussian;
+    return factorFailureStatus(
+        DirectJacobianFailure::UnsupportedGaussianFactor, factorIndex,
+        "expected JacobianFactor, got " + demangle(typeid(factor).name()));
   }
 
   const SparseJacobianFactorWritePlan& factorPlan = plan.factor(factorIndex);
@@ -332,15 +334,12 @@ DirectJacobianStatus StreamingSparseJacobianLinearizer::linearize(
     }
   }
 
-  // A fallback-capable factor must not hide a malformed Jacobian in another
-  // slot.
-  DirectJacobianStatus firstFailure;
-  for (const auto& local : statuses) {
-    if (local.failure == DirectJacobianFailure::StructuralMismatch)
-      return local;
-    if (firstFailure.ok() && !local.ok()) firstFailure = local;
+  for (size_t factorIndex = 0; factorIndex < statuses.size(); ++factorIndex) {
+    if (!statuses[factorIndex].ok()) {
+      return statuses[factorIndex];
+    }
   }
-  return firstFailure;
+  return {};
 }
 
 DirectJacobianStatus StreamingSparseJacobianLinearizer::packGaussianFactorGraph(

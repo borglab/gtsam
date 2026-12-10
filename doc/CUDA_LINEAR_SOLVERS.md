@@ -90,9 +90,9 @@ damping, and stopping points can differ. Results and diagnostics follow input or
 The optimizer compiles the first graph's layout and compares the others in one
 pass over their variable and factor metadata. A mismatch raises
 `std::invalid_argument` (Python `ValueError`) with the input index before any
-GPU setup. Jacobian rows, keys, and block sizes are checked when each factor
-linearizes. A structural violation raises the same error even with fallback
-enabled. An unsupported Gaussian factor can still use per-graph CPU fallback.
+GPU setup. During CUDA linearization each active factor must return an
+unconstrained `JacobianFactor` with the planned rows, keys, and block sizes.
+An incompatible factor raises the same error with the graph and factor indices.
 
 cuDSS uses one symbolic analysis per active batch. On cuDSS 0.x the native
 call handles at most 15 systems. Shorter calls mask unused lanes and reuse the

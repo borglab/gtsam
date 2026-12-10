@@ -506,8 +506,7 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
         throw std::runtime_error(
             "CUDA sparse LM failure during factor linearization: " + detail);
       }
-      if (batchIndex && linearizationStatus.failure ==
-                            DirectJacobianFailure::StructuralMismatch)
+      if (batchIndex)
         throw std::invalid_argument("batch[" + std::to_string(*batchIndex) +
                                     "]: " + detail);
       const bool globalStructuralMismatch =
@@ -695,9 +694,7 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
     std::unique_ptr<TaskScheduler<void>> workers;
     int deviceId = 0;
 
-    // A lane owns its buffers until all chunks have finished, including when a
-    // graph falls back. Destruction releases the device producer before its
-    // stream.
+    // Destruction releases the device producer before its stream.
     struct Lane {
       std::shared_ptr<Context> context;
       std::shared_ptr<HostSparseJacobian> host;
@@ -761,9 +758,9 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
         std::vector<DirectLmLinearization> fresh;
         for (size_t i = begin; i < end; ++i) {
           Impl* item = members[i];
-          if (!item->optimized && item->needsLinearization)
-            item->linearize(groupAssembly ? &fresh : nullptr);
           if (item->optimized) continue;
+          if (item->needsLinearization)
+            item->linearize(groupAssembly ? &fresh : nullptr);
           active.push_back(item);
         }
         if (active.empty()) return;
