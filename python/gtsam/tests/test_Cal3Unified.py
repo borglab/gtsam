@@ -57,6 +57,13 @@ class TestCal3Unified(GtsamTestCase):
         self.assertEqual(K.fx(), 1.)
         self.assertEqual(K.fx(), 1.)
 
+    def test_vector(self):
+        """vector() has all 10 parameters and builds the same calibration."""
+        K = gtsam.Cal3Unified(500, 520, 0.3, 320, 240, -0.2, 0.1, 0.001, -0.001, 0.5)
+        self.gtsamAssertEquals(K.vector(), np.array(
+            [500, 520, 0.3, 320, 240, -0.2, 0.1, 0.001, -0.001, 0.5]))
+        self.assertTrue(gtsam.Cal3Unified(K.vector()).equals(K, 1e-9))
+
     def test_distortion(self):
         """Stereographic fisheye model of focal length f, defined as r/f = 2*tan(theta/2)"""
         x, y, z = self.obj_point

@@ -1,3 +1,8 @@
+%% CustomFactor sensor fusion
+% Each callback reads GTSAM's borrowed Values during the call. Do not modify
+% or retain the Values proxy: it aliases the optimizer state and can become
+% invalid after the callback returns. If you need a snapshot, use
+% gtsam.Values(values) before returning. Return Jacobians separately.
 import gtsam.*;
 
 X = simulate_car();

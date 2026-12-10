@@ -43,38 +43,46 @@ bool EssentialMatrixConstraint::equals(const NonlinearFactor& expected,
 
 /* ************************************************************************* */
 Vector5 EssentialMatrixConstraint::evaluateError(const Pose3& p1,
-                                                  const Pose3& p2,
-                                                  OptionalMatrixType Hp1,
-                                                  OptionalMatrixType Hp2) const {
-
-  // compute relative Pose3 between p1 and p2
-  Pose3 _1P2_ = p1.between(p2, Hp1, Hp2);
-
-  // convert to EssentialMatrix
-  Matrix D_hx_1P2;
-  EssentialMatrix hx;
-  if (Hp1 || Hp2) {
-    hx = EssentialMatrix::FromPose3(_1P2_, D_hx_1P2);
-  } else {
-      hx = EssentialMatrix::FromPose3(_1P2_, OptionalNone);
+                                                 const Pose3& p2,
+                                                 OptionalMatrixType Hp1,
+                                                 OptionalMatrixType Hp2) const {
+  // Compute the pose of frame 2 relative to frame 1.
+  const Pose3 relativePose = p1.between(p2, Hp1);
+  if (!Hp1 && !Hp2) {
+    // Return residual only in local coordinates (no jacobian requested)
+    return measuredE_.localCoordinates(
+        EssentialMatrix::FromPose3(relativePose));
   }
 
-  // Calculate derivatives if needed
-  if (Hp1) {
-    // Hp1 will already contain the 6*6 derivative D_1P2_p1
-    const Matrix& D_1P2_p1 = *Hp1;
-    // The 5*6 derivative is obtained by chaining with 5*6 D_hx_1P2:
-    *Hp1 = D_hx_1P2 * D_1P2_p1;
-  }
-  if (Hp2) {
-    // Hp2 will already contain the 6*6 derivative D_1P2_p1
-    const Matrix& D_1P2_p2 = *Hp2;
-    // The 5*6 derivative is obtained by chaining with 5*6 D_hx_1P2:
-    *Hp2 = D_hx_1P2 * D_1P2_p2;
-  }
+  // FromPose3 uses the relative rotation and the unit translation direction.
+  // Its last two Jacobian rows use the predicted direction's tangent basis.
+  Matrix56 D_prediction_relativePose;
+  const EssentialMatrix predicted =
+      EssentialMatrix::FromPose3(relativePose, D_prediction_relativePose);
 
-  // manifold equivalent of h(x)-z -> log(z,h(x))
-  return measuredE_.localCoordinates(hx); // 5D error
+  // Compute rotation and direction errors with jacobians in local coordinates
+  // error = [rot_error, direction_error]
+  Matrix3 D_error_rotation;
+  Matrix2 D_error_direction;
+  Vector5 error;
+  error.head<3>() = measuredE_.rotation().localCoordinates(
+      predicted.rotation(), {}, D_error_rotation);
+  error.tail<2>() = measuredE_.direction().localCoordinates(
+      predicted.direction(), {}, D_error_direction);
+
+  // Differentiate the rotation error (top three rows) and direction error
+  // (bottom two rows) with respect to all six relative-pose coordinates.
+  Matrix56 D_error_relativePose;
+  D_error_relativePose.topRows<3>() =
+      D_error_rotation * D_prediction_relativePose.topRows<3>();
+  D_error_relativePose.bottomRows<2>() =
+      D_error_direction * D_prediction_relativePose.bottomRows<2>();
+
+  // between() stored d(relativePose)/d(p1) in Hp1 when requested.
+  // The derivative with respect to p2 is identity in local coordinates.
+  if (Hp1) *Hp1 = D_error_relativePose * (*Hp1);
+  if (Hp2) *Hp2 = D_error_relativePose;
+  return error;
 }
 
 } /// namespace gtsam

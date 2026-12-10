@@ -28,8 +28,9 @@ Vector CustomFactor::unwhitenedError(const Values& x, OptionalMatrixVecType H) c
     if(H) {
       /*
        * In this case, we pass a reference to the `std::vector<Matrix>` object directly to pybind.
-       * As the type `std::vector<Matrix>` has been marked as opaque in `preamble/custom.h`, any changes in
-       * Python will be immediately reflected on the C++ side.
+       * The vector is opaque in `optional_jacobian_pybind.h`, so assigning
+       * its blocks from Python updates the C++ output. The Values input is
+       * separate and must be treated as read-only.
        *
        * Example:
        * ```

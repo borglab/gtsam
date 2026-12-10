@@ -1,4 +1,9 @@
 classdef CustomFactor < gtsam.MatlabCustomFactor
+  %CUSTOMFACTOR Define a factor using a MATLAB residual function.
+  % The callback's gtsam.Values refers to GTSAM's actual state, without a
+  % copy. Read it only during the callback. Do not modify or retain it:
+  % mutation changes solver state, and later access can crash MATLAB.
+  % To keep a snapshot, call gtsam.Values(values) before returning.
   properties(Access = private)
     % Registry key for the MATLAB callback associated with this factor.
     callbackId = uint64(0)

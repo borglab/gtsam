@@ -36,11 +36,14 @@ class gtsam::GaussianFactorGraph;
 class gtsam::NonlinearFactorGraph;
 class gtsam::Ordering;
 class gtsam::Values;
+class gtsam::StateData;
 class gtsam::Key;
 class gtsam::VectorValues;
 class gtsam::KeyList;
 class gtsam::KeySet;
 class gtsam::KeyVector;
+class gtsam::VectorField;
+class gtsam::Pose2Transition;
 class gtsam::LevenbergMarquardtParams;
 class gtsam::ISAM2Params;
 class gtsam::GaussianDensity;
@@ -466,6 +469,55 @@ virtual class ConcurrentBatchSmoother : gtsam::ConcurrentSmoother {
   gtsam::Values calculateEstimate() const;
 };
 
+// WNOA motion and interpolation factors for AugmentedPoint positions. The
+// interpolator for these positions is instantiated in gtsam_unstable.
+#include <gtsam/nonlinear/WnoaFactor.h>
+template <POSE>
+virtual class WnoaMotionFactor : gtsam::NoiseModelFactor {
+  WnoaMotionFactor(const gtsam::StateData& state_k,
+                   const gtsam::StateData& state_kp1,
+                   const gtsam::Vector& q_psd_diag);
+};
+
+typedef gtsam::WnoaMotionFactor<gtsam::AugmentedPoint<2>>
+    WnoaMotionFactorAugmentedPoint2;
+typedef gtsam::WnoaMotionFactor<gtsam::AugmentedPoint<3>>
+    WnoaMotionFactorAugmentedPoint3;
+
+#include <gtsam/nonlinear/WnoaInterpFactor.h>
+template <POSE>
+virtual class WnoaInterpFactor : gtsam::NoiseModelFactor {
+  WnoaInterpFactor(gtsam::NoiseModelFactor* inner_factor,
+                   const gtsam::StateDataSet estimated_states,
+                   const gtsam::StateDataSet interp_states,
+                   const gtsam::Vector q_psd_diag,
+                   const bool fixed_noise_model = false,
+                   const bool precomp_interp_mats = true);
+};
+
+typedef gtsam::WnoaInterpFactor<gtsam::AugmentedPoint<2>>
+    WnoaInterpFactorAugmentedPoint2;
+typedef gtsam::WnoaInterpFactor<gtsam::AugmentedPoint<3>>
+    WnoaInterpFactorAugmentedPoint3;
+
+// Graph interpolation helpers for AugmentedPoint positions, mirroring the Point
+// and Pose instantiations in gtsam/nonlinear/nonlinear_continuous_time.i. The
+// AugmentedPoint2/3 aliases are declared in AugmentedPoint.h.
+#include <gtsam/nonlinear/WnoaFactorGraph.h>
+template <POSE = {gtsam::AugmentedPoint2, gtsam::AugmentedPoint3}>
+gtsam::NonlinearFactorGraph interpolateFactorGraph(
+    const gtsam::NonlinearFactorGraph& graph,
+    const gtsam::StateDataSet& estimated_states,
+    const gtsam::StateDataSet& interp_states, gtsam::Vector q_psd_diag,
+    bool fixed_noise = false);
+
+template <POSE = {gtsam::AugmentedPoint2, gtsam::AugmentedPoint3}>
+gtsam::Values updateInterpValues(
+    const gtsam::NonlinearFactorGraph& interp_graph,
+    const gtsam::Values& values, const gtsam::StateDataSet& estim_states,
+    const gtsam::StateDataSet& interp_states,
+    const gtsam::Vector q_psd_diag);
+
 //*************************************************************************
 // slam
 //*************************************************************************
@@ -659,8 +711,8 @@ virtual class ProjectionFactorRollingShutter : gtsam::NoiseModelFactor {
 //*************************************************************************
 // navigation (EqVIO)
 //*************************************************************************
-#include <gtsam_unstable/navigation/EqVIOState.h>
-#include <gtsam_unstable/navigation/EqVIOFilter.h>
+#include <gtsam_unstable/navigation/VioEqFState.h>
+#include <gtsam_unstable/navigation/VioEqF.h>
 namespace eqvio {
 
 class IMUInput {
@@ -683,8 +735,8 @@ class State {
   gtsam::Vector3 gravityDir() const;
 };
 
-class EqVIOFilterParams {
-  EqVIOFilterParams();
+class VioEqFParams {
+  VioEqFParams();
   double initialPointDepth;
   double initialPointVariance;
   double outlierThresholdAbs;
@@ -700,11 +752,11 @@ class EqVIOFilterParams {
   gtsam::Matrix inputNoise;
 };
 
-class EqVIOFilter {
-  EqVIOFilter(const gtsam::eqvio::EqVIOFilterParams& params);
-  EqVIOFilter(const gtsam::eqvio::State& xi_ref, const gtsam::Matrix& Sigma,
-              const gtsam::KeyVector& landmarkKeys,
-              const gtsam::eqvio::EqVIOFilterParams& params);
+class VioEqF {
+  VioEqF(const gtsam::eqvio::VioEqFParams& params);
+  VioEqF(const gtsam::eqvio::State& xi_ref, const gtsam::Matrix& Sigma,
+         const gtsam::KeyVector& landmarkKeys,
+         const gtsam::eqvio::VioEqFParams& params);
   void initializeFromIMU(const gtsam::eqvio::IMUInput& imu);
   void predict(const gtsam::eqvio::IMUInput& imu, double dt);
   void update(const std::map<gtsam::Key, gtsam::Point2>& measurement,
@@ -718,6 +770,109 @@ class EqVIOFilter {
 };
 
 }  // namespace eqvio
+
+//*************************************************************************
+// navigation (Galilean EqF, GNSS with unknown delay)
+//*************************************************************************
+#include <gtsam_unstable/navigation/Gal3GnssEqF.h>
+namespace galilean {
+
+class IMUInput {
+  IMUInput();
+  IMUInput(const gtsam::Vector3& gyr_, const gtsam::Vector3& acc_,
+           double stamp_ = -1.0);
+  double stamp;
+  gtsam::Vector3 gyr;
+  gtsam::Vector3 acc;
+  gtsam::Vector10 extended() const;
+};
+
+class GnssMeasurement {
+  GnssMeasurement();
+  GnssMeasurement(const gtsam::Point3& position_,
+                  const gtsam::Matrix3& covariance_, double stamp_ = -1.0);
+  double stamp;
+  gtsam::Point3 position;
+  gtsam::Matrix3 covariance;
+};
+
+gtsam::Vector10 EarthInput(const gtsam::Vector3& gravity,
+                           const gtsam::Vector3& earthRate);
+
+class UpsilonBuffer {
+  UpsilonBuffer(double window = 0.6);
+  void push(const gtsam::Vector10& wTilde, double dt);
+  gtsam::Gal3 at(double delta) const;
+  double span() const;
+  bool empty() const;
+  size_t size() const;
+  double window() const;
+};
+
+class GalileanFilterParams {
+  GalileanFilterParams();
+  gtsam::Vector3 gravity;
+  gtsam::Vector3 earthRate;
+  gtsam::Point3 antennaLever;
+  double bufferWindow;
+  double initialDelay;
+  double initialAttitudeSigma;
+  double initialVelocitySigma;
+  double initialPositionSigma;
+  double initialDelaySigma;
+  double initialGyroBiasSigma;
+  double initialAccelBiasSigma;
+  double initialVirtualBiasSigma;
+  double gyroNoiseDensity;
+  double accelNoiseDensity;
+  double gyroBiasRandomWalk;
+  double accelBiasRandomWalk;
+  double virtualInputNoise;
+  double virtualBiasRandomWalk;
+  double attitudeProcessVariance;
+  double velocityProcessVariance;
+  double positionProcessVariance;
+  double delayProcessVariance;
+  bool resetStep;
+  double gnssOutlierThreshold;
+  int gnssGateWarmup;
+  int gnssMaxConsecutiveRejections;
+  gtsam::galilean::Matrix20 inputNoise() const;
+  gtsam::galilean::Matrix20 stateProcessNoise() const;
+  gtsam::galilean::Matrix20 initialCovariance() const;
+};
+
+class GalileanFilter {
+  GalileanFilter(const gtsam::galilean::GalileanFilterParams& params);
+  GalileanFilter(const gtsam::galilean::GalileanFilterParams& params,
+                 const gtsam::Gal3& navState, double delay,
+                 const gtsam::Vector10& bias,
+                 const gtsam::galilean::Matrix20& P0);
+  void initializeFromIMU(const gtsam::galilean::IMUInput& imu);
+  void initialize(const gtsam::Gal3& navState, const gtsam::Vector10& bias);
+  void predict(const gtsam::galilean::IMUInput& imu, double dt);
+  bool update(const gtsam::galilean::GnssMeasurement& measurement);
+
+  bool isInitialized() const;
+  gtsam::Gal3 navState() const;
+  gtsam::Gal3 delayedNavState() const;
+  gtsam::Rot3 attitude() const;
+  gtsam::Vector3 velocity() const;
+  gtsam::Point3 position() const;
+  double delay() const;
+  double delaySigma() const;
+  gtsam::Vector3 gyroBias() const;
+  gtsam::Vector3 accelBias() const;
+  double lastNis() const;
+  int acceptedUpdates() const;
+  int consecutiveRejections() const;
+  const gtsam::galilean::Matrix20& errorCovariance() const;
+  gtsam::Gal3 Gamma(double delta) const;
+  gtsam::galilean::Matrix3x20 measurementMatrixC() const;
+  const gtsam::galilean::UpsilonBuffer& buffer() const;
+};
+
+}  // namespace galilean
 
 #include <gtsam_unstable/slam/LocalOrientedPlane3Factor.h>
 
@@ -735,5 +890,205 @@ virtual class LocalOrientedPlane3Factor : gtsam::NoiseModelFactor {
   void serialize() const;
 };
 
+//*************************************************************************
+// tg_eqf (TG-EqF biased INS filter)
+//*************************************************************************
+#include <gtsam_unstable/navigation/TGGeometry.h>
+#include <gtsam_unstable/navigation/TGEqF.h>
+namespace tgeqf {
+
+class State {
+  State();
+  gtsam::ExtendedPose3<2> T;
+  gtsam::Vector9 b;
+  static gtsam::tgeqf::State identity();
+  gtsam::Matrix5 navigationMatrix() const;
+  gtsam::tgeqf::State retract(
+      const gtsam::tgeqf::State::TangentVector& delta) const;
+  gtsam::tgeqf::State::TangentVector localCoordinates(
+      const gtsam::tgeqf::State& other) const;
+};
+
+class TGElement {
+  TGElement();
+  gtsam::ExtendedPose3<2> first;
+  gtsam::Vector9 second;
+  static gtsam::tgeqf::TGElement Identity();
+  gtsam::tgeqf::TGElement operator*(const gtsam::tgeqf::TGElement& Y) const;
+  gtsam::tgeqf::TGElement inverse() const;
+  static gtsam::tgeqf::TGElement Expmap(
+      const gtsam::tgeqf::TGElement::TangentVector& xi,
+      gtsam::tgeqf::TGElement::ChartJacobian H = nullptr);
+  static gtsam::tgeqf::TGElement::TangentVector Logmap(
+      const gtsam::tgeqf::TGElement& X,
+      gtsam::tgeqf::TGElement::ChartJacobian H = nullptr);
+  gtsam::tgeqf::TGElement retract(
+      const gtsam::tgeqf::TGElement::TangentVector& xi,
+      gtsam::tgeqf::TGElement::ChartJacobian H1 = nullptr,
+      gtsam::tgeqf::TGElement::ChartJacobian H2 = nullptr) const;
+  gtsam::tgeqf::TGElement::TangentVector localCoordinates(
+      const gtsam::tgeqf::TGElement& other,
+      gtsam::tgeqf::TGElement::ChartJacobian H1 = nullptr,
+      gtsam::tgeqf::TGElement::ChartJacobian H2 = nullptr) const;
+};
+
+gtsam::tgeqf::State phi(const gtsam::tgeqf::TGElement& X,
+                        const gtsam::tgeqf::State& xi);
+gtsam::tgeqf::TGElement phiInverse(const gtsam::tgeqf::State& xi_ref,
+                                   const gtsam::tgeqf::State& xi_est);
+
+class Input {
+  Input();
+  gtsam::Vector3 w;
+  gtsam::Vector3 a;
+  gtsam::Vector3 v;
+  gtsam::Vector3 tau_w;
+  gtsam::Vector3 tau_a;
+  gtsam::Vector3 tau_v;
+  gtsam::Vector3 g_vec;
+  gtsam::tgeqf::Input::Vector21 vector() const;
+  static gtsam::tgeqf::Input fromVector(
+      const gtsam::tgeqf::Input::Vector21& v);
+};
+
+class Lift {
+  Lift(const gtsam::tgeqf::Input& u);
+
+  gtsam::tgeqf::State::TangentVector operator()(
+      const gtsam::tgeqf::State& xi) const;
+};
+
+class InputOrbit {
+  InputOrbit(const gtsam::tgeqf::Input& u);
+  
+  gtsam::tgeqf::Input operator()(const gtsam::tgeqf::TGElement& X) const;
+};
+
+class PositionMeasurement {
+  static gtsam::Vector3 predict(const gtsam::tgeqf::State& xi,
+                                const gtsam::Vector3& pi);
+  static gtsam::Vector3 predictAtOrigin(const gtsam::tgeqf::State& xi_ref,
+                                        const gtsam::tgeqf::TGElement& g,
+                                        const gtsam::Vector3& pi);
+  static gtsam::tgeqf::PositionMeasurement::Jacobian jacobianC0(
+      const gtsam::tgeqf::State& xi_ref, const gtsam::Vector3& pi);
+  static gtsam::tgeqf::PositionMeasurement::Jacobian jacobianCstar(
+      const gtsam::tgeqf::State& xi_ref, const gtsam::tgeqf::TGElement& g,
+      const gtsam::Vector3& pi);
+  static gtsam::Vector3 outputAction(const gtsam::tgeqf::TGElement& X,
+                                     const gtsam::Vector3& y);
+};
+
+class DVLMeasurement {
+  static gtsam::Vector3 predict(const gtsam::tgeqf::State& xi);
+  static gtsam::tgeqf::DVLMeasurement::Jacobian jacobianC0(
+      const gtsam::tgeqf::State& xi_ref);
+  static gtsam::tgeqf::DVLMeasurement::Jacobian jacobianCstar(
+      const gtsam::tgeqf::State& xi_ref, const gtsam::tgeqf::TGElement& g,
+      const gtsam::Vector3& z_dvl);
+  static gtsam::Vector3 outputAction(const gtsam::tgeqf::TGElement& X,
+                                     const gtsam::Vector3& y);
+  static gtsam::Vector3 inverseOutputAction(const gtsam::tgeqf::TGElement& X,
+                                            const gtsam::Vector3& y);
+};
+
+class DepthMeasurement {
+  static double predict(const gtsam::tgeqf::State& xi);
+  static gtsam::tgeqf::DepthMeasurement::Jacobian jacobianC(
+      const gtsam::tgeqf::State& xi_ref, const gtsam::tgeqf::TGElement& g);
+};
+
+class ImuNoise {
+  ImuNoise();
+  gtsam::Vector3 gyro;
+  gtsam::Vector3 accel;
+  gtsam::Vector3 gyro_rw;
+  gtsam::Vector3 accel_rw;
+};
+
+class TGEqF {
+  static gtsam::tgeqf::TGEqF::Covariance18 initialCovariance(
+      const gtsam::tgeqf::State& xi_hat0,
+      const gtsam::tgeqf::TGEqF::Covariance15& Sigma_navigation);
+
+  TGEqF(const gtsam::tgeqf::State& xi_ref,
+        const gtsam::tgeqf::TGEqF::Covariance18& Sigma0);
+  TGEqF(const gtsam::tgeqf::State& xi_ref,
+        const gtsam::tgeqf::TGEqF::Covariance18& Sigma0,
+        const gtsam::tgeqf::TGElement& X0);
+
+  void setResetStep(bool enable);
+
+  gtsam::tgeqf::TGEqF::MatrixM resetMatrix(
+      const gtsam::tgeqf::TGEqF::TangentVector& delta_xi,
+      const gtsam::tgeqf::TGEqF::TangentVector& delta_x) const;
+
+  void propagate(const gtsam::Vector3& w_meas, const gtsam::Vector3& a_meas,
+                 const gtsam::Vector3& g_vec,
+                 const gtsam::tgeqf::TGEqF::Covariance18& Qc, double dt);
+  void propagate(const gtsam::Vector3& w_meas, const gtsam::Vector3& a_meas,
+                 const gtsam::Vector3& g_vec, const gtsam::tgeqf::ImuNoise& noise,
+                 double dt);
+  gtsam::tgeqf::TGEqF::Covariance18 inputNoiseCov(
+      const gtsam::tgeqf::ImuNoise& noise) const;
+
+  void updateDvl(const gtsam::Vector3& z_dvl,
+                 const gtsam::tgeqf::TGEqF::Covariance3& R_dvl);
+  void updatePosition(const gtsam::Vector3& pi,
+                      const gtsam::tgeqf::TGEqF::Covariance3& R_pos);
+  void updateDepth(double z_depth,
+                   const gtsam::tgeqf::TGEqF::Covariance1& R_depth,
+                   double horizontal_variance);
+  void updateDepthDirect(double z_depth,
+                         const gtsam::tgeqf::TGEqF::Covariance1& R_depth);
+
+  gtsam::tgeqf::State errorState(const gtsam::tgeqf::State& xi_true) const;
+  gtsam::tgeqf::TGEqF::TangentVector errorStateVector(
+      const gtsam::tgeqf::State& xi_true) const;
+
+  gtsam::Rot3 attitude() const;
+  gtsam::Vector3 velocity() const;
+  gtsam::Vector3 position() const;
+  gtsam::Vector3 biasGyro() const;
+  gtsam::Vector3 biasAccel() const;
+  gtsam::Vector3 biasVel() const;
+  gtsam::ExtendedPose3<2> extendedPose() const;
+  gtsam::Vector9 biases() const;
+
+  // Inherited from gtsam::EquivariantFilter<State, TGSymmetry>.
+  const gtsam::tgeqf::State& state() const;
+  gtsam::tgeqf::TGEqF::CovarianceM covariance() const;
+  const gtsam::tgeqf::TGEqF::CovarianceM& errorCovariance() const;
+  const gtsam::tgeqf::TGElement& groupEstimate() const;
+  gtsam::tgeqf::TGEqF::MatrixM actionDifferential() const;
+};
+
+}  // namespace tgeqf
+
+// Dynamics models and factors for the point-mass and unicycle examples.
+#include <gtsam_unstable/planning/dynamics/models/PointMass.h>
+class PointMass {
+  PointMass(double dt);
+  static gtsam::Vector dynamics(const gtsam::Vector& state, const gtsam::Vector& control);
+  @pybind_lambda
+  gtsam::Vector predict(const gtsam::Vector& state, const gtsam::Vector& control) const;
+};
+virtual class PointMassDynamicsFactor : gtsam::NoiseModelFactor {
+  PointMassDynamicsFactor(gtsam::Key stateKey, gtsam::Key controlKey, gtsam::Key nextStateKey,
+                          const gtsam::PointMass* dynamics, const gtsam::noiseModel::Base* noiseModel);
+};
+#include <gtsam_unstable/planning/dynamics/models/Unicycle.h>
+class Unicycle {
+  Unicycle(double dt);
+  @pybind_lambda
+  gtsam::Pose2 predict(const gtsam::Pose2& state, const gtsam::Vector2& control) const;
+};
+virtual class UnicycleDynamicsFactor : gtsam::NoiseModelFactor {
+  UnicycleDynamicsFactor(gtsam::Key stateKey, gtsam::Key controlKey, gtsam::Key nextStateKey,
+                         const gtsam::Unicycle* dynamics, const gtsam::noiseModel::Base* noiseModel);
+};
+#include <gtsam_unstable/planning/wrap/ModelBindings.h>
+gtsam::VectorField pointMassVectorField();
+gtsam::Pose2Transition unicycleTransition(const gtsam::Unicycle& model);
 
 } //\namespace gtsam

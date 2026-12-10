@@ -19,7 +19,7 @@
 #pragma once
 
 #include <gtsam/linear/MultifrontalSolver.h>
-#include <gtsam/nonlinear/LMDampingParams.h>
+#include <gtsam/linear/LMDampingParams.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/Values.h>
 
@@ -50,6 +50,14 @@ class GTSAM_EXPORT NonlinearMultifrontalSolver : public MultifrontalSolver {
    */
   NonlinearMultifrontalSolver(const NonlinearFactorGraph& graph,
                               const Values& values, const Ordering& ordering,
+                              MultifrontalSolver::Parameters params = {},
+                              DampingParams dampingParams = DampingParams());
+
+  /** Construct the same damped numerical workspace from Gaussian inputs.
+   * Dimensions and row counts come directly from the Gaussian factors.
+   */
+  NonlinearMultifrontalSolver(const GaussianFactorGraph& graph,
+                              const Ordering& ordering,
                               MultifrontalSolver::Parameters params = {},
                               DampingParams dampingParams = DampingParams());
 
