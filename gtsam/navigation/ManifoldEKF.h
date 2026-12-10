@@ -146,16 +146,14 @@ class ManifoldEKF {
    *
    * The correction and Joseph-form covariance are expressed in the old state's
    * chart. The retraction's increment Jacobian (H2) maps the remaining error
-   * into the chart at the corrected state. If H2 is unavailable, only the state
-   * is retracted and the Joseph-form covariance is kept unchanged.
+   * into the chart at the corrected state. This correction and recentering are
+   * performed by reset(), using numerical derivatives if H2 is unavailable.
    *
    * @tparam Measurement type of the measurement space.
    * @param prediction Predicted measurement.
    * @param H Jacobian of the measurement function h.
    * @param z Observed measurement.
    * @param R Measurement noise covariance.
-   * @param performReset If true (default), transport covariance using H2 when
-   * available; otherwise, just retract the state.
    */
   template <typename Measurement>
   void update(
@@ -163,8 +161,7 @@ class ManifoldEKF {
       const Eigen::Matrix<double, traits<Measurement>::dimension, Dim>& H,
       const Measurement& z,
       const Eigen::Matrix<double, traits<Measurement>::dimension,
-                          traits<Measurement>::dimension>& R,
-      bool performReset = true) {
+                          traits<Measurement>::dimension>& R) {
     static constexpr int MeasDim = traits<Measurement>::dimension;
 
     // Innovation: y = h(x_pred) - z. In tangent space: local(z, h(x_pred))
@@ -183,17 +180,7 @@ class ManifoldEKF {
     // --- Update covariance in the tangent space at the current state
     this->JosephUpdate(K, H, R);
 
-    // Recenter posterior errors by differentiating the correction, not X_.
-    if constexpr (HasRetractIncrementJacobian<M>::value) {
-      if (performReset) {
-        Jacobian B;
-        if constexpr (Dim == Eigen::Dynamic) B.resize(n_, n_);
-        X_ = traits<M>::Retract(X_, delta_xi, {}, &B);
-        P_ = B * P_ * B.transpose();
-        return;
-      }
-    }
-    X_ = traits<M>::Retract(X_, delta_xi);
+    reset(delta_xi);
   }
 
   /**
@@ -205,13 +192,11 @@ class ManifoldEKF {
    * @param h Measurement model function.
    * @param z Observed measurement.
    * @param R Measurement noise covariance.
-   * @param performReset If true (default), transport covariance after retract.
    */
   template <typename Measurement, typename MeasurementFunction>
   void update(MeasurementFunction&& h, const Measurement& z,
               const Eigen::Matrix<double, traits<Measurement>::dimension,
-                                  traits<Measurement>::dimension>& R,
-              bool performReset = true) {
+                                  traits<Measurement>::dimension>& R) {
     static_assert(IsManifold<Measurement>::value,
                   "Template parameter Measurement must be a GTSAM Manifold.");
 
@@ -220,7 +205,7 @@ class ManifoldEKF {
     Measurement prediction = h(X_, H);
 
     // Call the other update function
-    update<Measurement>(prediction, H, z, R, performReset);
+    update<Measurement>(prediction, H, z, R);
   }
 
   /**
@@ -232,35 +217,45 @@ class ManifoldEKF {
    * @param H Measurement Jacobian matrix.
    * @param z Observed measurement vector.
    * @param R Measurement noise covariance matrix.
-   * @param performReset If true (default), transport covariance after retract.
    */
   void updateWithVector(const gtsam::Vector& prediction, const Matrix& H,
-                        const gtsam::Vector& z, const Matrix& R,
-                        bool performReset = true) {
+                        const gtsam::Vector& z, const Matrix& R) {
     validateInputs(prediction, H, z, R);
-    update<Vector>(prediction, H, z, R, performReset);
+    update<Vector>(prediction, H, z, R);
   }
 
   /**
-   * Reset step: retract the state by a tangent perturbation and, if available,
-   * transport the covariance from the old tangent space to the new tangent
-   * space.
+   * Inject a posterior correction and recenter its covariance at the new state.
+   * The input covariance describes the remaining error about eta in the old
+   * state's chart, as produced by JosephUpdate(). The increment Jacobian H2 of
+   * Retract maps this error into the corrected state's chart. If analytic H2 is
+   * unavailable, it is computed by central differences in those charts.
    *
-   * If the retract supports a starting-state Jacobian (H1), we compute B and
-   * update P <- B P B^T. This propagates starting-state uncertainty through a
-   * fixed perturbation, unlike measurement-update recentering, which uses H2.
-   * Otherwise, we leave the covariance unchanged.
+   * To propagate starting-state uncertainty through a fixed motion instead,
+   * call predict() with the retraction's starting-state Jacobian H1.
    */
   void reset(const TangentVector& eta) {
-    if constexpr (HasRetractJacobian<M>::value) {
-      Jacobian B;
-      if constexpr (Dim == Eigen::Dynamic) B.resize(n_, n_);
-      X_ = traits<M>::Retract(X_, eta, &B);
-      P_ = B * P_ * B.transpose();
+    Jacobian B;
+    if constexpr (Dim == Eigen::Dynamic) B.resize(n_, n_);
+    if constexpr (HasRetractIncrementJacobian<M>::value) {
+      X_ = traits<M>::Retract(X_, eta, {}, &B);
     } else {
-      X_ = traits<M>::Retract(X_, eta);
-      // Covariance unchanged when Jacobian is not available.
+      const M correctedState = traits<M>::Retract(X_, eta);
+      constexpr double step = 1e-5;
+      TangentVector perturbed = eta;
+      for (size_t column = 0; column < n_; ++column) {
+        perturbed[column] = eta[column] + step;
+        const TangentVector plus = traits<M>::Local(
+            correctedState, traits<M>::Retract(X_, perturbed));
+        perturbed[column] = eta[column] - step;
+        const TangentVector minus = traits<M>::Local(
+            correctedState, traits<M>::Retract(X_, perturbed));
+        B.col(column) = (plus - minus) / (2.0 * step);
+        perturbed[column] = eta[column];
+      }
+      X_ = correctedState;
     }
+    P_ = B * P_ * B.transpose();
   }
 
  protected:
@@ -308,16 +303,6 @@ class ManifoldEKF {
       T, std::void_t<decltype(traits<T>::Retract(
              std::declval<const T&>(),
              std::declval<const typename traits<T>::TangentVector&>(), {},
-             (Jacobian*)nullptr))>> : std::true_type {};
-
-  // Detection helper: check if traits<T>::Retract(x, v, Jacobian*) is valid.
-  template <typename T, typename = void>
-  struct HasRetractJacobian : std::false_type {};
-  template <typename T>
-  struct HasRetractJacobian<
-      T, std::void_t<decltype(traits<T>::Retract(
-             std::declval<const T&>(),
-             std::declval<const typename traits<T>::TangentVector&>(),
              (Jacobian*)nullptr))>> : std::true_type {};
 };
 

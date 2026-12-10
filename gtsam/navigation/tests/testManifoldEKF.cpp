@@ -112,6 +112,7 @@ TEST(ManifoldEKF_Unit3, Predict) {
 }
 
 //==============================================================================
+// Verifies correction recentering also works without an analytic H2.
 TEST(ManifoldEKF_Unit3, Update) {
   Unit3EKFTest data;
 
@@ -147,7 +148,12 @@ TEST(ManifoldEKF_Unit3, Update) {
   // 5. Expected Updated State and Covariance
   Unit3 p_updated_expected = p_start.retract(delta_xi);
   Matrix2 I_KH = I_2x2 - K * H;
-  Matrix2 P_updated_expected = I_KH * P_start;
+  auto retractCorrection = [&](const Vector2& correction) {
+    return p_start.retract(correction);
+  };
+  const Matrix2 B = numericalDerivative11<Unit3, Vector2>(retractCorrection,
+                                                        delta_xi);
+  Matrix2 P_updated_expected = B * (I_KH * P_start) * B.transpose();
 
   // --- Compare EKF result with manual calculation ---
   EXPECT(assert_equal(p_updated_expected, ekf.state(), 1e-8));
@@ -163,7 +169,7 @@ const Vector3 eta = Vector3{15, -5, 30} * 1e-2;
 
 //==============================================================================
 // Verifies that a fixed motion propagates starting-state uncertainty with H1.
-TEST(ManifoldEKF_Pose2, ResetUsesStartingStateJacobian) {
+TEST(ManifoldEKF_Pose2, PredictFixedMotionUsesStartingStateJacobian) {
   using namespace pose2_manifold_ekf_example;
   ManifoldEKF<Pose2> ekf(X0, P0);
 
@@ -171,7 +177,7 @@ TEST(ManifoldEKF_Pose2, ResetUsesStartingStateJacobian) {
   Pose2 expected_state = traits<Pose2>::Retract(X0, eta, &B);
   Matrix3 expected_covariance = B * P0 * B.transpose();
 
-  ekf.reset(eta);
+  ekf.predict(expected_state, B, Matrix3::Zero());
 
   EXPECT(assert_equal(expected_state, ekf.state(), 1e-9));
   EXPECT(assert_equal(expected_covariance, ekf.covariance(), 1e-9));
@@ -179,7 +185,7 @@ TEST(ManifoldEKF_Pose2, ResetUsesStartingStateJacobian) {
 }
 
 //==============================================================================
-// Compares standalone reset with uncertain starting poses under a fixed motion.
+// Compares prediction with uncertain starting poses under a fixed motion.
 TEST(ManifoldEKF_Pose2, FixedMotionCovarianceMonteCarlo) {
   Pose2 X0(0.2, -0.4, 0.3);
   Matrix3 P0 = Matrix3{{20, 3, -1}, {3, 25, 2}, {-1, 2, 15}} * 1e-5;
@@ -213,7 +219,7 @@ TEST(ManifoldEKF_Pose2, FixedMotionCovarianceMonteCarlo) {
                         static_cast<double>(kNumSamples - 1)) *
                        (mean * mean.transpose());
 
-  ekf.reset(eta);
+  ekf.predict(X1, B, Matrix3::Zero());
   EXPECT(assert_equal(expected_covariance, ekf.covariance(), 1e-9));
   EXPECT((expected_covariance - sample_covariance).norm() /
              expected_covariance.norm() <
@@ -267,15 +273,17 @@ TEST(ManifoldEKF_Rot3, InheritedVectorUpdateRecentersPosteriorCovariance) {
   EXPECT(assert_equal(data.recenteredCovariance(), ekf.covariance(), 1e-10));
 }
 
-// Verifies opting out of transport still applies the same state correction.
-TEST(ManifoldEKF_Rot3, UpdateWithoutResetKeepsPosteriorCovariance) {
+// Verifies a custom Joseph update followed by reset matches the full update.
+TEST(ManifoldEKF_Rot3, ManualUpdateAndResetRecentersPosteriorCovariance) {
   const Fixture data;
   ManifoldEKF<Rot3> ekf(data.initialState, data.priorCovariance);
-  ekf.update(0.0, data.measurementJacobian, data.measurement,
-             data.measurementCovariance, false);
+  const Matrix31 gain =
+      ekf.KalmanGain(data.measurementJacobian, data.measurementCovariance);
+  ekf.JosephUpdate(gain, data.measurementJacobian, data.measurementCovariance);
+  ekf.reset(gain * data.measurement);
 
   EXPECT(assert_equal(data.updatedState, ekf.state(), 1e-12));
-  EXPECT(assert_equal(data.posteriorCovariance, ekf.covariance(), 1e-12));
+  EXPECT(assert_equal(data.recenteredCovariance(), ekf.covariance(), 1e-10));
 }
 
 }  // namespace rotation_measurement_update
@@ -288,22 +296,22 @@ struct State {
 }  // namespace starting_state_jacobian_only
 
 namespace gtsam {
-// A manifold whose traits provide H1 but no increment Jacobian H2.
+// Runtime-sized traits providing H1 but no increment Jacobian H2.
 template <>
 struct traits<starting_state_jacobian_only::State> {
-  static constexpr int dimension = 3;
+  static constexpr int dimension = Eigen::Dynamic;
   using ManifoldType = starting_state_jacobian_only::State;
-  using TangentVector = Vector3;
+  using TangentVector = Vector;
   using structure_category = manifold_tag;
 
-  static size_t GetDimension(const ManifoldType&) { return dimension; }
+  static size_t GetDimension(const ManifoldType&) { return 3; }
 
-  static ManifoldType Retract(const ManifoldType& origin, const Vector3& v,
+  static ManifoldType Retract(const ManifoldType& origin, const Vector& v,
                              OptionalJacobian<3, 3> H1 = {}) {
     return {traits<Pose2>::Retract(origin.pose, v, H1)};
   }
 
-  static Vector3 Local(const ManifoldType& origin, const ManifoldType& other) {
+  static Vector Local(const ManifoldType& origin, const ManifoldType& other) {
     return traits<Pose2>::Local(origin.pose, other.pose);
   }
 };
@@ -312,7 +320,7 @@ struct traits<starting_state_jacobian_only::State> {
 /* ************************************************************************* */
 namespace starting_state_jacobian_only {
 
-// Verifies update does not substitute H1 when H2 is unavailable.
+// Verifies numerical recentering is used instead of H1 when H2 is unavailable.
 TEST(ManifoldEKF, UpdateWithoutIncrementJacobian) {
   const rotation_measurement_update::Fixture data;
   const State initial{Pose2(0.2, -0.4, 0.3)};
@@ -322,7 +330,11 @@ TEST(ManifoldEKF, UpdateWithoutIncrementJacobian) {
 
   EXPECT(assert_equal(initial.pose.retract(data.correction), ekf.state().pose,
                       1e-12));
-  EXPECT(assert_equal(data.posteriorCovariance, ekf.covariance(), 1e-12));
+  Matrix3 B;
+  traits<Pose2>::Retract(initial.pose, data.correction, {}, B);
+  const Matrix3 expectedCovariance =
+      B * data.posteriorCovariance * B.transpose();
+  EXPECT(assert_equal(expectedCovariance, ekf.covariance(), 1e-10));
 }
 
 }  // namespace starting_state_jacobian_only
