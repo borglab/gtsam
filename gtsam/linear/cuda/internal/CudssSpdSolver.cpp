@@ -239,22 +239,19 @@ void validatePermutation(const std::vector<int>& permutation, int rows) {
   }
 }
 
-cudssStatus_t createSpdCsrMatrix(CudssMatrix* matrix,
-                                 const DeviceSparseSpdSystem& system,
+cudssStatus_t createSpdCsrMatrix(CudssMatrix* matrix, int rows, int nonzeros,
+                                 const int* offsets, const int* columns,
                                  const double* values) {
-  const int rows = system.rows();
   cudssStatus_t csrStatus = cudssMatrixCreateCsr(
-      &matrix->value, rows, rows, system.nonzeros(),
-      system.rowPointers().data(), system.rowPointers().data() + 1,
-      system.colIndices().data(), values, CUDSS_R_32I, CUDSS_R_32I, CUDSS_R_64F,
-      CUDSS_MTYPE_SPD, CUDSS_MVIEW_UPPER, CUDSS_BASE_ZERO);
+      &matrix->value, rows, rows, nonzeros, offsets, offsets + 1, columns,
+      values, CUDSS_R_32I, CUDSS_R_32I, CUDSS_R_64F, CUDSS_MTYPE_SPD,
+      CUDSS_MVIEW_UPPER, CUDSS_BASE_ZERO);
   if (csrStatus == CUDSS_STATUS_NOT_SUPPORTED) {
     matrix->reset();
     // cuDSS 0.8 accepts standard CSR offsets with rowEnd == nullptr.
     csrStatus = cudssMatrixCreateCsr(
-        &matrix->value, rows, rows, system.nonzeros(),
-        system.rowPointers().data(), nullptr, system.colIndices().data(),
-        values, CUDSS_R_32I, CUDSS_R_32I, CUDSS_R_64F, CUDSS_MTYPE_SPD,
+        &matrix->value, rows, rows, nonzeros, offsets, nullptr, columns, values,
+        CUDSS_R_32I, CUDSS_R_32I, CUDSS_R_64F, CUDSS_MTYPE_SPD,
         CUDSS_MVIEW_UPPER, CUDSS_BASE_ZERO);
   }
   return csrStatus;
@@ -268,6 +265,8 @@ struct CudssSpdSolver::Impl {
   mutable LinearSolveStats stats;
   std::vector<int> appliedPermutation;
 #if GTSAM_ENABLE_CUDSS
+  DeviceArray<int> batchOffsets, batchColumns;
+  DeviceArray<double> batchValues, batchRhs, batchSolution;
   CudssHandle handle;
   CudssConfig config;
   CudssData data;
@@ -283,7 +282,6 @@ struct CudssSpdSolver::Impl {
   double* solution = nullptr;
   bool analyzed = false;
   size_t batchSize = 1;
-  DeviceArray<double> batchValues, batchRhs, batchSolution;
   mutable std::vector<std::unique_ptr<EventSpan>> pendingSolveSpans;
 
   Impl() : data(handle.value) {}
@@ -314,17 +312,21 @@ struct CudssSpdSolver::Impl {
     x.reset();
     b.reset();
 
-    const double* matrixValues = system.values().data();
-    const double* rhsValues = system.rhs().data();
+    const bool batched = !batchValues.empty();
+    const double* matrixValues =
+        batched ? batchValues.data() : system.values().data();
+    const double* rhsValues = batched ? batchRhs.data() : system.rhs().data();
     if (batchSize > 1) {
       const int count = static_cast<int>(batchSize);
       GTSAM_CUDSS_CHECK(cudssConfigSet(config.value, CUDSS_CONFIG_UBATCH_SIZE,
                                        &count, sizeof(count)));
-      matrixValues = batchValues.data();
-      rhsValues = batchRhs.data();
     }
 
-    checkCudss(createSpdCsrMatrix(&matrix, system, matrixValues),
+    checkCudss(createSpdCsrMatrix(
+                   &matrix, rows, nonzeros,
+                   batched ? batchOffsets.data() : system.rowPointers().data(),
+                   batched ? batchColumns.data() : system.colIndices().data(),
+                   matrixValues),
                "cudssMatrixCreateCsr");
     GTSAM_CUDSS_CHECK(cudssMatrixCreateDn(&x.value, rows, 1, rows,
                                           solutionArray->data(), CUDSS_R_64F,
@@ -378,7 +380,7 @@ struct CudssSpdSolver::Impl {
   void solve(const DeviceSparseSpdSystem& system,
              DeviceArray<double>* solutionArray, cudaStream_t stream) {
     validateSystemForSolve(system, solutionArray);
-    if (!analyzed) {
+    if (!analyzed || !batchValues.empty()) {
       throw std::logic_error("CudssSpdSolver::solve called before analyze");
     }
     if (system.rows() != rows || system.nonzeros() != nonzeros ||
@@ -502,7 +504,7 @@ void CudssSpdSolver::solve(const DeviceSparseSpdSystem& system,
 void CudssSpdSolver::solveBatch(
     const std::vector<const DeviceSparseSpdSystem*>& systems,
     const std::vector<DeviceArray<double>*>& solutions,
-    const std::vector<int>& scalarPermutation, cudaStream_t stream) {
+    const std::vector<int>* scalarPermutation, cudaStream_t stream) {
 #if GTSAM_ENABLE_CUDSS
   if (systems.empty() || systems.size() != solutions.size() ||
       systems.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
@@ -514,20 +516,19 @@ void CudssSpdSolver::solveBatch(
   const auto& first = *systems.front();
   const size_t count = systems.size();
   const size_t rows = first.rows(), nnz = first.nonzeros();
-  const bool analyze = !impl_->analyzed || impl_->batchSolution.empty() ||
-                       impl_->batchSize != count ||
-                       impl_->rowPointers != first.rowPointers().data() ||
-                       impl_->colIndices != first.colIndices().data() ||
-                       impl_->appliedPermutation != scalarPermutation;
-  if (analyze) {
+  if (scalarPermutation) {
     const LinearSolveStats previous = stats();
     impl_ = std::make_unique<Impl>();
     impl_->stats = previous;
     impl_->batchSize = count;
-    if (count > 1) {
-      impl_->batchValues.resize(count * nnz);
-      impl_->batchRhs.resize(count * rows);
-    }
+    impl_->batchOffsets.copyFrom(first.rowPointers(), stream);
+    impl_->batchColumns.copyFrom(first.colIndices(), stream);
+    impl_->batchValues.resize(count * nnz);
+    impl_->batchRhs.resize(count * rows);
+  } else if (!impl_->analyzed || impl_->batchSolution.empty() ||
+             impl_->batchSize != count || impl_->rows != first.rows() ||
+             impl_->nonzeros != first.nonzeros()) {
+    throw std::invalid_argument("cuDSS requires a matching analyzed batch");
   }
   for (size_t i = 0; i < count; ++i) {
     if (systems[i]->rows() != first.rows() ||
@@ -535,18 +536,16 @@ void CudssSpdSolver::solveBatch(
       throw std::invalid_argument(
           "cuDSS uniform batch has incompatible dimensions");
     solutions[i]->resize(rows);
-    if (count > 1) {
-      GTSAM_CUDA_CHECK(cudaMemcpyAsync(
-          impl_->batchValues.data() + i * nnz, systems[i]->values().data(),
-          nnz * sizeof(double), cudaMemcpyDeviceToDevice, stream));
-      GTSAM_CUDA_CHECK(cudaMemcpyAsync(
-          impl_->batchRhs.data() + i * rows, systems[i]->rhs().data(),
-          rows * sizeof(double), cudaMemcpyDeviceToDevice, stream));
-    }
+    GTSAM_CUDA_CHECK(cudaMemcpyAsync(
+        impl_->batchValues.data() + i * nnz, systems[i]->values().data(),
+        nnz * sizeof(double), cudaMemcpyDeviceToDevice, stream));
+    GTSAM_CUDA_CHECK(cudaMemcpyAsync(
+        impl_->batchRhs.data() + i * rows, systems[i]->rhs().data(),
+        rows * sizeof(double), cudaMemcpyDeviceToDevice, stream));
   }
-  if (analyze)
+  if (scalarPermutation)
     impl_->analyze(first, &impl_->batchSolution,
-                   scalarPermutation.empty() ? nullptr : &scalarPermutation,
+                   scalarPermutation->empty() ? nullptr : scalarPermutation,
                    stream);
   impl_->factorAndSolve(stream);
   for (size_t i = 0; i < count; ++i)

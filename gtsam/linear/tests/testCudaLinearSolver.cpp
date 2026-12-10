@@ -304,6 +304,40 @@ TEST(LinearSolverSession, DispatchesDensePreparedSystem) {
 }
 
 #if GTSAM_ENABLE_CUDSS
+// The singleton tail may be solved again after the original graph is gone.
+TEST(LinearSolverSession, CudssBatchOwnsAnalyzedPattern) {
+  LinearSolverOptions options;
+  options.backend = LinearSolverType::Cudss;
+  LinearSolverSession session(options);
+  DeviceSparseSpdSystem replacement;
+  replacement.uploadPattern(2, {0, 2, 3}, {0, 1, 1});
+  replacement.values().upload({4.0, 1.0, 3.0});
+  replacement.rhs().upload({1.0, 2.0});
+  DeviceArray<double> solution;
+  {
+    DeviceSparseSpdSystem first;
+    first.uploadPattern(2, {0, 2, 3}, {0, 1, 1});
+    first.values().upload({2.0, 0.3, 2.0});
+    first.rhs().upload({3.0, -1.0});
+    DeviceArray<double> firstSolution;
+    session.solveBatch({&first}, {&firstSolution}, {1, 0});
+    GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
+  }
+  CHECK_EXCEPTION(
+      session.solveBatchWithAnalyzedPattern({&replacement, &replacement},
+                                            {&solution, &solution}, nullptr),
+      std::invalid_argument);
+  session.solveBatchWithAnalyzedPattern({&replacement}, {&solution}, nullptr);
+  std::vector<double> actual;
+  solution.download(&actual);
+  GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
+  DOUBLES_EQUAL(1.0 / 11.0, actual[0], 1e-12);
+  DOUBLES_EQUAL(7.0 / 11.0, actual[1], 1e-12);
+  EXPECT(session.stats().userOrderingApplied);
+  LONGS_EQUAL(1, session.stats().analysisCount);
+  LONGS_EQUAL(2, session.stats().factorizationCount);
+}
+
 // Verifies LinearSolverSession::DispatchesOrderedSparsePreparedSystem.
 TEST(LinearSolverSession, DispatchesOrderedSparsePreparedSystem) {
   DeviceSparseSpdSystem system;

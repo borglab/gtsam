@@ -162,7 +162,14 @@ void LinearSolverSession::solveBatch(
   validate(impl_->options, LinearSystemKind::Sparse);
   if (systems.size() > maxCudssBatchSize())
     throw std::invalid_argument("uniform batch exceeds maxCudssBatchSize()");
-  impl_->cudss->solveBatch(systems, solutions, scalarPermutation, stream);
+  impl_->cudss->solveBatch(systems, solutions, &scalarPermutation, stream);
+}
+
+void LinearSolverSession::solveBatchWithAnalyzedPattern(
+    const std::vector<const DeviceSparseSpdSystem*>& systems,
+    const std::vector<DeviceArray<double>*>& solutions, cudaStream_t stream) {
+  validate(impl_->options, LinearSystemKind::Sparse);
+  impl_->cudss->solveBatch(systems, solutions, nullptr, stream);
 }
 
 void LinearSolverSession::invalidateWarmStart() {

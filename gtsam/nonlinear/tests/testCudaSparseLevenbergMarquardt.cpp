@@ -1678,6 +1678,36 @@ TEST(BatchedLM, CudssGroupsByPatternAndNativeBatchLimit) {
   }
 }
 
+// Each trajectory has a different normal matrix and RHS, including across
+// native batch boundaries. Only the first solve at each width needs analysis.
+TEST(BatchedLM, CudssReusesAnalysisAcrossCompatibleGroups) {
+  if (!CanRunSparseLevenbergMarquardt()) return;
+  constexpr size_t count = 31;
+  std::vector<NonlinearFactorGraph> graphs(count);
+  std::vector<Values> initials(count);
+  for (size_t i = 0; i < count; ++i) {
+    graphs[i].addPrior(0, Point2(i + 1.0, -2.0),
+                       noiseModel::Isotropic::Sigma(2, 1.0 + 0.1 * i));
+    initials[i].insert(0, Point2(0.0, 0.0));
+  }
+  SparseLevenbergMarquardtParams params;
+  params.fallbackOnUnsupported = false;
+  params.maxIterations = 1;
+  params.lambdaInitial = 1;
+  const auto batch = optimizeBatch(graphs, initials, params);
+  const size_t width = LinearSolverSession::maxCudssBatchSize();
+  for (size_t i = 0; i < count; ++i) {
+    const auto reference =
+        LevenbergMarquardtOptimizer(graphs[i], initials[i], params).optimize();
+    CHECK(batch.values[i].equals(reference, 1e-8));
+    const bool firstAtWidth = i < width || i >= count - count % width;
+    EXPECT_LONGS_EQUAL(firstAtWidth ? 1 : 0,
+                       batch.diagnostics[i].cudssAnalyses);
+    EXPECT_LONGS_EQUAL(
+        1, batch.diagnostics[i].linearSolveStats.factorizationCount);
+  }
+}
+
 // A lane at its optimum stays finished while another retries its damping.
 TEST(BatchedLM, IndependentRetries) {
   if (!CanRunCudaSparsePcg()) return;

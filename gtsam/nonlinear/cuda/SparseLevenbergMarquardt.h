@@ -252,6 +252,8 @@ struct SparseLevenbergMarquardtResult {
   size_t iterations = 0;
   size_t lambdaAttempts = 0;
   size_t acceptedSteps = 0;
+  /// Analyses performed while this graph participated in a solve. A batch
+  /// can reuse another group's analysis and report zero for this graph.
   size_t cudssAnalyses = 0;
   size_t pcgIterationsTotal = 0;
   size_t pcgSolves = 0;

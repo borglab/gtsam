@@ -38,6 +38,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -633,10 +634,9 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
     }
     return currentValues;
   }
-  // A group shares a numeric solver when its members have compatible storage.
+  // One group owns the solver sessions for a compatible pattern and ordering.
   struct Group {
     std::vector<Impl*> members;
-    std::unique_ptr<LinearSolverSession> direct;
 
     bool compatible(const Impl& item) const {
       const auto& first = *members.front();
@@ -646,8 +646,7 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
         case LinearSolverType::Pcg:
           return true;
         case LinearSolverType::Cudss:
-          return members.size() < LinearSolverSession::maxCudssBatchSize() &&
-                 first.plan->columns() == item.plan->columns() &&
+          return first.plan->columns() == item.plan->columns() &&
                  first.plan->rowPointers() == item.plan->rowPointers() &&
                  first.plan->columnIndices() == item.plan->columnIndices() &&
                  first.optimizationResult.appliedScalarPermutation ==
@@ -656,12 +655,11 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       return false;
     }
 
-    void solveDirect(const std::vector<Impl*>& active) {
+    void solveDirect(const std::vector<Impl*>& active,
+                     LinearSolverSession& direct) {
       auto& first = *active.front();
-      if (!direct)
-        direct = std::make_unique<LinearSolverSession>(first.parameters.linear);
       const auto stream = first.context->stream();
-      const auto before = direct->stats();
+      const auto before = direct.stats();
       if (first.parameters.linear.backend == LinearSolverType::DenseCholesky) {
         std::vector<DenseSpdSystemView> systems;
         for (Impl* item : active) {
@@ -672,7 +670,7 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
           systems.push_back({system.rows(), system.rows(),
                              item->denseMatrix.data(), delta.data()});
         }
-        direct->solveBatch(systems, stream);
+        direct.solveBatch(systems, stream);
       } else {
         std::vector<const DeviceSparseSpdSystem*> systems;
         std::vector<DeviceArray<double>*> outputs;
@@ -680,11 +678,14 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
           systems.push_back(&item->device->system());
           outputs.push_back(&item->device->deviceDelta());
         }
-        direct->solveBatch(systems, outputs,
-                           first.optimizationResult.appliedScalarPermutation,
-                           stream);
+        if (before.analysisCount == 0)
+          direct.solveBatch(systems, outputs,
+                            first.optimizationResult.appliedScalarPermutation,
+                            stream);
+        else
+          direct.solveBatchWithAnalyzedPattern(systems, outputs, stream);
       }
-      const auto& after = direct->stats();
+      const auto& after = direct.stats();
       for (Impl* item : active) {
         auto& stats = item->optimizationResult.linearSolveStats;
         stats.backend = first.parameters.linear.backend;
@@ -701,27 +702,34 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       }
     }
 
-    void optimize() {
+    void optimizeRange(size_t begin, size_t end,
+                       std::map<size_t, LinearSolverSession>& sessions) {
+      const auto& options = members[begin]->parameters.linear;
       std::unique_ptr<TaskScheduler<void>> workers;
       int deviceId = 0;
-      if (members.front()->parameters.linear.backend == LinearSolverType::Pcg &&
-          members.size() > 1) {
+      if (options.backend == LinearSolverType::Pcg && end - begin > 1) {
         GTSAM_CUDA_CHECK(cudaGetDevice(&deviceId));
         workers = std::make_unique<TaskScheduler<void>>(std::min<size_t>(
-            members.size(), std::max(1u, std::thread::hardware_concurrency())));
+            end - begin, std::max(1u, std::thread::hardware_concurrency())));
       }
       while (true) {
         std::vector<Impl*> active;
-        for (Impl* item : members) {
+        for (size_t i = begin; i < end; ++i) {
+          Impl* item = members[i];
           if (!item->optimized && item->needsLinearization) item->linearize();
           if (item->optimized) continue;
           item->prepareDampedSystem();
           active.push_back(item);
         }
         if (active.empty()) return;
-        if (active.front()->parameters.linear.backend !=
-            LinearSolverType::Pcg) {
-          solveDirect(active);
+        if (options.backend != LinearSolverType::Pcg) {
+          // In the final chunk no larger width can become active again.
+          if (end == members.size())
+            sessions.erase(sessions.upper_bound(active.size()), sessions.end());
+          const auto width =
+              options.backend == LinearSolverType::Cudss ? active.size() : 0;
+          solveDirect(active,
+                      sessions.try_emplace(width, options).first->second);
         } else if (!workers || active.size() == 1) {
           active.front()->solveOne();
         } else {
@@ -736,6 +744,18 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
         }
         for (Impl* item : active) item->completeAttempt();
       }
+    }
+
+    void optimize() {
+      const bool cudss =
+          members.front()->parameters.linear.backend == LinearSolverType::Cudss;
+      const size_t width =
+          cudss ? LinearSolverSession::maxCudssBatchSize() : members.size();
+      // Uniform cuDSS analysis fixes the native batch width. Keep one session
+      // per encountered width while successive chunks use this pattern.
+      std::map<size_t, LinearSolverSession> sessions;
+      for (size_t i = 0; i < members.size(); i += width)
+        optimizeRange(i, i + std::min(width, members.size() - i), sessions);
     }
   };
 };
