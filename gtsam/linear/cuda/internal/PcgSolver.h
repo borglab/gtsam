@@ -81,6 +81,7 @@ class PcgSolver {
   const LinearSolveStats& stats() const;
   /// Forces the next solve() to cold start, after the numerics of H change.
   void invalidateWarmStart();
+  void startIndependentSystem();
 
  private:
   struct Impl;

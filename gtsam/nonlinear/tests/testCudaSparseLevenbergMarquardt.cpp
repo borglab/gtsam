@@ -1622,9 +1622,9 @@ TEST(BatchedLM, IndependentPose2Solutions) {
       noiseModel::Isotropic::Sigma(3, 0.2));
   auto second = first;
   second.initial.update(kPose2, Pose2(1.0, 0.3, 1.8));
-  Pose2LmProblem done;
-  done.graph.addPrior(kPose0, Pose2(), noiseModel::Unit::Create(3));
-  done.initial.insert(kPose0, Pose2());
+  auto done = first;
+  done.initial =
+      LevenbergMarquardtOptimizer(done.graph, done.initial).optimize();
   for (const auto backend : {LinearSolverType::Pcg, LinearSolverType::Cudss,
                              LinearSolverType::DenseCholesky}) {
     if (backend == LinearSolverType::Cudss && !CanRunSparseLevenbergMarquardt())
@@ -1633,6 +1633,9 @@ TEST(BatchedLM, IndependentPose2Solutions) {
     params.linear.backend = backend;
     params.fallbackOnUnsupported = false;
     params.pcg.relativeTolerance = 1e-9;
+    if (backend == LinearSolverType::Cudss)
+      params.ordering = Ordering{kPose2, kPose0, kPose1};
+    params.errorTol = done.graph.error(done.initial) + 1e-12;
     const auto batch =
         optimizeBatch({first.graph, done.graph, second.graph},
                       {first.initial, done.initial, second.initial}, params);
@@ -1647,42 +1650,143 @@ TEST(BatchedLM, IndependentPose2Solutions) {
       EXPECT_DOUBLES_EQUAL(problem.graph.error(reference),
                            batch.diagnostics.at(i).finalError, 1e-8);
       CHECK(batch.diagnostics.at(i).linearSolveStats.solveCount > 0);
+      if (backend == LinearSolverType::Cudss)
+        CHECK(batch.diagnostics.at(i).linearSolveStats.userOrderingApplied);
     }
   }
 }
 
-// A batch larger than the cuDSS 0.x limit also contains a different CSR
-// pattern with the same Jacobian dimensions and number of nonzeros.
-TEST(BatchedLM, CudssGroupsByPatternAndNativeBatchLimit) {
-  if (!CanRunSparseLevenbergMarquardt()) return;
+// Contract checking precedes solver selection, fallback, and early termination.
+TEST(BatchedLM, RejectsDifferentTopologyBeforeOptimization) {
   const auto chain = MakePose2LmProblem();
   auto star = chain;
   star.graph[2] = std::make_shared<BetweenFactor<Pose2>>(
       kPose0, kPose2, Pose2(0.4, -0.3, 0.2), noiseModel::Unit::Create(3));
   std::vector<NonlinearFactorGraph> graphs(17, chain.graph);
   graphs[8] = star.graph;
-  const std::vector<Values> initials(graphs.size(), chain.initial);
+  std::vector<Values> initials(graphs.size(), chain.initial);
   SparseLevenbergMarquardtParams params;
+  params.maxIterations = 0;
+  for (bool fallback : {false, true}) {
+    params.fallbackOnUnsupported = fallback;
+    try {
+      optimizeBatch(graphs, initials, params);
+      CHECK(false);
+    } catch (const std::invalid_argument& error) {
+      CHECK(std::string(error.what()).find("batch[8]: factor[2]") !=
+            std::string::npos);
+    }
+  }
+}
+
+TEST(BatchedLM, RejectsChangingJacobianDespiteFallback) {
+  if (!CanRunCudaSparsePcg()) return;
+  NonlinearFactorGraph graph;
+  graph.addPrior(kScalar0, 2.0, noiseModel::Unit::Create(1));
+  graph.emplace_shared<ChangingRowScalarFactor>(
+      kScalar0, 2.0, std::make_shared<ChangingRowState>());
+  Values initial;
+  initial.insert(kScalar0, -2.0);
+  SparseLevenbergMarquardtParams params;
+  params.linear.backend = LinearSolverType::Pcg;
+  try {
+    optimizeBatch({graph}, {initial}, params);
+    CHECK(false);
+  } catch (const std::invalid_argument& error) {
+    CHECK(std::string(error.what()).find("batch[0]") != std::string::npos);
+    CHECK(std::string(error.what()).find("factor 1") != std::string::npos);
+  }
+}
+
+// The same declared slot can produce a supported Jacobian or a CPU-only
+// Hessian.
+TEST(BatchedLM, FallbackIsLocalToTheGraph) {
+  if (!CanRunCudaSparsePcg()) return;
+  NonlinearFactorGraph supported, unsupported;
+  supported.addPrior(kScalar0, 3.0, noiseModel::Unit::Create(1));
+  unsupported.emplace_shared<HessianOnlyScalarFactor>(kScalar0, 2.0);
+  Values initial;
+  initial.insert(kScalar0, -1.0);
+  SparseLevenbergMarquardtParams params;
+  params.linear.backend = LinearSolverType::Pcg;
+  const auto result =
+      optimizeBatch({unsupported, supported}, {initial, initial}, params);
+  CHECK(result.diagnostics[0].backend ==
+        SparseLevenbergMarquardtBackend::CpuFallback);
+  CHECK(result.diagnostics[1].backend ==
+        SparseLevenbergMarquardtBackend::Device);
+  EXPECT_DOUBLES_EQUAL(2.0, result.values[0].at<double>(kScalar0), 1e-7);
+  EXPECT_DOUBLES_EQUAL(3.0, result.values[1].at<double>(kScalar0), 1e-7);
+}
+
+// The quadratic residual needs damping retries near zero. The linear residual
+// accepts its first step. Both start active and report their own attempt
+// history.
+TEST(BatchedLM, MixedActiveRetries) {
+  if (!CanRunCudaSparsePcg()) return;
+  std::vector<NonlinearFactorGraph> graphs(2);
+  for (size_t i = 0; i < graphs.size(); ++i)
+    graphs[i].emplace_shared<CustomFactor>(
+        noiseModel::Unit::Create(1), KeyVector{kScalar0},
+        [i](const CustomFactor&, const Values& values,
+            OptionalJacobianVector H) -> Vector {
+          const double x = values.at<double>(kScalar0);
+          if (H) H->get()[0] = Matrix11::Constant(i ? 2 * x : 1.0);
+          return Vector1(i ? x * x - 1 : x - 1);
+        });
+  Values initial;
+  initial.insert(kScalar0, 0.01);
+  for (auto backend : {LinearSolverType::Cudss, LinearSolverType::DenseCholesky,
+                       LinearSolverType::Pcg}) {
+    if (backend == LinearSolverType::Cudss && !CanRunSparseLevenbergMarquardt())
+      continue;
+    SparseLevenbergMarquardtParams params;
+    params.linear.backend = backend;
+    params.maxIterations = 1;
+    params.fallbackOnUnsupported = false;
+    params.collectAttemptTrace = true;
+    const auto batch = optimizeBatch(graphs, {initial, initial}, params);
+    EXPECT_LONGS_EQUAL(1, batch.diagnostics[0].lambdaAttempts);
+    CHECK(batch.diagnostics[1].lambdaAttempts > 1);
+    for (size_t i = 0; i < graphs.size(); ++i) {
+      LevenbergMarquardtOptimizer cpu(graphs[i], initial, params);
+      CHECK(batch.values[i].equals(cpu.optimize(), 1e-7));
+      EXPECT_LONGS_EQUAL(cpu.getInnerIterations(),
+                         batch.diagnostics[i].lambdaAttempts);
+    }
+  }
+}
+
+// PCG's independent block-Jacobi workspaces support up to 16 scalars per key.
+TEST(BatchedLM, PcgVariableWidth) {
+  if (!CanRunCudaSparsePcg()) return;
+  SparseLevenbergMarquardtParams params;
+  params.linear.backend = LinearSolverType::Pcg;
   params.fallbackOnUnsupported = false;
-  params.ordering = Ordering{kPose2, kPose1, kPose0};
-  const auto batch = optimizeBatch(graphs, initials, params);
-  const Values chainSolution =
-      LevenbergMarquardtOptimizer(chain.graph, chain.initial, params)
-          .optimize();
-  const Values starSolution =
-      LevenbergMarquardtOptimizer(star.graph, star.initial, params).optimize();
-  for (size_t i = 0; i < graphs.size(); ++i) {
-    CHECK(
-        batch.values.at(i).equals(i == 8 ? starSolution : chainSolution, 1e-5));
-    CHECK(batch.diagnostics.at(i).linearSolveStats.userOrderingApplied);
+  for (int dim : {16, 17}) {
+    NonlinearFactorGraph graph;
+    graph.addPrior<Vector>(0, Vector::Ones(dim), noiseModel::Unit::Create(dim));
+    Values initial;
+    initial.insert<Vector>(0, Vector::Zero(dim));
+    if (dim == 17) {
+      CHECK_EXCEPTION(optimizeBatch({graph}, {initial}, params),
+                      std::invalid_argument);
+    } else {
+      const auto batch =
+          optimizeBatch({graph, graph}, {initial, initial}, params);
+      EXPECT_LONGS_EQUAL(1, batch.deviceLayouts);
+      CHECK(batch.values[0].equals(
+          LevenbergMarquardtOptimizer(graph, initial).optimize(), 1e-8));
+      CHECK(batch.values[1].equals(batch.values[0], 1e-8));
+    }
   }
 }
 
 // Each trajectory has a different normal matrix and RHS, including across
-// native batch boundaries. Only the first solve at each width needs analysis.
-TEST(BatchedLM, CudssReusesAnalysisAcrossCompatibleGroups) {
+// native batch boundaries. The last partial chunk uses the original analysis.
+TEST(BatchedLM, CudssUsesOneAnalysisForFullAndPartialChunks) {
   if (!CanRunSparseLevenbergMarquardt()) return;
-  constexpr size_t count = 31;
+  constexpr size_t count = 256;
   std::vector<NonlinearFactorGraph> graphs(count);
   std::vector<Values> initials(count);
   for (size_t i = 0; i < count; ++i) {
@@ -1695,12 +1799,15 @@ TEST(BatchedLM, CudssReusesAnalysisAcrossCompatibleGroups) {
   params.maxIterations = 1;
   params.lambdaInitial = 1;
   const auto batch = optimizeBatch(graphs, initials, params);
+  EXPECT_LONGS_EQUAL(1, batch.hostPlans);
+  EXPECT_LONGS_EQUAL(1, batch.deviceLayouts);
+  EXPECT_LONGS_EQUAL(1, batch.cudssAnalyses);
   const size_t width = LinearSolverSession::maxCudssBatchSize();
   for (size_t i = 0; i < count; ++i) {
     const auto reference =
         LevenbergMarquardtOptimizer(graphs[i], initials[i], params).optimize();
     CHECK(batch.values[i].equals(reference, 1e-8));
-    const bool firstAtWidth = i < width || i >= count - count % width;
+    const bool firstAtWidth = i < width;
     EXPECT_LONGS_EQUAL(firstAtWidth ? 1 : 0,
                        batch.diagnostics[i].cudssAnalyses);
     EXPECT_LONGS_EQUAL(

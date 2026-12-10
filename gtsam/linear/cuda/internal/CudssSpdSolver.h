@@ -63,7 +63,7 @@ class CudssSpdSolver {
   void solveBatch(const std::vector<const DeviceSparseSpdSystem*>& systems,
                   const std::vector<DeviceArray<double>*>& solutions,
                   const std::vector<int>* scalarPermutation,
-                  cudaStream_t stream);
+                  cudaStream_t stream, size_t batchCapacity);
 
   /// Returns cumulative analysis, factorization, solve, and boundary timings.
   const LinearSolveStats& stats() const;

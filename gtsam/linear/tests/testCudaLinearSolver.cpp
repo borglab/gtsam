@@ -338,6 +338,32 @@ TEST(LinearSolverSession, CudssBatchOwnsAnalyzedPattern) {
   LONGS_EQUAL(2, session.stats().factorizationCount);
 }
 
+// A partial first solve, full solve, and partial tail all share one analysis.
+TEST(LinearSolverSession, CudssChangesActiveWidth) {
+  DeviceSparseSpdSystem first, second;
+  first.uploadPattern(1, {0, 1}, {0});
+  first.values().upload({2.0});
+  first.rhs().upload({4.0});
+  second.sharePattern(first);
+  second.values().upload({3.0});
+  second.rhs().upload({15.0});
+  DeviceArray<double> x, y;
+  LinearSolverSession session({LinearSolverType::Cudss});
+  session.solveBatch({&first}, {&x}, {}, nullptr, 2);
+  session.solveBatchWithAnalyzedPattern({&first, &second}, {&x, &y}, nullptr,
+                                        2);
+  std::vector<double> actual;
+  y.download(&actual);
+  GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
+  DOUBLES_EQUAL(5.0, actual[0], 1e-12);
+  session.solveBatchWithAnalyzedPattern({&second}, {&x}, nullptr, 2);
+  x.download(&actual);
+  GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
+  DOUBLES_EQUAL(5.0, actual[0], 1e-12);
+  LONGS_EQUAL(1, session.stats().analysisCount);
+  LONGS_EQUAL(3, session.stats().factorizationCount);
+}
+
 // Verifies LinearSolverSession::DispatchesOrderedSparsePreparedSystem.
 TEST(LinearSolverSession, DispatchesOrderedSparsePreparedSystem) {
   DeviceSparseSpdSystem system;

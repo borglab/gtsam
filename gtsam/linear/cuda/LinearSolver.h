@@ -120,20 +120,26 @@ class GTSAM_EXPORT LinearSolverSession {
   void solveBatch(const std::vector<const DeviceSparseSpdSystem*>& systems,
                   const std::vector<DeviceArray<double>*>& solutions,
                   const std::vector<int>& scalarPermutation,
-                  cudaStream_t stream = nullptr);
+                  cudaStream_t stream = nullptr, size_t batchCapacity = 0);
 
   /**
    * Factor and solve new numerical systems using the preceding uniform batch's
    * analysis. The caller must establish the same CSR pattern, scalar ordering,
-   * and batch size. The systems may occupy entirely different device storage.
+   * and native batch capacity. Pass the original capacity to mask unused lanes.
+   * The systems may occupy entirely different device storage.
    */
   void solveBatchWithAnalyzedPattern(
       const std::vector<const DeviceSparseSpdSystem*>& systems,
-      const std::vector<DeviceArray<double>*>& solutions, cudaStream_t stream);
+      const std::vector<DeviceArray<double>*>& solutions, cudaStream_t stream,
+      size_t batchCapacity = 0);
 
   /** Discard an iterative warm start after the operator's numerics change.
    * Direct backends have no warm-start state and treat this as a no-op. */
   void invalidateWarmStart();
+
+  /// Reuse a PCG workspace for a new independent system and reset its
+  /// statistics.
+  void startIndependentPcgSystem();
 
   /// Harvest completed backend work and return cumulative statistics.
   const LinearSolveStats& stats() const;

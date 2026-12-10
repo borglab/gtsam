@@ -23,6 +23,7 @@
 #include <gtsam/linear/cuda/LinearSystem.h>
 
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 namespace gtsam::cuda {
@@ -72,6 +73,10 @@ class GTSAM_EXPORT DeviceSparseSpdSystem {
                      cudaEvent_t copyBeginEvent = nullptr,
                      cudaEvent_t copyEndEvent = nullptr);
 
+  /// Allocate independent numerical storage using another system's immutable
+  /// indices.
+  void sharePattern(const DeviceSparseSpdSystem& source);
+
   /// Returns the matrix dimension.
   int rows() const { return rows_; }
   /// Returns the stored upper-triangle nonzero count.
@@ -103,17 +108,18 @@ class GTSAM_EXPORT DeviceSparseSpdSystem {
    * The RHS is mutable because solver sessions may overwrite it.
    */
   SparseSpdSystemView view() {
-    return {rows_, nonzeros(), rowPointers_.data(), colIndices_.data(),
-            values_.data(), rhs_.data(), SparseTriangle::Upper};
+    return {
+        rows_,          nonzeros(),  rowPointers().data(), colIndices().data(),
+        values_.data(), rhs_.data(), SparseTriangle::Upper};
   }
 
   /// Expand the stored upper triangle into a column-major dense lower triangle.
   void copyDenseLower(DeviceArray<double>* matrix, cudaStream_t stream) const;
 
   /// Borrows device row pointers.
-  const DeviceArray<int>& rowPointers() const { return rowPointers_; }
+  const DeviceArray<int>& rowPointers() const { return pattern_->rows; }
   /// Borrows device column indices.
-  const DeviceArray<int>& colIndices() const { return colIndices_; }
+  const DeviceArray<int>& colIndices() const { return pattern_->columns; }
   /// Borrows mutable device matrix values.
   DeviceArray<double>& values() { return values_; }
   /// Borrows device matrix values.
@@ -129,8 +135,10 @@ class GTSAM_EXPORT DeviceSparseSpdSystem {
 
  private:
   int rows_ = 0;
-  DeviceArray<int> rowPointers_;
-  DeviceArray<int> colIndices_;
+  struct Pattern {
+    DeviceArray<int> rows, columns;
+  };
+  std::shared_ptr<const Pattern> pattern_ = std::make_shared<Pattern>();
   DeviceArray<double> values_;
   DeviceArray<double> rhs_;
   DeviceArray<double> undampedDiagonal_;

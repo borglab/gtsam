@@ -60,8 +60,12 @@ class GTSAM_EXPORT SparseLevenbergMarquardtParams
 
 /**
  * Optimize independent graphs on the calling thread's current CUDA device.
- * Keys are local to each graph. Each graph follows its own LM trajectory.
- * DenseCholesky explicitly requests dense storage for each normal matrix.
+ * Graphs share the same keys, tangent dimensions, factor slots, ordered factor
+ * keys, residual dimensions, and sendability. Measurements, initial values,
+ * and LM trajectories are independent. A mismatch throws std::invalid_argument
+ * identifying the input before optimization, or the factor during
+ * linearization. DenseCholesky explicitly requests dense storage for each
+ * normal matrix.
  */
 GTSAM_EXPORT BatchedLevenbergMarquardtResult
 optimizeBatch(const std::vector<NonlinearFactorGraph>& graphs,
@@ -273,6 +277,16 @@ struct SparseLevenbergMarquardtResult {
 struct BatchedLevenbergMarquardtResult {
   std::vector<Values> values;
   std::vector<SparseLevenbergMarquardtResult> diagnostics;
+  /// Number of canonical host plans compiled for this call.
+  size_t hostPlans = 0;
+  /// Number of distinct device sparse layouts initialized.
+  size_t deviceLayouts = 0;
+  /// Number of cuDSS symbolic analyses across all lanes and attempts.
+  size_t cudssAnalyses = 0;
+  /// Wall time to compile the canonical plan and validate the inputs.
+  double validationSeconds = 0;
+  /// Wall time to initialize the shared producer and host staging buffers.
+  double setupSeconds = 0;
 };
 
 }  // namespace gtsam::cuda

@@ -38,8 +38,8 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
-#include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -152,13 +152,14 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
   LevenbergMarquardtState state;
   bool needsLinearization = true;
   size_t attemptWithinOuter = 0;
-  DeviceArray<double> denseMatrix;
-  std::unique_ptr<KeyInfo> keyInfo;
-  std::unique_ptr<SparseJacobianPlan> plan;
-  std::unique_ptr<HostSparseJacobian> host;
-  std::unique_ptr<StreamingSparseJacobianLinearizer> linearizer;
-  std::unique_ptr<DeviceSparseJacobianNormalEquations> device;
-  std::unique_ptr<LinearSolverSession> linearSession;
+  DeviceSparseJacobianProfile laneProfile;
+  std::optional<size_t> batchIndex;
+  DeviceDirectLmSlot* directSlot = nullptr;
+  std::shared_ptr<const KeyInfo> keyInfo;
+  std::shared_ptr<const SparseJacobianPlan> plan;
+  std::shared_ptr<HostSparseJacobian> host;
+  std::shared_ptr<DeviceSparseJacobianNormalEquations> device;
+  std::shared_ptr<LinearSolverSession> linearSession;
 
   Impl(const NonlinearFactorGraph& inputGraph, const Values& inputValues,
        const SparseLevenbergMarquardtParams& inputParameters)
@@ -199,7 +200,7 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
         device->hasNormalMatrix()
             ? static_cast<size_t>(device->system().nonzeros())
             : 0;
-    const DeviceSparseJacobianProfile& deviceProfile = device->profile();
+    const auto& deviceProfile = batchIndex ? laneProfile : device->profile();
     if (linearSession)
       optimizationResult.linearSolveStats = linearSession->stats();
     SparseLevenbergMarquardtTransferCounts& transfers = optimizationResult.transfers;
@@ -250,9 +251,9 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
   }
 
   void clearDeviceState() {
+    directSlot = nullptr;
     linearSession.reset();
     device.reset();
-    linearizer.reset();
     host.reset();
     plan.reset();
     keyInfo.reset();
@@ -301,7 +302,51 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
     optimized = true;
   }
 
-  void initialize(std::shared_ptr<Context>* batchContext = nullptr) {
+  struct DeviceAvailability {
+    SparseLevenbergMarquardtFallbackReason reason{};
+    std::string detail;
+  };
+
+  static DeviceAvailability deviceAvailability(LinearSolverType backend,
+                                               bool batch) {
+    int deviceCount = 0;
+    const cudaError_t discoveryStatus = cudaGetDeviceCount(&deviceCount);
+    if (discoveryStatus != cudaSuccess) {
+      const std::string detail = runtimeDiscoveryDetail(discoveryStatus);
+      // Do not leave a discovery error pending for the CPU fallback.
+      (void)cudaGetLastError();
+      return {SparseLevenbergMarquardtFallbackReason::RuntimeUnavailable,
+              detail};
+    }
+    if (deviceCount <= 0) {
+      return {SparseLevenbergMarquardtFallbackReason::RuntimeUnavailable,
+              "no CUDA device is available"};
+    }
+
+    if (!batch && backend == LinearSolverType::DenseCholesky) {
+      throw std::invalid_argument(
+          "general CUDA sparse LM does not support dense Cholesky");
+    }
+    const DeviceNormalSolverBackend deviceBackend =
+        backend == LinearSolverType::Pcg ? DeviceNormalSolverBackend::Pcg
+                                         : DeviceNormalSolverBackend::Cudss;
+#if !GTSAM_ENABLE_CUDSS
+    if (backend == LinearSolverType::Cudss) {
+      return {SparseLevenbergMarquardtFallbackReason::CudssUnavailable,
+              "cuDSS support is not compiled"};
+    }
+#endif
+    const DeviceSparseJacobianCapability capability =
+        DeviceSparseJacobianNormalEquations::preflightCapability(deviceBackend);
+    if (!capability.supported) {
+      return {SparseLevenbergMarquardtFallbackReason::ToolkitUnsupported,
+              capability.detail};
+    }
+
+    return {};
+  }
+
+  void initialize() {
     clearDeviceState();
     currentValues = initialValues;
     optimizationResult = {};
@@ -326,51 +371,17 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       return finish(SparseLevenbergMarquardtTerminationReason::MaxIterations);
     }
 
-    int deviceCount = 0;
-    const cudaError_t discoveryStatus = cudaGetDeviceCount(&deviceCount);
-    if (discoveryStatus != cudaSuccess) {
-      const std::string detail = runtimeDiscoveryDetail(discoveryStatus);
-      // Do not leave a discovery error pending for the CPU fallback.
-      (void)cudaGetLastError();
-      return runCpuFallback(
-          SparseLevenbergMarquardtFallbackReason::RuntimeUnavailable, {},
-          detail);
-    }
-    if (deviceCount <= 0) {
-      return runCpuFallback(
-          SparseLevenbergMarquardtFallbackReason::RuntimeUnavailable, {},
-          "no CUDA device is available");
-    }
-
-    if (!batchContext &&
-        parameters.linear.backend == LinearSolverType::DenseCholesky) {
-      throw std::invalid_argument(
-          "general CUDA sparse LM does not support dense Cholesky");
-    }
-    const DeviceNormalSolverBackend deviceBackend =
-        parameters.linear.backend == LinearSolverType::Pcg
-            ? DeviceNormalSolverBackend::Pcg
-            : DeviceNormalSolverBackend::Cudss;
-#if !GTSAM_ENABLE_CUDSS
-    if (parameters.linear.backend == LinearSolverType::Cudss) {
-      return runCpuFallback(
-          SparseLevenbergMarquardtFallbackReason::CudssUnavailable, {},
-          "cuDSS support is not compiled");
-    }
-#endif
-    const DeviceSparseJacobianCapability capability =
-        DeviceSparseJacobianNormalEquations::preflightCapability(deviceBackend);
-    if (!capability.supported) {
-      return runCpuFallback(
-          SparseLevenbergMarquardtFallbackReason::ToolkitUnsupported, {},
-          capability.detail);
-    }
+    if (batchIndex) return;
+    const auto availability =
+        deviceAvailability(parameters.linear.backend, false);
+    if (!availability.detail.empty())
+      return runCpuFallback(availability.reason, {}, availability.detail);
 
     const Clock::time_point planStart =
         maybeStartTiming(parameters.collectTiming);
     try {
-      keyInfo = std::make_unique<KeyInfo>(initialValues.dims());
-      plan = std::make_unique<SparseJacobianPlan>(*graph, *keyInfo);
+      keyInfo = std::make_shared<KeyInfo>(initialValues.dims());
+      plan = std::make_shared<SparseJacobianPlan>(*graph, *keyInfo);
       if (plan->rows() <= 0 || plan->columns() <= 0 || plan->nonzeros() <= 0) {
         throw std::invalid_argument(
             "direct sparse Jacobian plan must have positive dimensions");
@@ -386,6 +397,14 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
                      &optimizationResult.timings.plan);
     snapshotDeviceProfile();
 
+    setupDevice(deviceOptions(), true);
+  }
+
+  DeviceNormalSolverOptions deviceOptions() const {
+    const auto deviceBackend =
+        parameters.linear.backend == LinearSolverType::Pcg
+            ? DeviceNormalSolverBackend::Pcg
+            : DeviceNormalSolverBackend::Cudss;
     DeviceNormalSolverOptions solverOptions;
     solverOptions.backend = deviceBackend;
     if (parameters.ordering) {
@@ -395,8 +414,6 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       }
       solverOptions.scalarPermutation =
           compileScalarPermutation(*keyInfo, *parameters.ordering);
-      optimizationResult.appliedScalarPermutation =
-          solverOptions.scalarPermutation;
     }
     if (deviceBackend == DeviceNormalSolverBackend::Pcg) {
       solverOptions.pcg.maxIterations = parameters.pcg.maxIterations;
@@ -405,25 +422,42 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       solverOptions.pcg.convergenceCheckInterval =
           parameters.pcg.convergenceCheckInterval;
       solverOptions.pcg.preconditioner = DevicePcgPreconditioner::BlockJacobi;
+      if (batchIndex) {
+        for (const auto& [key, entry] : *keyInfo)
+          if (entry.dim > JacobianNormalPreconditioner::kMaxBlockWidth)
+            throw std::invalid_argument(
+                "batch PCG key " + DefaultKeyFormatter(key) +
+                " has tangent dimension " + std::to_string(entry.dim) +
+                "; block Jacobi supports at most 16");
+      }
       solverOptions.columnBlockOffsets = cudaBlockOffsets(*keyInfo);
     }
 
-    stageStart = maybeStartTiming(parameters.collectTiming);
+    return solverOptions;
+  }
+
+  void setupDevice(
+      const DeviceNormalSolverOptions& solverOptions, bool scalar,
+      const DeviceSparseJacobianNormalEquations* patternSource = nullptr) {
+    const auto deviceBackend = solverOptions.backend;
+    const auto stageStart = maybeStartTiming(parameters.collectTiming);
+    optimizationResult.appliedScalarPermutation =
+        solverOptions.scalarPermutation;
     runDeviceStage("persistent setup", [&] {
-      if (batchContext && deviceBackend != DeviceNormalSolverBackend::Pcg) {
-        if (!*batchContext) *batchContext = std::make_shared<Context>();
-        context = *batchContext;
-      } else {
-        context = std::make_shared<Context>();
-      }
-      host = std::make_unique<HostSparseJacobian>(*plan);
-      linearizer = std::make_unique<StreamingSparseJacobianLinearizer>();
-      device = std::make_unique<DeviceSparseJacobianNormalEquations>();
-      device->initialize(*plan, context->stream(), parameters.collectTiming,
-                         solverOptions);
-      if (!batchContext || deviceBackend == DeviceNormalSolverBackend::Pcg)
+      context = std::make_shared<Context>();
+      host = std::make_shared<HostSparseJacobian>(*plan);
+
+      device = std::make_shared<DeviceSparseJacobianNormalEquations>();
+      if (scalar)
+        device->initialize(*plan, context->stream(), parameters.collectTiming,
+                           solverOptions);
+      else
+        device->initializeBatch(*plan, context->stream(),
+                                parameters.collectTiming, solverOptions,
+                                patternSource);
+      if (scalar || deviceBackend == DeviceNormalSolverBackend::Pcg)
         linearSession =
-            std::make_unique<LinearSolverSession>(parameters.linear);
+            std::make_shared<LinearSolverSession>(parameters.linear);
       if (deviceBackend == DeviceNormalSolverBackend::Pcg) {
         linearSession->analyze(plan->columns(), parameters.pcg,
                                context->stream(), parameters.collectTiming);
@@ -436,6 +470,7 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
   }
 
   void linearize() {
+    if (batchIndex) device->setLaneProfile(laneProfile);
     attemptWithinOuter = 0;
     needsLinearization = false;
     ++optimizationResult.outerLinearizations;
@@ -447,10 +482,11 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
 
     stageStart = maybeStartTiming(parameters.collectTiming);
     StreamingLinearizationProfile streamingProfile;
-    const DirectJacobianStatus linearizationStatus = linearizer->linearize(
-        *graph, currentValues, *keyInfo, *plan, host.get(), nullptr,
-        parameters.validateStructureEveryIteration,
-        parameters.collectTiming ? &streamingProfile : nullptr);
+    const DirectJacobianStatus linearizationStatus =
+        StreamingSparseJacobianLinearizer().linearize(
+            *graph, currentValues, *keyInfo, *plan, host.get(), nullptr,
+            parameters.validateStructureEveryIteration,
+            parameters.collectTiming ? &streamingProfile : nullptr);
     if (parameters.collectTiming) {
       optimizationResult.timings.factorLinearizationAndPackingWall +=
           secondsSince(stageStart);
@@ -467,6 +503,10 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
         throw std::runtime_error(
             "CUDA sparse LM failure during factor linearization: " + detail);
       }
+      if (batchIndex && linearizationStatus.failure ==
+                            DirectJacobianFailure::StructuralMismatch)
+        throw std::invalid_argument("batch[" + std::to_string(*batchIndex) +
+                                    "]: " + detail);
       const bool globalStructuralMismatch =
           linearizationStatus.failure ==
               DirectJacobianFailure::StructuralMismatch &&
@@ -496,8 +536,10 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       linearSession->invalidateWarmStart();
     }
 
+    if (directSlot) device->saveLinearization(*directSlot);
     runDeviceStage("linear analysis", [&] {
-      if (linearSession && linearSession->stats().analysisCount == 0) {
+      if (parameters.linear.backend != LinearSolverType::Pcg && linearSession &&
+          linearSession->stats().analysisCount == 0) {
         if (optimizationResult.appliedScalarPermutation.empty()) {
           linearSession->analyze(device->mutableSystem(),
                                  &device->deviceDelta(), context->stream());
@@ -511,6 +553,8 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
   }
 
   void prepareDampedSystem() {
+    if (batchIndex) device->setLaneProfile(laneProfile);
+    if (directSlot) return device->dampSlot(*directSlot, state.lambda);
     if (parameters.linear.backend == LinearSolverType::Pcg)
       device->prepareOperatorSystem(state.lambda, context->stream());
     else
@@ -531,11 +575,13 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
   // damping.
   double evaluateTrial(SparseLevenbergMarquardtAttemptRecord* record,
                        Values* trial) {
-    runDeviceStage("linear model evaluation",
-                   [&] { device->evaluateSolvedDelta(context->stream()); });
-    const auto attempt = runDeviceStage("attempt result download", [&] {
-      return device->downloadAttemptResult(context->stream());
-    });
+    if (batchIndex) device->setLaneProfile(laneProfile);
+    const auto attempt =
+        runDeviceStage("linear model evaluation and download", [&] {
+          if (directSlot) return device->evaluateSlot(*directSlot);
+          device->evaluateSolvedDelta(context->stream());
+          return device->downloadAttemptResult(context->stream());
+        });
     requireFiniteAttempt(attempt);
     record->linearizedChange = attempt.model.change();
     if (record->linearizedChange < 0) return currentError;
@@ -634,26 +680,22 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
     }
     return currentValues;
   }
-  // One group owns the solver sessions for a compatible pattern and ordering.
-  struct Group {
+  struct Batch {
     std::vector<Impl*> members;
+    size_t capacity = 0;
+    std::unique_ptr<TaskScheduler<void>> workers;
+    int deviceId = 0;
 
-    bool compatible(const Impl& item) const {
-      const auto& first = *members.front();
-      switch (item.parameters.linear.backend) {
-        case LinearSolverType::DenseCholesky:
-          return first.plan->columns() == item.plan->columns();
-        case LinearSolverType::Pcg:
-          return true;
-        case LinearSolverType::Cudss:
-          return first.plan->columns() == item.plan->columns() &&
-                 first.plan->rowPointers() == item.plan->rowPointers() &&
-                 first.plan->columnIndices() == item.plan->columnIndices() &&
-                 first.optimizationResult.appliedScalarPermutation ==
-                     item.optimizationResult.appliedScalarPermutation;
-      }
-      return false;
-    }
+    // A lane owns its buffers until all chunks have finished, including when a
+    // graph falls back. Destruction releases the device producer before its
+    // stream.
+    struct Lane {
+      std::shared_ptr<Context> context;
+      std::shared_ptr<HostSparseJacobian> host;
+      std::shared_ptr<DeviceSparseJacobianNormalEquations> device;
+      std::shared_ptr<LinearSolverSession> pcgSession;
+      DeviceDirectLmSlot numerics;
+    };
 
     void solveDirect(const std::vector<Impl*>& active,
                      LinearSolverSession& direct) {
@@ -663,27 +705,28 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       if (first.parameters.linear.backend == LinearSolverType::DenseCholesky) {
         std::vector<DenseSpdSystemView> systems;
         for (Impl* item : active) {
-          const auto& system = item->device->system();
-          system.copyDenseLower(&item->denseMatrix, stream);
-          auto& delta = item->device->deviceDelta();
+          const auto& system = item->directSlot->system;
+          system.copyDenseLower(&item->directSlot->dense, stream);
+          auto& delta = item->directSlot->delta;
           delta.copyFrom(system.rhs(), stream);
           systems.push_back({system.rows(), system.rows(),
-                             item->denseMatrix.data(), delta.data()});
+                             item->directSlot->dense.data(), delta.data()});
         }
         direct.solveBatch(systems, stream);
       } else {
         std::vector<const DeviceSparseSpdSystem*> systems;
         std::vector<DeviceArray<double>*> outputs;
         for (Impl* item : active) {
-          systems.push_back(&item->device->system());
-          outputs.push_back(&item->device->deviceDelta());
+          systems.push_back(&item->directSlot->system);
+          outputs.push_back(&item->directSlot->delta);
         }
         if (before.analysisCount == 0)
           direct.solveBatch(systems, outputs,
                             first.optimizationResult.appliedScalarPermutation,
-                            stream);
+                            stream, capacity);
         else
-          direct.solveBatchWithAnalyzedPattern(systems, outputs, stream);
+          direct.solveBatchWithAnalyzedPattern(systems, outputs, stream,
+                                               capacity);
       }
       const auto& after = direct.stats();
       for (Impl* item : active) {
@@ -702,16 +745,8 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       }
     }
 
-    void optimizeRange(size_t begin, size_t end,
-                       std::map<size_t, LinearSolverSession>& sessions) {
+    void optimizeRange(size_t begin, size_t end, LinearSolverSession* direct) {
       const auto& options = members[begin]->parameters.linear;
-      std::unique_ptr<TaskScheduler<void>> workers;
-      int deviceId = 0;
-      if (options.backend == LinearSolverType::Pcg && end - begin > 1) {
-        GTSAM_CUDA_CHECK(cudaGetDevice(&deviceId));
-        workers = std::make_unique<TaskScheduler<void>>(std::min<size_t>(
-            end - begin, std::max(1u, std::thread::hardware_concurrency())));
-      }
       while (true) {
         std::vector<Impl*> active;
         for (size_t i = begin; i < end; ++i) {
@@ -723,19 +758,13 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
         }
         if (active.empty()) return;
         if (options.backend != LinearSolverType::Pcg) {
-          // In the final chunk no larger width can become active again.
-          if (end == members.size())
-            sessions.erase(sessions.upper_bound(active.size()), sessions.end());
-          const auto width =
-              options.backend == LinearSolverType::Cudss ? active.size() : 0;
-          solveDirect(active,
-                      sessions.try_emplace(width, options).first->second);
+          solveDirect(active, *direct);
         } else if (!workers || active.size() == 1) {
           active.front()->solveOne();
         } else {
           std::vector<std::future<void>> solves;
           for (Impl* item : active) {
-            solves.push_back(workers->schedule([item, deviceId] {
+            solves.push_back(workers->schedule([item, deviceId = deviceId] {
               GTSAM_CUDA_CHECK(cudaSetDevice(deviceId));
               item->solveOne();
             }));
@@ -746,16 +775,72 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       }
     }
 
-    void optimize() {
-      const bool cudss =
-          members.front()->parameters.linear.backend == LinearSolverType::Cudss;
-      const size_t width =
-          cudss ? LinearSolverSession::maxCudssBatchSize() : members.size();
-      // Uniform cuDSS analysis fixes the native batch width. Keep one session
-      // per encountered width while successive chunks use this pattern.
-      std::map<size_t, LinearSolverSession> sessions;
-      for (size_t i = 0; i < members.size(); i += width)
-        optimizeRange(i, i + std::min(width, members.size() - i), sessions);
+    void optimize(BatchedLevenbergMarquardtResult& result) {
+      if (members.empty()) return;
+      Impl& first = *members.front();
+      const auto backend = first.parameters.linear.backend;
+      const auto availability = deviceAvailability(backend, true);
+      if (!availability.detail.empty()) {
+        for (Impl* member : members)
+          member->runCpuFallback(availability.reason, {}, availability.detail);
+        return;
+      }
+      const auto options = first.deviceOptions();
+      capacity = members.size();
+      if (backend == LinearSolverType::Cudss)
+        capacity = std::min(capacity, LinearSolverSession::maxCudssBatchSize());
+      if (backend == LinearSolverType::Pcg)
+        capacity = std::min<size_t>(
+            capacity, std::max(1u, std::thread::hardware_concurrency()));
+
+      const auto setupStart = Clock::now();
+      std::vector<Lane> lanes(capacity);
+      const bool pcg = backend == LinearSolverType::Pcg;
+      std::unique_ptr<LinearSolverSession> direct;
+      if (!pcg)
+        direct = std::make_unique<LinearSolverSession>(first.parameters.linear);
+      else if (capacity > 1) {
+        GTSAM_CUDA_CHECK(cudaGetDevice(&deviceId));
+        workers = std::make_unique<TaskScheduler<void>>(capacity);
+      }
+      for (size_t i = 0; i < capacity; ++i) {
+        auto& lane = lanes[i];
+        if (i == 0 || pcg) {
+          auto& item = *members[i];
+          item.setupDevice(options, false,
+                           i ? lanes.front().device.get() : nullptr);
+          lane.context = item.context;
+          lane.host = item.host;
+          lane.device = item.device;
+          lane.pcgSession = item.linearSession;
+          item.laneProfile = lane.device->profile();
+          result.deviceLayouts += item.laneProfile.patternH2dBytes != 0;
+        } else {
+          lane.context = lanes.front().context;
+          lane.device = lanes.front().device;
+          lane.host = std::make_shared<HostSparseJacobian>(*first.plan);
+        }
+      }
+      result.setupSeconds = secondsSince(setupStart);
+      for (size_t begin = 0; begin < members.size(); begin += capacity) {
+        const size_t end = std::min(members.size(), begin + capacity);
+        for (size_t i = begin; i < end; ++i) {
+          auto& lane = lanes[i - begin];
+          auto& item = *members[i];
+          item.context = lane.context;
+          item.host = lane.host;
+          item.device = lane.device;
+          item.linearSession = lane.pcgSession;
+          item.directSlot = pcg ? nullptr : &lane.numerics;
+          item.optimizationResult.appliedScalarPermutation =
+              options.scalarPermutation;
+          if (pcg && begin) item.linearSession->startIndependentPcgSystem();
+        }
+        optimizeRange(begin, end, direct.get());
+        for (size_t i = begin; i < end; ++i) members[i]->clearDeviceState();
+      }
+      if (backend == LinearSolverType::Cudss)
+        result.cudssAnalyses = direct->stats().analysisCount;
     }
   };
 };
@@ -798,23 +883,39 @@ BatchedLevenbergMarquardtResult optimizeBatch(
     throw std::invalid_argument(
         "optimizeBatch needs one initial Values per graph");
   using Item = SparseLevenbergMarquardtOptimizer::Impl;
-  std::shared_ptr<Context> batchContext;
+  BatchedLevenbergMarquardtResult result;
+  if (graphs.empty()) return result;
+  const auto validationStart = Clock::now();
+  std::shared_ptr<const KeyInfo> columns;
+  std::shared_ptr<const SparseJacobianPlan> plan;
+  for (size_t i = 0; i < graphs.size(); ++i) {
+    try {
+      if (i == 0) {
+        columns = std::make_shared<KeyInfo>(initialValues[i].dims());
+        plan = std::make_shared<SparseJacobianPlan>(graphs[i], *columns);
+        ++result.hostPlans;
+      } else {
+        plan->validateLayout(graphs[i], initialValues[i]);
+      }
+    } catch (const std::invalid_argument& error) {
+      throw std::invalid_argument("batch[" + std::to_string(i) +
+                                  "]: " + error.what());
+    }
+  }
+  result.validationSeconds = secondsSince(validationStart);
   std::vector<std::unique_ptr<Item>> items;
-  std::vector<Item::Group> groups;
+  Item::Batch batch;
   for (size_t i = 0; i < graphs.size(); ++i) {
     auto& item = items.emplace_back(
         std::make_unique<Item>(graphs[i], initialValues[i], params));
-    item->initialize(&batchContext);
+    item->batchIndex = i;
+    item->initialize();
     if (item->optimized) continue;
-    auto group = std::find_if(groups.begin(), groups.end(),
-                              [&](const Item::Group& candidate) {
-                                return candidate.compatible(*item);
-                              });
-    if (group == groups.end()) group = groups.emplace(groups.end());
-    group->members.push_back(item.get());
+    item->plan = plan;
+    item->keyInfo = columns;
+    batch.members.push_back(item.get());
   }
-  for (auto& group : groups) group.optimize();
-  BatchedLevenbergMarquardtResult result;
+  batch.optimize(result);
   for (auto& item : items) {
     result.values.push_back(std::move(item->currentValues));
     result.diagnostics.push_back(std::move(item->optimizationResult));

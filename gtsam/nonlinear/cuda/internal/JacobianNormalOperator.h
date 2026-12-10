@@ -103,6 +103,9 @@ class GTSAM_EXPORT JacobianNormalOperator final
 class GTSAM_EXPORT JacobianNormalPreconditioner final
     : public Preconditioner {
  public:
+  /// Maximum tangent dimension of a variable in the block-Jacobi kernels.
+  static constexpr int kMaxBlockWidth = 16;
+
   /// Creates a preconditioner with no structure bound; call initialize() first.
   JacobianNormalPreconditioner();
   ~JacobianNormalPreconditioner() override;
@@ -120,12 +123,11 @@ class GTSAM_EXPORT JacobianNormalPreconditioner final
   /// block boundaries, and which preconditioner to build. Called once per
   /// symbolic structure. Set collectProfile to accumulate the timings below,
   /// which costs a synchronization per call.
-  void initialize(int columns,
-                  const DeviceArray<int>& transposeRowPointers,
+  void initialize(int columns, const DeviceArray<int>& transposeRowPointers,
                   const std::vector<int>& blockOffsets,
-                  DevicePcgPreconditioner type,
-                  cudaStream_t stream = nullptr,
-                  bool collectProfile = false);
+                  DevicePcgPreconditioner type, cudaStream_t stream = nullptr,
+                  bool collectProfile = false,
+                  const JacobianNormalPreconditioner* source = nullptr);
   /// Recomputes the undamped Gram diagonal or blocks from fresh numbers. Once
   /// per linearization, since these depend on the Jacobian but not on lambda.
   void build(const DeviceArray<double>& transposeValues,

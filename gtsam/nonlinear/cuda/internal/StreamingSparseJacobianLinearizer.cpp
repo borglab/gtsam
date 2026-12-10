@@ -332,12 +332,15 @@ DirectJacobianStatus StreamingSparseJacobianLinearizer::linearize(
     }
   }
 
-  for (size_t factorIndex = 0; factorIndex < statuses.size(); ++factorIndex) {
-    if (!statuses[factorIndex].ok()) {
-      return statuses[factorIndex];
-    }
+  // A fallback-capable factor must not hide a malformed Jacobian in another
+  // slot.
+  DirectJacobianStatus firstFailure;
+  for (const auto& local : statuses) {
+    if (local.failure == DirectJacobianFailure::StructuralMismatch)
+      return local;
+    if (firstFailure.ok() && !local.ok()) firstFailure = local;
   }
-  return {};
+  return firstFailure;
 }
 
 DirectJacobianStatus StreamingSparseJacobianLinearizer::packGaussianFactorGraph(

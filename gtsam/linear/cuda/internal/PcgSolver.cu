@@ -543,6 +543,12 @@ const LinearSolveStats& PcgSolver::stats() const {
   return impl_->statistics;
 }
 
+void PcgSolver::startIndependentSystem() {
+  invalidateWarmStart();
+  impl_->statistics = {};
+  impl_->statistics.backend = LinearSolverType::Pcg;
+}
+
 void PcgSolver::invalidateWarmStart() { impl_->warmStartValid = false; }
 
 }  // namespace gtsam::cuda

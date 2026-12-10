@@ -89,7 +89,8 @@ class GTSAM_EXPORT PcgOperatorBuilder {
                   const DeviceArray<int>& jtRowPointers,
                   const std::vector<int>& blockOffsets,
                   const DevicePcgOptions& options, cudaStream_t stream,
-                  bool collectProfile);
+                  bool collectProfile,
+                  const PcgOperatorBuilder* source = nullptr);
 
   /**
    * Per outer linearization: rebuild the undamped Gram blocks from the

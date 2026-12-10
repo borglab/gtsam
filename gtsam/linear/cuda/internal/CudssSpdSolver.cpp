@@ -282,6 +282,8 @@ struct CudssSpdSolver::Impl {
   double* solution = nullptr;
   bool analyzed = false;
   size_t batchSize = 1;
+  size_t activeCount = 0;
+  std::vector<int> mask;
   mutable std::vector<std::unique_ptr<EventSpan>> pendingSolveSpans;
 
   Impl() : data(handle.value) {}
@@ -342,6 +344,16 @@ struct CudssSpdSolver::Impl {
       GTSAM_CUDSS_CHECK(cudssDataSet(
           handle.value, data.value, CUDSS_DATA_USER_PERM,
           scalarPermutation->data(), scalarPermutation->size() * sizeof(int)));
+    }
+
+    if (batchSize > 1) {
+      // cuDSS reserves mask storage at analysis. A later partial solve can only
+      // change the mask if it was enabled for the first numerical
+      // factorization.
+      mask.assign(batchSize, 1);
+      GTSAM_CUDSS_CHECK(cudssDataSet(handle.value, data.value,
+                                     CUDSS_DATA_UBATCH_MASK, mask.data(),
+                                     mask.size() * sizeof(int)));
     }
 
     EventSpan analysisSpan;
@@ -504,7 +516,8 @@ void CudssSpdSolver::solve(const DeviceSparseSpdSystem& system,
 void CudssSpdSolver::solveBatch(
     const std::vector<const DeviceSparseSpdSystem*>& systems,
     const std::vector<DeviceArray<double>*>& solutions,
-    const std::vector<int>* scalarPermutation, cudaStream_t stream) {
+    const std::vector<int>* scalarPermutation, cudaStream_t stream,
+    size_t batchCapacity) {
 #if GTSAM_ENABLE_CUDSS
   if (systems.empty() || systems.size() != solutions.size() ||
       systems.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
@@ -515,18 +528,24 @@ void CudssSpdSolver::solveBatch(
   }
   const auto& first = *systems.front();
   const size_t count = systems.size();
+  if (!batchCapacity) batchCapacity = count;
+  if (count > batchCapacity)
+    throw std::invalid_argument("cuDSS batch exceeds its capacity");
   const size_t rows = first.rows(), nnz = first.nonzeros();
   if (scalarPermutation) {
-    const LinearSolveStats previous = stats();
-    impl_ = std::make_unique<Impl>();
-    impl_->stats = previous;
-    impl_->batchSize = count;
+    if (impl_->analyzed) {
+      const LinearSolveStats previous = stats();
+      impl_ = std::make_unique<Impl>();
+      impl_->stats = previous;
+    }
+    impl_->batchSize = batchCapacity;
+    impl_->activeCount = batchCapacity;
     impl_->batchOffsets.copyFrom(first.rowPointers(), stream);
     impl_->batchColumns.copyFrom(first.colIndices(), stream);
-    impl_->batchValues.resize(count * nnz);
-    impl_->batchRhs.resize(count * rows);
+    impl_->batchValues.resize(batchCapacity * nnz);
+    impl_->batchRhs.resize(batchCapacity * rows);
   } else if (!impl_->analyzed || impl_->batchSolution.empty() ||
-             impl_->batchSize != count || impl_->rows != first.rows() ||
+             impl_->batchSize != batchCapacity || impl_->rows != first.rows() ||
              impl_->nonzeros != first.nonzeros()) {
     throw std::invalid_argument("cuDSS requires a matching analyzed batch");
   }
@@ -543,16 +562,31 @@ void CudssSpdSolver::solveBatch(
         impl_->batchRhs.data() + i * rows, systems[i]->rhs().data(),
         rows * sizeof(double), cudaMemcpyDeviceToDevice, stream));
   }
-  if (scalarPermutation)
+  if (scalarPermutation) {
+    // Analysis may inspect matrix values before the numerical mask is set.
+    for (size_t i = count; i < batchCapacity; ++i)
+      GTSAM_CUDA_CHECK(cudaMemcpyAsync(
+          impl_->batchValues.data() + i * nnz, impl_->batchValues.data(),
+          nnz * sizeof(double), cudaMemcpyDeviceToDevice, stream));
     impl_->analyze(first, &impl_->batchSolution,
                    scalarPermutation->empty() ? nullptr : scalarPermutation,
                    stream);
+  }
+  if (count != impl_->activeCount) {
+    impl_->mask.assign(batchCapacity, 0);
+    std::fill_n(impl_->mask.begin(), count, 1);
+    GTSAM_CUDSS_CHECK(cudssDataSet(impl_->handle.value, impl_->data.value,
+                                   CUDSS_DATA_UBATCH_MASK, impl_->mask.data(),
+                                   batchCapacity * sizeof(int)));
+    impl_->activeCount = count;
+  }
   impl_->factorAndSolve(stream);
   for (size_t i = 0; i < count; ++i)
     GTSAM_CUDA_CHECK(cudaMemcpyAsync(
         solutions[i]->data(), impl_->batchSolution.data() + i * rows,
         rows * sizeof(double), cudaMemcpyDeviceToDevice, stream));
 #else
+  (void)batchCapacity;
   (void)systems;
   (void)solutions;
   (void)scalarPermutation;

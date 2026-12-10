@@ -64,6 +64,14 @@ struct LinearizedModelErrors {
   double change() const { return oldError - newError; }
 };
 
+/// Lane-local numerics retained across retries while direct LM shares one
+/// assembly pipeline.
+struct DeviceDirectLmSlot {
+  DeviceSparseSpdSystem system;
+  DeviceArray<double> jacobian, residual, oldError, undampedDiagonal,
+      dampingDiagonal, delta, dense;
+};
+
 /// Host-owned result downloaded after evaluating a solved device delta.
 struct DeviceSparseJacobianAttemptResult {
   Vector delta;
@@ -150,6 +158,12 @@ class GTSAM_EXPORT DeviceSparseJacobianNormalEquations {
   void initialize(const SparseJacobianPlan& plan, cudaStream_t stream = nullptr,
                   bool collectProfile = false,
                   const DeviceNormalSolverOptions& solverOptions = {});
+  /// Allocate a batch producer, optionally borrowing an initialized PCG
+  /// producer's indices.
+  void initializeBatch(
+      const SparseJacobianPlan& plan, cudaStream_t stream, bool collectProfile,
+      const DeviceNormalSolverOptions& solverOptions,
+      const DeviceSparseJacobianNormalEquations* patternSource = nullptr);
   /**
    * Asynchronously upload refreshed numerical values.
    *
@@ -160,6 +174,17 @@ class GTSAM_EXPORT DeviceSparseJacobianNormalEquations {
                       cudaStream_t stream = nullptr);
   /// Form the undamped direct-solver system or PCG preconditioner.
   void formUndampedSystem(cudaStream_t stream = nullptr);
+
+  /// Charge queued stage events to this batch member. It must outlive the
+  /// queued work.
+  void setLaneProfile(DeviceSparseJacobianProfile& profile);
+  /// Save a new undamped linearization into a reusable direct-solve slot.
+  void saveLinearization(DeviceDirectLmSlot& slot);
+  /// Apply this lane's current damping using the common diagonal offsets.
+  void dampSlot(DeviceDirectLmSlot& slot, double lambda);
+  /// Evaluate and download a lane's solution using its saved undamped model.
+  DeviceSparseJacobianAttemptResult evaluateSlot(
+      const DeviceDirectLmSlot& slot);
 
   // Every stream-taking operation after initialize() must receive the fixed
   // stream. Consumers of system() must use that stream, or establish ordering
@@ -200,6 +225,11 @@ class GTSAM_EXPORT DeviceSparseJacobianNormalEquations {
   DeviceArray<double>& deviceDelta();
 
  private:
+  void initializeImpl(const SparseJacobianPlan& plan, cudaStream_t stream,
+                      bool collectProfile,
+                      const DeviceNormalSolverOptions& solverOptions,
+                      const DeviceSparseJacobianNormalEquations* patternSource,
+                      bool batch);
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

@@ -84,11 +84,16 @@ class GTSAM_EXPORT SparseJacobianPlan {
   const std::vector<SparseJacobianFactorWritePlan>& factors() const;
   /// Returns the stored graph-and-layout structural fingerprint.
   uint64_t structuralFingerprint() const;
+  /// Throws invalid_argument with the first inconsistent key or factor slot.
+  void validateLayout(const NonlinearFactorGraph& graph,
+                      const Values& values) const;
   /// Checks exact structural compatibility without retaining either input.
   bool matches(const NonlinearFactorGraph& graph,
                const KeyInfo& columns) const;
 
  private:
+  void validateFactorLayout(const NonlinearFactorGraph& graph) const;
+
   int rows_ = 0;
   int columns_ = 0;
   std::vector<int> rowPointers_{0};
@@ -97,7 +102,7 @@ class GTSAM_EXPORT SparseJacobianPlan {
   uint64_t structuralFingerprint_ = 0;
 
   KeyInfo columnInfo_;
-  std::vector<bool> factorIsNull_;
+  std::vector<uint8_t> factorIsNull_;
 };
 
 }  // namespace gtsam::cuda

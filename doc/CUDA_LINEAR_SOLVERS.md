@@ -80,23 +80,34 @@ Projects consuming an installed GTSAM locate cuDSS the same way through
 
 ## Independent graphs
 
-`gtsam.cuda.optimizeBatch(graphs, initialValues, params)` returns `values` and
-`diagnostics` in input order. Keys belong to their graph, and each graph
-chooses its own damping, accepted steps and stopping point. The batch uses
-the current CUDA device. cuDSS groups graphs with the same sparse structure
-and ordering. Selecting `DenseCholesky` explicitly allocates a dense normal
-matrix per graph. PCG uses independent streams and supports variable tangent
-dimensions up to 16. Device-solve times for a shared batch describe the same
-operation for its participating graphs and should not be summed.
+Use `gtsam.cuda.optimizeBatch(graphs, initialValues, params)` for independent
+LM optimizations with the same graph topology on the current CUDA device.
+Each graph uses the same key names and tangent dimensions. Corresponding factor
+slots must agree on presence, ordered keys, residual dimension, and whether
+the factor can run on a worker thread. Measurements, weights, initial values,
+damping, and stopping points can differ. Results and diagnostics follow input order.
 
-With cuDSS 0.x, GTSAM splits compatible graphs into groups of at most 15
-to avoid a numerical error in larger native batches.
-[NVIDIA's cuDSS workaround](https://forums.developer.nvidia.com/t/384903/2)
+The optimizer compiles the first graph's layout and compares the others in one
+pass over their variable and factor metadata. A mismatch raises
+`std::invalid_argument` (Python `ValueError`) with the input index before any
+GPU setup. Jacobian rows, keys, and block sizes are checked when each factor
+linearizes. A structural violation raises the same error even with fallback
+enabled. An unsupported Gaussian factor can still use per-graph CPU fallback.
 
-Run `python timing/cuda_sparse/timeBatchedLM.py --backend Cudss` with a
-CUDA-enabled Python build to compare independent, disconnected and batched
-LM on nine-position odometry paths. The benchmark checks the per-path
-solutions against CPU LM and reports median wall time and throughput.
+cuDSS uses one symbolic analysis per active batch. On cuDSS 0.x the native
+call handles at most 15 systems. Shorter calls mask unused lanes and reuse the
+same analysis. Each active system gets its own numerical factorization.
+Dense Cholesky uses cuSOLVER's batched factorization. Matrix-free PCG shares
+indices and block layout across independent CUDA streams and supports up to
+16 tangent scalars per variable. The batch reports host plan, device layout,
+and cuDSS analysis counts. Per-graph direct-solve times refer to the same
+operation for participating graphs. [NVIDIA's cuDSS workaround](https://forums.developer.nvidia.com/t/384903/2)
+
+Run `python timing/cuda_sparse/timeBatchedLM.py --backend Cudss` for the
+nine-position odometry comparison. Build `timeCudaBatchedWindowLM` for the
+eight-window, 192-scalar benchmark. It accepts `CPU`, `Cudss`, or
+`DenseCholesky` and an optional repeat count. Both benchmarks check all
+estimates against independent CPU LM.
 
 ## Ordering
 

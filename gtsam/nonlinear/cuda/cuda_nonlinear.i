@@ -103,6 +103,11 @@ class SparseLevenbergMarquardtOptimizer {
 class BatchedLevenbergMarquardtResult {
   std::vector<gtsam::Values> values;
   std::vector<gtsam::cuda::SparseLevenbergMarquardtResult> diagnostics;
+  size_t hostPlans;
+  size_t deviceLayouts;
+  size_t cudssAnalyses;
+  double validationSeconds;
+  double setupSeconds;
 };
 
 gtsam::cuda::BatchedLevenbergMarquardtResult optimizeBatch(

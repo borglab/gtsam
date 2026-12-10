@@ -210,12 +210,23 @@ void DeviceSparseSpdSystem::uploadPattern(
     throw;
   }
 
-  rowPointers_ = std::move(newRowPointers);
-  colIndices_ = std::move(newColIndices);
+  auto pattern = std::make_shared<Pattern>();
+  pattern->rows = std::move(newRowPointers);
+  pattern->columns = std::move(newColIndices);
+  pattern_ = std::move(pattern);
   values_ = std::move(newValues);
   rhs_ = std::move(newRhs);
   undampedDiagonal_.reset();
   rows_ = rows;
+}
+
+void DeviceSparseSpdSystem::sharePattern(const DeviceSparseSpdSystem& source) {
+  DeviceSparseSpdSystem replacement;
+  replacement.pattern_ = source.pattern_;
+  replacement.rows_ = source.rows();
+  replacement.values_.resize(source.nonzeros());
+  replacement.rhs_.resize(source.rows());
+  *this = std::move(replacement);
 }
 
 void DeviceSparseSpdSystem::addDiagonalDamping(double lambda,
@@ -224,7 +235,7 @@ void DeviceSparseSpdSystem::addDiagonalDamping(double lambda,
   validateStorage(*this);
   validateDiagonals(*this, stream);
   addDiagonalKernel<<<gridSize(rows_), kDiagonalBlockSize, 0, stream>>>(
-      rows_, rowPointers_.data(), colIndices_.data(), values_.data(), lambda,
+      rows_, rowPointers().data(), colIndices().data(), values_.data(), lambda,
       nullptr);
   GTSAM_CUDA_CHECK(cudaGetLastError());
 }
@@ -240,7 +251,7 @@ void DeviceSparseSpdSystem::addDiagonalDamping(
   validateStorage(*this);
   validateDiagonals(*this, stream);
   addDiagonalKernel<<<gridSize(rows_), kDiagonalBlockSize, 0, stream>>>(
-      rows_, rowPointers_.data(), colIndices_.data(), values_.data(), lambda,
+      rows_, rowPointers().data(), colIndices().data(), values_.data(), lambda,
       diagonal.data());
   GTSAM_CUDA_CHECK(cudaGetLastError());
 }
@@ -254,7 +265,7 @@ void DeviceSparseSpdSystem::captureUndampedDiagonal(cudaStream_t stream) {
   validateDiagonals(*this, stream);
   undampedDiagonal_.resize(rows_);
   captureDiagonalKernel<<<gridSize(rows_), kDiagonalBlockSize, 0, stream>>>(
-      rows_, rowPointers_.data(), colIndices_.data(), values_.data(),
+      rows_, rowPointers().data(), colIndices().data(), values_.data(),
       undampedDiagonal_.data());
   GTSAM_CUDA_CHECK(cudaGetLastError());
 }
@@ -267,7 +278,7 @@ void DeviceSparseSpdSystem::restoreAndAddDiagonal(double lambda,
         "DeviceSparseSpdSystem undamped diagonal was not captured");
   }
   restoreDiagonalKernel<<<gridSize(rows_), kDiagonalBlockSize, 0, stream>>>(
-      rows_, rowPointers_.data(), colIndices_.data(), values_.data(),
+      rows_, rowPointers().data(), colIndices().data(), values_.data(),
       undampedDiagonal_.data(), lambda, nullptr);
   GTSAM_CUDA_CHECK(cudaGetLastError());
 }
@@ -285,7 +296,7 @@ void DeviceSparseSpdSystem::restoreAndAddDiagonal(
         "DeviceSparseSpdSystem damping diagonal size mismatch");
   }
   restoreDiagonalKernel<<<gridSize(rows_), kDiagonalBlockSize, 0, stream>>>(
-      rows_, rowPointers_.data(), colIndices_.data(), values_.data(),
+      rows_, rowPointers().data(), colIndices().data(), values_.data(),
       undampedDiagonal_.data(), lambda, diagonal.data());
   GTSAM_CUDA_CHECK(cudaGetLastError());
 }
@@ -296,8 +307,9 @@ void DeviceSparseSpdSystem::copyDenseLower(DeviceArray<double>* matrix,
   matrix->resize(static_cast<size_t>(rows_) * rows_);
   matrix->zero(stream);
   if (rows_ > 0) {
-    copyDenseLowerKernel<<<rows_, 128, 0, stream>>>(rows_, rowPointers_.data(),
-        colIndices_.data(), values_.data(), matrix->data());
+    copyDenseLowerKernel<<<rows_, 128, 0, stream>>>(
+        rows_, rowPointers().data(), colIndices().data(), values_.data(),
+        matrix->data());
     GTSAM_CUDA_CHECK(cudaGetLastError());
   }
 }
