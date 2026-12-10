@@ -34,6 +34,7 @@ namespace gtsam::cuda {
 
 class SparseLevenbergMarquardtOptimizer;
 struct SparseLevenbergMarquardtResult;
+struct BatchedLevenbergMarquardtResult;
 
 /// CUDA-specific controls layered on the standard LM parameter set.
 class GTSAM_EXPORT SparseLevenbergMarquardtParams
@@ -56,6 +57,16 @@ class GTSAM_EXPORT SparseLevenbergMarquardtParams
   LinearSolverOptions linear{gtsam::cuda::LinearSolverType::Cudss};
   PcgOptions pcg;
 };
+
+/**
+ * Optimize independent graphs on the calling thread's current CUDA device.
+ * Keys are local to each graph. Each graph follows its own LM trajectory.
+ * DenseCholesky explicitly requests dense storage for each normal matrix.
+ */
+GTSAM_EXPORT BatchedLevenbergMarquardtResult
+optimizeBatch(const std::vector<NonlinearFactorGraph>& graphs,
+              const std::vector<Values>& initialValues,
+              const SparseLevenbergMarquardtParams& params = {});
 
 /**
  * Batch Levenberg-Marquardt optimizer with a persistent CUDA sparse system.
@@ -92,6 +103,9 @@ class GTSAM_EXPORT SparseLevenbergMarquardtOptimizer {
   const SparseLevenbergMarquardtResult& result() const;
 
  private:
+  friend BatchedLevenbergMarquardtResult optimizeBatch(
+      const std::vector<NonlinearFactorGraph>&, const std::vector<Values>&,
+      const SparseLevenbergMarquardtParams&);
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
@@ -251,6 +265,12 @@ struct SparseLevenbergMarquardtResult {
   LinearSolveStats linearSolveStats;
   std::vector<int> appliedScalarPermutation;
   std::vector<SparseLevenbergMarquardtAttemptRecord> attemptTrace;
+};
+
+/// Independent estimates and diagnostics in input graph order.
+struct BatchedLevenbergMarquardtResult {
+  std::vector<Values> values;
+  std::vector<SparseLevenbergMarquardtResult> diagnostics;
 };
 
 }  // namespace gtsam::cuda

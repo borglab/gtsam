@@ -157,6 +157,19 @@ class TestCudaSparseLevenbergMarquardt(unittest.TestCase):
             cuda.SparseLevenbergMarquardtBackend.Device,
             optimizer.result().backend)
 
+    def test_batch_returns_independent_results_in_order(self):
+        graph, initial = _make_pose2_problem()
+        params = cuda.SparseLevenbergMarquardtParams()
+        params.setMaxIterations(0)
+        params.fallbackOnUnsupported = False
+        result = cuda.optimizeBatch([graph, graph], [initial, initial], params)
+        self.assertEqual(len(result.values), 2)
+        self.assertTrue(result.values[1].equals(initial, 1e-12))
+        self.assertEqual(result.diagnostics[0].lambdaAttempts, 0)
+        self.assertEqual(len(cuda.optimizeBatch([], [], params).values), 0)
+        with self.assertRaises(ValueError):
+            cuda.optimizeBatch([graph], [], params)
+
     def test_sfm_uses_shared_linear_solver_enum(self):
         params = cuda.SfmLevenbergMarquardtParams()
         params.setLinearSolver(cuda.LinearSolverType.Pcg)

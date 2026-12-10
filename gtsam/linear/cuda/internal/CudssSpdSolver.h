@@ -56,6 +56,15 @@ class CudssSpdSolver {
   void solve(const DeviceSparseSpdSystem& system,
              DeviceArray<double>* solution, cudaStream_t stream = nullptr);
 
+  /** Factor and solve one uniform batch. The caller verifies that all systems
+   * have identical CSR patterns and orders their production on stream. Each
+   * solution receives one vector. Reuses analysis while the batch size and
+   * representative pattern storage stay fixed. */
+  void solveBatch(const std::vector<const DeviceSparseSpdSystem*>& systems,
+                  const std::vector<DeviceArray<double>*>& solutions,
+                  const std::vector<int>& scalarPermutation,
+                  cudaStream_t stream);
+
   /// Returns cumulative analysis, factorization, solve, and boundary timings.
   const LinearSolveStats& stats() const;
   /// Returns the scalar permutation retained by cuDSS analysis.

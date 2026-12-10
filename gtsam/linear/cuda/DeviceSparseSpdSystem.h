@@ -107,6 +107,9 @@ class GTSAM_EXPORT DeviceSparseSpdSystem {
             values_.data(), rhs_.data(), SparseTriangle::Upper};
   }
 
+  /// Expand the stored upper triangle into a column-major dense lower triangle.
+  void copyDenseLower(DeviceArray<double>* matrix, cudaStream_t stream) const;
+
   /// Borrows device row pointers.
   const DeviceArray<int>& rowPointers() const { return rowPointers_; }
   /// Borrows device column indices.

@@ -100,6 +100,17 @@ class SparseLevenbergMarquardtOptimizer {
   const gtsam::cuda::SparseLevenbergMarquardtResult& result() const;
 };
 
+class BatchedLevenbergMarquardtResult {
+  std::vector<gtsam::Values> values;
+  std::vector<gtsam::cuda::SparseLevenbergMarquardtResult> diagnostics;
+};
+
+gtsam::cuda::BatchedLevenbergMarquardtResult optimizeBatch(
+    const std::vector<gtsam::NonlinearFactorGraph>& graphs,
+    const std::vector<gtsam::Values>& initialValues,
+    const gtsam::cuda::SparseLevenbergMarquardtParams& params =
+        gtsam::cuda::SparseLevenbergMarquardtParams());
+
 }  // namespace cuda
 
 #include <gtsam/nonlinear/GncParams.h>

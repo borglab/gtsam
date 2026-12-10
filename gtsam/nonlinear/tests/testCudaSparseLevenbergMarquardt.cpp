@@ -1612,6 +1612,67 @@ TEST(SparseLevenbergMarquardt,
                             params, expected);
 }
 
+// Compare independent trajectories with repeated keys and different initial
+// rotations.
+TEST(BatchedLM, IndependentPose2Solutions) {
+  if (!HasCudaDevice()) return;
+  auto first = MakePose2LmProblem();
+  first.graph.emplace_shared<BetweenFactor<Pose2>>(
+      kPose2, kPose0, Pose2(-3.4, 0.1, 0.05),
+      noiseModel::Isotropic::Sigma(3, 0.2));
+  auto second = first;
+  second.initial.update(kPose2, Pose2(1.0, 0.3, 1.8));
+  Pose2LmProblem done;
+  done.graph.addPrior(kPose0, Pose2(), noiseModel::Unit::Create(3));
+  done.initial.insert(kPose0, Pose2());
+  for (const auto backend : {LinearSolverType::Pcg, LinearSolverType::Cudss,
+                             LinearSolverType::DenseCholesky}) {
+    if (backend == LinearSolverType::Cudss && !CanRunSparseLevenbergMarquardt())
+      continue;
+    SparseLevenbergMarquardtParams params;
+    params.linear.backend = backend;
+    params.fallbackOnUnsupported = false;
+    params.pcg.relativeTolerance = 1e-9;
+    const auto batch =
+        optimizeBatch({first.graph, done.graph, second.graph},
+                      {first.initial, done.initial, second.initial}, params);
+    EXPECT_LONGS_EQUAL(3, batch.values.size());
+    EXPECT_LONGS_EQUAL(0, batch.diagnostics.at(1).lambdaAttempts);
+    for (const size_t i : {size_t(0), size_t(2)}) {
+      const auto& problem = i == 0 ? first : second;
+      const Values reference =
+          LevenbergMarquardtOptimizer(problem.graph, problem.initial, params)
+              .optimize();
+      CHECK(batch.values.at(i).equals(reference, 1e-5));
+      EXPECT_DOUBLES_EQUAL(problem.graph.error(reference),
+                           batch.diagnostics.at(i).finalError, 1e-8);
+      CHECK(batch.diagnostics.at(i).linearSolveStats.solveCount > 0);
+    }
+  }
+}
+
+// A lane at its optimum stays finished while another retries its damping.
+TEST(BatchedLM, IndependentRetries) {
+  if (!CanRunCudaSparsePcg()) return;
+  const auto problem = MakePose2LmProblem();
+  const Values solved =
+      LevenbergMarquardtOptimizer(problem.graph, problem.initial).optimize();
+  SparseLevenbergMarquardtParams params;
+  params.linear.backend = LinearSolverType::Pcg;
+  params.fallbackOnUnsupported = false;
+  params.errorTol = 1e-12;
+  params.minModelFidelity = 2;
+  params.relativeErrorTol = 0;
+  params.lambdaInitial = 1;
+  params.lambdaUpperBound = 100;
+  const auto batch = optimizeBatch({problem.graph, problem.graph},
+                                   {solved, problem.initial}, params);
+  EXPECT_LONGS_EQUAL(0, batch.diagnostics[0].lambdaAttempts);
+  CHECK(batch.diagnostics[1].lambdaAttempts > 1);
+  CHECK(batch.diagnostics[1].termination ==
+        SparseLevenbergMarquardtTerminationReason::LambdaUpperBound);
+}
+
 }  // namespace sparse_lm_fixture
 /* ************************************************************************* */
 

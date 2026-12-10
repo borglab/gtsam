@@ -104,6 +104,20 @@ class GTSAM_EXPORT LinearSolverSession {
              DeviceArray<double>* solution,
              cudaStream_t stream = nullptr);
 
+  /// Factor and solve equal-size, equally strided dense systems in place.
+  void solveBatch(const std::vector<DenseSpdSystemView>& systems,
+                  cudaStream_t stream = nullptr);
+  /**
+   * Solve independent sparse systems with one RHS each using uniform cuDSS
+   * batching. The frontend must establish identical CSR patterns and a common
+   * scalar ordering. All arrays must be ready on stream and remain alive until
+   * the stream completes. Pass an empty permutation for backend ordering.
+   */
+  void solveBatch(const std::vector<const DeviceSparseSpdSystem*>& systems,
+                  const std::vector<DeviceArray<double>*>& solutions,
+                  const std::vector<int>& scalarPermutation,
+                  cudaStream_t stream = nullptr);
+
   /** Discard an iterative warm start after the operator's numerics change.
    * Direct backends have no warm-start state and treat this as a no-op. */
   void invalidateWarmStart();

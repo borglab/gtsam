@@ -26,6 +26,15 @@
 namespace gtsam::cuda {
 namespace {
 
+__global__ void copyDenseLowerKernel(int dimension, const int* rowPointers, const int* columnIndices,
+                                     const double* values, double* dense) {
+  const int row = blockIdx.x;
+  for (int k = rowPointers[row] + threadIdx.x;
+       k < rowPointers[row + 1]; k += blockDim.x)
+    dense[static_cast<size_t>(row) * dimension + columnIndices[k]] = values[k];
+}
+
+
 constexpr int kDiagonalBlockSize = 256;
 
 __device__ int findDiagonalEntry(const int* rowPointers,
@@ -279,6 +288,17 @@ void DeviceSparseSpdSystem::restoreAndAddDiagonal(
       rows_, rowPointers_.data(), colIndices_.data(), values_.data(),
       undampedDiagonal_.data(), lambda, diagonal.data());
   GTSAM_CUDA_CHECK(cudaGetLastError());
+}
+
+void DeviceSparseSpdSystem::copyDenseLower(DeviceArray<double>* matrix,
+                                              cudaStream_t stream) const {
+  matrix->resize(static_cast<size_t>(rows_) * rows_);
+  matrix->zero(stream);
+  if (rows_ > 0) {
+    copyDenseLowerKernel<<<rows_, 128, 0, stream>>>(rows_, rowPointers_.data(),
+        colIndices_.data(), values_.data(), matrix->data());
+    GTSAM_CUDA_CHECK(cudaGetLastError());
+  }
 }
 
 }  // namespace gtsam::cuda

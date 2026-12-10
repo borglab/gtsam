@@ -78,6 +78,22 @@ against a prebuilt GTSAM but cannot build one.
 Projects consuming an installed GTSAM locate cuDSS the same way through
 `GTSAMConfig.cmake`, so `CUDSS_ROOT` applies to them too.
 
+## Independent graphs
+
+`gtsam.cuda.optimizeBatch(graphs, initialValues, params)` returns `values` and
+`diagnostics` in input order. Keys belong to their graph, and each graph
+chooses its own damping, accepted steps and stopping point. The batch uses
+the current CUDA device. cuDSS groups graphs with the same sparse structure
+and ordering. Selecting `DenseCholesky` explicitly allocates a dense normal
+matrix per graph. PCG uses independent streams and supports variable tangent
+dimensions up to 16. Device-solve times for a shared batch describe the same
+operation for its participating graphs and should not be summed.
+
+Run `python timing/cuda_sparse/timeBatchedLM.py --backend Cudss` with a
+CUDA-enabled Python build to compare independent, disconnected and batched
+LM on nine-position odometry paths. The benchmark checks the per-path
+solutions against CPU LM and reports median wall time and throughput.
+
 ## Ordering
 
 Set the inherited optional `Ordering` when using cuDSS. The frontend validates
@@ -160,8 +176,8 @@ print(result.finalError, result.iterations)
 values = result.optimizedValues
 ```
 
-`DenseCholesky` is available only to CUDA SFM. General CUDA LM accepts `Pcg`
-or `Cudss`; selecting `Cudss` requires a build with
+`DenseCholesky` is available to CUDA SFM and independent graph batches.
+The single-graph sparse optimizer accepts `Pcg` or `Cudss`. Selecting `Cudss` requires a build with
 `GTSAM_ENABLE_CUDSS=ON` and a separate cuDSS installation.
 
 ## Build and test

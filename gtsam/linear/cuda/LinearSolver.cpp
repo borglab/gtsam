@@ -135,6 +135,22 @@ void LinearSolverSession::solve(
   impl_->pcg->solve(linearOperator, preconditioner, rhs, solution, stream);
 }
 
+void LinearSolverSession::solveBatch(
+    const std::vector<DenseSpdSystemView>& systems, cudaStream_t stream) {
+  validate(impl_->options, LinearSystemKind::Dense);
+  impl_->dense->solveBatch(systems, stream);
+  ++impl_->localStats.factorizationCount;
+  ++impl_->localStats.solveCount;
+}
+
+void LinearSolverSession::solveBatch(
+    const std::vector<const DeviceSparseSpdSystem*>& systems,
+    const std::vector<DeviceArray<double>*>& solutions,
+    const std::vector<int>& scalarPermutation, cudaStream_t stream) {
+  validate(impl_->options, LinearSystemKind::Sparse);
+  impl_->cudss->solveBatch(systems, solutions, scalarPermutation, stream);
+}
+
 void LinearSolverSession::invalidateWarmStart() {
   if (impl_->pcg) impl_->pcg->invalidateWarmStart();
 }
