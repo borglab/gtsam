@@ -97,6 +97,13 @@ enabled. An unsupported Gaussian factor can still use per-graph CPU fallback.
 cuDSS uses one symbolic analysis per active batch. On cuDSS 0.x the native
 call handles at most 15 systems. Shorter calls mask unused lanes and reuse the
 same analysis. Each active system gets its own numerical factorization.
+The same group assembles the normal equations for members with a fresh
+linearization. A shared table identifies the factors incident on each
+Jacobian column. The GPU reads each member's Jacobian and residual and writes
+its own Hessian, right-hand side, and damping diagonal into its solve buffers.
+A member retrying a step reuses those buffers and applies its own new lambda.
+The timing field `normalJtJ` includes the fused right-hand-side and diagonal
+work and apportions the group time across the participating linearizations.
 Dense Cholesky uses cuSOLVER's batched factorization. Both direct solvers
 download the steps and model errors for an active group in one transfer.
 Each graph then evaluates its own trial step. Matrix-free PCG shares

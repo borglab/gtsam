@@ -407,6 +407,9 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
             : DeviceNormalSolverBackend::Cudss;
     DeviceNormalSolverOptions solverOptions;
     solverOptions.backend = deviceBackend;
+    solverOptions.groupAssembly =
+        batchIndex.has_value() &&
+        parameters.linear.backend == LinearSolverType::Cudss;
     if (parameters.ordering) {
       if (parameters.linear.backend != LinearSolverType::Cudss) {
         throw std::invalid_argument(
@@ -469,7 +472,7 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
     needsLinearization = true;
   }
 
-  void linearize() {
+  void linearize(std::vector<DirectLmLinearization>* group = nullptr) {
     if (batchIndex) device->setLaneProfile(laneProfile);
     attemptWithinOuter = 0;
     needsLinearization = false;
@@ -519,6 +522,10 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
           linearizationStatus, detail);
     }
 
+    if (group) {
+      group->push_back({*host, *directSlot, laneProfile});
+      return;
+    }
     runDeviceStage("numeric upload",
                    [&] { device->uploadNumerics(*host, context->stream()); });
 
@@ -747,17 +754,26 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       }
     }
 
-    void optimizeRange(size_t begin, size_t end, LinearSolverSession* direct) {
+    void optimizeRange(size_t begin, size_t end, LinearSolverSession* direct,
+                       bool groupAssembly) {
       while (true) {
         std::vector<Impl*> active;
+        std::vector<DirectLmLinearization> fresh;
         for (size_t i = begin; i < end; ++i) {
           Impl* item = members[i];
-          if (!item->optimized && item->needsLinearization) item->linearize();
+          if (!item->optimized && item->needsLinearization)
+            item->linearize(groupAssembly ? &fresh : nullptr);
           if (item->optimized) continue;
-          item->prepareDampedSystem();
           active.push_back(item);
         }
         if (active.empty()) return;
+        if (!fresh.empty()) {
+          auto& first = *active.front();
+          runDeviceStage("batched normal-equation formation", [&] {
+            first.device->assembleBatch(fresh, first.parameters.dampingParams);
+          });
+        }
+        for (auto* item : active) item->prepareDampedSystem();
         if (direct) {
           solveDirect(active, *direct);
           std::vector<DirectLmDownload> downloads;
@@ -849,7 +865,7 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
               options.scalarPermutation;
           if (pcg && begin) item.linearSession->startIndependentPcgSystem();
         }
-        optimizeRange(begin, end, direct.get());
+        optimizeRange(begin, end, direct.get(), options.groupAssembly);
         for (size_t i = begin; i < end; ++i) members[i]->clearDeviceState();
       }
       if (backend == LinearSolverType::Cudss)

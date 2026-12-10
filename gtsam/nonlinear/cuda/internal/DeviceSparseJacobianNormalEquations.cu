@@ -27,6 +27,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <cub/block/block_reduce.cuh>
 #include <cub/device/device_reduce.cuh>
 #include <limits>
 #include <numeric>
@@ -54,6 +55,80 @@ constexpr cusparseCsr2CscAlg_t kCsr2CscAlgorithm = CUSPARSE_CSR2CSC_ALG_DEFAULT;
 constexpr double kAlpha = 1.0;
 constexpr double kBeta = 0.0;
 constexpr int kKernelBlockSize = 256;
+
+// Each scalar column has one span per incident factor. Its Jacobian entries
+// have the same stride through all residual rows of that factor.
+struct ColumnSpan {
+  int row, count, firstValue, stride;
+};
+
+struct AssemblyLane {
+  const double *jacobian, *residual;
+  double *h, *g, *diagonal, *damping, *oldError;
+};
+
+// One thread owns H(left,right) for one graph. The intersection of the two
+// columns' factor lists gives exactly the residual rows in their dot product.
+// Diagonal entries also accumulate the corresponding component of J^T b.
+__global__ void assembleGroupKernel(const int* hRows, const int* hColumns,
+                                    int columns, int nonzeros,
+                                    const int* offsets, const ColumnSpan* spans,
+                                    const AssemblyLane* lanes, size_t count,
+                                    bool diagonalDamping, double minDiagonal,
+                                    double maxDiagonal) {
+  const int entry = blockIdx.x * blockDim.x + threadIdx.x;
+  if (entry >= nonzeros) return;
+  int left = 0, end = columns;
+  while (left + 1 < end) {
+    const int middle = left + (end - left) / 2;
+    if (hRows[middle] <= entry)
+      left = middle;
+    else
+      end = middle;
+  }
+  const int right = hColumns[entry];
+  for (size_t lane = blockIdx.y; lane < count; lane += gridDim.y) {
+    const AssemblyLane output = lanes[lane];
+    double h = 0.0, g = 0.0;
+    int i = offsets[left], j = offsets[right];
+    while (i < offsets[left + 1] && j < offsets[right + 1]) {
+      const ColumnSpan a = spans[i], b = spans[j];
+      if (a.row == b.row) {
+        for (int k = 0; k < a.count; ++k) {
+          const double v = output.jacobian[a.firstValue + k * a.stride];
+          h += v * output.jacobian[b.firstValue + k * b.stride];
+          if (left == right) g += v * output.residual[a.row + k];
+        }
+      }
+      if (a.row <= b.row) ++i;
+      if (b.row <= a.row) ++j;
+    }
+    output.h[entry] = h;
+    if (left == right) {
+      output.g[left] = g;
+      output.diagonal[left] = h;
+      output.damping[left] =
+          diagonalDamping ? fmin(maxDiagonal, fmax(minDiagonal, h)) : 1.0;
+    }
+  }
+}
+
+__global__ void groupOldErrorKernel(const AssemblyLane* lanes, size_t count,
+                                    int rows) {
+  using Reduce = cub::BlockReduce<double, kKernelBlockSize>;
+  __shared__ typename Reduce::TempStorage storage;
+  for (size_t lane = blockIdx.x; lane < count; lane += gridDim.x) {
+    double error = 0.0;
+    for (size_t row = threadIdx.x; row < static_cast<size_t>(rows);
+         row += blockDim.x) {
+      const double b = lanes[lane].residual[row];
+      error += 0.5 * b * b;
+    }
+    const double sum = Reduce(storage).Sum(error);
+    if (threadIdx.x == 0) *lanes[lane].oldError = sum;
+    __syncthreads();
+  }
+}
 
 void checkRuntimeStatus(cudaError_t status, const char* stage) {
   if (status == cudaSuccess) return;
@@ -317,6 +392,12 @@ struct DeviceSparseJacobianNormalEquations::Impl {
   DeviceArray<double> packedBatch;
   PinnedHostArray<double> downloadedBatch;
   double batchTransferSeconds = 0.0;
+  DeviceArray<int> spanOffsets;
+  DeviceArray<ColumnSpan> columnSpans;
+  DeviceArray<AssemblyLane> assemblyLanes;
+  PinnedHostArray<AssemblyLane> hostAssemblyLanes;
+  double batchAssemblySeconds = 0.0, batchOldErrorSeconds = 0.0;
+  std::vector<DeviceSparseJacobianProfile*> freshProfiles;
 
   bool numericsUploaded = false;
   bool formed = false;
@@ -574,7 +655,10 @@ struct DeviceSparseJacobianNormalEquations::Impl {
                                         gDescriptor && deltaDescriptor &&
                                         jDeltaDescriptor;
     const bool backendDescriptorsValid =
-        cudssMode ? hDescriptor && reuseDescriptor : pcgSolver.has_value();
+        cudssMode
+            ? (solverOptions.groupAssembly ? !spanOffsets.empty()
+                                           : hDescriptor && reuseDescriptor)
+            : pcgSolver.has_value();
     if (!sharedSizesMatch || !backendSizesMatch || !sharedPointersMatch ||
         !backendPointersMatch || !sharedDescriptorsValid ||
         !backendDescriptorsValid) {
@@ -689,11 +773,15 @@ struct DeviceSparseJacobianNormalEquations::Impl {
   }
 
   DiscoveredPattern discoverNormalPattern();
+  void prepareBatchAssembly(const SparseJacobianPlan& plan);
   void createStableNormalStorage(const DiscoveredPattern& discovered);
   void createSpmvResources();
   void setup(const SparseJacobianPlan& plan, bool batchPcg, const Impl* source);
   void setupPcgStorage(const Impl* source);
   void upload(const HostSparseJacobian& host, cudaStream_t suppliedStream);
+  void validateHost(const HostSparseJacobian& host) const;
+  void uploadInto(const HostSparseJacobian& host, DeviceArray<double>& values,
+                  DeviceArray<double>& rhs, DeviceSparseJacobianProfile& lane);
   void form(cudaStream_t suppliedStream);
   void prepare(bool diagonalDamping, double minDiagonal, double maxDiagonal,
                cudaStream_t suppliedStream);
@@ -861,6 +949,10 @@ void DeviceSparseJacobianNormalEquations::Impl::createStableNormalStorage(
   dampingDiagonal.zero(stream);
   // beta is zero, but NVIDIA's reuse sample initializes C before binding it.
   normalEquations.zero(stream);
+  if (solverOptions.groupAssembly) {
+    endEventSpan(structureSpan);
+    return;
+  }
 
   checkCusparse(cusparseCreateCsr(
                     &hDescriptor, jacobianColumns, jacobianColumns, 0,
@@ -1056,6 +1148,7 @@ void DeviceSparseJacobianNormalEquations::Impl::setupPcgStorage(
 
 void DeviceSparseJacobianNormalEquations::Impl::setup(
     const SparseJacobianPlan& plan, bool batchPcg, const Impl* source) {
+  DiscoveredPattern discovered;
   try {
     checkCusparse(cusparseCreate(&handle), "handle creation");
     checkCusparse(cusparseSetStream(handle, stream), "fixed stream binding");
@@ -1064,8 +1157,9 @@ void DeviceSparseJacobianNormalEquations::Impl::setup(
 
     createJacobianStorage(plan, batchPcg);
     if (backend == DeviceNormalSolverBackend::Cudss) {
-      const DiscoveredPattern discovered = discoverNormalPattern();
+      discovered = discoverNormalPattern();
       createStableNormalStorage(discovered);
+      if (solverOptions.groupAssembly) prepareBatchAssembly(plan);
     } else {
       setupPcgStorage(source);
     }
@@ -1088,6 +1182,17 @@ void DeviceSparseJacobianNormalEquations::Impl::upload(
     const HostSparseJacobian& host, cudaStream_t suppliedStream) {
   validateStream(suppliedStream);
   validatePointers();
+  validateHost(host);
+  numericsUploaded = false;
+  formed = false;
+  dampingPrepared = false;
+  attemptReady = false;
+  uploadInto(host, jValues, b, *profile);
+  numericsUploaded = true;
+}
+
+void DeviceSparseJacobianNormalEquations::Impl::validateHost(
+    const HostSparseJacobian& host) const {
   if (host.structuralFingerprint() != jacobianStructuralFingerprint) {
     throw std::invalid_argument(
         "DeviceSparseJacobianNormalEquations host structural fingerprint "
@@ -1099,25 +1204,24 @@ void DeviceSparseJacobianNormalEquations::Impl::upload(
         "DeviceSparseJacobianNormalEquations host numerical sizes do not "
         "match the initialized plan");
   }
+}
 
-  numericsUploaded = false;
-  formed = false;
-  dampingPrepared = false;
-  attemptReady = false;
+void DeviceSparseJacobianNormalEquations::Impl::uploadInto(
+    const HostSparseJacobian& host, DeviceArray<double>& values,
+    DeviceArray<double>& rhs, DeviceSparseJacobianProfile& lane) {
   try {
-    const size_t numericUploadSpan = beginEventSpan(&profile->numericH2d);
-    checkRuntimeStatus(cudaMemcpyAsync(jValues.data(), host.valuesData(),
-                              sizeof(double) * host.valuesSize(),
-                              cudaMemcpyHostToDevice, stream),
-              "J values upload");
-    checkRuntimeStatus(cudaMemcpyAsync(b.data(), host.rhsData(),
-                              sizeof(double) * host.rhsSize(),
-                              cudaMemcpyHostToDevice, stream),
-              "b upload");
-    profile->numericH2dBytes +=
+    const size_t numericUploadSpan = beginEventSpan(&lane.numericH2d);
+    checkRuntimeStatus(cudaMemcpyAsync(values.data(), host.valuesData(),
+                                       sizeof(double) * host.valuesSize(),
+                                       cudaMemcpyHostToDevice, stream),
+                       "J values upload");
+    checkRuntimeStatus(cudaMemcpyAsync(rhs.data(), host.rhsData(),
+                                       sizeof(double) * host.rhsSize(),
+                                       cudaMemcpyHostToDevice, stream),
+                       "b upload");
+    lane.numericH2dBytes +=
         sizeof(double) * (host.valuesSize() + host.rhsSize());
     endEventSpan(numericUploadSpan);
-    numericsUploaded = true;
   } catch (...) {
     // A successful first copy still references the caller's pinned storage.
     synchronizeNoThrow();
@@ -1129,6 +1233,8 @@ void DeviceSparseJacobianNormalEquations::Impl::form(
     cudaStream_t suppliedStream) {
   validateStream(suppliedStream);
   validatePointers();
+  if (solverOptions.groupAssembly)
+    throw std::logic_error("grouped cuDSS requires batched assembly");
   if (!numericsUploaded) {
     throw std::logic_error(
         "DeviceSparseJacobianNormalEquations form requires uploaded "
@@ -1473,6 +1579,106 @@ void DeviceSparseJacobianNormalEquations::saveLinearization(
   slot.dampingDiagonal.copyFrom(p.dampingDiagonal, p.stream);
 }
 
+void DeviceSparseJacobianNormalEquations::Impl::prepareBatchAssembly(
+    const SparseJacobianPlan& plan) {
+  std::vector<std::vector<ColumnSpan>> columns(plan.columns());
+  for (const auto& factor : plan.factors()) {
+    if (!factor.rowCount) continue;
+    const int first = plan.rowPointers()[factor.rowBegin];
+    for (const auto& block : factor.blocks) {
+      for (int k = 0; k < block.width; ++k)
+        columns[block.globalColumnBegin + k].push_back(
+            {factor.rowBegin, factor.rowCount,
+             first + block.valueOffsetWithinRow + k, factor.nonzerosPerRow});
+    }
+  }
+  std::vector<int> offsets{0};
+  std::vector<ColumnSpan> spans;
+  for (const auto& column : columns) {
+    spans.insert(spans.end(), column.begin(), column.end());
+    offsets.push_back(static_cast<int>(spans.size()));
+  }
+  try {
+    const auto span = beginEventSpan(&profile->patternH2d);
+    spanOffsets.upload(offsets, stream);
+    columnSpans.upload(spans, stream);
+    profile->patternH2dBytes +=
+        sizeof(int) * offsets.size() + sizeof(ColumnSpan) * spans.size();
+    endEventSpan(span);
+    checkRuntimeStatus(cudaStreamSynchronize(stream),
+                       "batch column spans upload");
+  } catch (...) {
+    synchronizeNoThrow();
+    throw;
+  }
+}
+
+void DeviceSparseJacobianNormalEquations::assembleBatch(
+    const std::vector<DirectLmLinearization>& fresh,
+    const LMDampingParams& damping) {
+  if (fresh.empty()) return;
+  auto& p = *impl_;
+  if (!p.solverOptions.groupAssembly)
+    throw std::logic_error(
+        "batched assembly requires a grouped cuDSS producer");
+  if (!std::isfinite(damping.minDiagonal) ||
+      !std::isfinite(damping.maxDiagonal) || damping.minDiagonal < 0 ||
+      damping.minDiagonal > damping.maxDiagonal)
+    throw std::invalid_argument(
+        "batch damping limits must be finite, nonnegative, and ordered");
+  if (fresh.size() > p.assemblyLanes.size()) {
+    p.hostAssemblyLanes.resize(fresh.size());
+    p.assemblyLanes.resize(fresh.size());
+  }
+  try {
+    for (size_t i = 0; i < fresh.size(); ++i) {
+      const auto& [host, slot, profile] = fresh[i];
+      p.validateHost(host);
+      if (!slot.system.rows()) {
+        slot.system.sharePattern(p.normalEquations);
+        slot.jacobian.resize(p.jacobianNonzeros);
+        slot.residual.resize(p.jacobianRows);
+        slot.oldError.resize(1);
+        slot.undampedDiagonal.resize(p.jacobianColumns);
+        slot.dampingDiagonal.resize(p.jacobianColumns);
+      }
+      p.uploadInto(host, slot.jacobian, slot.residual, profile);
+      p.hostAssemblyLanes.data()[i] = {
+          slot.jacobian.data(),         slot.residual.data(),
+          slot.system.values().data(),  slot.system.rhs().data(),
+          slot.undampedDiagonal.data(), slot.dampingDiagonal.data(),
+          slot.oldError.data()};
+      if (p.collectProfile) p.freshProfiles.push_back(&profile);
+    }
+    p.batchAssemblySeconds = p.batchOldErrorSeconds = 0;
+    const auto assembly = p.beginEventSpan(&p.batchAssemblySeconds);
+    checkRuntimeStatus(
+        cudaMemcpyAsync(p.assemblyLanes.data(), p.hostAssemblyLanes.data(),
+                        fresh.size() * sizeof(AssemblyLane),
+                        cudaMemcpyHostToDevice, p.stream),
+        "batch assembly pointers");
+    const unsigned lanes =
+        static_cast<unsigned>(std::min<size_t>(fresh.size(), 65535));
+    const auto& system = p.normalEquations;
+    const dim3 grid(kernelGridSize(system.nonzeros()), lanes);
+    assembleGroupKernel<<<grid, kKernelBlockSize, 0, p.stream>>>(
+        system.rowPointers().data(), system.colIndices().data(), system.rows(),
+        system.nonzeros(), p.spanOffsets.data(), p.columnSpans.data(),
+        p.assemblyLanes.data(), fresh.size(), damping.diagonalDamping,
+        damping.minDiagonal, damping.maxDiagonal);
+    checkRuntimeStatus(cudaGetLastError(), "batch normal-equation assembly");
+    p.endEventSpan(assembly);
+    const auto error = p.beginEventSpan(&p.batchOldErrorSeconds);
+    groupOldErrorKernel<<<lanes, kKernelBlockSize, 0, p.stream>>>(
+        p.assemblyLanes.data(), fresh.size(), p.jacobianRows);
+    checkRuntimeStatus(cudaGetLastError(), "batch old model error");
+    p.endEventSpan(error);
+  } catch (...) {
+    p.synchronizeNoThrow();
+    throw;
+  }
+}
+
 void DeviceSparseJacobianNormalEquations::dampSlot(DeviceDirectLmSlot& slot,
                                                    double lambda) {
   auto& p = *impl_;
@@ -1524,6 +1730,11 @@ DeviceSparseJacobianNormalEquations::downloadDirectBatch(
                      "batch result download synchronization");
   if (p.collectProfile) p.harvestPendingEvents();
 
+  for (auto* profile : p.freshProfiles) {
+    profile->normalJtJ += p.batchAssemblySeconds / p.freshProfiles.size();
+    profile->oldModelError += p.batchOldErrorSeconds / p.freshProfiles.size();
+  }
+  p.freshProfiles.clear();
   std::vector<DeviceSparseJacobianAttemptResult> results;
   results.reserve(active.size());
   for (size_t i = 0; i < active.size(); ++i) {

@@ -1765,6 +1765,51 @@ TEST(BatchedLM, MixedActiveRetries) {
   }
 }
 
+// One member refreshes its Jacobian while the other retries its old system.
+TEST(BatchedLM, CudssAssemblesOnlyFreshMembers) {
+  if (!CanRunSparseLevenbergMarquardt()) return;
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<CustomFactor>(
+      noiseModel::Unit::Create(1), KeyVector{kScalar0},
+      [](const CustomFactor&, const Values& values,
+         OptionalJacobianVector H) -> Vector {
+        const double x = values.at<double>(kScalar0);
+        if (H) H->get()[0] = Matrix11::Constant(2 * x);
+        return Vector1(x * x - 1);
+      });
+  std::vector<Values> initials(2);
+  initials[0].insert(kScalar0, 0.01);
+  initials[1].insert(kScalar0, 2.0);
+  SparseLevenbergMarquardtParams params;
+  params.linear.backend = LinearSolverType::Cudss;
+  params.fallbackOnUnsupported = false;
+  params.maxIterations = 3;
+  params.collectAttemptTrace = true;
+  params.collectTiming = true;
+  params.dampingParams.diagonalDamping = true;
+  params.dampingParams.minDiagonal = 0.25;
+  params.dampingParams.maxDiagonal = 4.0;
+  const auto batch = optimizeBatch({graph, graph}, initials, params);
+  CHECK(!batch.diagnostics.at(0).attemptTrace.at(0).accepted);
+  CHECK(batch.diagnostics.at(1).attemptTrace.at(0).accepted);
+  for (size_t i = 0; i < initials.size(); ++i) {
+    const auto expected = RunCpuTryLambdaReference(graph, initials[i], params);
+    const auto& actual = batch.diagnostics[i];
+    EXPECT_LONGS_EQUAL(expected.outerLinearizations,
+                       actual.outerLinearizations);
+    EXPECT_LONGS_EQUAL(2 * sizeof(double) * expected.outerLinearizations,
+                       actual.transfers.numericH2dBytes);
+    CHECK(actual.timings.normalJtJ > 0);
+    EXPECT_LONGS_EQUAL(expected.attempts.size(), actual.attemptTrace.size());
+    for (size_t j = 0; j < expected.attempts.size(); ++j) {
+      const auto& attempt = actual.attemptTrace.at(j);
+      CHECK(attempt.accepted == expected.attempts[j].accepted);
+      DOUBLES_EQUAL(expected.attempts[j].lambda, attempt.lambda, 1e-12);
+    }
+    CHECK(expected.values.equals(batch.values[i], 1e-8));
+  }
+}
+
 // A wide Jacobian needs more CUDA threads to pack the step than to evaluate
 // the residual. Check the last coordinate of each independent solution.
 TEST(BatchedLM, DownloadsFullStepForWideJacobian) {

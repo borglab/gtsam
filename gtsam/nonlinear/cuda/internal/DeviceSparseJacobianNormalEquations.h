@@ -21,9 +21,10 @@
 #include <cuda_runtime_api.h>
 #include <gtsam/base/Vector.h>
 #include <gtsam/dllexport.h>
+#include <gtsam/linear/LMDampingParams.h>
 #include <gtsam/linear/cuda/DeviceSparseSpdSystem.h>
-#include <gtsam/nonlinear/cuda/internal/PcgOperatorBuilder.h>
 #include <gtsam/nonlinear/cuda/internal/HostSparseJacobian.h>
+#include <gtsam/nonlinear/cuda/internal/PcgOperatorBuilder.h>
 #include <gtsam/nonlinear/cuda/internal/SparseJacobianPlan.h>
 
 #include <cstddef>
@@ -54,6 +55,7 @@ struct DeviceNormalSolverOptions {
   DevicePcgOptions pcg;
   std::vector<int> columnBlockOffsets;
   std::vector<int> scalarPermutation;
+  bool groupAssembly = false;  ///< Assemble cuDSS batch members together.
 };
 
 /// Old and trial linearized-model errors for one LM attempt.
@@ -128,6 +130,13 @@ struct DirectLmDownload {
   DeviceSparseJacobianProfile& profile;
 };
 
+/// A freshly linearized group member. Members retrying lambda keep their slot.
+struct DirectLmLinearization {
+  const HostSparseJacobian& host;
+  DeviceDirectLmSlot& slot;
+  DeviceSparseJacobianProfile& profile;
+};
+
 /**
  * Persistent producer for sparse-Jacobian normal-equation solves.
  *
@@ -186,6 +195,9 @@ class GTSAM_EXPORT DeviceSparseJacobianNormalEquations {
   void setLaneProfile(DeviceSparseJacobianProfile& profile);
   /// Save a new undamped linearization into a reusable direct-solve slot.
   void saveLinearization(DeviceDirectLmSlot& slot);
+  /// Form each fresh member's undamped system directly in its solve slot.
+  void assembleBatch(const std::vector<DirectLmLinearization>& fresh,
+                     const LMDampingParams& damping);
   /// Apply this lane's current damping using the common diagonal offsets.
   void dampSlot(DeviceDirectLmSlot& slot, double lambda);
   /// Evaluate the active solutions and download them together in input order.
