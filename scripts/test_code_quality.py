@@ -242,5 +242,47 @@ class MainDiffModeTest(unittest.TestCase):
             self.assertIn(TEST_COMMENT_MESSAGE, printed)
 
 
+class SuggestModeTest(unittest.TestCase):
+    def test_suggest_appends_a_fix_for_mechanical_rules(self):
+        [(_, message)] = check_source(
+            "gtsam/base/Foo.h", "class GTSAM_UNSTABLE_EXPORT Foo {};", suggest=True,
+        )
+        self.assertIn("Suggested: GTSAM_EXPORT", message)
+
+    def test_suggest_echoes_the_deprecated_attribute_message(self):
+        [(_, message)] = check_source(
+            "gtsam/base/Foo.h",
+            '[[deprecated("use Bar instead")]] void Foo();',
+            suggest=True,
+        )
+        self.assertIn("Suggested: /// @deprecated use Bar instead", message)
+
+    def test_suggest_shows_the_single_line_comment_rewrite(self):
+        [(_, message)] = check_source(
+            "gtsam/base/Foo.h", "/** does a thing */\nint x;", diff_mode=True, suggest=True,
+        )
+        self.assertIn("- /** does a thing */", message)
+        self.assertIn("+ /// does a thing", message)
+
+    def test_suggest_hides_rules_without_a_mechanical_fix(self):
+        self.assertEqual(
+            list(check_source(
+                "gtsam/inference/Foo.h",
+                '#include "../nonlinear/Values.h"',
+                suggest=True,
+            )),
+            [],
+        )
+        self.assertEqual(
+            list(check_source(
+                "gtsam/base/tests/testFoo.cpp",
+                "TEST(Suite, Case) {\n}\n",
+                diff_mode=True,
+                suggest=True,
+            )),
+            [],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

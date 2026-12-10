@@ -13,6 +13,9 @@ SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh", ".i
 # Real C++/CUDA source suffixes, excluding .i wrapper-interface files.
 CPP_SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh"}
 
+# Shared by the Clang-Tidy wrappers in test_cpp_lint.py and suggest_code_fixes.py.
+EXCLUDED_PATH_REGEX = r"^(?!.*(?:3rdparty|CppUnitLite)).*\.cpp$"
+
 # Existing wrapper registration of an experimental filter.
 UNSTABLE_WRAPPER_INCLUDE = (
     "gtsam/navigation/navigation_geometric.i",
@@ -100,6 +103,8 @@ TOKENS = re.compile(
     r'|(?P<test_macro>\bTEST(?:_F)?[ \t]*\()',
     re.MULTILINE,
 )
+
+DEPRECATED_MESSAGE = re.compile(r'\[\[\s*deprecated\s*\(\s*"([^"]*)"\s*\)')
 
 TEST_COMMENT_MESSAGE = (
     "Add a short // comment immediately above TEST() "
@@ -189,10 +194,11 @@ def check_module_include(path, header, module, allowed):
     return None
 
 
-def check_source(path, source, diff_mode=False):
+def check_source(path, source, diff_mode=False, suggest=False):
     """Yield (line number, diagnostic) for each convention violation.
     diff_mode also enables rules with too large a pre-existing backlog
-    to run unconditionally over the whole repo."""
+    to run unconditionally over the whole repo. suggest appends a
+    concrete fix to the subset of rules that have one."""
     parts = PurePosixPath(path).parts
     stable = path.startswith("gtsam/")
     module = parts[1] if stable and len(parts) >= 3 else None
@@ -210,7 +216,7 @@ def check_source(path, source, diff_mode=False):
         block_comment = token.group("block_comment")
         test_macro = token.group("test_macro")
         message = None
-        if header and stable:
+        if header and stable and not suggest:
             include = posixpath.normpath(header)
             if not include.startswith(("gtsam/", "gtsam_unstable/")):
                 include = posixpath.normpath(posixpath.join(posixpath.dirname(path), header))
@@ -231,13 +237,19 @@ def check_source(path, source, diff_mode=False):
                 message = check_module_include(path, include, module, allowed)
         elif identifier == "GTSAM_UNSTABLE_EXPORT" and stable:
             message = "Use GTSAM_EXPORT for symbols owned by the stable library."
+            if suggest:
+                message += "\n  Suggested: GTSAM_EXPORT"
         elif identifier == "GTSAM_EXPORT" and not stable:
             message = "Use GTSAM_UNSTABLE_EXPORT for symbols owned by the unstable library."
+            if suggest:
+                message += "\n  Suggested: GTSAM_UNSTABLE_EXPORT"
         elif (
             identifier == "IndeterminantLinearSystemException"
             and path not in DEPRECATED_EXCEPTION_FILES
         ):
             message = "Use IndeterminateSystemException (the supported spelling)."
+            if suggest:
+                message += "\n  Suggested: IndeterminateSystemException"
         elif deprecated_attr and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES:
             message = (
                 "Use GTSAM's versioned deprecation mechanism instead of a "
@@ -246,6 +258,10 @@ def check_source(path, source, diff_mode=False):
                 "#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43 with a "
                 "/// @deprecated comment naming the replacement."
             )
+            if suggest:
+                attr_message = DEPRECATED_MESSAGE.match(source, token.start())
+                replacement = attr_message.group(1) if attr_message else "<name the replacement>"
+                message += f"\n  Suggested: /// @deprecated {replacement}"
         elif (
             diff_mode
             and block_comment
@@ -254,9 +270,14 @@ def check_source(path, source, diff_mode=False):
             and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES
         ):
             message = "Use /// for a single-line documentation comment instead of /** ... */."
+            if suggest:
+                content = block_comment[3:-2].strip()
+                suggested = f"/// {content}" if content else "///"
+                message += f"\n  - {block_comment}\n  + {suggested}"
         elif (
             diff_mode
             and test_macro
+            and not suggest
             and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES
         ):
             line_index = source.count("\n", 0, token.start())
@@ -270,10 +291,12 @@ def check_source(path, source, diff_mode=False):
 
 def main(argv=None):
     """Full-repo scan by default; --diff compares against origin/develop
-    (or --base <ref>) and reports only violations on added lines."""
+    (or --base <ref>) and reports only violations on added lines.
+    --suggest (with --diff) appends a concrete fix to rules that have one."""
     argv = sys.argv[1:] if argv is None else argv
     root = Path(__file__).resolve().parents[1]
     diff_mode = "--diff" in argv
+    suggest = "--suggest" in argv
     base = argv[argv.index("--base") + 1] if "--base" in argv else None
 
     if diff_mode:
@@ -305,7 +328,7 @@ def main(argv=None):
         file_ranges = ranges.get(path) if ranges is not None else None
         path_deletion_candidates = deletion_candidates.get(path, set())
         source = (root / path).read_text(encoding="utf-8")
-        for line, message in check_source(path, source, diff_mode=diff_mode):
+        for line, message in check_source(path, source, diff_mode=diff_mode, suggest=suggest):
             if file_ranges is not None and not line_in_ranges(line, file_ranges):
                 if not (message == TEST_COMMENT_MESSAGE and line in path_deletion_candidates):
                     continue
