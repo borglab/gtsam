@@ -21,6 +21,7 @@
 #include <gtsam/linear/HessianFactor.h>
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/linear/linearExceptions.h>
+#include <gtsam/nonlinear/BatchedGradients.h>
 #include <gtsam/nonlinear/CustomFactor.h>
 #include <gtsam/nonlinear/GaussNewtonOptimizer.h>
 #include <gtsam/nonlinear/Gradients.h>
@@ -361,6 +362,38 @@ TEST(Gradients, ExplicitResidualsBypassReducedLinearize) {
     EXPECT(linear_fixture::matchesDense(Gradients(graph, values(), Ordering{42}, method),
                                         expected, {{42, Vector2{1., -.2}}}, Ordering{42}));
   }
+}
+
+// Each batch item retains its explicit residual rows, ordering and inactive
+// slots.
+TEST(BatchedGradients, PreservesBayesTreeQueries) {
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<ExplicitFactor>(Matrix2{{2., .4}, {-.5, 1.3}},
+                                       Vector2{1., -.7},
+                                       noiseModel::Unit::Create(2));
+  graph.push_back(NonlinearFactor::shared_ptr{});
+  graph.emplace_shared<InactivePrior>(88, Vector(Vector1{0.}),
+                                      noiseModel::Unit::Create(1));
+  const VectorValues seed{{42, Vector2{1., -.2}}};
+  for (const auto method : {Gradients::CHOLESKY, Gradients::QR}) {
+    Gradients reference(graph, values(), method);
+    BatchedGradients batch({graph, graph}, {values(), values()}, method);
+    const auto adjoints = batch.adjoint({{}, seed});
+    EXPECT(assert_equal(reference.adjoint({}), adjoints[0]));
+    EXPECT(assert_equal(reference.adjoint(seed), adjoints[1]));
+    const auto residuals = batch.pullback({seed, {}});
+    EXPECT(assert_equal(reference.pullback(seed), residuals[0]));
+    EXPECT(assert_equal(reference.pullback({}), residuals[1]));
+    const auto tangents = batch.pushforward(residuals);
+    EXPECT(assert_equal(reference.pushforward(residuals[0]), tangents[0]));
+    EXPECT(assert_equal(reference.pushforward(residuals[1]), tangents[1]));
+    CHECK_EXCEPTION(batch.backward({seed}, {}, {}), std::invalid_argument);
+  }
+  NonlinearFactorGraph singular;
+  singular.emplace_shared<ExplicitFactor>(Matrix2::Zero(), Vector2::Zero(),
+                                          noiseModel::Unit::Create(2));
+  CHECK_EXCEPTION(BatchedGradients({singular}, {values()}),
+                  IndeterminateSystemException);
 }
 
 // Nonlinear construction owns its numerical rows and supports null Gaussian noise.

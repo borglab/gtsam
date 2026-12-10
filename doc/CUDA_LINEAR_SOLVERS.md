@@ -118,6 +118,29 @@ eight-window, 192-scalar benchmark. It accepts `CPU`, `Cudss`, or
 `DenseCholesky` and an optional repeat count. Both benchmarks check all
 estimates against independent CPU LM.
 
+### Differentiating the optimized paths
+
+Pass the original graphs and their optimized values to `gtsam.BatchedGradients`.
+It linearizes the residuals at each solution, builds one undamped Gaussian Bayes
+tree per graph on the CPU, and uses the same sparse substitutions as
+`gtsam.Gradients`. Solutions from a CPU optimizer work with the same API.
+
+```python
+solutions = gtsam.cuda.optimizeBatch(graphs, initials, params).values
+gradients = gtsam.BatchedGradients(graphs, solutions)
+contributions = gradients.backward(loss_seeds, [calibration_tag], [odometry_noise])
+```
+
+Supply one `VectorValues` loss seed per graph. A single pullback per graph
+serves all requested parameter tags and noise models. For graph `i`,
+`contributions[i].parameters[0]` is the calibration contribution and
+`contributions[i].noise[0]` is the sigma contribution for that noise model
+instance. An absent contribution is `None`. The caller chooses how to weight
+and reduce contributions across graphs. Run
+`python timing/cuda_sparse/timeBatchedGradients.py` with a CUDA-enabled Python
+build and PyTorch to measure optimization, tree construction, substitutions
+and the learned odometry factor callbacks.
+
 ## Ordering
 
 Set the inherited optional `Ordering` when using cuDSS. The frontend validates

@@ -263,7 +263,11 @@ std::optional<Vector> Gradients::parameterGradient(
   if (!solution_)
     throw std::logic_error(
         "Gradients::parameterGradient requires a nonlinear graph and solution");
-  const Errors whitenedCotangents = pullback(stateCotangents);
+  return accumulateParameter(pullback(stateCotangents), parameter);
+}
+
+std::optional<Vector> Gradients::accumulateParameter(
+    const Errors& whitenedCotangents, const ParameterTag& parameter) const {
   auto cotangent = whitenedCotangents.begin();
   std::optional<Vector> result;
   for (size_t index = 0; index < nonlinearGraph_.size(); ++index, ++cotangent) {
@@ -307,22 +311,31 @@ std::optional<Vector> Gradients::noiseGradient(
   if (!solution_)
     throw std::logic_error(
         "Gradients::noiseGradient requires a nonlinear graph and solution");
-  const auto diagonal = std::dynamic_pointer_cast<noiseModel::Diagonal>(model);
+  const auto& diagonal = diagonalParameter(model);
+  return accumulateNoise(pullback(stateCotangents), diagonal);
+}
+
+const noiseModel::Diagonal& Gradients::diagonalParameter(
+    const SharedNoiseModel& model) {
+  const auto* diagonal = dynamic_cast<const noiseModel::Diagonal*>(model.get());
   if (!diagonal || model->isUnit() || model->isConstrained())
     throw std::invalid_argument(
         "Gradients::noiseGradient supports Diagonal and Isotropic models only");
-  const bool isotropic =
-      static_cast<bool>(std::dynamic_pointer_cast<noiseModel::Isotropic>(model));
+  return *diagonal;
+}
 
-  const Errors whitenedCotangents = pullback(stateCotangents);
-  const Vector& precisions = diagonal->precisions();
+std::optional<Vector> Gradients::accumulateNoise(
+    const Errors& whitenedCotangents, const noiseModel::Diagonal& model) const {
+  const bool isotropic =
+      dynamic_cast<const noiseModel::Isotropic*>(&model) != nullptr;
+  const Vector& precisions = model.precisions();
   std::optional<Vector> result;
   auto cotangent = whitenedCotangents.begin();
   for (size_t index = 0; index < nonlinearGraph_.size(); ++index, ++cotangent) {
     const auto& factor = nonlinearGraph_[index];
     if (!factor || !factor->active(*solution_)) continue;
     const auto& noiseFactor = static_cast<const NoiseModelFactor&>(*factor);
-    if (noiseFactor.noiseModel().get() != model.get()) continue;
+    if (noiseFactor.noiseModel().get() != &model) continue;
     const Vector residual = noiseFactor.unwhitenedError(*solution_);
     Vector contribution =
         -2.0 * cotangent->array() * residual.array() * precisions.array();
