@@ -158,6 +158,53 @@ class TestParameterGradients(unittest.TestCase):
                       - loss(calibration, scale - step)) / (2 * step)
             self.assertAlmostEqual(expected_scale, finite, places=8)
 
+    def test_batch_rejects_topology_before_callbacks(self):
+        a, b = X(1), X(2)
+        calls = []
+        def residual(factor, values, jacobians):
+            calls.append(factor.keys())
+            raise AssertionError("topology validation evaluated a residual")
+
+        def graph(keys=(a, b), rows=1):
+            result = gtsam.NonlinearFactorGraph()
+            result.add(gtsam.CustomFactor(gtsam.noiseModel.Unit.Create(rows),
+                                          list(keys), residual))
+            return result
+
+        reference = graph()
+        solution = gtsam.Values()
+        solution.insert(a, 0.)
+        solution.insert(b, 1.)
+        bad_dim = gtsam.Values(solution)
+        bad_dim.erase(b)
+        bad_dim.insert(b, np.zeros(2))
+        empty_slot = gtsam.NonlinearFactorGraph(reference)
+        empty_slot.remove(0)
+        native = gtsam.NonlinearFactorGraph()
+        native.add(gtsam.BetweenFactorDouble(a, b, 1., gtsam.noiseModel.Unit.Create(1)))
+        cases = [
+            (graph((b, a)), solution, r"factor\[0\].*key\[0\]"),
+            (graph((a, a)), solution, r"factor\[0\].*key\[1\]"),
+            (graph((a,)), solution, r"factor\[0\].*keys"),
+            (graph(rows=2), solution, r"factor\[0\].*residual rows"),
+            (native, solution, r"factor\[0\].*caller-thread"),
+            (empty_slot, solution, r"factor\[0\].*empty slot"),
+            (gtsam.NonlinearFactorGraph(), solution, r"factor slots"),
+            (reference, bad_dim, r"dimension"),
+            (reference, gtsam.Values(), r"missing key"),
+        ]
+        for other, values, detail in cases:
+            with self.subTest(detail=detail):
+                pattern = r"batch\[1\].*" + detail
+                with self.assertRaisesRegex(ValueError, pattern):
+                    gtsam.BatchedGradients([reference, other], [solution, values])
+                if hasattr(gtsam, "cuda"):
+                    with self.assertRaisesRegex(ValueError, pattern):
+                        gtsam.cuda.optimizeBatch([reference, other], [solution, values],
+                                                 gtsam.cuda.SparseLevenbergMarquardtParams())
+        self.assertEqual(calls, [])
+        self.assertEqual(gtsam.BatchedGradients([], []).backward([], [], []), [])
+
     def test_batch_shares_residual_pullbacks(self):
         graphs, solutions = zip(*(problem(np.array([0.3, -0.2]), scale)
                                   for scale in [0.8, 1.1]))

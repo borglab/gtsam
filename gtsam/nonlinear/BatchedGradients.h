@@ -15,11 +15,19 @@ struct BatchGradientContributions {
 };
 
 /**
- * Independent Gradients objects sharing a batch interface. Each graph is
- * linearized at its supplied solution and retains its own Gaussian Bayes tree.
- * Keys are local to each graph. Input lifetimes, residual coordinates and the
- * Gauss-Newton differentiation model follow Gradients. Queries run factor
- * callbacks on the caller's thread and return one result per graph.
+ * Differentiate independent instances of one nonlinear graph topology.
+ * Solutions use the same keys and tangent dimensions and cover the graph's
+ * variable keys. At each factor slot the graphs agree on presence, ordered
+ * keys, declared residual dimension (factor.dim()) and sendability.
+ * Measurements, noise parameters, activity at the solution and loss seeds can
+ * differ.
+ *
+ * Construction checks the whole batch before residual linearization. A topology
+ * mismatch throws std::invalid_argument with the input index. Each graph is
+ * then linearized at its own solution and retains its own undamped Gaussian
+ * Bayes tree. Input lifetimes, residual coordinates and the Gauss-Newton
+ * differentiation model follow Gradients. Queries run factor callbacks on the
+ * caller's thread and return one result per graph.
  */
 class GTSAM_EXPORT BatchedGradients {
  public:
