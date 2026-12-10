@@ -19,6 +19,7 @@
 #include <gtsam/base/Matrix.h>
 #include <gtsam/base/VectorConstants.h>
 #include <gtsam/geometry/Pose2.h>
+#include <gtsam/geometry/Pose3.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/NoiseModel.h>
@@ -1303,18 +1304,102 @@ TEST(NonlinearOptimizer, SquareLoopWithoutPriorReportsIndeterminateSystem) {
   initial.insert(1, Pose2(2.1, 0.1, 1.5));
   initial.insert(2, Pose2(1.9, 2.1, 3.1));
   initial.insert(3, Pose2(-0.1, 1.9, -1.6));
-  for (const std::string solver : {"SEQUENTIAL_QR", "SEQUENTIAL_CHOLESKY",
-                                  "MULTIFRONTAL_QR", "MULTIFRONTAL_CHOLESKY"}) {
+  for (const std::string solver :
+       {"SEQUENTIAL_QR", "SEQUENTIAL_CHOLESKY", "MULTIFRONTAL_QR",
+        "MULTIFRONTAL_CHOLESKY", "MULTIFRONTAL_SOLVER"}) {
     GaussNewtonParams gnParams;
     gnParams.setOrdering(Ordering{0, 1, 2, 3});
     gnParams.setLinearSolverType(solver);
     CHECK_EXCEPTION(GaussNewtonOptimizer(graph, initial, gnParams).iterate(),
                     IndeterminateSystemException);
-    DoglegParams dlParams;
-    dlParams.setOrdering(Ordering{0, 1, 2, 3});
-    dlParams.setLinearSolverType(solver);
-    CHECK_EXCEPTION(DoglegOptimizer(graph, initial, dlParams).iterate(),
+    if (solver != "MULTIFRONTAL_SOLVER") {
+      DoglegParams dlParams;
+      dlParams.setOrdering(Ordering{0, 1, 2, 3});
+      dlParams.setLinearSolverType(solver);
+      CHECK_EXCEPTION(DoglegOptimizer(graph, initial, dlParams).iterate(),
+                      IndeterminateSystemException);
+    }
+  }
+}
+
+// Both sequential and multifrontal elimination report a missing gauge when two
+// child cliques eliminate into a shared root with no original prior.
+TEST(NonlinearOptimizer, ChainWithoutPriorReportsIndeterminateSystem) {
+  const auto model = noiseModel::Diagonal::Sigmas(Vector3(0.1, 0.1, 0.05));
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BetweenFactor<Pose2>>(0, 1, Pose2(2.0, 0.0, 0.0), model);
+  graph.emplace_shared<BetweenFactor<Pose2>>(2, 1, Pose2(-2.0, 0.0, 0.0),
+                                             model);
+  Values initial;
+  initial.insert(0, Pose2(0.1, -0.1, 0.05));
+  initial.insert(1, Pose2(2.1, 0.1, 0.02));
+  initial.insert(2, Pose2(4.0, -0.2, -0.03));
+
+  for (const std::string solver :
+       {"SEQUENTIAL_QR", "SEQUENTIAL_CHOLESKY", "MULTIFRONTAL_QR",
+        "MULTIFRONTAL_CHOLESKY", "MULTIFRONTAL_SOLVER"}) {
+    GaussNewtonParams gnParams;
+    gnParams.setOrdering(Ordering{0, 2, 1});
+    gnParams.setLinearSolverType(solver);
+    CHECK_EXCEPTION(GaussNewtonOptimizer(graph, initial, gnParams).iterate(),
                     IndeterminateSystemException);
+    if (solver != "MULTIFRONTAL_SOLVER") {
+      DoglegParams dlParams;
+      dlParams.setOrdering(Ordering{0, 2, 1});
+      dlParams.setLinearSolverType(solver);
+      CHECK_EXCEPTION(DoglegOptimizer(graph, initial, dlParams).iterate(),
+                      IndeterminateSystemException);
+    }
+  }
+}
+
+// Well-posed Pose3 graphs at 200 m and 1 km baselines (#2903) converge cleanly
+// with Cholesky and QR without false IndeterminateSystemException or LM stalls.
+TEST(NonlinearOptimizer, WellPosedLongBaselineGraphConverges) {
+  const auto priorNoise = noiseModel::Diagonal::Sigmas(
+      (Vector(6) << 0.01, 0.01, 0.01, 0.1, 0.1, 0.1).finished());
+  const auto betweenNoise = noiseModel::Diagonal::Sigmas(
+      (Vector(6) << 1e-4, 1e-4, 1e-4, 1e-4, 1e-4, 1e-4).finished());
+
+  for (double baseline : {200.0, 1000.0}) {
+    NonlinearFactorGraph graph;
+    const Pose3 pose0 = Pose3::Identity();
+    const Pose3 pose1(Rot3::Identity(), Point3(baseline, 0.0, 0.0));
+    graph.emplace_shared<PriorFactor<Pose3>>(0, pose0, priorNoise);
+    graph.emplace_shared<BetweenFactor<Pose3>>(0, 1, pose0.between(pose1),
+                                               betweenNoise);
+
+    Values initial;
+    initial.insert(0, pose0.retract(Vector6::Constant(0.05)));
+    initial.insert(1, pose1.retract(Vector6::Constant(-0.05)));
+
+    for (const std::string solver : {"MULTIFRONTAL_CHOLESKY",
+                                     "SEQUENTIAL_CHOLESKY",
+                                     "MULTIFRONTAL_SOLVER",
+                                     "MULTIFRONTAL_QR"}) {
+      LevenbergMarquardtParams lmParams;
+      lmParams.setOrdering(Ordering{0, 1});
+      lmParams.setLinearSolverType(solver);
+      lmParams.multifrontalParams.qrMode = MultifrontalParameters::QRMode::Off;
+      LevenbergMarquardtOptimizer lm(graph, initial, lmParams);
+      const Values lmResult = lm.optimize();
+      EXPECT(graph.error(lmResult) < 1e-12);
+      EXPECT(lm.iterations() <= 6);
+
+      GaussNewtonParams gnParams;
+      gnParams.setOrdering(Ordering{0, 1});
+      gnParams.setLinearSolverType(solver);
+      gnParams.multifrontalParams.qrMode = MultifrontalParameters::QRMode::Off;
+      const Values gnResult =
+          GaussNewtonOptimizer(graph, initial, gnParams).optimize();
+      EXPECT(graph.error(gnResult) < 1e-12);
+    }
+
+    // Dense linear solve at the initial linearization point also succeeds.
+    const auto linear = graph.linearize(initial);
+    const VectorValues denseDelta = linear->optimizeDensely();
+    EXPECT(denseDelta.at(0).allFinite());
+    EXPECT(denseDelta.at(1).allFinite());
   }
 }
 

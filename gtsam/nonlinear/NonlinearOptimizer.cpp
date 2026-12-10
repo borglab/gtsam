@@ -176,6 +176,7 @@ VectorValues NonlinearOptimizer::solve(const GaussianFactorGraph& gfg,
   // Check which solver we are using
   if (params.isMultifrontal()) {
     // Multifrontal QR or Cholesky (decided by params.getEliminationFunction())
+    GaussianBayesTree::shared_ptr bayesTree;
     if (params.ordering) {
       if (!indexedJunctionTreeCache_ ||
           !indexedJunctionTreeCache_->matches(gfg, *params.ordering)) {
@@ -183,11 +184,20 @@ VectorValues NonlinearOptimizer::solve(const GaussianFactorGraph& gfg,
             std::make_unique<IndexedJunctionTreeCache>(gfg, *params.ordering);
       }
 
-      delta = gfg.eliminateMultifrontal(indexedJunctionTreeCache_->tree,
-                                        params.getEliminationFunction())
-                  ->optimize();
-    } else
-      delta = gfg.optimize(params.getEliminationFunction());
+      bayesTree = gfg.eliminateMultifrontal(indexedJunctionTreeCache_->tree,
+                                            params.getEliminationFunction());
+    } else {
+      bayesTree = gfg.eliminateMultifrontal(params.orderingType,
+                                            params.getEliminationFunction());
+    }
+    // Each clique only sees what earlier cliques left behind, so check
+    // frontal pivots against the original system as well.
+    bayesTree->checkPivots(
+        gfg,
+        params.linearSolverType == NonlinearOptimizerParams::MULTIFRONTAL_QR
+            ? GaussianBayesNet::qrPivotTolerance
+            : GaussianBayesNet::choleskyPivotTolerance);
+    delta = bayesTree->optimize();
   } else if (params.isSequential()) {
     // Sequential QR or Cholesky (decided by params.getEliminationFunction())
     const GaussianBayesNet::shared_ptr bayesNet =

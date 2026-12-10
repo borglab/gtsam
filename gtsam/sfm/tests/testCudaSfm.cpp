@@ -1223,7 +1223,7 @@ TEST(SfmLevenbergMarquardt, DenseSchurRetriesRejectedCholeskyPivot) {
   for (bool diagonalDamping : {false, true}) {
     SfmLevenbergMarquardtParams params;
     params.maxIterations = 1;
-    params.lambdaInitial = 1e-10;
+    params.lambdaInitial = 1e-13;
     params.enableDetailedProfiling = true;
     params.dampingParams.diagonalDamping = diagonalDamping;
     if (diagonalDamping) {
@@ -1251,7 +1251,7 @@ TEST(SfmLevenbergMarquardt, DenseSchurStopsWhenFixedDampingCannotIncrease) {
 
   for (double lambdaFactor : {0.0, 1.0}) {
     SfmLevenbergMarquardtParams params;
-    params.lambdaInitial = 1e-10;
+    params.lambdaInitial = 1e-13;
     params.lambdaFactor = lambdaFactor;
     params.useFixedLambdaFactor = true;
     params.enableDetailedProfiling = true;

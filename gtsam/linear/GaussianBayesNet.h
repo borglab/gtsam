@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <gtsam/base/CholeskyCheck.h>
 #include <gtsam/linear/GaussianConditional.h>
 #include <gtsam/inference/BayesNet.h>
 #include <gtsam/inference/FactorGraph.h>
@@ -130,15 +131,11 @@ namespace gtsam {
 
     /// checkPivots tolerance for QR conditionals: the QR safeguard, squared.
     static constexpr double qrPivotTolerance =
-        (64.0 * std::numeric_limits<double>::epsilon()) *
-        (64.0 * std::numeric_limits<double>::epsilon());
+        internal::CholeskyCheck::qrMinimumNormalizedPivotSquared;
 
-    /**
-     * checkPivots tolerance for Cholesky conditionals, above the round-off
-     * level of exactly dependent columns (below 1e-13 in dense tests with up to
-     * 6000 unknowns).
-     */
-    static constexpr double choleskyPivotTolerance = 0x1p-40;
+    /// checkPivots tolerance for Cholesky conditionals (shared safeguard).
+    static constexpr double choleskyPivotTolerance =
+        internal::CholeskyCheck::minimumNormalizedPivotSquared;
 
     /**
      * Throw IndeterminateSystemException if a pivot is negligible relative to

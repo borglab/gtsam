@@ -96,7 +96,7 @@ TEST(CompactLeafSchurKernel, RejectsInvalidPivots) {
   EXPECT(!internal::CompactLeafSchurKernel::factorFrontalRows(&indefinite, 2));
 
   VerticalBlockMatrix nearSingular(dimensions, 2, true);
-  nearSingular.matrix() << 1.0, 1.0, 0.0, 1.0, 1.0 + 1e-10, 0.0;
+  nearSingular.matrix() << 1.0, 1.0, 0.0, 1.0, 1.0 + 1e-13, 0.0;
   EXPECT(
       !internal::CompactLeafSchurKernel::factorFrontalRows(&nearSingular, 2));
 }
@@ -1978,7 +1978,7 @@ TEST(MultifrontalSolver, BalancedSmoother) {
 /* ************************************************************************* */
 // Ordinary, compact, and fused kernels agree on a weak frontal block.
 TEST(MultifrontalSolver, SharedCheckInLeafKernels) {
-  for (double strength : {1e8, 1e10}) {
+  for (double strength : {1e8, 1e10, 1e14}) {
     const double w = std::sqrt(strength);
     const Matrix A{{1.0, 0.0}, {w, -w}, {0.0, 1.0}};
     const Matrix3 B{{0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}};
@@ -2005,11 +2005,11 @@ TEST(MultifrontalSolver, SharedCheckInLeafKernels) {
       solver.load(graph);
       LONGS_EQUAL(mode == 0 ? 0 : 1,
           compact_leaf_fixture::compactCliqueCount(&solver));
-      if (strength == 1e8) {
+      if (strength <= 1e10) {
         solver.eliminatePartialInPlace();
         const auto expected = graph.eliminatePartialSequential(Ordering{0}, EliminateQR);
         EXPECT(assert_equal(expected.second->augmentedHessian(Ordering{1, 2}),
-            solver.remainingFactorGraph().augmentedHessian(Ordering{1, 2}), 1e-7));
+            solver.remainingFactorGraph().augmentedHessian(Ordering{1, 2}), 1e-5));
       } else {
         try {
           solver.eliminatePartialInPlace();

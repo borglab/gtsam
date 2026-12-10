@@ -1787,6 +1787,33 @@ double MultifrontalClique::constantTermError() const {
   return constantError;
 }
 
+void MultifrontalClique::checkPivots(
+    const VectorValues& originalDiagonal) const {
+  if (numFrontals() == 0) return;
+  assert(RSdReady_);
+  const double tolerance =
+      useQR() ? internal::CholeskyCheck::qrMinimumNormalizedPivotSquared
+              : internal::CholeskyCheck::minimumNormalizedPivotSquared;
+  const auto R = RSd_.range(0, numFrontals());
+  DenseIndex row = 0;
+  for (size_t idx = 0; idx < numFrontals(); ++idx) {
+    const Key key = orderedKeys_[idx];
+    const DenseIndex dim = RSd_(idx).cols();
+    const auto entry = originalDiagonal.find(key);
+    if (entry == originalDiagonal.end()) {
+      row += dim;
+      continue;
+    }
+    const Vector& diagonal = entry->second;
+    for (DenseIndex i = 0; i < diagonal.size(); ++i, ++row) {
+      const double pivot = std::abs(R(row, row));
+      if (!internal::CholeskyCheck::accept(pivot, diagonal(i), tolerance)) {
+        throw IndeterminateSystemException(key);
+      }
+    }
+  }
+}
+
 void MultifrontalClique::print(const std::string& s,
                                const KeyFormatter& keyFormatter) const {
   if (!s.empty()) std::cout << s;

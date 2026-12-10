@@ -94,6 +94,11 @@ GaussianFactorGraph::shared_ptr DoglegOptimizer::iterate(void) {
 
   if ( params_.isMultifrontal() ) {
     GaussianBayesTree bt = *linear->eliminateMultifrontal(*params_.ordering, params_.getEliminationFunction());
+    // Each clique only sees what earlier cliques left behind.
+    bt.checkPivots(*linear,
+                   params_.linearSolverType == DoglegParams::MULTIFRONTAL_QR
+                       ? GaussianBayesNet::qrPivotTolerance
+                       : GaussianBayesNet::choleskyPivotTolerance);
     VectorValues dx_u = bt.optimizeGradientSearch();
     VectorValues dx_n = bt.optimize();
     result = DoglegOptimizerImpl::Iterate(getDelta(), DoglegOptimizerImpl::ONE_STEP_PER_ITERATION,

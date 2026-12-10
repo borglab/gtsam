@@ -234,6 +234,14 @@ class GTSAM_EXPORT MultifrontalSolver
   GaussianBayesTree computeBayesTree() const;
 
   /**
+   * Throw IndeterminateSystemException if any clique's frontal pivot is
+   * negligible relative to the eliminated graph's unconstrained Hessian
+   * diagonal (plus optional identity/diagonal damping lambda).
+   */
+  void checkPivots(const GaussianFactorGraph& eliminated,
+                   double lambda = 0.0) const;
+
+  /**
    * Solve for the update vector.
    *
    * @return Reference to the internally cached solution vector.
