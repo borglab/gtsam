@@ -87,10 +87,13 @@ namespace gtsam {
 
     static const size_t none = std::numeric_limits<size_t>::max();
 
-    // Allocate result parent vector and vector of last factor columns
+    /// Node for each elimination column, with the actual child links.
     FastVector<sharedNode> nodes(n);
-    FastVector<size_t> parents(n, none);
+    /// Shortcut to a strict ancestor column, or none for a root.
+    FastVector<size_t> ancestors(n, none);
+    /// Last column visited in each factor, or none if unseen.
     FastVector<size_t> prevCol(m, none);
+    /// Whether each input factor has been assigned to a node.
     FastVector<bool> factorUsed(m, false);
 
     try {
@@ -110,20 +113,21 @@ namespace gtsam {
           // variable in this factor a child of the current node.  This means that the variables
           // eliminated earlier in the factor depend on the later variables in the factor.  If we
           // haven't yet hit a variable in this factor, we add the factor to the current node.
-          // TODO: Store root shortcuts instead of parents.
           if (prevCol[i] != none) {
-            size_t k = prevCol[i];
-            // Find root r of the current tree that contains k. Use raw pointers in computing the
-            // parents to avoid changing the reference counts while traversing up the tree.
-            size_t r = k;
-            while (parents[r] != none)
-              r = parents[r];
-            // If the root of the subtree involving this node is actually the current node,
-            // TODO: what does this mean?  forest?
-            if (r != j) {
-              // Now that we found the root, hook up parent and child pointers in the nodes.
-              parents[r] = j;
-              node->children.push_back(nodes[r]);
+            // Column j will be the root of this subtree after we process
+            // factor i. This lets us compress the path in one pass. Save
+            // each old shortcut to continue the walk, then point the
+            // visited node directly at j to speed up later searches.
+            //
+            // Only the old root (next == none) becomes a child of j.
+            // If we reach j itself, an earlier factor already attached
+            // this subtree, so there is no child to add.
+            size_t r = prevCol[i];
+            while (r != none && r != j) {
+              const size_t next = ancestors[r];
+              ancestors[r] = j;
+              if (next == none) node->children.push_back(nodes[r]);
+              r = next;
             }
           } else {
             // Add the factor to the current node since we are at the first variable in this factor.
@@ -144,9 +148,9 @@ namespace gtsam {
     }
 
     // Find roots
-    assert(parents.empty() || parents.back() == none); // We expect the last-eliminated node to be a root no matter what
+    assert(ancestors.empty() || ancestors.back() == none); // We expect the last-eliminated node to be a root no matter what
     for(size_t j = 0; j < n; ++j)
-      if(parents[j] == none)
+      if(ancestors[j] == none)
         roots_.push_back(nodes[j]);
 
     // Gather remaining factors (exclude null factors)
