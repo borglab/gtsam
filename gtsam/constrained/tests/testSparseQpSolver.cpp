@@ -19,6 +19,7 @@
 #include <gtsam/linear/NoiseModel.h>
 #include <CppUnitLite/TestHarness.h>
 
+#include <cmath>
 #include <limits>
 
 using namespace gtsam;
@@ -168,6 +169,27 @@ TEST(SparseQpSolver, HessianNativeCosts) {
                           incremental.solve({active}, center), 1e-10));
     }
   }
+}
+
+// Resolve an affine fit from a rounded iterate even if QR initially finds
+// the exactly representable solution on this platform.
+TEST(SparseQpSolver, CorrectPerturbedAffineFit) {
+  const Matrix A{{100000030, 30000009}, {1, 0.2}};
+  SparseQpData data;
+  data.keyDimensions = {{0, 2}};
+  data.objective.emplace_shared<JacobianFactor>(0, A, Vector(A.col(0)));
+  SparseQpSolver solver(data);
+  VectorValues candidate;
+  candidate.insert(0, Vector2{1.0000000000000002, -7.7e-16});
+  solver.solve({}, candidate);
+
+  const auto refined = solver.refineUnconstrainedMinimum(candidate, {});
+  CHECK(refined.has_value());
+  const Vector& x = refined.value().at(0);
+  EXPECT_DOUBLES_EQUAL(1, x[0], 1e-15);
+  CHECK(std::abs(x[1]) < 1e-20);
+  CHECK(data.objective.at(0)->gradient(0, *refined).lpNorm<Eigen::Infinity>() <
+        1e-7);
 }
 
 }  // namespace sparse_working_system

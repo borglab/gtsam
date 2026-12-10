@@ -864,6 +864,51 @@ TEST(ActiveSetSolver, SquareRootAffineRhsRefinement) {
   CHECK(assert_equal(Vector2{1.0, 0.0}, result.first.at<Vector>(0), 1e-7));
 }
 
+// A nearly exact fit must also satisfy the original stationarity tolerance.
+TEST(ActiveSetSolver, SquareRootAffineFitStationarity) {
+  const Matrix A{{100000001, 30000001}, {1, 0.25}};
+  const Vector2 optimum{1, -1};
+  const JacobianFactor cost(0, A, A * optimum);
+  QpProblem problem;
+  problem.addCost(cost);
+  for (bool incremental : {false, true}) {
+    auto params = std::make_shared<ActiveSetSolverParams>();
+    params->qpFormulation = ActiveSetSolverParams::QpFormulation::Primal;
+    params->regularization = 0;
+    params->useIncrementalSparseQp = incremental;
+    params->maxIterations = 1;
+    Values initial;
+    initial.insert(0, Vector(Vector2::Zero()));
+    const auto [values, state] =
+        ActiveSetSolver(problem, params).optimizeWithState(initial);
+    VectorValues solution;
+    solution.insert(0, values.at<Vector>(0));
+    CHECK(state.converged);
+    CHECK(assert_equal(optimum, solution.at(0), 1e-7));
+    CHECK(cost.gradient(0, solution).lpNorm<Eigen::Infinity>() <=
+          params->multiplierTolerance);
+  }
+}
+
+// The large row is constant along (-1, 1), where the derivative is y.
+TEST(ActiveSetSolver, DualProximalWeakDirectionStationarity) {
+  const double scale = 67108864;  // 2^26
+  QpProblem problem;
+  problem.addCost(
+      JacobianFactor(0, Matrix{{scale, scale}, {0, 1}}, Vector2{scale, 0}));
+  auto params = std::make_shared<ActiveSetSolverParams>();
+  params->qpFormulation = ActiveSetSolverParams::QpFormulation::Dual;
+  params->qpSubproblemSolver = ActiveSetSolverParams::QpSubproblemSolver::Dense;
+  params->regularization = 1;
+  Values initial;
+  initial.insert(0, Vector(Vector2{0, 1}));
+  const auto [values, state] =
+      ActiveSetSolver(problem, params).optimizeWithState(initial);
+  CHECK(state.converged);
+  CHECK(assert_equal(Vector2{1, 0}, values.at<Vector>(0),
+                     params->multiplierTolerance));
+}
+
 // A feasible exact subproblem minimum needs no duplicate factorization.
 TEST(ActiveSetSolver, InspectUnregularizedMinimumImmediately) {
   QpProblem problem;

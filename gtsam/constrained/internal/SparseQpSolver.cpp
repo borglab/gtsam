@@ -26,6 +26,35 @@
 
 namespace gtsam {
 namespace internal {
+namespace {
+
+// TwoSum recovers the rounding error of each addition, and FMA recovers
+// that of each product, even where long double has double precision.
+Vector compensatedResidual(const JacobianFactor& factor,
+                           const VectorValues& values) {
+  Vector residual = -factor.getb();
+  Vector error = Vector::Zero(residual.size());
+  for (auto key = factor.begin(); key != factor.end(); ++key) {
+    const auto block = factor.getA(key);
+    const Vector& value = values.at(*key);
+    for (Eigen::Index col = 0; col < block.cols(); ++col) {
+      for (Eigen::Index row = 0; row < block.rows(); ++row) {
+        const double product = block(row, col) * value[col];
+        const double productError =
+            std::fma(block(row, col), value[col], -product);
+        const double sum = residual[row] + product;
+        const double part = sum - residual[row];
+        const double sumError =
+            (residual[row] - (sum - part)) + (product - part);
+        error[row] += productError + sumError;
+        residual[row] = sum;
+      }
+    }
+  }
+  return residual + error;
+}
+
+}  // namespace
 
 struct SparseQpSolver::Impl {
   const SparseQpData data;
@@ -187,6 +216,30 @@ SparseQpSolver::~SparseQpSolver() = default;
 VectorValues SparseQpSolver::solve(const std::vector<bool>& active,
                                   const VectorValues& center) {
   return impl_->solve(active, center);
+}
+
+std::optional<VectorValues> SparseQpSolver::refineUnconstrainedMinimum(
+    const VectorValues& candidate, const std::vector<bool>& active) const {
+  const auto& data = impl_->data;
+  if (data.regularization != 0 || !data.equalities.empty() ||
+      std::find(active.begin(), active.end(), true) != active.end())
+    return std::nullopt;
+
+  // The tree stores R. Factoring the residual equations applies Q^T directly to
+  // their small right-hand side, preserving information that A^T r can lose.
+  GaussianFactorGraph residualGraph;
+  for (const auto& factor : data.objective) {
+    const auto* jacobian = dynamic_cast<const JacobianFactor*>(factor.get());
+    if (!jacobian) return std::nullopt;
+    auto shifted = std::make_shared<JacobianFactor>(*jacobian);
+    shifted->getb() = -compensatedResidual(*jacobian, candidate);
+    residualGraph.push_back(shifted);
+  }
+  VectorValues refined = candidate;
+  for (const auto& [key, delta] :
+       residualGraph.optimize(impl_->ordering, EliminateQR))
+    refined.at(key) += delta;
+  return refined;
 }
 
 }  // namespace internal
