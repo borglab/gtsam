@@ -5,12 +5,12 @@
  * See LICENSE for the license information
  * -------------------------------------------------------------------------- */
 
-#include <gtsam/nonlinear/Gradients.h>
-
 #include <gtsam/linear/GaussianBayesTree.h>
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/linear/linearExceptions.h>
+#include <gtsam/nonlinear/Gradients.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
+#include <gtsam/nonlinear/internal/BatchGraphTopology.h>
 
 #include <iostream>
 #include <optional>
@@ -49,13 +49,17 @@ noiseModel::Gaussian::shared_ptr checkNoise(const SharedNoiseModel& model,
 }
 
 JacobianFactor::shared_ptr linearizeFactorResidual(
-    const NonlinearFactor& factor, const Values& solution, size_t index) {
+    const NonlinearFactor& factor, const Values& solution, size_t index,
+    std::optional<size_t> declaredRows) {
   const auto* residualFactor = dynamic_cast<const NoiseModelFactor*>(&factor);
   if (!residualFactor)
     throw factorError(
         index, "requires factor residual Jacobians from a NoiseModelFactor");
   std::vector<Matrix> blocks(factor.size());
   const Vector residual = residualFactor->unwhitenedError(solution, blocks);
+  if (declaredRows && static_cast<size_t>(residual.size()) != *declaredRows)
+    throw factorError(index,
+                      "residual row count differs from the declared dimension");
   if (blocks.size() != factor.size())
     throw factorError(index, "factor residual Jacobian block count mismatch");
   if (!residual.allFinite())
@@ -79,16 +83,21 @@ JacobianFactor::shared_ptr linearizeFactorResidual(
   return std::make_shared<JacobianFactor>(terms, Vector::Zero(residual.size()));
 }
 
-GaussianFactorGraph linearizeFactorResiduals(const NonlinearFactorGraph& graph,
-                                           const Values& solution) {
+GaussianFactorGraph linearizeFactorResiduals(
+    const NonlinearFactorGraph& graph, const Values& solution,
+    const std::vector<internal::BatchFactorShape>* batchShape) {
   GaussianFactorGraph result;
   result.reserve(graph.size());
   // Zero-row factors preserve empty slots for native graph products.
   for (size_t index = 0; index < graph.size(); ++index) {
     const auto& factor = graph[index];
-    result.push_back(factor && factor->active(solution)
-                         ? linearizeFactorResidual(*factor, solution, index)
-                         : std::make_shared<JacobianFactor>(Vector{}));
+    result.push_back(
+        factor && factor->active(solution)
+            ? linearizeFactorResidual(
+                  *factor, solution, index,
+                  batchShape ? std::optional<size_t>((*batchShape)[index].rows)
+                             : std::nullopt)
+            : std::make_shared<JacobianFactor>(Vector{}));
   }
   return result;
 }
@@ -187,17 +196,19 @@ void Gradients::computeBayesTree(const std::optional<Ordering>& ordering,
 }
 
 Gradients::Gradients(const NonlinearFactorGraph& graph, const Values& solution,
-                    Factorization factorization)
-    : Gradients(linearizeFactorResiduals(graph, solution), factorization,
-                std::nullopt) {
-  nonlinearGraph_ = graph;
-  solution_ = solution;
-}
+                     Factorization factorization)
+    : Gradients(graph, solution, factorization, std::nullopt, nullptr) {}
 
 Gradients::Gradients(const NonlinearFactorGraph& graph, const Values& solution,
-                    const Ordering& ordering, Factorization factorization)
-    : Gradients(linearizeFactorResiduals(graph, solution), factorization,
-                ordering) {
+                     const Ordering& ordering, Factorization factorization)
+    : Gradients(graph, solution, factorization, ordering, nullptr) {}
+
+Gradients::Gradients(const NonlinearFactorGraph& graph, const Values& solution,
+                     Factorization factorization,
+                     const std::optional<Ordering>& ordering,
+                     const std::vector<internal::BatchFactorShape>* batchShape)
+    : Gradients(linearizeFactorResiduals(graph, solution, batchShape),
+                factorization, ordering) {
   nonlinearGraph_ = graph;
   solution_ = solution;
 }

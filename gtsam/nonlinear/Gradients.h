@@ -27,6 +27,9 @@
 namespace gtsam {
 
 class GaussianBayesTree;
+namespace internal {
+struct BatchFactorShape;
+}
 
 /**
  * A class to help differentiate through GTSAM, for example to learn parameters
@@ -232,6 +235,13 @@ class GTSAM_EXPORT Gradients {
   std::shared_ptr<const GaussianBayesTree> bayesTree_;
   NonlinearFactorGraph nonlinearGraph_;
   std::optional<Values> solution_;
+
+  /// Construct from explicit nonlinear residuals, optionally checking declared
+  /// row counts.
+  Gradients(const NonlinearFactorGraph& graph, const Values& solution,
+            Factorization factorization,
+            const std::optional<Ordering>& ordering,
+            const std::vector<internal::BatchFactorShape>* batchShape);
 
   /** Retain owned whitened Jacobian factors and eliminate them once. */
   Gradients(GaussianFactorGraph&& graph, Factorization factorization,

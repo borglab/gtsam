@@ -374,10 +374,13 @@ TEST(BatchedGradients, PreservesBayesTreeQueries) {
   graph.push_back(NonlinearFactor::shared_ptr{});
   graph.emplace_shared<InactivePrior>(88, Vector(Vector1{0.}),
                                       noiseModel::Unit::Create(1));
+  Values solution;
+  solution.insert(42, Vector(Vector2{.2, -.3}));
+  solution.insert(88, Vector(Vector1{0.}));
   const VectorValues seed{{42, Vector2{1., -.2}}};
   for (const auto method : {Gradients::CHOLESKY, Gradients::QR}) {
-    Gradients reference(graph, values(), method);
-    BatchedGradients batch({graph, graph}, {values(), values()}, method);
+    Gradients reference(graph, solution, method);
+    BatchedGradients batch({graph, graph}, {solution, solution}, method);
     const auto adjoints = batch.adjoint({{}, seed});
     EXPECT(assert_equal(reference.adjoint({}), adjoints[0]));
     EXPECT(assert_equal(reference.adjoint(seed), adjoints[1]));
@@ -392,8 +395,70 @@ TEST(BatchedGradients, PreservesBayesTreeQueries) {
   NonlinearFactorGraph singular;
   singular.emplace_shared<ExplicitFactor>(Matrix2::Zero(), Vector2::Zero(),
                                           noiseModel::Unit::Create(2));
-  CHECK_EXCEPTION(BatchedGradients({singular}, {values()}),
+  solution.erase(88);
+  CHECK_EXCEPTION(BatchedGradients({singular}, {solution}),
                   IndeterminateSystemException);
+}
+
+// A singleton must also supply every declared factor key, including inactive
+// ones, and every solution key must belong to the declared graph.
+TEST(BatchedGradients, RejectsInvalidReference) {
+  NonlinearFactorGraph graph;
+  graph.addPrior<Vector>(42, Vector2::Zero(), noiseModel::Unit::Create(2));
+  Values solution;
+  solution.insert(42, Vector(Vector2::Zero()));
+  graph.emplace_shared<InactivePrior>(88, Vector(Vector1::Zero()),
+                                      noiseModel::Unit::Create(1));
+  CHECK_EXCEPTION(BatchedGradients({graph}, {solution}), std::invalid_argument);
+  solution.insert(88, Vector(Vector1::Zero()));
+  solution.insert(99, 0.);
+  CHECK_EXCEPTION(BatchedGradients({graph}, {solution}), std::invalid_argument);
+}
+
+// Activity can differ by graph even when the declared residual slots match.
+TEST(BatchedGradients, IndependentActiveSets) {
+  const auto unit = noiseModel::Unit::Create(2);
+  NonlinearFactorGraph first, second;
+  for (auto* graph : {&first, &second})
+    graph->addPrior<Vector>(42, Vector2::Zero(), unit);
+  first.emplace_shared<InactivePrior>(42, Vector(Vector2::Zero()), unit);
+  second.addPrior<Vector>(42, Vector2::Zero(), unit);
+  Values solution;
+  solution.insert(42, Vector(Vector2::Zero()));
+  const VectorValues seed{{42, Vector2{1., 2.}}};
+  for (auto method : {Gradients::CHOLESKY, Gradients::QR}) {
+    const auto result =
+        BatchedGradients({first, second}, {solution, solution}, method)
+            .pullback({seed, seed});
+    CHECK(result[0].back().size() == 0);
+    CHECK(result[1].back().size() == 2);
+    EXPECT(assert_equal(Gradients(first, solution, method).pullback(seed),
+                        result[0]));
+    EXPECT(assert_equal(Gradients(second, solution, method).pullback(seed),
+                        result[1]));
+  }
+}
+
+// An otherwise full-rank residual must also have its advertised row count.
+TEST(BatchedGradients, ChecksReturnedRows) {
+  class WrongRows : public ExplicitFactor {
+   public:
+    using ExplicitFactor::ExplicitFactor;
+    size_t dim() const override { return 3; }
+  };
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<WrongRows>(Matrix2::Identity(), Vector2::Zero(),
+                                  noiseModel::Unit::Create(2));
+  Values solution;
+  solution.insert(42, Vector(Vector2::Zero()));
+  try {
+    BatchedGradients batch({graph}, {solution});
+    CHECK(false);
+  } catch (const std::invalid_argument& e) {
+    CHECK(std::string(e.what()).find(
+              "batch[0]: Gradients factor 0: residual row count") !=
+          std::string::npos);
+  }
 }
 
 // Nonlinear construction owns its numerical rows and supports null Gaussian noise.

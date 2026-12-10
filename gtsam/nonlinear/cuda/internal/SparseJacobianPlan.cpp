@@ -19,6 +19,7 @@
 #include <gtsam/base/types.h>
 #include <gtsam/linear/cuda/internal/BlockOrdering.h>
 #include <gtsam/nonlinear/cuda/internal/SparseJacobianPlan.h>
+#include <gtsam/nonlinear/internal/BatchGraphTopology.h>
 
 #ifdef GTSAM_USE_TBB
 #include <tbb/blocked_range.h>
@@ -381,63 +382,20 @@ uint64_t SparseJacobianPlan::structuralFingerprint() const {
 
 void SparseJacobianPlan::validateFactorLayout(
     const NonlinearFactorGraph& graph) const {
-  if (graph.size() != factors_.size())
-    throw std::invalid_argument("expected " + std::to_string(factors_.size()) +
-                                " factor slots, got " +
-                                std::to_string(graph.size()));
+  gtsam::internal::validateBatchFactorCount(factors_.size(), graph.size());
   for (size_t i = 0; i < graph.size(); ++i) {
-    const auto& factor = graph[i];
-    const auto& expected = factors_[i];
-    auto mismatch = [i](const std::string& detail) {
-      throw std::invalid_argument("factor[" + std::to_string(i) +
-                                  "]: " + detail);
-    };
-    const bool isNull = !factor;
-    if (isNull != static_cast<bool>(factorIsNull_[i]))
-      mismatch(factor ? "expected empty slot, got a factor"
-                      : "expected a factor, got empty slot");
-    if (!factor) continue;
-    const auto& keys = factor->keys();
-    if (keys.size() != expected.blocks.size())
-      mismatch("expected " + std::to_string(expected.blocks.size()) +
-               " keys, got " + std::to_string(keys.size()));
-    for (size_t j = 0; j < keys.size(); ++j)
-      if (keys[j] != expected.blocks[j].key)
-        mismatch("key[" + std::to_string(j) + "]: expected " +
-                 DefaultKeyFormatter(expected.blocks[j].key) + ", got " +
-                 DefaultKeyFormatter(keys[j]));
-    const size_t rows = factor->dim();
-    if (rows != static_cast<size_t>(expected.rowCount))
-      mismatch("expected " + std::to_string(expected.rowCount) +
-               " residual rows, got " + std::to_string(rows));
-    if (factor->sendable() != expected.sendable)
-      mismatch(expected.sendable
-                   ? "expected sendable factor, got caller-thread factor"
-                   : "expected caller-thread factor, got sendable factor");
+    const auto& plan = factors_[i];
+    gtsam::internal::validateBatchFactor(
+        i, graph[i].get(),
+        {!factorIsNull_[i], plan.blocks.size(),
+         static_cast<size_t>(plan.rowCount), plan.sendable},
+        [&](size_t k) { return plan.blocks[k].key; });
   }
 }
 
 void SparseJacobianPlan::validateLayout(const NonlinearFactorGraph& graph,
                                         const Values& values) const {
-  auto column = columnInfo_.begin();
-  for (const auto entry : values) {
-    if (column == columnInfo_.end())
-      throw std::invalid_argument("unexpected key " +
-                                  DefaultKeyFormatter(entry.key));
-    if (entry.key != column->first)
-      throw std::invalid_argument("expected key " +
-                                  DefaultKeyFormatter(column->first) +
-                                  ", got " + DefaultKeyFormatter(entry.key));
-    const size_t dim = entry.value.dim();
-    if (dim != column->second.dim)
-      throw std::invalid_argument(
-          "key " + DefaultKeyFormatter(entry.key) + ": expected dimension " +
-          std::to_string(column->second.dim) + ", got " + std::to_string(dim));
-    ++column;
-  }
-  if (column != columnInfo_.end())
-    throw std::invalid_argument("missing key " +
-                                DefaultKeyFormatter(column->first));
+  gtsam::internal::validateBatchValues(columnInfo_, values);
   validateFactorLayout(graph);
 }
 
