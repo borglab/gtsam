@@ -573,15 +573,9 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
 
   // Evaluate the undamped model reduction directly, including with diagonal LM
   // damping.
-  double evaluateTrial(SparseLevenbergMarquardtAttemptRecord* record,
+  double evaluateTrial(const DeviceSparseJacobianAttemptResult& attempt,
+                       SparseLevenbergMarquardtAttemptRecord* record,
                        Values* trial) {
-    if (batchIndex) device->setLaneProfile(laneProfile);
-    const auto attempt =
-        runDeviceStage("linear model evaluation and download", [&] {
-          if (directSlot) return device->evaluateSlot(*directSlot);
-          device->evaluateSolvedDelta(context->stream());
-          return device->downloadAttemptResult(context->stream());
-        });
     requireFiniteAttempt(attempt);
     record->linearizedChange = attempt.model.change();
     if (record->linearizedChange < 0) return currentError;
@@ -611,7 +605,8 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
     return error;
   }
 
-  void completeAttempt() {
+  void completeAttempt(
+      std::optional<DeviceSparseJacobianAttemptResult> attempt = std::nullopt) {
     SparseLevenbergMarquardtAttemptRecord record;
     record.acceptedIterationsBeforeAttempt = state.acceptedIterations;
     record.attempt = attemptWithinOuter++;
@@ -630,8 +625,15 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
     ++state.totalInnerAttempts;
     const double previousError = currentError;
     Values trial;
+    if (evaluate && !attempt) {
+      if (batchIndex) device->setLaneProfile(laneProfile);
+      attempt = runDeviceStage("linear model evaluation and download", [&] {
+        device->evaluateSolvedDelta(context->stream());
+        return device->downloadAttemptResult(context->stream());
+      });
+    }
     const double trialError =
-        evaluate ? evaluateTrial(&record, &trial) : currentError;
+        evaluate ? evaluateTrial(*attempt, &record, &trial) : currentError;
     snapshotDeviceProfile();
     if (parameters.collectAttemptTrace)
       optimizationResult.attemptTrace.push_back(record);
@@ -746,7 +748,6 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
     }
 
     void optimizeRange(size_t begin, size_t end, LinearSolverSession* direct) {
-      const auto& options = members[begin]->parameters.linear;
       while (true) {
         std::vector<Impl*> active;
         for (size_t i = begin; i < end; ++i) {
@@ -757,9 +758,21 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
           active.push_back(item);
         }
         if (active.empty()) return;
-        if (options.backend != LinearSolverType::Pcg) {
+        if (direct) {
           solveDirect(active, *direct);
-        } else if (!workers || active.size() == 1) {
+          std::vector<DirectLmDownload> downloads;
+          downloads.reserve(active.size());
+          for (Impl* item : active)
+            downloads.push_back({*item->directSlot, item->laneProfile});
+          auto results =
+              runDeviceStage("batch model evaluation and download", [&] {
+                return active.front()->device->downloadDirectBatch(downloads);
+              });
+          for (size_t i = 0; i < active.size(); ++i)
+            active[i]->completeAttempt(std::move(results[i]));
+          continue;
+        }
+        if (!workers || active.size() == 1) {
           active.front()->solveOne();
         } else {
           std::vector<std::future<void>> solves;

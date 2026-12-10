@@ -97,7 +97,9 @@ enabled. An unsupported Gaussian factor can still use per-graph CPU fallback.
 cuDSS uses one symbolic analysis per active batch. On cuDSS 0.x the native
 call handles at most 15 systems. Shorter calls mask unused lanes and reuse the
 same analysis. Each active system gets its own numerical factorization.
-Dense Cholesky uses cuSOLVER's batched factorization. Matrix-free PCG shares
+Dense Cholesky uses cuSOLVER's batched factorization. Both direct solvers
+download the steps and model errors for an active group in one transfer.
+Each graph then evaluates its own trial step. Matrix-free PCG shares
 indices and block layout across independent CUDA streams and supports up to
 16 tangent scalars per variable. The batch reports host plan, device layout,
 and cuDSS analysis counts. Per-graph direct-solve times refer to the same

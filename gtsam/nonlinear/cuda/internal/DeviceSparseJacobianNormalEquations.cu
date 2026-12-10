@@ -186,16 +186,38 @@ __global__ void oldErrorTermsKernel(const double* rhs, int rows,
 }
 
 __global__ void newErrorTermsKernel(const double* jDelta, const double* rhs,
-                                    int rows, double* terms) {
+                                    int rows, double* terms,
+                                    const double* delta, int columns,
+                                    const double* oldError, double* packed) {
   const int row = blockIdx.x * blockDim.x + threadIdx.x;
   if (row < rows) {
     const double residual = jDelta[row] - rhs[row];
     terms[row] = 0.5 * residual * residual;
   }
+  if (packed) {
+    if (row < columns) packed[row] = delta[row];
+    if (row == 0) packed[columns] = *oldError;
+  }
 }
 
 int kernelGridSize(int count) {
   return count / kKernelBlockSize + (count % kKernelBlockSize != 0);
+}
+
+DeviceSparseJacobianAttemptResult makeAttemptResult(
+    const double* delta, int columns, const double* errors,
+    DeviceSparseJacobianProfile* timedProfile) {
+  std::chrono::steady_clock::time_point start;
+  if (timedProfile) start = std::chrono::steady_clock::now();
+  DeviceSparseJacobianAttemptResult result;
+  result.delta = Eigen::Map<const Vector>(delta, columns);
+  result.model = {errors[0], errors[1]};
+  if (timedProfile) {
+    timedProfile->attemptHostBuild +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+  }
+  return result;
 }
 
 struct DiscoveredPattern {
@@ -292,6 +314,9 @@ struct DeviceSparseJacobianNormalEquations::Impl {
   DeviceArray<unsigned char> reuseBuffer5;
   PinnedHostArray<double> downloadedDelta;
   PinnedHostArray<double> downloadedErrors;
+  DeviceArray<double> packedBatch;
+  PinnedHostArray<double> downloadedBatch;
+  double batchTransferSeconds = 0.0;
 
   bool numericsUploaded = false;
   bool formed = false;
@@ -673,7 +698,9 @@ struct DeviceSparseJacobianNormalEquations::Impl {
   void prepare(bool diagonalDamping, double minDiagonal, double maxDiagonal,
                cudaStream_t suppliedStream);
   void applyExplicitDamping(double lambda, cudaStream_t suppliedStream);
-  void evaluateSolvedDelta(cudaStream_t suppliedStream);
+  void evaluateSolvedDelta(cudaStream_t suppliedStream,
+                           double* packed = nullptr,
+                           const double* savedOldError = nullptr);
   DeviceSparseJacobianAttemptResult downloadAttempt(
       cudaStream_t suppliedStream);
 };
@@ -1242,7 +1269,7 @@ void DeviceSparseJacobianNormalEquations::Impl::applyExplicitDamping(
 }
 
 void DeviceSparseJacobianNormalEquations::Impl::evaluateSolvedDelta(
-    cudaStream_t suppliedStream) {
+    cudaStream_t suppliedStream, double* packed, const double* savedOldError) {
   validateStream(suppliedStream);
   validatePointers();
   const size_t newErrorSpan = beginEventSpan(&profile->newModelError);
@@ -1250,17 +1277,22 @@ void DeviceSparseJacobianNormalEquations::Impl::evaluateSolvedDelta(
                              deltaDescriptor, &kBeta, jDeltaDescriptor,
                              CUDA_R_64F, kSpMvAlgorithm, spmvBuffer.data()),
                 "J*delta SpMV");
-  newErrorTermsKernel<<<kernelGridSize(jacobianRows), kKernelBlockSize, 0,
-                        stream>>>(jDelta.data(), b.data(), jacobianRows,
-                                  squaredTerms.data());
+  // A direct batch stores [delta, old error, new error] for each active graph.
+  // Cover all delta entries even when the Jacobian has fewer rows than columns.
+  const int work =
+      packed ? std::max(jacobianRows, jacobianColumns) : jacobianRows;
+  newErrorTermsKernel<<<kernelGridSize(work), kKernelBlockSize, 0, stream>>>(
+      jDelta.data(), b.data(), jacobianRows, squaredTerms.data(), delta.data(),
+      jacobianColumns, savedOldError, packed);
   checkRuntimeStatus(cudaGetLastError(), "new model-error terms launch");
   size_t reductionBytes = cubReductionBuffer.size();
-  checkRuntimeStatus(cub::DeviceReduce::Sum(cubReductionBuffer.data(), reductionBytes,
-                                   squaredTerms.data(), newError.data(),
-                                   jacobianRows, stream),
-            "new model-error reduction");
+  double* trialError = packed ? packed + jacobianColumns + 1 : newError.data();
+  checkRuntimeStatus(cub::DeviceReduce::Sum(cubReductionBuffer.data(),
+                                            reductionBytes, squaredTerms.data(),
+                                            trialError, jacobianRows, stream),
+                     "new model-error reduction");
   endEventSpan(newErrorSpan);
-  attemptReady = true;
+  attemptReady = !packed;
 }
 
 DeviceSparseJacobianAttemptResult
@@ -1299,22 +1331,9 @@ DeviceSparseJacobianNormalEquations::Impl::downloadAttempt(
     throw;
   }
 
-  std::chrono::steady_clock::time_point hostBuildStart;
-  if (collectProfile) hostBuildStart = std::chrono::steady_clock::now();
-  DeviceSparseJacobianAttemptResult result;
-  result.delta = Vector(jacobianColumns);
-  for (int index = 0; index < jacobianColumns; ++index) {
-    result.delta(index) = downloadedDelta.data()[static_cast<size_t>(index)];
-  }
-  result.model.oldError = downloadedErrors.data()[0];
-  result.model.newError = downloadedErrors.data()[1];
-  if (collectProfile) {
-    profile->attemptHostBuild +=
-        std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                      hostBuildStart)
-            .count();
-  }
-  return result;
+  return makeAttemptResult(downloadedDelta.data(), jacobianColumns,
+                           downloadedErrors.data(),
+                           collectProfile ? profile : nullptr);
 }
 
 DeviceSparseJacobianNormalEquations::DeviceSparseJacobianNormalEquations() =
@@ -1469,16 +1488,54 @@ void DeviceSparseJacobianNormalEquations::dampSlot(DeviceDirectLmSlot& slot,
   p.endEventSpan(span);
 }
 
-DeviceSparseJacobianAttemptResult
-DeviceSparseJacobianNormalEquations::evaluateSlot(
-    const DeviceDirectLmSlot& slot) {
+std::vector<DeviceSparseJacobianAttemptResult>
+DeviceSparseJacobianNormalEquations::downloadDirectBatch(
+    const std::vector<DirectLmDownload>& active) {
+  if (active.empty()) return {};
   auto& p = *impl_;
-  p.jValues.copyFrom(slot.jacobian, p.stream);
-  p.b.copyFrom(slot.residual, p.stream);
-  p.oldError.copyFrom(slot.oldError, p.stream);
-  p.delta.copyFrom(slot.delta, p.stream);
-  p.evaluateSolvedDelta(p.stream);
-  return p.downloadAttempt(p.stream);
+  const size_t stride = static_cast<size_t>(p.jacobianColumns) + 2;
+  if (active.size() >
+      std::numeric_limits<size_t>::max() / sizeof(double) / stride)
+    throw std::overflow_error("direct batch result size overflow");
+  const size_t count = active.size() * stride;
+  if (count > p.packedBatch.size()) {
+    p.downloadedBatch.resize(count);
+    p.packedBatch.resize(count);
+  }
+  for (size_t i = 0; i < active.size(); ++i) {
+    const auto& [slot, profile] = active[i];
+    p.profile = &profile;
+    p.jValues.copyFrom(slot.jacobian, p.stream);
+    p.b.copyFrom(slot.residual, p.stream);
+    p.delta.copyFrom(slot.delta, p.stream);
+    p.evaluateSolvedDelta(p.stream, p.packedBatch.data() + i * stride,
+                          slot.oldError.data());
+  }
+  // Like the direct solve, the transfer is one shared operation. Keep its
+  // timing once and charge each equal-sized result its share.
+  p.batchTransferSeconds = 0.0;
+  const size_t span = p.beginEventSpan(&p.batchTransferSeconds);
+  checkRuntimeStatus(
+      cudaMemcpyAsync(p.downloadedBatch.data(), p.packedBatch.data(),
+                      count * sizeof(double), cudaMemcpyDeviceToHost, p.stream),
+      "batch result download");
+  p.endEventSpan(span);
+  checkRuntimeStatus(cudaStreamSynchronize(p.stream),
+                     "batch result download synchronization");
+  if (p.collectProfile) p.harvestPendingEvents();
+
+  std::vector<DeviceSparseJacobianAttemptResult> results;
+  results.reserve(active.size());
+  for (size_t i = 0; i < active.size(); ++i) {
+    auto& profile = active[i].profile;
+    profile.attemptD2hBytes += stride * sizeof(double);
+    profile.attemptD2h += p.batchTransferSeconds / active.size();
+    const double* values = p.downloadedBatch.data() + i * stride;
+    results.push_back(makeAttemptResult(values, p.jacobianColumns,
+                                        values + p.jacobianColumns,
+                                        p.collectProfile ? &profile : nullptr));
+  }
+  return results;
 }
 
 void DeviceSparseJacobianNormalEquations::applyExplicitDamping(

@@ -122,6 +122,12 @@ struct DeviceSparseJacobianProfile {
   size_t totalD2hBytes() const { return setupD2hBytes + attemptD2hBytes; }
 };
 
+/// A solved direct system and the graph to charge for its result transfer.
+struct DirectLmDownload {
+  const DeviceDirectLmSlot& slot;
+  DeviceSparseJacobianProfile& profile;
+};
+
 /**
  * Persistent producer for sparse-Jacobian normal-equation solves.
  *
@@ -182,9 +188,9 @@ class GTSAM_EXPORT DeviceSparseJacobianNormalEquations {
   void saveLinearization(DeviceDirectLmSlot& slot);
   /// Apply this lane's current damping using the common diagonal offsets.
   void dampSlot(DeviceDirectLmSlot& slot, double lambda);
-  /// Evaluate and download a lane's solution using its saved undamped model.
-  DeviceSparseJacobianAttemptResult evaluateSlot(
-      const DeviceDirectLmSlot& slot);
+  /// Evaluate the active solutions and download them together in input order.
+  std::vector<DeviceSparseJacobianAttemptResult> downloadDirectBatch(
+      const std::vector<DirectLmDownload>& active);
 
   // Every stream-taking operation after initialize() must receive the fixed
   // stream. Consumers of system() must use that stream, or establish ordering
