@@ -391,7 +391,7 @@ namespace gtsam {
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated: use T::Hat
   template <class T>
-  [[deprecated("use T::Hat instead")]] Matrix wedge(const Vector& x) {
+  Matrix wedge(const Vector& x) {
     return T::Hat(x);
   }
 #endif

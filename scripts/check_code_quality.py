@@ -5,9 +5,13 @@ from pathlib import Path, PurePosixPath
 import posixpath
 import re
 import subprocess
+import sys
 
 
 SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh", ".i"}
+
+# Real C++/CUDA source suffixes, excluding .i wrapper-interface files.
+CPP_SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh"}
 
 # Existing wrapper registration of an experimental filter.
 UNSTABLE_WRAPPER_INCLUDE = (
@@ -85,14 +89,78 @@ NON_LIBRARY_DIRS = {"doc", "examples", "tests", "timing", "wrap"}
 # Ignoring comments and literals avoids reporting examples in documentation.
 TOKENS = re.compile(
     r'(?P<include>^[ \t]*#[ \t]*include[ \t]*[<"](?P<header>[^>"\n]+)[>"])'
-    r'|//[^\n]*|/\*[\s\S]*?\*/'
+    r'|//[^\n]*'
+    r'|(?P<block_comment>/\*[\s\S]*?\*/)'
     r'|R"(?P<delimiter>[^\s()\\]{0,16})\([\s\S]*?\)(?P=delimiter)"'
     r'|"(?:\\[\s\S]|[^"\\])*"'
     r"|(?<!\w)(?:u8|[uUL])?'(?:\\[^\n]|[^'\\\n])*'"
     r'|(?P<identifier>\b(?:GTSAM_UNSTABLE_EXPORT|GTSAM_EXPORT|'
-    r'IndeterminantLinearSystemException)\b)',
+    r'IndeterminantLinearSystemException)\b)'
+    r'|(?P<deprecated_attr>\[\[[ \t]*deprecated\b)'
+    r'|(?P<test_macro>\bTEST(?:_F)?[ \t]*\()',
     re.MULTILINE,
 )
+
+TEST_COMMENT_MESSAGE = (
+    "Add a short // comment immediately above TEST() "
+    "explaining the behavior being verified."
+)
+
+HUNK_HEADER = re.compile(r"^@@ -\d+(?:,\d+)? \+(?P<start>\d+)(?:,(?P<count>\d+))? @@")
+
+
+def parse_added_ranges(diff_text):
+    """Map each touched file to its added-line (start, end) ranges."""
+    ranges = {}
+    current_file = None
+    for line in diff_text.splitlines():
+        if line.startswith("+++ "):
+            path = line[4:].strip()
+            current_file = path[2:] if path.startswith("b/") else path
+            ranges.setdefault(current_file, [])
+        elif line.startswith("@@") and current_file is not None:
+            match = HUNK_HEADER.match(line)
+            if match and match.group("count") != "0":
+                start = int(match.group("start"))
+                count = int(match.group("count") or "1")
+                ranges[current_file].append((start, start + count - 1))
+    return ranges
+
+
+def parse_deletion_candidate_lines(diff_text):
+    """Map each touched file to the first surviving line after each
+    pure-deletion hunk, for the TEST()-comment check only: a deleted
+    comment leaves the TEST() line itself unchanged, so it never shows
+    up as an added line."""
+    candidates = {}
+    current_file = None
+    for line in diff_text.splitlines():
+        if line.startswith("+++ "):
+            path = line[4:].strip()
+            current_file = path[2:] if path.startswith("b/") else path
+        elif line.startswith("@@") and current_file is not None:
+            match = HUNK_HEADER.match(line)
+            if match and match.group("count") == "0":
+                candidates.setdefault(current_file, set()).add(int(match.group("start")) + 1)
+    return candidates
+
+
+def line_in_ranges(line_number, file_ranges):
+    """Return whether line_number falls in any (start, end) range."""
+    return any(start <= line_number <= end for start, end in file_ranges)
+
+
+def compute_local_diff(root, base=None, pathspecs=None):
+    """Return a unified diff of C++ changes vs base, or the merge base
+    with origin/develop when base is None."""
+    base_args = [base] if base else ["--merge-base", "origin/develop"]
+    pathspecs = pathspecs or ["**/*.cpp", "**/*.h", "**/*.hpp"]
+    cmd = [
+        "git", "diff", *base_args, "--no-ext-diff", "--no-color", "--unified=0",
+        "--diff-filter=AMR", "--", *[f":(glob){spec}" for spec in pathspecs],
+        ":(exclude)gtsam/3rdparty", ":(exclude)wrap", ":(exclude)CppUnitLite",
+    ]
+    return subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=True).stdout
 
 
 def allowed_dependencies(module):
@@ -121,8 +189,10 @@ def check_module_include(path, header, module, allowed):
     return None
 
 
-def check_source(path, source):
-    """Yield (line number, diagnostic) for each convention violation."""
+def check_source(path, source, diff_mode=False):
+    """Yield (line number, diagnostic) for each convention violation.
+    diff_mode also enables rules with too large a pre-existing backlog
+    to run unconditionally over the whole repo."""
     parts = PurePosixPath(path).parts
     stable = path.startswith("gtsam/")
     module = parts[1] if stable and len(parts) >= 3 else None
@@ -132,9 +202,13 @@ def check_source(path, source):
         and not path.endswith(".i")
     )
     allowed = set(allowed_dependencies(module)) if check_modules else set()
+    lines = source.split("\n")
     for token in TOKENS.finditer(source):
         header = token.group("header")
         identifier = token.group("identifier")
+        deprecated_attr = token.group("deprecated_attr")
+        block_comment = token.group("block_comment")
+        test_macro = token.group("test_macro")
         message = None
         if header and stable:
             include = posixpath.normpath(header)
@@ -164,18 +238,61 @@ def check_source(path, source):
             and path not in DEPRECATED_EXCEPTION_FILES
         ):
             message = "Use IndeterminateSystemException (the supported spelling)."
+        elif deprecated_attr and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES:
+            message = (
+                "Use GTSAM's versioned deprecation mechanism instead of a "
+                "standalone [[deprecated]] attribute: wrap the declaration, "
+                "definition, and any tests in "
+                "#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43 with a "
+                "/// @deprecated comment naming the replacement."
+            )
+        elif (
+            diff_mode
+            and block_comment
+            and block_comment.startswith("/**")
+            and "\n" not in block_comment
+            and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES
+        ):
+            message = "Use /// for a single-line documentation comment instead of /** ... */."
+        elif (
+            diff_mode
+            and test_macro
+            and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES
+        ):
+            line_index = source.count("\n", 0, token.start())
+            previous_line = lines[line_index - 1].strip() if line_index > 0 else ""
+            if not previous_line.startswith("//"):
+                message = TEST_COMMENT_MESSAGE
 
         if message:
             yield source.count("\n", 0, token.start()) + 1, message
 
 
-def main():
+def main(argv=None):
+    """Full-repo scan by default; --diff compares against origin/develop
+    (or --base <ref>) and reports only violations on added lines."""
+    argv = sys.argv[1:] if argv is None else argv
     root = Path(__file__).resolve().parents[1]
-    paths = subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "gtsam", "gtsam_unstable"], cwd=root
-    ).decode().split("\0")
+    diff_mode = "--diff" in argv
+    base = argv[argv.index("--base") + 1] if "--base" in argv else None
+
+    if diff_mode:
+        diff_text = compute_local_diff(root, base)
+        ranges = parse_added_ranges(diff_text)
+        deletion_candidates = parse_deletion_candidate_lines(diff_text)
+        paths = sorted(
+            path for path in set(ranges) | set(deletion_candidates)
+            if ranges.get(path) or path in deletion_candidates
+        )
+    else:
+        ranges = None
+        deletion_candidates = {}
+        paths = subprocess.check_output(
+            ["git", "ls-files", "-z", "--", "gtsam", "gtsam_unstable"], cwd=root
+        ).decode().split("\0")
 
     count = 0
+    checked = 0
     for path in paths:
         if (
             not path
@@ -184,10 +301,18 @@ def main():
             or not (root / path).is_file()
         ):
             continue
-        for line, message in check_source(path, (root / path).read_text(encoding="utf-8")):
+        checked += 1
+        file_ranges = ranges.get(path) if ranges is not None else None
+        path_deletion_candidates = deletion_candidates.get(path, set())
+        source = (root / path).read_text(encoding="utf-8")
+        for line, message in check_source(path, source, diff_mode=diff_mode):
+            if file_ranges is not None and not line_in_ranges(line, file_ranges):
+                if not (message == TEST_COMMENT_MESSAGE and line in path_deletion_candidates):
+                    continue
             print(f"{path}:{line}: {message}")
             count += 1
 
+    print(f"Checked {checked} file(s).")
     if count:
         print(f"Found {count} GTSAM code quality violation(s).")
         return 1
