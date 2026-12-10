@@ -104,13 +104,17 @@ class GTSAM_EXPORT LinearSolverSession {
              DeviceArray<double>* solution,
              cudaStream_t stream = nullptr);
 
+  /// Maximum systems in a single native uniform cuDSS call for this build.
+  static size_t maxCudssBatchSize();
+
   /// Factor and solve equal-size, equally strided dense systems in place.
   void solveBatch(const std::vector<DenseSpdSystemView>& systems,
                   cudaStream_t stream = nullptr);
   /**
    * Solve independent sparse systems with one RHS each using uniform cuDSS
    * batching. The frontend must establish identical CSR patterns and a common
-   * scalar ordering. All arrays must be ready on stream and remain alive until
+   * scalar ordering, with at most maxCudssBatchSize() systems in a call.
+   * All arrays must be ready on stream and remain alive until
    * the stream completes. Pass an empty permutation for backend ordering.
    */
   void solveBatch(const std::vector<const DeviceSparseSpdSystem*>& systems,

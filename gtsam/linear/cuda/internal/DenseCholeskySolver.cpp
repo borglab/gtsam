@@ -205,7 +205,8 @@ void DenseCholeskySolver::solveInPlace(DenseSpdSystemView system,
 }
 
 void DenseCholeskySolver::solveBatch(
-    const std::vector<DenseSpdSystemView>& systems, cudaStream_t stream) {
+    const std::vector<DenseSpdSystemView>& systems, cudaStream_t stream,
+    LinearSolveStats* stats) {
   if (systems.empty() ||
       systems.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
     throw std::invalid_argument("dense Cholesky requires a nonempty batch");
@@ -233,6 +234,7 @@ void DenseCholeskySolver::solveBatch(
           stream);
   }
   GTSAM_CUSOLVER_CHECK(cusolverDnSetStream(impl_->handle, stream));
+  const auto factorizationStart = std::chrono::steady_clock::now();
   GTSAM_CUSOLVER_CHECK(cusolverDnDpotrfBatched(
       impl_->handle, CUBLAS_FILL_MODE_LOWER, n, impl_->batchMatrices.data(), ld,
       impl_->info.data(), count));
@@ -251,10 +253,15 @@ void DenseCholeskySolver::solveBatch(
     if (status < 0)
       throw std::runtime_error("invalid batched Cholesky argument");
   }
+  stats->factorizationSeconds += elapsed(factorizationStart);
+  ++stats->factorizationCount;
+  const auto solveStart = std::chrono::steady_clock::now();
   GTSAM_CUSOLVER_CHECK(cusolverDnDpotrsBatched(
       impl_->handle, CUBLAS_FILL_MODE_LOWER, n, 1, impl_->batchMatrices.data(),
       ld, impl_->batchRhs.data(), n, impl_->info.data(), count));
   checkDeviceInfo(impl_->info, stream, "cusolverDnDpotrsBatched");
+  stats->solveSeconds += elapsed(solveStart);
+  ++stats->solveCount;
 }
 
 void DenseCholeskySolver::solve(DenseSpdSystemView system,

@@ -292,6 +292,7 @@ void DeviceSparseSpdSystem::restoreAndAddDiagonal(
 
 void DeviceSparseSpdSystem::copyDenseLower(DeviceArray<double>* matrix,
                                               cudaStream_t stream) const {
+  if (!matrix) throw std::invalid_argument("missing dense matrix output");
   matrix->resize(static_cast<size_t>(rows_) * rows_);
   matrix->zero(stream);
   if (rows_ > 0) {

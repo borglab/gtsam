@@ -85,7 +85,7 @@ class DenseCholeskySolver {
 
   /// Factor and solve equal-sized dense systems with one RHS each, in place.
   void solveBatch(const std::vector<DenseSpdSystemView>& systems,
-                  cudaStream_t stream);
+                  cudaStream_t stream, LinearSolveStats* stats);
 
  private:
   struct Impl;

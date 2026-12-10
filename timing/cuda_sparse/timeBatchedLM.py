@@ -70,12 +70,15 @@ def benchmark(count, backend, repeats):
         return result.values
 
     for label, run in [
+            ("cpu_independent", lambda: [gtsam.LevenbergMarquardtOptimizer(g, v, params).optimize()
+                                         for g, v in zip(graphs, initials)]),
+            ("cpu_disconnected", lambda: [gtsam.LevenbergMarquardtOptimizer(combined, initial, params).optimize()]),
             ("independent", lambda: [single(g, v) for g, v in zip(graphs, initials)]),
             ("disconnected", lambda: [single(combined, initial)]),
             ("batch", batch)]:
         seconds, solutions = measure(run, repeats)
         for i, ref in enumerate(references):
-            if label == "disconnected":
+            if label.endswith("disconnected"):
                 for key in range(9):
                     np.testing.assert_allclose(solutions[0].atPoint2(9*i + key),
                                                ref.atPoint2(key), atol=2e-5, rtol=0)

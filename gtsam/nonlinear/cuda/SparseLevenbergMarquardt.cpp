@@ -304,6 +304,7 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
     clearDeviceState();
     currentValues = initialValues;
     optimizationResult = {};
+    optimizationResult.linearSolveStats.backend = parameters.linear.backend;
     optimizationResult.systemSize.factors = graph->size();
     optimizationResult.finalLambda = parameters.lambdaInitial;
     startTotalWallTiming();
@@ -645,7 +646,8 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
         case LinearSolverType::Pcg:
           return true;
         case LinearSolverType::Cudss:
-          return first.plan->columns() == item.plan->columns() &&
+          return members.size() < LinearSolverSession::maxCudssBatchSize() &&
+                 first.plan->columns() == item.plan->columns() &&
                  first.plan->rowPointers() == item.plan->rowPointers() &&
                  first.plan->columnIndices() == item.plan->columnIndices() &&
                  first.optimizationResult.appliedScalarPermutation ==

@@ -1651,6 +1651,33 @@ TEST(BatchedLM, IndependentPose2Solutions) {
   }
 }
 
+// A batch larger than the cuDSS 0.x limit also contains a different CSR
+// pattern with the same Jacobian dimensions and number of nonzeros.
+TEST(BatchedLM, CudssGroupsByPatternAndNativeBatchLimit) {
+  if (!CanRunSparseLevenbergMarquardt()) return;
+  const auto chain = MakePose2LmProblem();
+  auto star = chain;
+  star.graph[2] = std::make_shared<BetweenFactor<Pose2>>(
+      kPose0, kPose2, Pose2(0.4, -0.3, 0.2), noiseModel::Unit::Create(3));
+  std::vector<NonlinearFactorGraph> graphs(17, chain.graph);
+  graphs[8] = star.graph;
+  const std::vector<Values> initials(graphs.size(), chain.initial);
+  SparseLevenbergMarquardtParams params;
+  params.fallbackOnUnsupported = false;
+  params.ordering = Ordering{kPose2, kPose1, kPose0};
+  const auto batch = optimizeBatch(graphs, initials, params);
+  const Values chainSolution =
+      LevenbergMarquardtOptimizer(chain.graph, chain.initial, params)
+          .optimize();
+  const Values starSolution =
+      LevenbergMarquardtOptimizer(star.graph, star.initial, params).optimize();
+  for (size_t i = 0; i < graphs.size(); ++i) {
+    CHECK(
+        batch.values.at(i).equals(i == 8 ? starSolution : chainSolution, 1e-5));
+    CHECK(batch.diagnostics.at(i).linearSolveStats.userOrderingApplied);
+  }
+}
+
 // A lane at its optimum stays finished while another retries its damping.
 TEST(BatchedLM, IndependentRetries) {
   if (!CanRunCudaSparsePcg()) return;

@@ -89,6 +89,10 @@ matrix per graph. PCG uses independent streams and supports variable tangent
 dimensions up to 16. Device-solve times for a shared batch describe the same
 operation for its participating graphs and should not be summed.
 
+With cuDSS 0.x, GTSAM splits compatible graphs into groups of at most 15
+to avoid a numerical error in larger native batches.
+[NVIDIA's cuDSS workaround](https://forums.developer.nvidia.com/t/384903/2)
+
 Run `python timing/cuda_sparse/timeBatchedLM.py --backend Cudss` with a
 CUDA-enabled Python build to compare independent, disconnected and batched
 LM on nine-position odometry paths. The benchmark checks the per-path
