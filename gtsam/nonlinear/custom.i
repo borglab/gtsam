@@ -7,12 +7,16 @@ namespace gtsam {
 #include <gtsam/nonlinear/CustomFactor.h>
 virtual class CustomFactor : gtsam::NoiseModelFactor {
   /*
-   * Note CustomFactor will not be wrapped for MATLAB, as there is no supporting
-   * machinery there. This is achieved by adding `gtsam::CustomFactor` to the
-   * ignore list in `matlab/CMakeLists.txt`.
+   * This binding is for Python. MATLAB exposes CustomFactor through its
+   * separate MatlabCustomFactor bridge and MATLAB callback registry.
    */
   CustomFactor();
   /*
+   * In both the error and optional parameter VJP callbacks, v borrows the
+   * C++ Values without copying. Read it only during the callback. Mutating it
+   * alters solver state; retaining it can lead to invalid memory access.
+   * To keep an independent copy, use gtsam.Values(v) inside the callback.
+   *
    * Example:
    * ```
    * def error_func(this: CustomFactor, v: gtsam.Values, H: List[np.ndarray]):

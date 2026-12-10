@@ -1,3 +1,20 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
+/**
+ * @file  MatlabCustomFactor.h
+ * @brief Custom MATLAB type for GTSAM CustomFactor
+ * @author Frank Dellaert
+ */
+
 #pragma once
 
 #include <gtsam/nonlinear/CustomFactor.h>
@@ -69,11 +86,31 @@ class MatlabCustomFactor : public CustomFactor {
     // The registry owns the original MATLAB function handle and the MATLAB
     // CustomFactor proxy object, so C++ never needs to manufacture a MATLAB
     // object for `this`.
+    //
+    // GTSAM calls this bridge to score a CustomFactor (one MATLAB output:
+    // residual) or to linearize it (two outputs: residual and Jacobians).
+    // In both cases, the callback gets a gtsam.Values proxy for the exact
+    // Values supplied by GTSAM, rather than a copy of the full state.
+    //
+    // This is simpler than the Python version (python/gtsam/preamble/custom.h).
+    // That version needs a custom pybind11 type caster to intercept the Values
+    // argument. Here we build the MATLAB arguments directly. wrap_shared_ptr
+    // already knows how to make a gtsam.Values proxy from a shared_ptr, so we
+    // pass it the original address with a deleter that does nothing. Releasing
+    // the proxy won't delete GTSAM's Values, and keeping the proxy won't keep
+    // those Values alive.
+    //
+    // The MATLAB proxy exposes mutable methods, so the const_cast does not
+    // enforce read-only access. The callback must neither modify the Values
+    // nor save the proxy for use after it returns. Copy the state explicitly
+    // with gtsam.Values(values) during the call if a snapshot is needed.
     mxArray* args[4] = {
         mxCreateString(registryFunctionName().c_str()),
         mxCreateString("invoke"),
         wrap<size_t>(callback_id_),
-        wrap_shared_ptr(std::make_shared<Values>(values), "gtsam.Values", false),
+        wrap_shared_ptr(std::shared_ptr<Values>(const_cast<Values*>(&values),
+                                               [](Values*) {}),
+                        "gtsam.Values", false),
     };
 
     mxArray* outputs[2] = {nullptr, nullptr};
