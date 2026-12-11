@@ -209,7 +209,10 @@ class TestMEKF(GtsamTestCase):
                             self.P0[Z_INDEX, Z_INDEX])
         self.assertAlmostEqual(mekf.DepthOutput.predict(direct.state()),
                                direct.position()[2])
-        self.assertEqual(mekf.DepthOutput.jacobian().shape, (1, 15))
+        # pybind11 returns the fixed 1x15 row Jacobian as a 1-D array.
+        expected_H = np.zeros(15)
+        expected_H[Z_INDEX] = 1.0
+        np.testing.assert_array_equal(mekf.DepthOutput.jacobian(), expected_H)
 
     def test_error_state_vector(self):
         """The error is body-multiplicative on attitude, additive elsewhere."""
