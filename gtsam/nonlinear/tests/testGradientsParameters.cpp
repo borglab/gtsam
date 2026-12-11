@@ -356,7 +356,8 @@ Vector sigmaSolve(const NonlinearFactorGraph& graph) {
 }
 
 VectorValues sigmaCotangents(const Values& solution) {
-  return {{kPosition, solution.at<Vector>(kPosition) - kTarget}};
+  const Vector2 offset = solution.at<Vector>(kPosition) - kTarget;
+  return {{kPosition, offset}};
 }
 
 /// Central-difference dL/dσ_i with L = ½|x - target|², graph built per σ.
@@ -399,7 +400,7 @@ TEST(GradientsNoise, DiagonalSigma) {
       noiseModel::Unit::Create(2), KeyVector{kPosition},
       [](const CustomFactor&, const Values& values,
          OptionalJacobianVector jacobians) -> Vector {
-        const Vector error =
+        const Vector2 error =
             (values.at<Vector>(kPosition) - kLearnedMeasurement).array() /
             kUnequalSigmas.array();
         if (jacobians) {
@@ -413,11 +414,12 @@ TEST(GradientsNoise, DiagonalSigma) {
               const ParameterTag& parameter,
               const Vector& cotangent) -> std::optional<Vector> {
         if (parameter != baked) return std::nullopt;
-        const Vector residual =
+        const Vector2 residual =
             values.at<Vector>(kPosition) - kLearnedMeasurement;
-        return Vector((-cotangent.array() * residual.array() /
-                       kUnequalSigmas.array().square())
-                          .matrix());
+        const Vector2 gradient = (-cotangent.array() * residual.array() /
+                                  kUnequalSigmas.array().square())
+                                     .matrix();
+        return Vector(gradient);
       });
   bakedGraph.emplace_shared<PriorFactor<Vector>>(
       kPosition, kAnchorMeasurement, noiseModel::Isotropic::Sigma(2, 0.5));

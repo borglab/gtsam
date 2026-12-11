@@ -360,7 +360,7 @@ TEST(DualQp, SparseFactorReuse) {
 // and refinement against original boundaries, including multiple variable keys.
 TEST(DualQp, WeakCurvatureAffineBoundary) {
   for (auto backend : {Backend::Dense, Backend::Sparse}) {
-    const Matrix hessian{{1e-8, 0}, {0, 1}};
+    const Matrix2 hessian{{1e-8, 0}, {0, 1}};
     const Vector2 expected{0.25, 0.75};
     QpProblem problem;
     problem.addCost(HessianFactor(0, hessian, Vector(hessian * expected + Vector2{2, 5}), 0));
@@ -382,7 +382,8 @@ TEST(DualQp, WeakCurvatureAffineBoundary) {
 TEST(DualQp, NativeHessianCurvaturePolicy) {
   for (auto mode : {Formulation::Primal, Formulation::Dual, Formulation::Automatic}) {
     auto params = parameters(Backend::Dense, mode);
-    for (const Matrix& hessian : {Matrix{{4, 1}, {1, 3}}, Matrix{{1e-20, 0}, {0, 1}}}) {
+    for (const Matrix2& hessian :
+         {Matrix2{{4, 1}, {1, 3}}, Matrix2{{1e-20, 0}, {0, 1}}}) {
       QpProblem problem;
       const Vector2 expected{1, 2};
       problem.addCost(HessianFactor(0, hessian,

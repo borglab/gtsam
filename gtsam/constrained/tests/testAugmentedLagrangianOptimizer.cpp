@@ -545,9 +545,9 @@ TEST(AugmentedLagrangianBCL, VectorMultiplierFromTerminalModel) {
   const auto result = std::get<0>(optimizer.iterate(state, 10.0, 10.0));
   EXPECT(result.innerConverged);
   const Vector3 x = result.values.at<Vector3>(key);
-  EXPECT(
-      assert_equal(Vector(state.lambdaEq[0] + 10.0 * x.cwiseQuotient(sigmas)),
-                   result.lambdaEq[0], 1e-10));
+  const Vector3 updatedMultiplier =
+      Vector3(state.lambdaEq[0]) + 10.0 * x.cwiseQuotient(sigmas);
+  EXPECT(assert_equal(Vector(updatedMultiplier), result.lambdaEq[0], 1e-10));
   const Vector3 lagrangianGradient =
       x - target + result.lambdaEq[0].cwiseQuotient(sigmas);
   EXPECT_DOUBLES_EQUAL(lagrangianGradient.lpNorm<Eigen::Infinity>(),
