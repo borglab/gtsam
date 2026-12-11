@@ -101,6 +101,8 @@ TOKENS = re.compile(
     re.MULTILINE,
 )
 
+DOC_COMMENT_MESSAGE = "Use /// for a single-line documentation comment instead of /** ... */."
+
 TEST_COMMENT_MESSAGE = (
     "Add a short // comment immediately above TEST() "
     "explaining the behavior being verified."
@@ -189,10 +191,10 @@ def check_module_include(path, header, module, allowed):
     return None
 
 
-def check_source(path, source, diff_mode=False):
+def check_source(path, source, style=False):
     """Yield (line number, diagnostic) for each convention violation.
-    diff_mode also enables rules with too large a pre-existing backlog
-    to run unconditionally over the whole repo."""
+    style additionally enables the two comment rules, which have too
+    large a pre-existing backlog to run unconditionally otherwise."""
     parts = PurePosixPath(path).parts
     stable = path.startswith("gtsam/")
     module = parts[1] if stable and len(parts) >= 3 else None
@@ -247,15 +249,15 @@ def check_source(path, source, diff_mode=False):
                 "/// @deprecated comment naming the replacement."
             )
         elif (
-            diff_mode
+            style
             and block_comment
             and block_comment.startswith("/**")
             and "\n" not in block_comment
             and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES
         ):
-            message = "Use /// for a single-line documentation comment instead of /** ... */."
+            message = DOC_COMMENT_MESSAGE
         elif (
-            diff_mode
+            style
             and test_macro
             and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES
         ):
@@ -270,10 +272,14 @@ def check_source(path, source, diff_mode=False):
 
 def main(argv=None):
     """Full-repo scan by default; --diff compares against origin/develop
-    (or --base <ref>) and reports only violations on added lines."""
+    (or --base <ref>) and limits the core rules to each changed file's
+    full content, not just its added lines. --style opts into the two
+    comment rules, independently of --diff; under --diff, --style's
+    rules are further limited to added lines."""
     argv = sys.argv[1:] if argv is None else argv
     root = Path(__file__).resolve().parents[1]
     diff_mode = "--diff" in argv
+    style = "--style" in argv
     base = argv[argv.index("--base") + 1] if "--base" in argv else None
 
     if diff_mode:
@@ -302,13 +308,21 @@ def main(argv=None):
         ):
             continue
         checked += 1
-        file_ranges = ranges.get(path) if ranges is not None else None
         path_deletion_candidates = deletion_candidates.get(path, set())
         source = (root / path).read_text(encoding="utf-8")
-        for line, message in check_source(path, source, diff_mode=diff_mode):
-            if file_ranges is not None and not line_in_ranges(line, file_ranges):
-                if not (message == TEST_COMMENT_MESSAGE and line in path_deletion_candidates):
-                    continue
+        for line, message in check_source(path, source, style=style):
+            if diff_mode:
+                changed = ranges.get(path, [])
+                if message == DOC_COMMENT_MESSAGE:
+                    if not line_in_ranges(line, changed):
+                        continue
+                elif message == TEST_COMMENT_MESSAGE:
+                    if not (
+                        line_in_ranges(line, changed)
+                        or line_in_ranges(line - 1, changed)
+                        or line in path_deletion_candidates
+                    ):
+                        continue
             print(f"{path}:{line}: {message}")
             count += 1
 

@@ -37,9 +37,15 @@ jobs:
       - name: Test quality checker
         run: python3 -m unittest discover -s scripts -p test_code_quality.py
       - name: Check source conventions
-        run: python3 scripts/check_code_quality.py
-      - name: Check source conventions (changed lines)
-        run: python3 scripts/check_code_quality.py --diff --base "${{ steps.diff.outputs.base }}"
+        env:
+          BASE: ${{ steps.diff.outputs.base }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
+             ! git diff --quiet "$BASE" HEAD -- scripts/check_code_quality.py .github/workflows/code-quality.yml; then
+            python3 scripts/check_code_quality.py
+          else
+            python3 scripts/check_code_quality.py --diff --base "$BASE" --style
+          fi
 
   clang-tidy:
     name: Clang-Tidy (changed C++ lines)
