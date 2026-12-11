@@ -1,6 +1,13 @@
 ---
-# Enables an explicit list of google-* checks exercised on representative
-# GTSAM code (iSAM2, SLAM), per copilot-instructions.md.
+# Checks below, grouped by rationale:
+#
+# google-* implements copilot-instructions.md's C++ style section ("Apart
+# from those naming conventions, follow Google C++ style"). This is the
+# explicit list of Google checks exercised on representative GTSAM code
+# (iSAM2, SLAM); it replaces the unvetted google-* wildcard.
+#
+# clang-analyzer-*, bugprone-* are general memory-safety and correctness
+# checks, not derived from copilot-instructions.md.
 #
 # readability-function-cognitive-complexity and google-readability-
 # function-size run separately as a non-blocking advisory, not here.

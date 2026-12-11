@@ -24,7 +24,7 @@ python -m pip install clang-tidy==23.1.4
 ```
 
 Run `clang-tidy -p build-tidy path/to/file.cpp` to inspect a translation unit.
-For a pre-commit check, run the following command from the repository root.
+For a one-off check, run the following command from the repository root.
 It checks changed lines in tracked C++ sources against the merge base with
 `origin/develop`. Stage new files first so Git includes them in the diff.
 
@@ -35,6 +35,14 @@ git diff --merge-base origin/develop --no-ext-diff --no-color --unified=0 \
   ':(exclude)gtsam/3rdparty' ':(exclude)wrap' ':(exclude)CppUnitLite' |
   clang-tidy-diff.py -p1 -path build-tidy -j 2 -quiet \
     -regex '.*\.cpp' -only-check-in-db -warnings-as-errors '*'
+```
+
+To run the same checks automatically on every commit instead, install the
+repository's pre-commit hook, which runs this on staged changes (and skips
+without blocking the commit if the above setup isn't present):
+
+```sh
+git config core.hooksPath scripts/hooks
 ```
 
 ## Coding Conventions
