@@ -94,8 +94,13 @@ class GaussianNoiseSampler {
    * @throws std::invalid_argument if no covariance is set.
    */
   const Matrix& sampleNoise(size_t horizon) const {
-    drawNoise(horizon, [](Eigen::Index, size_t) {});
-    scaledNoise_.noalias() = cholesky_ * noise_;
+    scaledNoise_.resize(cholesky_.rows(),
+                        static_cast<Eigen::Index>(numSamples_ * horizon));
+    drawNoise(horizon, [&](Eigen::Index column, size_t) {
+      for (Eigen::Index row = 0; row < cholesky_.rows(); ++row) {
+        scaledNoise_(row, column) = scaledNoise(row, column);
+      }
+    });
     return scaledNoise_;
   }
 
@@ -119,20 +124,30 @@ class GaussianNoiseSampler {
     }
     const size_t horizon = nominalControls.cols();
     sampledControls_.resize(nominalControls.rows(), numSamples_ * horizon);
-    // v = (L z) + u for each column, with L lower triangular.
+    // v = (L z) + u for each column.
     drawNoise(horizon, [&](Eigen::Index column, size_t k) {
       for (Eigen::Index row = 0; row < cholesky_.rows(); ++row) {
-        double scaled = 0.0;
-        for (Eigen::Index j = 0; j <= row; ++j) {
-          scaled += cholesky_(row, j) * noise_(j, column);
-        }
-        sampledControls_(row, column) = scaled + nominalControls(row, k);
+        sampledControls_(row, column) =
+            scaledNoise(row, column) + nominalControls(row, k);
       }
     });
     return sampledControls_;
   }
 
  private:
+  /**
+   * Entry (row, column) of L Z, with L lower triangular. Both sampling calls
+   * use this one sum, so sampleControls() equals sampleNoise() plus the
+   * nominal controls exactly, whichever BLAS backs Eigen's matrix products.
+   */
+  double scaledNoise(Eigen::Index row, Eigen::Index column) const {
+    double scaled = 0.0;
+    for (Eigen::Index j = 0; j <= row; ++j) {
+      scaled += cholesky_(row, j) * noise_(j, column);
+    }
+    return scaled;
+  }
+
   /**
    * Draw the standard normal noise Z for the given horizon into noise_ and
    * advance the step counter. Sample i draws from its own generator, in
