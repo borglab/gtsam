@@ -457,6 +457,21 @@ TEST(HybridBayesNet, RemoveDeadNodes) {
 }
 
 /* ****************************************************************************/
+// Check that the tie policy reaches the discrete pruning: with two uniform
+// binary modes, pruning to 2 must choose among 4 equally likely assignments.
+TEST(HybridBayesNet, PruneTiePolicy) {
+  HybridBayesNet bayesNet;
+  bayesNet.emplace_shared<DiscreteConditional>(DiscreteKey(M(0), 2), "1/1");
+  bayesNet.emplace_shared<DiscreteConditional>(DiscreteKey(M(1), 2), "1/1");
+
+  CHECK_EXCEPTION(bayesNet.prune(2, {}, nullptr, PruneTiePolicy::Throw),
+                  std::runtime_error);
+  const HybridBayesNet pruned =
+      bayesNet.prune(2, {}, nullptr, PruneTiePolicy::Ignore);
+  LONGS_EQUAL(1, pruned.size());
+}
+
+/* ****************************************************************************/
 // Test Bayes net error and log-probability after pruning
 TEST(HybridBayesNet, ErrorAfterPruning) {
   using namespace hbn_error;

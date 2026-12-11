@@ -972,6 +972,28 @@ string TableFactor::html(const KeyFormatter& keyFormatter,
 }
 
 /* ************************************************************************ */
+bool TableFactor::pruneBreaksTies(size_t maxNrAssignments) const {
+  const size_t N = maxNrAssignments;
+
+  // Pruning to 0 drops everything, and with N or fewer nonzero values pruning
+  // drops nothing, so there is no choice to make.
+  if (N == 0 || static_cast<size_t>(sparse_table_.nonZeros()) <= N)
+    return false;
+
+  vector<double> values;
+  values.reserve(sparse_table_.nonZeros());
+  for (SparseIt it(sparse_table_); it; ++it) values.push_back(it.value());
+
+  // Partition so that the N-th largest value sits at index N - 1, with no
+  // smaller values before it and no larger values after it. Ties break if a
+  // value after it, which prune drops, equals it.
+  const auto nthLargest = values.begin() + static_cast<Eigen::Index>(N - 1);
+  std::nth_element(values.begin(), nthLargest, values.end(),
+                   std::greater<double>());
+  return std::find(nthLargest + 1, values.end(), *nthLargest) != values.end();
+}
+
+/* ************************************************************************ */
 DiscreteFactor::shared_ptr TableFactor::prune(size_t maxNrAssignments) const {
   const size_t N = maxNrAssignments;
 

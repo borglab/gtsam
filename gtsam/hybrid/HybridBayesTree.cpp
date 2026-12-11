@@ -192,7 +192,8 @@ VectorValues HybridBayesTree::optimize(const DiscreteValues& assignment) const {
 }
 
 /* ************************************************************************* */
-void HybridBayesTree::prune(const size_t maxNrLeaves) {
+void HybridBayesTree::prune(const size_t maxNrLeaves,
+                            PruneTiePolicy tiePolicy) {
   if (!this->roots_.at(0)->conditional()->asDiscrete()) {
     // Root of the BayesTree is not a discrete clique, so we do nothing.
     return;
@@ -201,6 +202,7 @@ void HybridBayesTree::prune(const size_t maxNrLeaves) {
   auto discreteProbs = this->roots_.at(0)->conditional()->asDiscrete();
 
   // Prune the discrete probabilities and store them back in the root.
+  discreteProbs->checkPruneTies(maxNrLeaves, tiePolicy);
   auto prunedDiscreteProbs = std::static_pointer_cast<DiscreteConditional>(
       discreteProbs->prune(maxNrLeaves));
   this->roots_.at(0)->conditional() =

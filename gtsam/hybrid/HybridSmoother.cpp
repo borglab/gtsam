@@ -176,7 +176,7 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
     // all the conditionals with the same keys in bayesNetFragment.
     DiscreteValues newlyFixedValues;
     bayesNetFragment = bayesNetFragment.prune(*maxNrLeaves, marginalThreshold_,
-                                              &newlyFixedValues);
+                                              &newlyFixedValues, tiePolicy_);
     // Insert or assign so it updates existing fixed values
     // instead of replacing them.
     fixedValues_.insert_or_assign(newlyFixedValues);

@@ -24,7 +24,10 @@
 #include <gtsam/hybrid/HybridValues.h>
 
 #include <cmath>
+#include <iostream>
 #include <sstream>
+#include <stdexcept>
+#include <string>
 
 using namespace std;
 
@@ -107,6 +110,29 @@ TableFactor DiscreteFactor::toTableFactor() const {
 /* ************************************************************************ */
 DiscreteFactor::shared_ptr DiscreteFactor::scale() const {
   return this->operator*(1.0 / max());
+}
+
+/* ************************************************************************ */
+bool DiscreteFactor::pruneBreaksTies(size_t maxNrAssignments) const {
+  return toDecisionTreeFactor().pruneBreaksTies(maxNrAssignments);
+}
+
+/* ************************************************************************ */
+void DiscreteFactor::checkPruneTies(size_t maxNrAssignments,
+                                    PruneTiePolicy policy) const {
+  // Skip the check, which visits every value, when its answer is not used.
+  if (policy == PruneTiePolicy::Ignore || !pruneBreaksTies(maxNrAssignments))
+    return;
+
+  const std::string message =
+      "Pruning to " + std::to_string(maxNrAssignments) +
+      " assignments has to choose among assignments with equal probability, "
+      "so the ones kept are arbitrary and equally likely ones are dropped. "
+      "This happens, for example, when the discrete distribution is uniform "
+      "over more assignments than the cap. Increase the maximum number of "
+      "leaves, or set PruneTiePolicy::Ignore to accept this.";
+  if (policy == PruneTiePolicy::Throw) throw std::runtime_error(message);
+  std::cerr << "Warning: " << message << std::endl;
 }
 
 }  // namespace gtsam

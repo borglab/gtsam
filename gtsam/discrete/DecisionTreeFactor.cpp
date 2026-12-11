@@ -523,6 +523,36 @@ namespace gtsam {
   }
 
   /* ************************************************************************ */
+  bool DecisionTreeFactor::pruneBreaksTies(size_t maxNrAssignments) const {
+    const size_t N = maxNrAssignments;
+    const double threshold = computeThreshold(N);
+
+    // A threshold of 0 means at most N assignments are positive, and N = 0
+    // gives an infinite threshold that drops everything: no choice either way.
+    if (threshold <= 0.0 || N == 0) return false;
+
+    // At least N assignments are at or above the N-th largest value, and ties
+    // break if more than N are. Each leaf's count saturates at
+    // std::numeric_limits<size_t>::max() rather than at N, so one leaf covering
+    // more than N assignments is caught, and it is compared with the room left
+    // before adding, so the sum cannot overflow.
+    constexpr size_t maxCapacit = std::numeric_limits<size_t>::max();
+    size_t nrAtOrAbove = 0;
+    bool exceedsN = false;
+    this->visitWith([&](const Assignment<Key>& path, const double& value) {
+      if (exceedsN || value < threshold) return;
+      const size_t nrAssignments =
+          nrAssignmentsCovered(cardinalities_, path, maxCapacit);
+      if (nrAssignments > N - nrAtOrAbove) {
+        exceedsN = true;
+      } else {
+        nrAtOrAbove += nrAssignments;
+      }
+    });
+    return exceedsN;
+  }
+
+  /* ************************************************************************ */
   DiscreteFactor::shared_ptr DecisionTreeFactor::prune(
       size_t maxNrAssignments) const {
     const size_t N = maxNrAssignments;

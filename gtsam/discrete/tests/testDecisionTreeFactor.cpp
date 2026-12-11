@@ -372,6 +372,37 @@ TEST(DecisionTreeFactor, PruneSplitsCompressedLeafWithoutExpanding) {
   EXPECT_DOUBLES_EQUAL(0.0, evaluate({0}), 1e-12);
 }
 
+// Check that pruneBreaksTies is true exactly when more values are tied with the
+// N-th largest than fit. The 0.2s are the 2nd to 4th largest values, so N = 2
+// and N = 3 must choose among them, while N = 4 keeps all three.
+TEST(DecisionTreeFactor, PruneBreaksTies) {
+  DiscreteKey X(0, 5);
+  DecisionTreeFactor f(X, "0.2 0.2 0.1 0.2 0.3");
+
+  EXPECT(!f.pruneBreaksTies(0));
+  EXPECT(!f.pruneBreaksTies(1));
+  EXPECT(f.pruneBreaksTies(2));
+  EXPECT(f.pruneBreaksTies(3));
+  EXPECT(!f.pruneBreaksTies(4));
+  EXPECT(!f.pruneBreaksTies(5));
+}
+
+// Check that a single leaf covering more tied assignments than N breaks ties,
+// including one covering 2^30 assignments.
+TEST(DecisionTreeFactor, PruneBreaksTiesInCompressedLeaf) {
+  DiscreteKey X(0, 3), Y(1, 3);
+  DecisionTreeFactor uniform(X & Y, "1 1 1 1 1 1 1 1 1");
+  EXPECT(uniform.pruneBreaksTies(4));
+  EXPECT(!uniform.pruneBreaksTies(9));
+
+  DecisionTreeFactor large(DiscreteKey(0, 2), "0.4 0.4");
+  for (size_t k = 1; k < 30; ++k) {
+    large = large * DecisionTreeFactor(DiscreteKey(k, 2), "1 1");
+  }
+  EXPECT_LONGS_EQUAL(1, large.nrLeaves());
+  EXPECT(large.pruneBreaksTies(5));
+}
+
 // Check that each leaf counts all the assignments it covers, including those
 // of keys the tree no longer branches on after compression.
 TEST(DecisionTreeFactor, PruneCompressedKey) {
