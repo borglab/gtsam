@@ -79,3 +79,10 @@ jobs:
           clang-tidy-diff.py -p1 -path build-tidy -j 2 -quiet \
             -regex '.*\.cpp' -only-check-in-db -warnings-as-errors '*' \
             < "$RUNNER_TEMP/clang-tidy.diff"
+      - name: Complexity and function-size advisory (non-blocking)
+        if: steps.diff.outputs.has_changes == 'true' && !cancelled()
+        run: |
+          clang-tidy-diff.py -p1 -path build-tidy -j 2 -quiet \
+            -regex '.*\.cpp' -only-check-in-db \
+            -checks='-*,readability-function-cognitive-complexity,google-readability-function-size' \
+            < "$RUNNER_TEMP/clang-tidy.diff"
