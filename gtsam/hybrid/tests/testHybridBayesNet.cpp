@@ -434,8 +434,9 @@ TEST(HybridBayesNet, RemoveDeadNodes) {
   // Call Max-Product to get MAP
   HybridValues delta = posterior->optimize();
 
-  // Prune the Bayes net
-  const double pruneDeadVariables = 0.99;
+  // Prune the Bayes net. The marginals are P(m0 = 1) = 0.59 and
+  // P(m1 = 1) = 0.62, so a threshold of 0.6 fixes m1 = 1 but not m0.
+  const double pruneDeadVariables = 0.6;
   auto prunedBayesNet = posterior->prune(2, pruneDeadVariables);
 
   // First conditional is still the same: P( x0 | x1 m0)
@@ -449,7 +450,7 @@ TEST(HybridBayesNet, RemoveDeadNodes) {
   EXPECT(prunedBayesNet.at(0)->isHybrid());
 
   // Check that discrete joint only has M0 and not (M0, M1)
-  // since M0 is removed
+  // since M1 is removed
   auto joint = prunedBayesNet.at(3)->asDiscrete();
   EXPECT(joint);
   EXPECT(joint->keys() == KeyVector{M(0)});
