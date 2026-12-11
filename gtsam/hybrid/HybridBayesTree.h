@@ -14,6 +14,7 @@
  * @brief   Hybrid Bayes Tree, the result of eliminating a
  * HybridJunctionTree
  * @date Mar 11, 2022
+ * @author Varun Agrawal
  * @author  Fan Jiang
  */
 

@@ -126,7 +126,14 @@ class GTSAM_EXPORT DiscreteBayesNet: public BayesNet<DiscreteConditional> {
                           std::mt19937_64* rng = nullptr) const;
 
     /**
-     * @brief Prune the Bayes net
+     * @brief Prune the Bayes net.
+     *
+     * Multiplies the conditionals into one joint and keeps its `maxNrLeaves`
+     * most probable assignments. If `marginalThreshold` is given, any variable
+     * whose marginal in the joint exceeds it for some value is first fixed to
+     * that value and removed. Marginals are taken before pruning, so a
+     * variable is fixed only if it is decided in the full joint, not merely
+     * in the assignments that pruning keeps.
      *
      * @param maxNrLeaves The maximum number of leaves to keep.
      * @param marginalThreshold If given, threshold on marginals to prune variables.

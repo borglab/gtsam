@@ -254,16 +254,17 @@ TEST(HybridSmoother, DeadModeRemoval) {
 
 /****************************************************************************/
 // Fixing a mode should also remove it from older conditionals that the update
-// did not re-eliminate. Here the second update fixes m0, but P(x0 | x1, m0)
-// from the first update is not part of it.
+// did not re-eliminate. Here the third update fixes m0, but P(x0 | x1, m0)
+// from the first update is not part of it. (The second update's pruning keeps
+// only m0 = 0, but its marginal before pruning is only 0.9.)
 TEST(HybridSmoother, FixedModeRemovedFromOlderConditionals) {
   using namespace estimation_fixture;
 
-  const size_t K = 3;
+  const size_t K = 4;
   HybridNonlinearFactorGraph graph;
   Values initial;
   Switching switching = InitializeEstimationProblem(
-      K, 0.3, 0.3, {0.0, 0.0, 0.0}, "1/1 1/1", &graph, &initial);
+      K, 0.3, 0.3, {0.0, 0.0, 0.0, 0.0}, "1/1 1/1", &graph, &initial);
 
   HybridSmoother smoother(0.99);
   constexpr size_t maxNrLeaves = 2;
