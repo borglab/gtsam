@@ -684,6 +684,24 @@ TEST(TableFactor, PruneCapsTies) {
   EXPECT(assert_equal(expected, *pruned));
 }
 
+// Check that pruneBreaksTies is true exactly when more values are tied with the
+// N-th largest than fit, matching DecisionTreeFactor::pruneBreaksTies.
+TEST(TableFactor, PruneBreaksTies) {
+  DiscreteKey X(0, 5);
+  TableFactor f(X, "0.2 0.2 0.1 0.2 0.3");
+
+  EXPECT(!f.pruneBreaksTies(0));
+  EXPECT(!f.pruneBreaksTies(1));
+  EXPECT(f.pruneBreaksTies(2));
+  EXPECT(f.pruneBreaksTies(3));
+  EXPECT(!f.pruneBreaksTies(4));
+  EXPECT(!f.pruneBreaksTies(5));
+
+  TableFactor uniform(X, "1 1 1 1 1");
+  EXPECT(uniform.pruneBreaksTies(4));
+  EXPECT(!uniform.pruneBreaksTies(5));
+}
+
 // Check that a uniform factor is pruned to exactly N assignments.
 TEST(TableFactor, PruneUniformToN) {
   DiscreteKey X(0, 3), Y(1, 3);

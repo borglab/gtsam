@@ -405,6 +405,11 @@ class GTSAM_EXPORT DiscreteConditional
   [[nodiscard]] DiscreteFactor::shared_ptr prune(
       size_t maxNrAssignments) const override;
 
+  /// Return true if prune(maxNrAssignments) has to choose among equal values.
+  bool pruneBreaksTies(size_t maxNrAssignments) const override {
+    return factor_->pruneBreaksTies(maxNrAssignments);
+  }
+
   /**
    * @brief Remove the discrete modes whose assignments are given to us.
    * Only applies to discrete conditionals.

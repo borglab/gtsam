@@ -305,6 +305,9 @@ namespace gtsam {
     [[nodiscard]] DiscreteFactor::shared_ptr prune(
         size_t maxNrAssignments) const override;
 
+    /// Return true if prune(maxNrAssignments) has to choose among equal values.
+    bool pruneBreaksTies(size_t maxNrAssignments) const override;
+
     /**
      * Get the number of non-zero values contained in this factor.
      * It could be much smaller than `prod_{key}(cardinality(key))`.

@@ -40,7 +40,7 @@ bool HybridBayesNet::equals(const This &bn, double tol) const {
 /* ************************************************************************* */
 HybridBayesNet HybridBayesNet::prune(
     size_t maxNrLeaves, const std::optional<double> &marginalThreshold,
-    DiscreteValues *fixedValues) const {
+    DiscreteValues *fixedValues, PruneTiePolicy tiePolicy) const {
 #if GTSAM_HYBRID_TIMING
   gttic_(HybridPruning);
 #endif
@@ -51,8 +51,8 @@ HybridBayesNet HybridBayesNet::prune(
   // the HybridConditionals later.
   DiscreteValues fixed;
   // Prune discrete Bayes net
-  DiscreteBayesNet prunedBN =
-      discreteMarginalBN.prune(maxNrLeaves, marginalThreshold, &fixed);
+  DiscreteBayesNet prunedBN = discreteMarginalBN.prune(
+      maxNrLeaves, marginalThreshold, &fixed, tiePolicy);
 
   // Multiply into one big conditional.
   // NOTE: This is cheap since discreteMarginalBN.prune above creates a

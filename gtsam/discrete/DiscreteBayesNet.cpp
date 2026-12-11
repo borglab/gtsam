@@ -77,7 +77,7 @@ DiscreteValues DiscreteBayesNet::sample(DiscreteValues result,
 // search to find the K-best leaves and then create a single pruned conditional.
 DiscreteBayesNet DiscreteBayesNet::prune(
     size_t maxNrLeaves, const std::optional<double>& marginalThreshold,
-    DiscreteValues* fixedValues) const {
+    DiscreteValues* fixedValues, PruneTiePolicy tiePolicy) const {
   // Multiply into one big conditional. NOTE: possibly quite expensive.
   DiscreteConditional joint = this->joint();
 
@@ -126,6 +126,7 @@ DiscreteBayesNet DiscreteBayesNet::prune(
   if (joint.keys().empty()) return result;
 
   // Prune the joint. NOTE: again, possibly quite expensive.
+  joint.checkPruneTies(maxNrLeaves, tiePolicy);
   result.push_back(
       std::static_pointer_cast<DiscreteConditional>(joint.prune(maxNrLeaves)));
   return result;

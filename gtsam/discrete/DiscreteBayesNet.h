@@ -138,11 +138,14 @@ class GTSAM_EXPORT DiscreteBayesNet: public BayesNet<DiscreteConditional> {
      * @param maxNrLeaves The maximum number of leaves to keep.
      * @param marginalThreshold If given, threshold on marginals to prune variables.
      * @param fixedValues If given, return the fixed values removed.
+     * @param tiePolicy What to do if pruning has to choose among assignments
+     * with equal probability.
      * @return A new DiscreteBayesNet with pruned conditionals.
      */
-    DiscreteBayesNet prune(size_t maxNrLeaves,
-                           const std::optional<double>& marginalThreshold = {},
-                           DiscreteValues* fixedValues = nullptr) const;
+    DiscreteBayesNet prune(
+        size_t maxNrLeaves, const std::optional<double>& marginalThreshold = {},
+        DiscreteValues* fixedValues = nullptr,
+        PruneTiePolicy tiePolicy = PruneTiePolicy::Warn) const;
 
     /**
      * @brief Multiply all conditionals into one big joint conditional
