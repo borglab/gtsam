@@ -266,6 +266,15 @@ bool CanRunCudaSparsePcg() {
              .supported;
 }
 
+bool CanRunBatchBackend(LinearSolverType backend) {
+  if (backend == LinearSolverType::Pcg) return CanRunCudaSparsePcg();
+  if (backend == LinearSolverType::Cudss)
+    return CanRunSparseLevenbergMarquardt();
+  // Dense Cholesky also materializes the normal matrix with SpGEMMreuse.
+  return HasCudaDevice() &&
+         DeviceSparseJacobianNormalEquations::preflightCapability().supported;
+}
+
 class HessianOnlyScalarFactor : public NonlinearFactor {
  public:
   HessianOnlyScalarFactor(Key key, double target)
@@ -339,6 +348,21 @@ class ChangingRowScalarFactor : public NonlinearFactor {
   Key key_;
   double target_;
   std::shared_ptr<ChangingRowState> state_;
+};
+
+class NullLinearizationFactor : public NonlinearFactor {
+ public:
+  explicit NullLinearizationFactor(Key key) : NonlinearFactor(KeyVector{key}) {}
+  size_t dim() const override { return 1; }
+  bool active(const Values& values) const override {
+    return values.at<double>(keys().front()) < 0.0;
+  }
+  double error(const Values& values) const override {
+    return active(values) ? 1.0 : 0.0;
+  }
+  std::shared_ptr<GaussianFactor> linearize(const Values&) const override {
+    return nullptr;
+  }
 };
 
 class ZeroRowScalarFactor : public NonlinearFactor {
@@ -1617,7 +1641,6 @@ TEST(SparseLevenbergMarquardt,
 // Compare independent trajectories with repeated keys and different initial
 // rotations.
 TEST(BatchedLM, IndependentPose2Solutions) {
-  if (!HasCudaDevice()) return;
   auto first = MakePose2LmProblem();
   first.graph.emplace_shared<BetweenFactor<Pose2>>(
       kPose2, kPose0, Pose2(-3.4, 0.1, 0.05),
@@ -1629,8 +1652,7 @@ TEST(BatchedLM, IndependentPose2Solutions) {
       LevenbergMarquardtOptimizer(done.graph, done.initial).optimize();
   for (const auto backend : {LinearSolverType::Pcg, LinearSolverType::Cudss,
                              LinearSolverType::DenseCholesky}) {
-    if (backend == LinearSolverType::Cudss && !CanRunSparseLevenbergMarquardt())
-      continue;
+    if (!CanRunBatchBackend(backend)) continue;
     SparseLevenbergMarquardtParams params;
     params.linear.backend = backend;
     params.fallbackOnUnsupported = false;
@@ -1681,6 +1703,37 @@ TEST(BatchedLM, RejectsDifferentTopologyBeforeOptimization) {
   }
 }
 
+// Null rows are valid for an inactive factor. An active one must report its
+// batch member and factor slot, including when CPU fallback is enabled.
+TEST(BatchedLM, RejectsActiveNullLinearization) {
+  if (!CanRunCudaSparsePcg()) return;
+  NonlinearFactorGraph graph;
+  graph.addPrior(kScalar0, 2.0, noiseModel::Unit::Create(1));
+  graph.emplace_shared<NullLinearizationFactor>(kScalar0);
+  Values inactive, active;
+  inactive.insert(kScalar0, 1.0);
+  active.insert(kScalar0, -1.0);
+  SparseLevenbergMarquardtParams params;
+  params.linear.backend = LinearSolverType::Pcg;
+  params.fallbackOnUnsupported = true;
+  for (bool timing : {false, true}) {
+    params.collectTiming = timing;
+    const auto valid = optimizeBatch({graph}, {inactive}, params);
+    EXPECT_DOUBLES_EQUAL(2.0, valid.values.at(0).at<double>(kScalar0), 1e-6);
+    try {
+      optimizeBatch({graph, graph}, {inactive, active}, params);
+      CHECK(false);
+    } catch (const std::invalid_argument& error) {
+      const std::string detail = error.what();
+      CHECK(detail.find("batch[1]") != std::string::npos);
+      CHECK(detail.find("factor 1") != std::string::npos);
+      CHECK(detail.find("active factor returned a null linearization") !=
+            std::string::npos);
+    }
+  }
+}
+
+// A changed row count violates the declared layout on a later LM iteration.
 TEST(BatchedLM, RejectsChangingJacobianDespiteFallback) {
   if (!CanRunCudaSparsePcg()) return;
   NonlinearFactorGraph graph;
@@ -1704,7 +1757,6 @@ TEST(BatchedLM, RejectsChangingJacobianDespiteFallback) {
 // accepts its first step. Both start active and report their own attempt
 // history.
 TEST(BatchedLM, MixedActiveRetries) {
-  if (!CanRunCudaSparsePcg()) return;
   std::vector<NonlinearFactorGraph> graphs(2);
   for (size_t i = 0; i < graphs.size(); ++i)
     graphs[i].emplace_shared<CustomFactor>(
@@ -1719,8 +1771,7 @@ TEST(BatchedLM, MixedActiveRetries) {
   initial.insert(kScalar0, 0.01);
   for (auto backend : {LinearSolverType::Cudss, LinearSolverType::DenseCholesky,
                        LinearSolverType::Pcg}) {
-    if (backend == LinearSolverType::Cudss && !CanRunSparseLevenbergMarquardt())
-      continue;
+    if (!CanRunBatchBackend(backend)) continue;
     SparseLevenbergMarquardtParams params;
     params.linear.backend = backend;
     params.maxIterations = 1;
@@ -1794,7 +1845,6 @@ TEST(BatchedLM, CudssAssemblesOnlyFreshMembers) {
 // A wide Jacobian needs more CUDA threads to pack the step than to evaluate
 // the residual. Check the last coordinate of each independent solution.
 TEST(BatchedLM, DownloadsFullStepForWideJacobian) {
-  if (!CanRunCudaSparsePcg()) return;
   constexpr int dimension = 257;
   std::vector<NonlinearFactorGraph> graphs(2);
   Values initial;
@@ -1812,8 +1862,7 @@ TEST(BatchedLM, DownloadsFullStepForWideJacobian) {
   }
   for (auto backend :
        {LinearSolverType::Cudss, LinearSolverType::DenseCholesky}) {
-    if (backend == LinearSolverType::Cudss && !CanRunSparseLevenbergMarquardt())
-      continue;
+    if (!CanRunBatchBackend(backend)) continue;
     SparseLevenbergMarquardtParams params;
     params.linear.backend = backend;
     params.fallbackOnUnsupported = false;

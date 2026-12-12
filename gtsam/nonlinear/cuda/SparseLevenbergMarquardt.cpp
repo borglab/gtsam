@@ -691,9 +691,6 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
   }
   struct Batch {
     std::vector<Impl*> members;
-    size_t capacity = 0;
-    std::unique_ptr<TaskScheduler<void>> workers;
-    int deviceId = 0;
 
     // Destruction releases the device producer before its stream.
     struct Lane {
@@ -704,8 +701,13 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       DeviceDirectLmSlot numerics;
     };
 
-    void solveDirect(const std::vector<Impl*>& active,
-                     LinearSolverSession& direct) {
+    std::vector<Lane> lanes;
+    std::unique_ptr<LinearSolverSession> directSession;
+    std::unique_ptr<TaskScheduler<void>> workers;
+    int deviceId = 0;
+
+    void solveDirect(const std::vector<Impl*>& active) {
+      auto& direct = *directSession;
       auto& first = *active.front();
       const auto stream = first.context->stream();
       const auto before = direct.stats();
@@ -730,10 +732,10 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
         if (before.analysisCount == 0)
           direct.solveBatch(systems, outputs,
                             first.optimizationResult.appliedScalarPermutation,
-                            stream, capacity);
+                            stream, lanes.size());
         else
           direct.solveBatchWithAnalyzedPattern(systems, outputs, stream,
-                                               capacity);
+                                               lanes.size());
       }
       const auto& after = direct.stats();
       for (Impl* item : active) {
@@ -752,8 +754,7 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       }
     }
 
-    void optimizeRange(size_t begin, size_t end, LinearSolverSession* direct,
-                       bool groupAssembly) {
+    void optimizeRange(size_t begin, size_t end, bool groupAssembly) {
       while (true) {
         std::vector<Impl*> active;
         std::vector<DirectLmLinearization> fresh;
@@ -772,8 +773,8 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
           });
         }
         for (auto* item : active) item->prepareDampedSystem();
-        if (direct) {
-          solveDirect(active, *direct);
+        if (directSession) {
+          solveDirect(active);
           std::vector<DirectLmDownload> downloads;
           downloads.reserve(active.size());
           for (Impl* item : active)
@@ -802,18 +803,11 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
       }
     }
 
-    void optimize(BatchedLevenbergMarquardtResult& result) {
-      if (members.empty()) return;
-      Impl& first = *members.front();
+    void initializeWorkspace(const DeviceNormalSolverOptions& options,
+                             BatchedLevenbergMarquardtResult& result) {
+      auto& first = *members.front();
       const auto backend = first.parameters.linear.backend;
-      const auto availability = deviceAvailability(backend, true);
-      if (!availability.detail.empty()) {
-        for (Impl* member : members)
-          member->runCpuFallback(availability.reason, {}, availability.detail);
-        return;
-      }
-      const auto options = first.deviceOptions();
-      capacity = members.size();
+      size_t capacity = members.size();
       if (backend == LinearSolverType::Cudss)
         capacity = std::min(capacity, LinearSolverSession::maxCudssBatchSize());
       if (backend == LinearSolverType::Pcg)
@@ -821,11 +815,11 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
             capacity, std::max(1u, std::thread::hardware_concurrency()));
 
       const auto setupStart = Clock::now();
-      std::vector<Lane> lanes(capacity);
+      lanes.resize(capacity);
       const bool pcg = backend == LinearSolverType::Pcg;
-      std::unique_ptr<LinearSolverSession> direct;
       if (!pcg)
-        direct = std::make_unique<LinearSolverSession>(first.parameters.linear);
+        directSession =
+            std::make_unique<LinearSolverSession>(first.parameters.linear);
       else if (capacity > 1) {
         GTSAM_CUDA_CHECK(cudaGetDevice(&deviceId));
         workers = std::make_unique<TaskScheduler<void>>(capacity);
@@ -849,8 +843,23 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
         }
       }
       result.setupSeconds = secondsSince(setupStart);
-      for (size_t begin = 0; begin < members.size(); begin += capacity) {
-        const size_t end = std::min(members.size(), begin + capacity);
+    }
+
+    void optimize(BatchedLevenbergMarquardtResult& result) {
+      if (members.empty()) return;
+      Impl& first = *members.front();
+      const auto backend = first.parameters.linear.backend;
+      const auto availability = deviceAvailability(backend, true);
+      if (!availability.detail.empty()) {
+        for (Impl* member : members)
+          member->runCpuFallback(availability.reason, {}, availability.detail);
+        return;
+      }
+      const auto options = first.deviceOptions();
+      initializeWorkspace(options, result);
+      const bool pcg = backend == LinearSolverType::Pcg;
+      for (size_t begin = 0; begin < members.size(); begin += lanes.size()) {
+        const size_t end = std::min(members.size(), begin + lanes.size());
         for (size_t i = begin; i < end; ++i) {
           auto& lane = lanes[i - begin];
           auto& item = *members[i];
@@ -863,11 +872,11 @@ struct SparseLevenbergMarquardtOptimizer::Impl {
               options.scalarPermutation;
           if (pcg && begin) item.linearSession->startIndependentPcgSystem();
         }
-        optimizeRange(begin, end, direct.get(), options.groupAssembly);
+        optimizeRange(begin, end, options.groupAssembly);
         for (size_t i = begin; i < end; ++i) members[i]->clearDeviceState();
       }
       if (backend == LinearSolverType::Cudss)
-        result.cudssAnalyses = direct->stats().analysisCount;
+        result.cudssAnalyses = directSession->stats().analysisCount;
     }
   };
 };

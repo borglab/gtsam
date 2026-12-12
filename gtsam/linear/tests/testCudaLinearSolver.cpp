@@ -369,30 +369,33 @@ TEST(LinearSolverSession, CudssBatchOwnsAnalyzedPattern) {
 
 // A partial first solve, full solve, and partial tail all share one analysis.
 TEST(LinearSolverSession, CudssChangesActiveWidth) {
-  DeviceSparseSpdSystem first, second;
+  DeviceSparseSpdSystem first, second, third;
   first.uploadPattern(1, {0, 1}, {0});
   first.values().upload({2.0});
   first.rhs().upload({4.0});
   second.sharePattern(first);
   second.values().upload({3.0});
   second.rhs().upload({15.0});
-  DeviceArray<double> x, y;
+  third.sharePattern(first);
+  third.values().upload({5.0});
+  third.rhs().upload({35.0});
+  DeviceArray<double> x, y, z;
   LinearSolverSession session({LinearSolverType::Cudss});
   CHECK_EXCEPTION(
-      session.solveBatchWithAnalyzedPattern({&first}, {&x}, nullptr, 2),
+      session.solveBatchWithAnalyzedPattern({&first}, {&x}, nullptr, 3),
       std::invalid_argument);
-  session.solveBatch({&first}, {&x}, {}, nullptr, 2);
+  session.solveBatch({&first}, {&x}, {}, nullptr, 3);
   // Omitting capacity here would request a capacity of one.
   CHECK_EXCEPTION(
       session.solveBatchWithAnalyzedPattern({&second}, {&y}, nullptr),
       std::invalid_argument);
-  session.solveBatchWithAnalyzedPattern({&first, &second}, {&x, &y}, nullptr,
-                                        2);
+  session.solveBatchWithAnalyzedPattern({&first, &second, &third}, {&x, &y, &z},
+                                        nullptr, 3);
   std::vector<double> actual;
-  y.download(&actual);
+  z.download(&actual);
   GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
-  DOUBLES_EQUAL(5.0, actual[0], 1e-12);
-  session.solveBatchWithAnalyzedPattern({&second}, {&x}, nullptr, 2);
+  DOUBLES_EQUAL(7.0, actual[0], 1e-12);
+  session.solveBatchWithAnalyzedPattern({&second}, {&x}, nullptr, 3);
   x.download(&actual);
   GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
   DOUBLES_EQUAL(5.0, actual[0], 1e-12);

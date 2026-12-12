@@ -123,8 +123,8 @@ class GTSAM_EXPORT LinearSolverSession {
    *   queued. Keep all device buffers alive until this work completes.
    * @param batchCapacity Number of systems the analysis reserves for this
    *   and later calls. Zero uses systems.size(). An explicit capacity must
-   *   be between systems.size() and maxCudssBatchSize(), inclusive. Unused
-   *   positions are masked during factorization and solve.
+   *   be between systems.size() and maxCudssBatchSize(), inclusive. Shorter
+   *   groups reuse the capacity and return only the requested solutions.
    * @pre The caller establishes identical CSR indices across systems. Only
    *   sizes are checked. Different indices with matching sizes can yield
    *   incorrect solutions or a numerical failure.

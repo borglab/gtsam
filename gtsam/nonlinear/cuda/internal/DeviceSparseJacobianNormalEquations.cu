@@ -683,9 +683,16 @@ struct DeviceSparseJacobianNormalEquations::Impl {
         gather[dest] = k;
       }
     }
-    jtRowPointers.upload(rows, stream);
-    jtColumnIndices.upload(columns, stream);
-    pattern->gather.upload(gather, stream);
+    // All three upload sources are local, including during exception unwinding.
+    try {
+      jtRowPointers.upload(rows, stream);
+      jtColumnIndices.upload(columns, stream);
+      pattern->gather.upload(gather, stream);
+      checkRuntimeStatus(cudaStreamSynchronize(stream), "batch transpose upload");
+    } catch (...) {
+      synchronizeNoThrow();
+      throw;
+    }
     profile->patternH2dBytes +=
         sizeof(int) * (rows.size() + columns.size() + gather.size());
   }

@@ -268,28 +268,27 @@ DirectJacobianStatus StreamingSparseJacobianLinearizer::linearize(
 
   const auto linearizeAndScatter = [&](size_t factorIndex) {
     const NonlinearFactor::shared_ptr& factor = graph[factorIndex];
-    if (!profile) {
-      std::shared_ptr<GaussianFactor> gaussian = factor->linearize(values);
+    const auto start =
+        profile ? ProfileClock::now() : ProfileClock::time_point{};
+    const auto gaussian = factor->linearize(values);
+    const auto packedStart =
+        profile ? ProfileClock::now() : ProfileClock::time_point{};
+    if (!gaussian && factor->active(values)) {
+      statuses[factorIndex] = factorFailureStatus(
+          DirectJacobianFailure::UnsupportedGaussianFactor, factorIndex,
+          "active factor returned a null linearization");
+    } else {
       statuses[factorIndex] =
           scatterOneFactor(gaussian, factorIndex, plan, output);
-      return;
     }
-
-    PerFactorTiming& timing = timingSlots[factorIndex];
-    const ProfileClock::time_point linearizationBegin = ProfileClock::now();
-    std::shared_ptr<GaussianFactor> gaussian = factor->linearize(values);
-    const ProfileClock::time_point linearizationEnd = ProfileClock::now();
-    timing.factorLinearization =
-        std::chrono::duration<double>(linearizationEnd - linearizationBegin)
-            .count();
-
-    const ProfileClock::time_point packingBegin = ProfileClock::now();
-    DirectJacobianStatus factorStatus =
-        scatterOneFactor(gaussian, factorIndex, plan, output);
-    const ProfileClock::time_point packingEnd = ProfileClock::now();
-    timing.csrPacking =
-        std::chrono::duration<double>(packingEnd - packingBegin).count();
-    statuses[factorIndex] = std::move(factorStatus);
+    if (profile) {
+      auto& timing = timingSlots[factorIndex];
+      timing.factorLinearization =
+          std::chrono::duration<double>(packedStart - start).count();
+      timing.csrPacking =
+          std::chrono::duration<double>(ProfileClock::now() - packedStart)
+              .count();
+    }
   };
 
 #ifdef GTSAM_USE_TBB

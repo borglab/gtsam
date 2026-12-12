@@ -84,7 +84,7 @@ class CudssSpdSolver {
    * @param stream Stream on which inputs are ready and all copies and solves
    *   are ordered. Keep device buffers alive until the stream completes.
    * @param batchCapacity Number of systems reserved by the analysis. Zero uses
-   *   systems.size(). A smaller active group masks the unused positions.
+   *   systems.size(). Only the active systems receive results.
    */
   void solveBatch(const std::vector<const DeviceSparseSpdSystem*>& systems,
                   const std::vector<DeviceArray<double>*>& solutions,

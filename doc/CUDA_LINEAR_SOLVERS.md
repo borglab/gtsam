@@ -94,11 +94,24 @@ pass over their variable and factor metadata. A mismatch raises
 `std::invalid_argument` (Python `ValueError`) with the input index before any
 GPU setup. During CUDA linearization each active factor must return an
 unconstrained `JacobianFactor` with the planned rows, keys, and block sizes.
-An incompatible factor raises the same error with the graph and factor indices.
+An inactive factor may return a null linearization and leave its reserved rows
+zero. A null result from an active factor raises the same error as any other
+incompatible linearization, with the graph and factor indices.
 
 cuDSS uses one symbolic analysis per active batch. On cuDSS 0.x the native
-call handles at most 15 systems. Shorter calls mask unused lanes and reuse the
-same analysis. Each active system gets its own numerical factorization.
+call handles at most 15 systems. Shorter calls use the same capacity and return
+only the active solutions. Each active system gets its own numerical factorization.
+
+cuDSS 0.8.0 ships a header describing an integer array for the uniform-batch
+mask, although its reference manual describes a 64-bit bitmask. In a three-system
+CUDA 13 test, the 64-bit form failed at factorization. The array form accepted
+`[1, 0, 1]` but the solve overwrote the middle output. GTSAM therefore fills
+unused 0.x lanes with a copy of an active matrix and RHS and solves at full
+width. On 1.0.0 the same array preserved the excluded output. GTSAM enables
+the mask before analysis on 1.x and narrows it for partial groups.
+[cuDSS 0.8 mask reference](https://docs.nvidia.com/cuda/cudss/0.8.0/types.html#c.cudssDataParam_t.CUDSS_DATA_UBATCH_MASK)
+and [cuDSS 1.0 mask reference](https://docs.nvidia.com/cuda/cudss/1.0.0/types.html#c.cudssDataParam_t.CUDSS_DATA_UBATCH_MASK).
+
 The same group assembles the normal equations for members with a fresh
 linearization. A shared table identifies the factors incident on each
 Jacobian column. The GPU reads each member's Jacobian and residual and writes

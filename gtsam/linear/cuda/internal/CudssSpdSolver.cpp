@@ -295,6 +295,8 @@ struct CudssSpdSolver::Impl {
   const double* rhs = nullptr;
   double* solution = nullptr;
   bool analyzed = false;
+  // cuDSS 0.8 can solve excluded lanes even with an integer-array mask.
+  static constexpr bool supportsBatchMask = CUDSS_VERSION_MAJOR >= 1;
   size_t batchSize = 1;
   size_t activeCount = 0;
   std::vector<int> mask;
@@ -360,7 +362,7 @@ struct CudssSpdSolver::Impl {
           scalarPermutation->data(), scalarPermutation->size() * sizeof(int)));
     }
 
-    if (batchSize > 1) {
+    if (supportsBatchMask && batchSize > 1) {
       // cuDSS reserves mask storage at analysis. A later partial solve can only
       // change the mask if it was enabled for the first numerical
       // factorization.
@@ -443,17 +445,20 @@ struct CudssSpdSolver::Impl {
       copyDeviceVector(batchRhs.data() + i * n, systems[i]->rhs().data(), n,
                        stream);
     }
-    if (forAnalysis) {
-      // Analysis can inspect every matrix before the numerical mask takes
-      // effect.
-      for (size_t i = systems.size(); i < batchSize; ++i)
+    // Analysis can inspect all matrices. With 0.8 the numerical phases also
+    // run at full width, so give every spare lane a valid matrix and RHS.
+    if (forAnalysis || !supportsBatchMask) {
+      for (size_t i = systems.size(); i < batchSize; ++i) {
         copyDeviceVector(batchValues.data() + i * nnz, batchValues.data(), nnz,
                          stream);
+        if (!supportsBatchMask)
+          copyDeviceVector(batchRhs.data() + i * n, batchRhs.data(), n, stream);
+      }
     }
   }
 
   void setActiveCount(size_t count) {
-    if (activeCount == count) return;
+    if (!supportsBatchMask || activeCount == count) return;
     mask.assign(batchSize, 0);
     std::fill_n(mask.begin(), count, 1);
     GTSAM_CUDSS_CHECK(cudssDataSet(handle.value, data.value,

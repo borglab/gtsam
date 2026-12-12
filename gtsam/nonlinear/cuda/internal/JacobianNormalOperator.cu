@@ -491,6 +491,7 @@ void JacobianNormalPreconditioner::initialize(
       widthClass.count = static_cast<int>(begins.size());
       widthClass.columnBegins = std::make_shared<DeviceArray<int>>();
       widthClass.columnBegins->upload(begins, stream);
+      checkRuntimeStatus(cudaStreamSynchronize(stream), "block index upload");
       const size_t packed = static_cast<size_t>(width) * (width + 1) / 2 *
                             begins.size();
       widthClass.gramBlocks.resize(packed);
