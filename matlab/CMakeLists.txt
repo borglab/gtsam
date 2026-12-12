@@ -96,6 +96,7 @@ set(interface_files
     ${GTSAM_SOURCE_DIR}/gtsam/planning/planning.i
     # matlab/custom.i lives outside the main gtsam/ tree, see comment below.
     ${GTSAM_SOURCE_DIR}/matlab/custom.i
+    ${GTSAM_SOURCE_DIR}/matlab/containers.i
     ${GTSAM_SOURCE_DIR}/matlab/wnoa.i
 )
 if(GTSAM_USE_MOSEK)

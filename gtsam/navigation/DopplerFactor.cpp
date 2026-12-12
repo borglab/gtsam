@@ -17,14 +17,168 @@
 
 #include "DopplerFactor.h"
 
+#include <gtsam/linear/JacobianFactor.h>
+
+#include <array>
 #include <stdexcept>
+#include <utility>
 
 namespace gtsam {
 
 using gnss::C_LIGHT;
 using gnss::OMGE;
 
+namespace {
+
+void checkPositiveDt(const double dt, const char* factorName) {
+  if (!(dt > 0.0)) {
+    throw std::invalid_argument(std::string(factorName) +
+                                ": dt must be positive");
+  }
+}
+
+// Clock bias is in seconds, while Doppler residuals are in metres per second.
+double receiverClockRate(const Values& values, Key previous, Key current,
+                         double dt) {
+  return C_LIGHT *
+         ((values.at<double>(current) - values.at<double>(previous)) / dt);
+}
+
+Vector evaluateDopplerResiduals(
+    const Vector3& antennaVelEcef, const double clockBiasPrev,
+    const double clockBiasCurr, const double dt,
+    const std::vector<DopplerMeasurement>& measurements,
+    OptionalMatrixType H_velEcef, OptionalMatrixType H_clkPrev,
+    OptionalMatrixType H_clkCurr) {
+  const auto numMeas = static_cast<Eigen::Index>(measurements.size());
+  Vector errors(numMeas);
+  if (H_velEcef) H_velEcef->resize(numMeas, 3);
+  if (H_clkPrev) H_clkPrev->resize(numMeas, 1);
+  if (H_clkCurr) H_clkCurr->resize(numMeas, 1);
+
+  const double clockRate = C_LIGHT * ((clockBiasCurr - clockBiasPrev) / dt);
+  const double clkCoeff = C_LIGHT / dt;
+  for (Eigen::Index i = 0; i < numMeas; ++i) {
+    const auto& meas = measurements[static_cast<size_t>(i)];
+    errors(i) = meas.residual(antennaVelEcef, clockRate);
+    if (H_velEcef) H_velEcef->row(i) = meas.velocityGradient.transpose();
+    if (H_clkPrev) (*H_clkPrev)(i, 0) = -clkCoeff;
+    if (H_clkCurr) (*H_clkCurr)(i, 0) = clkCoeff;
+  }
+  return errors;
+}
+
+// Both variants end in [velocity, previous clock, current clock, RHS].
+// Only the arm variant has a leading pose block.
+GaussianFactor::shared_ptr linearizeDoppler(
+    const KeyVector& keys, const std::vector<DopplerMeasurement>& measurements,
+    const noiseModel::mEstimator::Base::shared_ptr& robust,
+    const Vector3& antennaVelocity, double clockRate, double dt,
+    const Matrix3* Hrot = nullptr, const Matrix3* Rvel = nullptr) {
+  const double clockCoefficient = C_LIGHT / dt;
+  const auto n = static_cast<Eigen::Index>(measurements.size());
+  VerticalBlockMatrix Ab =
+      Hrot ? VerticalBlockMatrix(std::array{6, 3, 1, 1}, n, true)
+           : VerticalBlockMatrix(std::array{3, 1, 1}, n, true);
+  const int velocityBlock = Hrot ? 1 : 0;
+  auto velocity = Ab(velocityBlock);
+  auto prev = Ab(velocityBlock + 1);
+  auto curr = Ab(velocityBlock + 2);
+  auto b = Ab(velocityBlock + 3);
+  if (Hrot) Ab(0).rightCols<3>().setZero();
+  for (Eigen::Index i = 0; i < n; ++i) {
+    const auto& meas = measurements[i];
+    const double residual = meas.residual(antennaVelocity, clockRate);
+    const double scale = gnss::whitenRow(residual, meas.sigma, robust, b(i, 0));
+    const Matrix13 row = scale * meas.velocityGradient.transpose();
+    if (Hrot) Ab(0).row(i).head<3>() = row * (*Hrot);
+    if (Rvel) {
+      velocity.row(i) = row * (*Rvel);
+    } else {
+      velocity.row(i) = row;
+    }
+    curr(i, 0) = scale * clockCoefficient;
+    prev(i, 0) = -curr(i, 0);
+  }
+  return std::make_shared<JacobianFactor>(keys, std::move(Ab), nullptr);
+}
+
+Vector3 computeAntennaVelocityEcef(const gnss::LeverArm& arm,
+                                   const Point3& leverVel, const Pose3& pose,
+                                   const Vector3& velocity,
+                                   Matrix3* Hrot = nullptr,
+                                   Matrix3* Rvel = nullptr) {
+  const Vector3 antenna = velocity + pose.rotation().rotate(leverVel, Hrot);
+  if (!arm.ecef_T_nav) return antenna;
+  const Matrix3 R = arm.ecef_T_nav->rotation().matrix();
+  if (Hrot) *Hrot = R * (*Hrot);
+  if (Rvel) *Rvel = R;
+  return R * antenna;
+}
+
+}  // namespace
+
 //***************************************************************************
+// DopplerMeasurement
+//***************************************************************************
+DopplerMeasurement::DopplerMeasurement(
+    const double measuredDoppler, const double wavelength,
+    const Point3& satellitePosition, const Point3& satelliteVelocity,
+    const Point3& receiverPosition, const double satelliteClockDrift,
+    const double sigma)
+    : measRangeRate(-wavelength * measuredDoppler),
+      sigma(sigma) {
+  if (!(sigma > 0.0)) {
+    throw std::invalid_argument("DopplerMeasurement: sigma must be positive");
+  }
+  // Line-of-sight unit vector (receiver -> satellite), Sagnac-aware geodist.
+  gnss::geodist(satellitePosition, receiverPosition, los);
+  // Earth-rotation (Sagnac) rate term:
+  //   (OMGE/c) * (v_s.x*r_r.y + r_s.x*v_r.y - v_s.y*r_r.x - r_s.y*v_r.x)
+  const double k = OMGE / C_LIGHT;
+  const double sagnacOffset =
+      k * (satelliteVelocity.x() * receiverPosition.y() -
+           satelliteVelocity.y() * receiverPosition.x());
+  velocityGradient =
+      Vector3(-k * satellitePosition.y(), k * satellitePosition.x(), 0.0) - los;
+  satelliteRate =
+      los.dot(satelliteVelocity) - C_LIGHT * satelliteClockDrift + sagnacOffset;
+}
+
+void DopplerMeasurement::print(const std::string& s) const {
+  if (!s.empty()) std::cout << s << '\n';
+  gtsam::print(measRangeRate, "  measured range rate (m/s): ");
+  gtsam::print(Vector(los), "  line-of-sight (rcv->sat): ");
+  gtsam::print(Vector(velocityGradient), "  velocity gradient (ECEF): ");
+  gtsam::print(satelliteRate, "  satellite contribution (m/s): ");
+  gtsam::print(sigma, "  sigma (m/s): ");
+}
+
+bool DopplerMeasurement::equals(const DopplerMeasurement& other,
+                                double tol) const {
+  return traits<double>::Equals(measRangeRate, other.measRangeRate, tol) &&
+         traits<Point3>::Equals(los, other.los, tol) &&
+         traits<Vector3>::Equals(velocityGradient, other.velocityGradient,
+                                 tol) &&
+         traits<double>::Equals(satelliteRate, other.satelliteRate, tol) &&
+         traits<double>::Equals(sigma, other.sigma, tol);
+}
+
+//***************************************************************************
+// DopplerFactor
+//***************************************************************************
+DopplerFactor::DopplerFactor(
+    const Key velocityKey, const Key clockBiasPrevKey,
+    const Key clockBiasCurrKey, const double dt,
+    std::vector<DopplerMeasurement> measurements,
+    const noiseModel::mEstimator::Base::shared_ptr& robust)
+    : Base(KeyVector{velocityKey, clockBiasPrevKey, clockBiasCurrKey}),
+      dt_(dt),
+      measurements_(std::move(measurements)),
+      robust_(robust) {
+  checkPositiveDt(dt_, "DopplerFactor");
+}
+
 DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
                              const Key clockBiasCurrKey,
                              const double measuredDoppler,
@@ -34,104 +188,113 @@ DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
                              const Point3& receiverPosition, const double dt,
                              const double satelliteClockDrift,
                              const SharedNoiseModel& model)
-    : Base(model, velocityKey, clockBiasPrevKey, clockBiasCurrKey),
-      measRangeRate_(-wavelength * measuredDoppler),
-      satVel_(satelliteVelocity),
-      satClkDrift_(satelliteClockDrift),
-      dt_(dt) {
-  if (!(dt > 0.0))
-    throw std::invalid_argument("DopplerFactor: dt must be positive");
-
-  // Line-of-sight unit vector (receiver -> satellite), Sagnac-aware geodist.
-  Point3 e;
-  gnss::geodist(satellitePosition, receiverPosition, e);
-  los_ = e;
-
-  // Earth-rotation (Sagnac) rate term:
-  //   (OMGE/c) * (v_s.x*r_r.y + r_s.x*v_r.y - v_s.y*r_r.x - r_s.y*v_r.x)
-  // Split into the v_r-independent offset and the linear coefficient on v_r.
-  const double k = OMGE / C_LIGHT;
-  sagnacOffset_ = k * (satelliteVelocity.x() * receiverPosition.y() -
-                       satelliteVelocity.y() * receiverPosition.x());
-  velSagnac_ = Point3(-k * satellitePosition.y(), k * satellitePosition.x(), 0.0);
+    : DopplerFactor(velocityKey, clockBiasPrevKey, clockBiasCurrKey, dt) {
+  double sigma = 1.0;
+  gnss::extractScalarNoiseModel(model, sigma, robust_);
+  measurements_.emplace_back(measuredDoppler, wavelength, satellitePosition,
+                             satelliteVelocity, receiverPosition,
+                             satelliteClockDrift, sigma);
 }
 
-//***************************************************************************
+void DopplerFactor::add(const DopplerMeasurement& measurement) {
+  measurements_.push_back(measurement);
+}
+
 void DopplerFactor::print(const std::string& s,
                           const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measRangeRate_, "measured range rate (m/s): ");
-  gtsam::print(Vector(satVel_), "sat velocity (ECEF m/s): ");
-  gtsam::print(Vector(los_), "line-of-sight (rcv->sat): ");
-  gtsam::print(satClkDrift_, "sat clock drift (s/s): ");
   gtsam::print(dt_, "epoch interval dt (s): ");
-  gtsam::print(Vector(velSagnac_), "Sagnac rate coeff (unitless): ");
-  gtsam::print(sagnacOffset_, "Sagnac rate offset (m/s): ");
+  std::cout << "  measurements: " << measurements_.size() << '\n';
+  for (const auto& meas : measurements_) {
+    meas.print();
+  }
+  if (robust_) robust_->print("  robust: ");
 }
 
-//***************************************************************************
 bool DopplerFactor::equals(const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
-         traits<double>::Equals(measRangeRate_, e->measRangeRate_, tol) &&
-         traits<Point3>::Equals(satVel_, e->satVel_, tol) &&
-         traits<Point3>::Equals(los_, e->los_, tol) &&
-         traits<double>::Equals(satClkDrift_, e->satClkDrift_, tol) &&
          traits<double>::Equals(dt_, e->dt_, tol) &&
-         traits<Point3>::Equals(velSagnac_, e->velSagnac_, tol) &&
-         traits<double>::Equals(sagnacOffset_, e->sagnacOffset_, tol);
+         gnss::measurementsEqual(measurements_, e->measurements_, tol) &&
+         gnss::robustEquals(robust_, e->robust_, tol);
 }
 
-//***************************************************************************
-Vector1 DopplerFactor::evaluateError(const Vector3& velocity,
-                                     const double& clockBiasPrev,
-                                     const double& clockBiasCurr,
-                                     OptionalMatrixType Hvelocity,
-                                     OptionalMatrixType HclockBiasPrev,
-                                     OptionalMatrixType HclockBiasCurr) const {
-  // range rate = e . (v_s - v_r)
-  //            + c * ((bias_k - bias_{k-1})/dt - ddt_s) + sagnac_rate
-  const double drift = (clockBiasCurr - clockBiasPrev) / dt_;
-  const double rangeRate = los_.dot(satVel_ - velocity) +
-                           C_LIGHT * (drift - satClkDrift_) +
-                           sagnacOffset_ + velSagnac_.dot(velocity);
-  const double error = rangeRate - measRangeRate_;
+Vector DopplerFactor::evaluateError(const Vector3& velocity,
+                                    const double& clockBiasPrev,
+                                    const double& clockBiasCurr,
+                                    OptionalMatrixType Hvelocity,
+                                    OptionalMatrixType HclockBiasPrev,
+                                    OptionalMatrixType HclockBiasCurr) const {
+  return evaluateDopplerResiduals(velocity, clockBiasPrev, clockBiasCurr, dt_,
+                                  measurements_, Hvelocity, HclockBiasPrev,
+                                  HclockBiasCurr);
+}
 
-  if (Hvelocity) {
-    // d/d v_r [ e . (v_s - v_r) + velSagnac . v_r ] = (velSagnac - e)^T
-    *Hvelocity = (velSagnac_ - los_).transpose();
-  }
-  if (HclockBiasPrev) {
-    *HclockBiasPrev = -I_1x1 * (C_LIGHT / dt_);
-  }
-  if (HclockBiasCurr) {
-    *HclockBiasCurr = I_1x1 * (C_LIGHT / dt_);
-  }
+double DopplerFactor::error(const Values& values) const {
+  if (measurements_.empty()) return 0.0;
+  const auto& vAnt = values.at<Vector3>(keys_[0]);
+  const double clockRate = receiverClockRate(values, keys_[1], keys_[2], dt_);
+  return gnss::batchedError(measurements_, robust_, [&](const auto& meas) {
+    return meas.residual(vAnt, clockRate);
+  });
+}
 
-  return Vector1(error);
+GaussianFactor::shared_ptr DopplerFactor::linearize(
+    const Values& values) const {
+  if (measurements_.empty()) {
+    return std::make_shared<JacobianFactor>();
+  }
+  const auto& vAnt = values.at<Vector3>(keys_[0]);
+  const double clockRate = receiverClockRate(values, keys_[1], keys_[2], dt_);
+  return linearizeDoppler(keys_, measurements_, robust_, vAnt, clockRate, dt_);
+}
+
+double DopplerFactor::measuredRangeRate() const {
+  if (measurements_.empty()) {
+    throw std::out_of_range("DopplerFactor has no measurements");
+  }
+  return measurements_.front().measRangeRate;
+}
+
+const Point3& DopplerFactor::lineOfSight() const {
+  if (measurements_.empty()) {
+    throw std::out_of_range("DopplerFactor has no measurements");
+  }
+  return measurements_.front().los;
 }
 
 //***************************************************************************
 // DopplerFactorArm
 //***************************************************************************
-namespace {
-// Shared geometry precompute for the two DopplerFactorArm constructors: the
-// LOS unit vector and the (nominal-position) Sagnac rate terms, identical to
-// DopplerFactor, plus the body-frame lever-arm velocity omega x b.
-void initDopplerArmGeometry(const Point3& satellitePosition,
-                            const Point3& receiverPosition,
-                            const Point3& satelliteVelocity,
-                            const Point3& angularVelocity,
-                            const Point3& leverArm, Point3& los, Point3& velSagnac,
-                            double& sagnacOffset, Point3& leverVel) {
-  gnss::geodist(satellitePosition, receiverPosition, los);
-  const double k = OMGE / C_LIGHT;
-  sagnacOffset = k * (satelliteVelocity.x() * receiverPosition.y() -
-                      satelliteVelocity.y() * receiverPosition.x());
-  velSagnac = Point3(-k * satellitePosition.y(), k * satellitePosition.x(), 0.0);
-  leverVel = angularVelocity.cross(leverArm);
+DopplerFactorArm::DopplerFactorArm(
+    const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
+    const Key clockBiasCurrKey, const Point3& leverArm,
+    const Point3& angularVelocity, const double dt,
+    std::vector<DopplerMeasurement> measurements,
+    const noiseModel::mEstimator::Base::shared_ptr& robust)
+    : Base(KeyVector{poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey}),
+      dt_(dt),
+      arm_(leverArm),
+      leverVel_(angularVelocity.cross(leverArm)),
+      measurements_(std::move(measurements)),
+      robust_(robust) {
+  checkPositiveDt(dt_, "DopplerFactorArm");
 }
-}  // namespace
+
+DopplerFactorArm::DopplerFactorArm(
+    const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
+    const Key clockBiasCurrKey, const Point3& leverArm, const Pose3& ecef_T_nav,
+    const Point3& angularVelocity, const double dt,
+    std::vector<DopplerMeasurement> measurements,
+    const noiseModel::mEstimator::Base::shared_ptr& robust)
+    : Base(KeyVector{poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey}),
+      dt_(dt),
+      arm_(leverArm, ecef_T_nav),
+      leverVel_(angularVelocity.cross(leverArm)),
+      measurements_(std::move(measurements)),
+      robust_(robust) {
+  checkPositiveDt(dt_, "DopplerFactorArm");
+}
 
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
@@ -140,17 +303,13 @@ DopplerFactorArm::DopplerFactorArm(
     const Point3& satelliteVelocity, const Point3& receiverPosition,
     const Point3& leverArm, const Point3& angularVelocity, const double dt,
     const double satelliteClockDrift, const SharedNoiseModel& model)
-    : Base(model, poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey),
-      measRangeRate_(-wavelength * measuredDoppler),
-      satVel_(satelliteVelocity),
-      satClkDrift_(satelliteClockDrift),
-      dt_(dt),
-      arm_(leverArm) {
-  if (!(dt > 0.0))
-    throw std::invalid_argument("DopplerFactorArm: dt must be positive");
-  initDopplerArmGeometry(satellitePosition, receiverPosition, satelliteVelocity,
-                         angularVelocity, leverArm, los_, velSagnac_,
-                         sagnacOffset_, leverVel_);
+    : DopplerFactorArm(poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey,
+                       leverArm, angularVelocity, dt) {
+  double sigma = 1.0;
+  gnss::extractScalarNoiseModel(model, sigma, robust_);
+  measurements_.emplace_back(measuredDoppler, wavelength, satellitePosition,
+                             satelliteVelocity, receiverPosition,
+                             satelliteClockDrift, sigma);
 }
 
 DopplerFactorArm::DopplerFactorArm(
@@ -161,105 +320,112 @@ DopplerFactorArm::DopplerFactorArm(
     const Point3& leverArm, const Pose3& ecef_T_nav,
     const Point3& angularVelocity, const double dt,
     const double satelliteClockDrift, const SharedNoiseModel& model)
-    : Base(model, poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey),
-      measRangeRate_(-wavelength * measuredDoppler),
-      satVel_(satelliteVelocity),
-      satClkDrift_(satelliteClockDrift),
-      dt_(dt),
-      arm_(leverArm, ecef_T_nav) {
-  if (!(dt > 0.0))
-    throw std::invalid_argument("DopplerFactorArm: dt must be positive");
-  initDopplerArmGeometry(satellitePosition, receiverPosition, satelliteVelocity,
-                         angularVelocity, leverArm, los_, velSagnac_,
-                         sagnacOffset_, leverVel_);
+    : DopplerFactorArm(poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey,
+                       leverArm, ecef_T_nav, angularVelocity, dt) {
+  double sigma = 1.0;
+  gnss::extractScalarNoiseModel(model, sigma, robust_);
+  measurements_.emplace_back(measuredDoppler, wavelength, satellitePosition,
+                             satelliteVelocity, receiverPosition,
+                             satelliteClockDrift, sigma);
 }
 
-//***************************************************************************
+void DopplerFactorArm::add(const DopplerMeasurement& measurement) {
+  measurements_.push_back(measurement);
+}
+
 void DopplerFactorArm::print(const std::string& s,
                              const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measRangeRate_, "measured range rate (m/s): ");
-  gtsam::print(Vector(satVel_), "sat velocity (ECEF m/s): ");
-  gtsam::print(Vector(los_), "line-of-sight (rcv->sat): ");
-  gtsam::print(satClkDrift_, "sat clock drift (s/s): ");
   gtsam::print(dt_, "epoch interval dt (s): ");
-  gtsam::print(Vector(velSagnac_), "Sagnac rate coeff (unitless): ");
-  gtsam::print(sagnacOffset_, "Sagnac rate offset (m/s): ");
   gtsam::print(Vector(arm_.b), "lever arm (body m): ");
   gtsam::print(Vector(leverVel_), "lever velocity omega x b (m/s): ");
   if (arm_.ecef_T_nav) arm_.ecef_T_nav->print("ecef_T_nav: ");
+  std::cout << "  measurements: " << measurements_.size() << '\n';
+  for (const auto& meas : measurements_) {
+    meas.print();
+  }
+  if (robust_) robust_->print("  robust: ");
 }
 
-//***************************************************************************
 bool DopplerFactorArm::equals(const NonlinearFactor& expected,
                               double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
-         traits<double>::Equals(measRangeRate_, e->measRangeRate_, tol) &&
-         traits<Point3>::Equals(satVel_, e->satVel_, tol) &&
-         traits<Point3>::Equals(los_, e->los_, tol) &&
-         traits<double>::Equals(satClkDrift_, e->satClkDrift_, tol) &&
-         traits<double>::Equals(dt_, e->dt_, tol) &&
-         traits<Point3>::Equals(velSagnac_, e->velSagnac_, tol) &&
-         traits<double>::Equals(sagnacOffset_, e->sagnacOffset_, tol) &&
-         arm_.equals(e->arm_, tol) &&
-         traits<Point3>::Equals(leverVel_, e->leverVel_, tol);
+         traits<double>::Equals(dt_, e->dt_, tol) && arm_.equals(e->arm_, tol) &&
+         traits<Point3>::Equals(leverVel_, e->leverVel_, tol) &&
+         gnss::measurementsEqual(measurements_, e->measurements_, tol) &&
+         gnss::robustEquals(robust_, e->robust_, tol);
 }
 
-//***************************************************************************
 Vector DopplerFactorArm::evaluateError(
     const Pose3& pose, const Vector3& velocity, const double& clockBiasPrev,
     const double& clockBiasCurr, OptionalMatrixType Hpose,
     OptionalMatrixType Hvelocity, OptionalMatrixType HclockBiasPrev,
     OptionalMatrixType HclockBiasCurr) const {
-  // Antenna velocity in ECEF: v_ant = Rvel*velocity + ecef_R_body*(omega x b).
-  // With ecef_T_nav the pose and velocity are nav-frame, so Rvel = ecef_R_nav
-  // rotates them to ECEF; otherwise both are already ECEF (Rvel = I).
-  Matrix3 Hrot;
-  Matrix3 Rvel = I_3x3;
-  Point3 leverVelEcef;
-  Vector3 velEcef;
-  if (arm_.ecef_T_nav) {
-    Matrix3 Hinner;
-    const Point3 vNav = pose.rotation().rotate(leverVel_, Hinner);
-    Rvel = arm_.ecef_T_nav->rotation().matrix();
-    leverVelEcef = arm_.ecef_T_nav->rotation().rotate(vNav);
-    Hrot = Rvel * Hinner;
-    velEcef = Rvel * velocity;
-  } else {
-    leverVelEcef = pose.rotation().rotate(leverVel_, Hrot);
-    velEcef = velocity;
-  }
-  const Vector3 vAnt = velEcef + Vector3(leverVelEcef);
+  Matrix3 Hrot, Rvel;
+  const Vector3 vAnt = computeAntennaVelocityEcef(
+      arm_, leverVel_, pose, velocity, Hpose ? &Hrot : nullptr,
+      Hvelocity ? &Rvel : nullptr);
 
-  // Effective range-rate coefficient on the antenna velocity: (velSagnac - e).
-  const Vector3 g = Vector3(velSagnac_) - Vector3(los_);
-  const double drift = (clockBiasCurr - clockBiasPrev) / dt_;
-  const double rangeRate = los_.dot(satVel_) +
-                           C_LIGHT * (drift - satClkDrift_) +
-                           sagnacOffset_ + g.dot(vAnt);
-  const double error = rangeRate - measRangeRate_;
+  Matrix H_ant;
+  const bool needAntJac = (Hpose != nullptr) || (Hvelocity != nullptr);
+  const Vector errors = evaluateDopplerResiduals(
+      vAnt, clockBiasPrev, clockBiasCurr, dt_, measurements_,
+      needAntJac ? &H_ant : nullptr, HclockBiasPrev, HclockBiasCurr);
 
   if (Hpose) {
-    // Pose enters only through v_ant = ... + R*(omega x b); the LOS/Sagnac use
-    // the fixed nominal position, so the translation block is zero. Pose3
-    // tangent order is [rotation(3), translation(3)].
-    Matrix16 H = Matrix16::Zero();
-    H.block<1, 3>(0, 0) = g.transpose() * Hrot;
-    *Hpose = H;
+    Hpose->resize(H_ant.rows(), 6);
+    Hpose->leftCols<3>().noalias() = H_ant * Hrot;
+    Hpose->rightCols<3>().setZero();
   }
   if (Hvelocity) {
-    // d(error)/d(velocity) = g^T * d(v_ant)/d(velocity) = g^T * R_vel.
-    *Hvelocity = g.transpose() * Rvel;
+    if (arm_.ecef_T_nav) {
+      Hvelocity->noalias() = H_ant * Rvel;
+    } else {
+      *Hvelocity = std::move(H_ant);
+    }
   }
-  if (HclockBiasPrev) {
-    *HclockBiasPrev = -I_1x1 * (C_LIGHT / dt_);
-  }
-  if (HclockBiasCurr) {
-    *HclockBiasCurr = I_1x1 * (C_LIGHT / dt_);
-  }
+  return errors;
+}
 
-  return Vector1(error);
+double DopplerFactorArm::error(const Values& values) const {
+  if (measurements_.empty()) return 0.0;
+  const Vector3 vAnt = computeAntennaVelocityEcef(
+      arm_, leverVel_, values.at<Pose3>(keys_[0]),
+      values.at<Vector3>(keys_[1]));
+  const double clockRate = receiverClockRate(values, keys_[2], keys_[3], dt_);
+  return gnss::batchedError(measurements_, robust_, [&](const auto& meas) {
+    return meas.residual(vAnt, clockRate);
+  });
+}
+
+GaussianFactor::shared_ptr DopplerFactorArm::linearize(
+    const Values& values) const {
+  if (measurements_.empty()) {
+    return std::make_shared<JacobianFactor>();
+  }
+  Matrix3 Hrot, Rvel;
+  const Vector3 vAnt = computeAntennaVelocityEcef(
+      arm_, leverVel_, values.at<Pose3>(keys_[0]), values.at<Vector3>(keys_[1]),
+      &Hrot, &Rvel);
+
+  const double clockRate = receiverClockRate(values, keys_[2], keys_[3], dt_);
+  return linearizeDoppler(keys_, measurements_, robust_, vAnt, clockRate, dt_,
+                          &Hrot, arm_.ecef_T_nav ? &Rvel : nullptr);
+}
+
+double DopplerFactorArm::measuredRangeRate() const {
+  if (measurements_.empty()) {
+    throw std::out_of_range("DopplerFactorArm has no measurements");
+  }
+  return measurements_.front().measRangeRate;
+}
+
+const Point3& DopplerFactorArm::lineOfSight() const {
+  if (measurements_.empty()) {
+    throw std::out_of_range("DopplerFactorArm has no measurements");
+  }
+  return measurements_.front().los;
 }
 
 }  // namespace gtsam

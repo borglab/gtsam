@@ -10,8 +10,12 @@
 #include <gtsam/dllexport.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
+#include <gtsam/linear/LossFunctions.h>
+#include <gtsam/linear/NoiseModel.h>
 
+#include <cmath>
 #include <optional>
+#include <vector>
 
 namespace gtsam {
 
@@ -143,6 +147,12 @@ struct GTSAM_EXPORT LeverArm {
                          PoseFrame* frame = nullptr) const;
 
   /**
+   * Compute the 3x6 Jacobian d(antenna position)/d(pose tangent), using the
+   * cached frame from antennaPosition().
+   */
+  Matrix36 antennaPoseJacobian(const PoseFrame& frame) const;
+
+  /**
    * Convert a 1x3 Jacobian (d/d antenna position) into a 1x6 Jacobian w.r.t.
    * the pose tangent space, using the cached frame from antennaPosition().
    */
@@ -151,6 +161,68 @@ struct GTSAM_EXPORT LeverArm {
 
   bool equals(const LeverArm& other, double tol) const;
 };
+
+/**
+ * Extract a 1-D standard deviation and optional M-estimator from a
+ * SharedNoiseModel for single-measurement compatibility constructors.
+ *
+ * Accepts nullptr (sigma = 1.0, robust = nullptr), Diagonal/Isotropic/Unit
+ * (1-D), Gaussian (1-D), or Robust wrapping one of the above.
+ */
+GTSAM_EXPORT void extractScalarNoiseModel(
+    const SharedNoiseModel& model, double& sigma,
+    noiseModel::mEstimator::Base::shared_ptr& robust);
+
+/// Compare two optional M-estimator pointers for equality up to tolerance.
+GTSAM_EXPORT bool robustEquals(
+    const noiseModel::mEstimator::Base::shared_ptr& lhs,
+    const noiseModel::mEstimator::Base::shared_ptr& rhs, double tol = 1e-9);
+
+/// Compare two vectors of GNSS measurements element-wise up to tolerance.
+template <typename Measurement>
+bool measurementsEqual(const std::vector<Measurement>& lhs,
+                       const std::vector<Measurement>& rhs, double tol = 1e-9) {
+  if (lhs.size() != rhs.size()) return false;
+  for (size_t i = 0; i < lhs.size(); ++i) {
+    if (!lhs[i].equals(rhs[i], tol)) return false;
+  }
+  return true;
+}
+
+/// A one-row block uses its norm. Scalar estimators see the signed RHS.
+inline double robustArgument(const noiseModel::mEstimator::Base& robust,
+                             double rhs) {
+  return robust.reweightScheme() == noiseModel::mEstimator::Base::Block
+             ? std::abs(rhs)
+             : rhs;
+}
+
+/// Accumulate independent satellite losses without allocating a residual
+/// vector.
+template <typename Measurement, typename Residual>
+double batchedError(const std::vector<Measurement>& measurements,
+                    const noiseModel::mEstimator::Base::shared_ptr& robust,
+                    Residual residual) {
+  double total = 0.0;
+  for (const auto& measurement : measurements) {
+    const double rhs = -residual(measurement) / measurement.sigma;
+    total +=
+        robust ? robust->loss(robustArgument(*robust, rhs)) : 0.5 * rhs * rhs;
+  }
+  return total;
+}
+
+/// Write one whitened right-hand side and return its Jacobian row scale.
+inline double whitenRow(double residual, double sigma,
+                        const noiseModel::mEstimator::Base::shared_ptr& robust,
+                        double& b) {
+  const double invSigma = 1.0 / sigma;
+  const double rhs = -residual * invSigma;
+  const double weight =
+      robust ? robust->sqrtWeight(robustArgument(*robust, rhs)) : 1.0;
+  b = weight * rhs;
+  return weight * invSigma;
+}
 
 }  // namespace gnss
 }  // namespace gtsam

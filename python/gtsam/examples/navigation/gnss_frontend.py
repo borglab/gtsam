@@ -325,12 +325,13 @@ def doppler_observations(previous, current, data):
 
     Only satellites seen at both epochs are returned, because the receiver
     clock drift is modelled as the difference of the two clock-bias states and
-    the satellite clock drift is differenced from the same pair.  The argument
-    tuples splat straight into the two factors::
+    the satellite clock drift is differenced from the same pair. Both factors
+    accept the same measurement list::
 
-        DopplerFactor(vel, biasPrev, biasCurr, *o.meas_args, *o.epoch_args, noise)
-        DopplerFactorArm(pose, vel, biasPrev, biasCurr, *o.meas_args,
-                         leverArm, angularVelocity, *o.epoch_args, noise)
+        observations = doppler_observations(previous, current, data)
+        measurements = [DopplerMeasurement(*o.meas_args, o.sat_drift, sigma * o.w)
+                        for o in observations]
+        factor = DopplerFactor(vel, biasPrev, biasCurr, dt, measurements)
     """
     from cssrlib.gnss import timediff
 
@@ -341,10 +342,10 @@ def doppler_observations(previous, current, data):
         sat_drift = (o.sat_clk - previous.sats[s].sat_clk) / dt
         yield SimpleNamespace(
             sat=s, sys=o.sys, el=o.el, los=o.los, lam=o.lam, dt=dt,
+            sat_drift=sat_drift,
             w=1.0 / max(np.sin(o.el), 0.1),
-            meas_args=(o.doppler, o.lam, _P3(o.sat_pos), _P3(o.sat_vel),
-                       _P3(data.xyz_ref)),
-            epoch_args=(dt, sat_drift))
+            meas_args=(o.doppler, o.lam, o.sat_pos, o.sat_vel, data.xyz_ref),
+            epoch_args=(dt, sat_drift))  # For callers using the scalar constructor.
 
 
 def save_doppler_data(data, path):
@@ -372,7 +373,7 @@ def save_doppler_data(data, path):
         wavelength=np.asarray([o.lam for o in records]),
         satellite_position=np.asarray([o.meas_args[2] for o in records]),
         satellite_velocity=np.asarray([o.meas_args[3] for o in records]),
-        satellite_clock_drift=np.asarray([o.epoch_args[1] for o in records]),
+        satellite_clock_drift=np.asarray([o.sat_drift for o in records]),
     )
 
 

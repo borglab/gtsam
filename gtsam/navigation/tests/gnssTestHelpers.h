@@ -17,6 +17,16 @@
 namespace gtsam {
 namespace gnss_test {
 
+/// Compare each entry relative to its scale, with an absolute floor near zero.
+inline bool matricesRelativelyClose(const Matrix& expected,
+                                    const Matrix& actual,
+                                    double relTol = 1e-12) {
+  return expected.rows() == actual.rows() && expected.cols() == actual.cols() &&
+         ((expected - actual).array().abs() <=
+          relTol * expected.array().abs().max(1.0))
+             .all();
+}
+
 /// GPS L1 wavelength (~0.1903 m).
 inline constexpr double kLambdaL1 = 0.190293672798365;
 
