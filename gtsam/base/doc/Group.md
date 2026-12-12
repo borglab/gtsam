@@ -2,7 +2,7 @@
 
 This guide explains the minimal requirements for creating a class that satisfies the `Group` concept in GTSAM. The `Group` is a foundational algebraic concept that precedes the geometric `Manifold` concept. It defines types that have a binary operation (composition), an identity element, and an inverse for every element.
 
-Like other GTSAM concepts, this is achieved through **traits-based metaprogramming**, not class inheritance, see [GTSAM-Concepts](GTSAM-Concepts.md).
+Like other GTSAM concepts, this is achieved through **traits-based metaprogramming**, not class inheritance, see [GTSAM-Concepts](../../../doc/GTSAM-Concepts.md).
 
 
 ### 1. Group Operations

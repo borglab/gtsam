@@ -7,7 +7,7 @@ GTSAM uses a combination of two design patterns:
 1.  **Traits-based Metaprogramming**: Instead of requiring your class to inherit from a specific base class, GTSAM uses a `traits` helper struct. You specialize this `traits` struct for your class to "teach" GTSAM's generic algorithms how to interact with it.
 2.  **Concept Checking**: GTSAM provides macros that perform compile-time checks to ensure your class correctly implements all the requirements of a concept (like `Manifold`).
 
-More details on these mechanisms can be found in [GTSAM-Concepts](GTSAM-Concepts.md).
+More details on these mechanisms can be found in [GTSAM-Concepts](../../../doc/GTSAM-Concepts.md).
 
 ### 1. The Core Idea: Retraction and Local Coordinates
 
