@@ -468,7 +468,7 @@ bool LatticePoint::equals(const LatticePoint& other, double tol) const {
 void KClosestPointsResult::print(const std::string& s) const {
   std::cout << (s.empty() ? "" : s + " ") << "KClosestPointsResult(K=" << size()
             << ")\n";
-  for (size_t i = 0; i < size(); ++i) {
+  for (Eigen::Index i = 0; i < squaredDistances.size(); ++i) {
     std::cout << "  [" << i << "] sqDist=" << squaredDistances(i)
               << " w=" << weights(i) << " u=" << coordinates.row(i) << "\n";
   }
