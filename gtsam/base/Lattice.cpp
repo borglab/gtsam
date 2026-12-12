@@ -449,12 +449,6 @@ void reduceKZ(Matrix* G2, MatrixInt* W) {
 /* ************************************************************************* */
 // LatticePoint
 /* ************************************************************************* */
-LatticePoint::LatticePoint(const Vector& coordinates, const Vector& point,
-                           double squaredDistance)
-    : coordinates(coordinates),
-      point(point),
-      squaredDistance(squaredDistance) {}
-
 void LatticePoint::print(const std::string& s) const {
   std::cout << (s.empty() ? "" : s + " ") << "LatticePoint(\n"
             << "  coordinates: " << coordinates.transpose() << "\n"
@@ -471,15 +465,6 @@ bool LatticePoint::equals(const LatticePoint& other, double tol) const {
 /* ************************************************************************* */
 // KClosestPointsResult
 /* ************************************************************************* */
-KClosestPointsResult::KClosestPointsResult(const Matrix& coordinates,
-                                           const Matrix& points,
-                                           const Vector& squaredDistances,
-                                           const Vector& weights)
-    : coordinates(coordinates),
-      points(points),
-      squaredDistances(squaredDistances),
-      weights(weights) {}
-
 void KClosestPointsResult::print(const std::string& s) const {
   std::cout << (s.empty() ? "" : s + " ") << "KClosestPointsResult(K=" << size()
             << ")\n";
@@ -586,7 +571,7 @@ LatticePoint Lattice::closestPoint(const Vector& x) const {
   const Vector pt = generator_.transpose() * uOrig;
   const double sqDist = (x - pt).squaredNorm();
   (void)orthSq;
-  return LatticePoint(uOrig, pt, sqDist);
+  return LatticePoint{uOrig, pt, sqDist};
 }
 
 KClosestPointsResult Lattice::kClosestPoints(const Vector& x, size_t k) const {
@@ -631,7 +616,7 @@ KClosestPointsResult Lattice::kClosestPoints(const Vector& x, size_t k) const {
   }
   weights /= sumW;
 
-  return KClosestPointsResult(coords, pts, sqDists, weights);
+  return KClosestPointsResult{coords, pts, sqDists, weights};
 }
 
 LatticePoint Lattice::closestInteger(const Vector& uHat) const {
@@ -657,7 +642,7 @@ LatticePoint Lattice::shortestVector() const {
   const Vector uOrig =
       (unimodularTransform_.transpose() * u3).array().round().matrix();
   const Vector pt = generator_.transpose() * uOrig;
-  return LatticePoint(uOrig, pt, pt.squaredNorm());
+  return LatticePoint{uOrig, pt, pt.squaredNorm()};
 }
 
 bool Lattice::isLllReduced(double delta, double tol) const {

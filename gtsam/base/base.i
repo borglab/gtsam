@@ -115,8 +115,6 @@ enum class LatticeReduction { None, LLL, KZ };
 
 class LatticePoint {
   LatticePoint();
-  LatticePoint(const gtsam::Vector& coordinates, const gtsam::Vector& point,
-               double squaredDistance);
   gtsam::Vector coordinates;
   gtsam::Vector point;
   double squaredDistance;
@@ -126,10 +124,6 @@ class LatticePoint {
 
 class KClosestPointsResult {
   KClosestPointsResult();
-  KClosestPointsResult(const gtsam::Matrix& coordinates,
-                       const gtsam::Matrix& points,
-                       const gtsam::Vector& squaredDistances,
-                       const gtsam::Vector& weights);
   gtsam::Matrix coordinates;
   gtsam::Matrix points;
   gtsam::Vector squaredDistances;

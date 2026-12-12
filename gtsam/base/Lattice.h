@@ -50,10 +50,6 @@ struct GTSAM_EXPORT LatticePoint {
   Vector point;            ///< Lattice point G^T * u in R^m.
   double squaredDistance = 0.0;  ///< Squared Euclidean distance ||x - G^T u||^2.
 
-  LatticePoint() = default;
-  LatticePoint(const Vector& coordinates, const Vector& point,
-               double squaredDistance);
-
   /// Print the lattice point.
   void print(const std::string& s = "") const;
 
@@ -73,10 +69,6 @@ struct GTSAM_EXPORT KClosestPointsResult {
   Matrix points;            ///< (K x m) lattice points G^T * u in R^m.
   Vector squaredDistances;  ///< (K) squared Euclidean distances ||x - G^T u||^2.
   Vector weights;           ///< (K) normalized Gaussian weights ~ exp(-0.5*d^2).
-
-  KClosestPointsResult() = default;
-  KClosestPointsResult(const Matrix& coordinates, const Matrix& points,
-                       const Vector& squaredDistances, const Vector& weights);
 
   /// Number of returned lattice candidates K.
   size_t size() const { return static_cast<size_t>(squaredDistances.size()); }
