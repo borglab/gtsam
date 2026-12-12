@@ -81,13 +81,18 @@ Point3 LeverArm::antennaPosition(const Pose3& pose, PoseFrame* frame) const {
 }
 
 //*****************************************************************************
+Matrix36 LeverArm::antennaPoseJacobian(const PoseFrame& frame) const {
+  // d(antenna)/d(pose tangent) = [-R*[b]_x | R], where R = ecef_R_body.
+  Matrix36 H_ecef;
+  H_ecef.leftCols<3>() = -frame.ecef_R_body * skewSymmetric(b);
+  H_ecef.rightCols<3>() = frame.ecef_R_body;
+  return frame.has_nav ? Matrix36(H_ecef * frame.H_compose) : H_ecef;
+}
+
+//*****************************************************************************
 Matrix16 LeverArm::antennaPoseJacobian(const Matrix13& H_antenna,
                                        const PoseFrame& frame) const {
-  // d(antenna)/d(pose tangent) = [-R*[b]_x | R], where R = ecef_R_body.
-  Matrix16 H_ecef;
-  H_ecef.block<1, 3>(0, 0) = H_antenna * (-frame.ecef_R_body * skewSymmetric(b));
-  H_ecef.block<1, 3>(0, 3) = H_antenna * frame.ecef_R_body;
-  return frame.has_nav ? Matrix16(H_ecef * frame.H_compose) : H_ecef;
+  return H_antenna * antennaPoseJacobian(frame);
 }
 
 //*****************************************************************************
@@ -137,6 +142,15 @@ void extractScalarNoiseModel(const SharedNoiseModel& model, double& sigma,
   }
   throw std::invalid_argument(
       "GNSS scalar constructor requires a 1-D Gaussian/Diagonal/Robust model");
+}
+
+//*****************************************************************************
+bool robustEquals(const noiseModel::mEstimator::Base::shared_ptr& lhs,
+                  const noiseModel::mEstimator::Base::shared_ptr& rhs,
+                  double tol) {
+  if (!lhs && !rhs) return true;
+  if (!lhs || !rhs) return false;
+  return lhs->equals(*rhs, tol);
 }
 
 }  // namespace gnss

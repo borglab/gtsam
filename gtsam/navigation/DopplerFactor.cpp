@@ -29,22 +29,11 @@ using gnss::OMGE;
 
 namespace {
 
-bool dopplerRobustEquals(const noiseModel::mEstimator::Base::shared_ptr& lhs,
-                         const noiseModel::mEstimator::Base::shared_ptr& rhs,
-                         double tol) {
-  if (!lhs && !rhs) return true;
-  if (!lhs || !rhs) return false;
-  return lhs->equals(*rhs, tol);
-}
-
-bool dopplerMeasurementsEqual(const std::vector<DopplerMeasurement>& lhs,
-                              const std::vector<DopplerMeasurement>& rhs,
-                              double tol) {
-  if (lhs.size() != rhs.size()) return false;
-  for (size_t i = 0; i < lhs.size(); ++i) {
-    if (!lhs[i].equals(rhs[i], tol)) return false;
+void checkPositiveDt(const double dt, const char* factorName) {
+  if (!(dt > 0.0)) {
+    throw std::invalid_argument(std::string(factorName) +
+                                ": dt must be positive");
   }
-  return true;
 }
 
 Vector evaluateDopplerResiduals(
@@ -73,60 +62,6 @@ Vector evaluateDopplerResiduals(
     if (H_clkCurr) (*H_clkCurr)(i, 0) = clkCoeff;
   }
   return errors;
-}
-
-double accumulateDopplerError(
-    const Vector3& antennaVelEcef, const double clockBiasPrev,
-    const double clockBiasCurr, const double dt,
-    const std::vector<DopplerMeasurement>& measurements,
-    const noiseModel::mEstimator::Base::shared_ptr& robust) {
-  const double drift = (clockBiasCurr - clockBiasPrev) / dt;
-  double totalError = 0.0;
-  for (const auto& meas : measurements) {
-    const Vector3 g = Vector3(meas.velSagnac) - Vector3(meas.los);
-    const double rangeRate = meas.los.dot(meas.satVel) +
-                             C_LIGHT * (drift - meas.satClkDrift) +
-                             meas.sagnacOffset + g.dot(antennaVelEcef);
-    const double whitened = (rangeRate - meas.measRangeRate) / meas.sigma;
-    if (robust) {
-      totalError += robust->loss(-whitened);
-    } else {
-      totalError += 0.5 * whitened * whitened;
-    }
-  }
-  return totalError;
-}
-
-void assembleDopplerLinearSystem(
-    const Vector3& antennaVelEcef, const double clockBiasPrev,
-    const double clockBiasCurr, const double dt,
-    const std::vector<DopplerMeasurement>& measurements,
-    const noiseModel::mEstimator::Base::shared_ptr& robust, Matrix& A_velEcef,
-    Matrix& A_clkPrev, Matrix& A_clkCurr, Vector& b) {
-  const auto numMeas = static_cast<Eigen::Index>(measurements.size());
-  A_velEcef.resize(numMeas, 3);
-  A_clkPrev.resize(numMeas, 1);
-  A_clkCurr.resize(numMeas, 1);
-  b.resize(numMeas);
-
-  const double drift = (clockBiasCurr - clockBiasPrev) / dt;
-  const double clkCoeff = C_LIGHT / dt;
-  for (Eigen::Index i = 0; i < numMeas; ++i) {
-    const auto& meas = measurements[static_cast<size_t>(i)];
-    const Vector3 g = Vector3(meas.velSagnac) - Vector3(meas.los);
-    const double rangeRate = meas.los.dot(meas.satVel) +
-                             C_LIGHT * (drift - meas.satClkDrift) +
-                             meas.sagnacOffset + g.dot(antennaVelEcef);
-    const double invSigma = 1.0 / meas.sigma;
-    const double rhs = -(rangeRate - meas.measRangeRate) * invSigma;
-    const double weight = robust ? robust->sqrtWeight(rhs) : 1.0;
-    const double scale = weight * invSigma;
-
-    A_velEcef.row(i) = scale * g.transpose();
-    A_clkPrev(i, 0) = -scale * clkCoeff;
-    A_clkCurr(i, 0) = scale * clkCoeff;
-    b(i) = weight * rhs;
-  }
 }
 
 Vector3 computeAntennaVelocityEcef(const gnss::LeverArm& arm,
@@ -205,13 +140,8 @@ DopplerFactor::DopplerFactor(
     const Key velocityKey, const Key clockBiasPrevKey,
     const Key clockBiasCurrKey, const double dt,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(KeyVector{velocityKey, clockBiasPrevKey, clockBiasCurrKey}),
-      dt_(dt),
-      robust_(robust) {
-  if (!(dt > 0.0)) {
-    throw std::invalid_argument("DopplerFactor: dt must be positive");
-  }
-}
+    : DopplerFactor(velocityKey, clockBiasPrevKey, clockBiasCurrKey, dt,
+                    std::vector<DopplerMeasurement>{}, robust) {}
 
 DopplerFactor::DopplerFactor(
     const Key velocityKey, const Key clockBiasPrevKey,
@@ -222,9 +152,7 @@ DopplerFactor::DopplerFactor(
       dt_(dt),
       measurements_(measurements),
       robust_(robust) {
-  if (!(dt > 0.0)) {
-    throw std::invalid_argument("DopplerFactor: dt must be positive");
-  }
+  checkPositiveDt(dt_, "DopplerFactor");
 }
 
 DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
@@ -236,11 +164,7 @@ DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
                              const Point3& receiverPosition, const double dt,
                              const double satelliteClockDrift,
                              const SharedNoiseModel& model)
-    : Base(KeyVector{velocityKey, clockBiasPrevKey, clockBiasCurrKey}),
-      dt_(dt) {
-  if (!(dt > 0.0)) {
-    throw std::invalid_argument("DopplerFactor: dt must be positive");
-  }
+    : DopplerFactor(velocityKey, clockBiasPrevKey, clockBiasCurrKey, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
   measurements_.emplace_back(measuredDoppler, wavelength, satellitePosition,
@@ -267,8 +191,8 @@ bool DopplerFactor::equals(const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
          traits<double>::Equals(dt_, e->dt_, tol) &&
-         dopplerMeasurementsEqual(measurements_, e->measurements_, tol) &&
-         dopplerRobustEquals(robust_, e->robust_, tol);
+         gnss::measurementsEqual(measurements_, e->measurements_, tol) &&
+         gnss::robustEquals(robust_, e->robust_, tol);
 }
 
 Vector DopplerFactor::evaluateError(const Vector3& velocity,
@@ -284,11 +208,11 @@ Vector DopplerFactor::evaluateError(const Vector3& velocity,
 
 double DopplerFactor::error(const Values& values) const {
   if (measurements_.empty()) return 0.0;
-  const Vector3 velocity = values.at<Vector3>(keys_[0]);
-  const double clockBiasPrev = values.at<double>(keys_[1]);
-  const double clockBiasCurr = values.at<double>(keys_[2]);
-  return accumulateDopplerError(velocity, clockBiasPrev, clockBiasCurr, dt_,
-                                measurements_, robust_);
+  const Vector errors = evaluateDopplerResiduals(
+      values.at<Vector3>(keys_[0]), values.at<double>(keys_[1]),
+      values.at<double>(keys_[2]), dt_, measurements_, nullptr, nullptr,
+      nullptr);
+  return gnss::batchedError(errors, measurements_, robust_);
 }
 
 GaussianFactor::shared_ptr DopplerFactor::linearize(
@@ -296,15 +220,14 @@ GaussianFactor::shared_ptr DopplerFactor::linearize(
   if (measurements_.empty()) {
     return std::make_shared<JacobianFactor>();
   }
-  const Vector3 velocity = values.at<Vector3>(keys_[0]);
-  const double clockBiasPrev = values.at<double>(keys_[1]);
-  const double clockBiasCurr = values.at<double>(keys_[2]);
-
   Matrix A_vel, A_clkPrev, A_clkCurr;
+  const Vector errors = evaluateDopplerResiduals(
+      values.at<Vector3>(keys_[0]), values.at<double>(keys_[1]),
+      values.at<double>(keys_[2]), dt_, measurements_, &A_vel, &A_clkPrev,
+      &A_clkCurr);
   Vector b;
-  assembleDopplerLinearSystem(velocity, clockBiasPrev, clockBiasCurr, dt_,
-                              measurements_, robust_, A_vel, A_clkPrev,
-                              A_clkCurr, b);
+  gnss::whitenBatchedSystem(errors, measurements_, robust_, b,
+                            {&A_vel, &A_clkPrev, &A_clkCurr});
   return std::make_shared<JacobianFactor>(keys_[0], A_vel, keys_[1], A_clkPrev,
                                           keys_[2], A_clkCurr, b);
 }
@@ -331,30 +254,18 @@ DopplerFactorArm::DopplerFactorArm(
     const Key clockBiasCurrKey, const Point3& leverArm,
     const Point3& angularVelocity, const double dt,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(KeyVector{poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey}),
-      dt_(dt),
-      arm_(leverArm),
-      leverVel_(angularVelocity.cross(leverArm)),
-      robust_(robust) {
-  if (!(dt > 0.0)) {
-    throw std::invalid_argument("DopplerFactorArm: dt must be positive");
-  }
-}
+    : DopplerFactorArm(poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey,
+                       leverArm, angularVelocity, dt,
+                       std::vector<DopplerMeasurement>{}, robust) {}
 
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
     const Key clockBiasCurrKey, const Point3& leverArm, const Pose3& ecef_T_nav,
     const Point3& angularVelocity, const double dt,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(KeyVector{poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey}),
-      dt_(dt),
-      arm_(leverArm, ecef_T_nav),
-      leverVel_(angularVelocity.cross(leverArm)),
-      robust_(robust) {
-  if (!(dt > 0.0)) {
-    throw std::invalid_argument("DopplerFactorArm: dt must be positive");
-  }
-}
+    : DopplerFactorArm(poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey,
+                       leverArm, ecef_T_nav, angularVelocity, dt,
+                       std::vector<DopplerMeasurement>{}, robust) {}
 
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
@@ -368,9 +279,7 @@ DopplerFactorArm::DopplerFactorArm(
       leverVel_(angularVelocity.cross(leverArm)),
       measurements_(measurements),
       robust_(robust) {
-  if (!(dt > 0.0)) {
-    throw std::invalid_argument("DopplerFactorArm: dt must be positive");
-  }
+  checkPositiveDt(dt_, "DopplerFactorArm");
 }
 
 DopplerFactorArm::DopplerFactorArm(
@@ -385,9 +294,7 @@ DopplerFactorArm::DopplerFactorArm(
       leverVel_(angularVelocity.cross(leverArm)),
       measurements_(measurements),
       robust_(robust) {
-  if (!(dt > 0.0)) {
-    throw std::invalid_argument("DopplerFactorArm: dt must be positive");
-  }
+  checkPositiveDt(dt_, "DopplerFactorArm");
 }
 
 DopplerFactorArm::DopplerFactorArm(
@@ -397,13 +304,8 @@ DopplerFactorArm::DopplerFactorArm(
     const Point3& satelliteVelocity, const Point3& receiverPosition,
     const Point3& leverArm, const Point3& angularVelocity, const double dt,
     const double satelliteClockDrift, const SharedNoiseModel& model)
-    : Base(KeyVector{poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey}),
-      dt_(dt),
-      arm_(leverArm),
-      leverVel_(angularVelocity.cross(leverArm)) {
-  if (!(dt > 0.0)) {
-    throw std::invalid_argument("DopplerFactorArm: dt must be positive");
-  }
+    : DopplerFactorArm(poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey,
+                       leverArm, angularVelocity, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
   measurements_.emplace_back(measuredDoppler, wavelength, satellitePosition,
@@ -419,13 +321,8 @@ DopplerFactorArm::DopplerFactorArm(
     const Point3& leverArm, const Pose3& ecef_T_nav,
     const Point3& angularVelocity, const double dt,
     const double satelliteClockDrift, const SharedNoiseModel& model)
-    : Base(KeyVector{poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey}),
-      dt_(dt),
-      arm_(leverArm, ecef_T_nav),
-      leverVel_(angularVelocity.cross(leverArm)) {
-  if (!(dt > 0.0)) {
-    throw std::invalid_argument("DopplerFactorArm: dt must be positive");
-  }
+    : DopplerFactorArm(poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey,
+                       leverArm, ecef_T_nav, angularVelocity, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
   measurements_.emplace_back(measuredDoppler, wavelength, satellitePosition,
@@ -457,8 +354,8 @@ bool DopplerFactorArm::equals(const NonlinearFactor& expected,
   return e != nullptr && Base::equals(*e, tol) &&
          traits<double>::Equals(dt_, e->dt_, tol) && arm_.equals(e->arm_, tol) &&
          traits<Point3>::Equals(leverVel_, e->leverVel_, tol) &&
-         dopplerMeasurementsEqual(measurements_, e->measurements_, tol) &&
-         dopplerRobustEquals(robust_, e->robust_, tol);
+         gnss::measurementsEqual(measurements_, e->measurements_, tol) &&
+         gnss::robustEquals(robust_, e->robust_, tol);
 }
 
 Vector DopplerFactorArm::evaluateError(
@@ -490,15 +387,13 @@ Vector DopplerFactorArm::evaluateError(
 
 double DopplerFactorArm::error(const Values& values) const {
   if (measurements_.empty()) return 0.0;
-  const Pose3 pose = values.at<Pose3>(keys_[0]);
-  const Vector3 velocity = values.at<Vector3>(keys_[1]);
-  const double clockBiasPrev = values.at<double>(keys_[2]);
-  const double clockBiasCurr = values.at<double>(keys_[3]);
-
-  const Vector3 vAnt =
-      computeAntennaVelocityEcef(arm_, leverVel_, pose, velocity);
-  return accumulateDopplerError(vAnt, clockBiasPrev, clockBiasCurr, dt_,
-                                measurements_, robust_);
+  const Vector3 vAnt = computeAntennaVelocityEcef(
+      arm_, leverVel_, values.at<Pose3>(keys_[0]),
+      values.at<Vector3>(keys_[1]));
+  const Vector errors = evaluateDopplerResiduals(
+      vAnt, values.at<double>(keys_[2]), values.at<double>(keys_[3]), dt_,
+      measurements_, nullptr, nullptr, nullptr);
+  return gnss::batchedError(errors, measurements_, robust_);
 }
 
 GaussianFactor::shared_ptr DopplerFactorArm::linearize(
@@ -506,20 +401,18 @@ GaussianFactor::shared_ptr DopplerFactorArm::linearize(
   if (measurements_.empty()) {
     return std::make_shared<JacobianFactor>();
   }
-  const Pose3 pose = values.at<Pose3>(keys_[0]);
-  const Vector3 velocity = values.at<Vector3>(keys_[1]);
-  const double clockBiasPrev = values.at<double>(keys_[2]);
-  const double clockBiasCurr = values.at<double>(keys_[3]);
-
   Matrix3 Hrot, Rvel;
-  const Vector3 vAnt = computeAntennaVelocityEcef(arm_, leverVel_, pose,
-                                                  velocity, &Hrot, &Rvel);
+  const Vector3 vAnt = computeAntennaVelocityEcef(
+      arm_, leverVel_, values.at<Pose3>(keys_[0]), values.at<Vector3>(keys_[1]),
+      &Hrot, &Rvel);
 
   Matrix A_ant, A_clkPrev, A_clkCurr;
+  const Vector errors = evaluateDopplerResiduals(
+      vAnt, values.at<double>(keys_[2]), values.at<double>(keys_[3]), dt_,
+      measurements_, &A_ant, &A_clkPrev, &A_clkCurr);
   Vector b;
-  assembleDopplerLinearSystem(vAnt, clockBiasPrev, clockBiasCurr, dt_,
-                              measurements_, robust_, A_ant, A_clkPrev,
-                              A_clkCurr, b);
+  gnss::whitenBatchedSystem(errors, measurements_, robust_, b,
+                            {&A_ant, &A_clkPrev, &A_clkCurr});
 
   Matrix A_pose = Matrix::Zero(A_ant.rows(), 6);
   A_pose.leftCols<3>() = A_ant * Hrot;

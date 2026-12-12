@@ -13,7 +13,9 @@
 #include <gtsam/linear/LossFunctions.h>
 #include <gtsam/linear/NoiseModel.h>
 
+#include <initializer_list>
 #include <optional>
+#include <vector>
 
 namespace gtsam {
 
@@ -145,6 +147,12 @@ struct GTSAM_EXPORT LeverArm {
                          PoseFrame* frame = nullptr) const;
 
   /**
+   * Compute the 3x6 Jacobian d(antenna position)/d(pose tangent), using the
+   * cached frame from antennaPosition().
+   */
+  Matrix36 antennaPoseJacobian(const PoseFrame& frame) const;
+
+  /**
    * Convert a 1x3 Jacobian (d/d antenna position) into a 1x6 Jacobian w.r.t.
    * the pose tangent space, using the cached frame from antennaPosition().
    */
@@ -164,6 +172,70 @@ struct GTSAM_EXPORT LeverArm {
 GTSAM_EXPORT void extractScalarNoiseModel(
     const SharedNoiseModel& model, double& sigma,
     noiseModel::mEstimator::Base::shared_ptr& robust);
+
+/// Compare two optional M-estimator pointers for equality up to tolerance.
+GTSAM_EXPORT bool robustEquals(
+    const noiseModel::mEstimator::Base::shared_ptr& lhs,
+    const noiseModel::mEstimator::Base::shared_ptr& rhs, double tol = 1e-9);
+
+/// Compare two vectors of GNSS measurements element-wise up to tolerance.
+template <typename Measurement>
+bool measurementsEqual(const std::vector<Measurement>& lhs,
+                       const std::vector<Measurement>& rhs, double tol = 1e-9) {
+  if (lhs.size() != rhs.size()) return false;
+  for (size_t i = 0; i < lhs.size(); ++i) {
+    if (!lhs[i].equals(rhs[i], tol)) return false;
+  }
+  return true;
+}
+
+/**
+ * Sum per-satellite negative log-likelihood error over a batched epoch.
+ *
+ * Each residual is whitened by `measurements[i].sigma` and evaluated through
+ * `robust->loss(-whitened)` when `robust` is non-null, or `0.5 * whitened^2`
+ * otherwise.
+ */
+template <typename Measurement>
+double batchedError(const Vector& residuals,
+                    const std::vector<Measurement>& measurements,
+                    const noiseModel::mEstimator::Base::shared_ptr& robust) {
+  double totalError = 0.0;
+  const auto numMeas = static_cast<Eigen::Index>(measurements.size());
+  for (Eigen::Index i = 0; i < numMeas; ++i) {
+    const double whitened =
+        residuals(i) / measurements[static_cast<size_t>(i)].sigma;
+    totalError += robust ? robust->loss(-whitened) : 0.5 * whitened * whitened;
+  }
+  return totalError;
+}
+
+/**
+ * Whiten and apply per-satellite scalar IRLS weights to a batched linear
+ * system in place.
+ *
+ * Given unwhitened residuals `r` and unwhitened Jacobian blocks `J_k`, sets
+ * `b(i) = -weight_i * r(i) / sigma_i` and scales row `i` of each Jacobian in
+ * `jacobians` by `weight_i / sigma_i`.
+ */
+template <typename Measurement>
+void whitenBatchedSystem(const Vector& residuals,
+                         const std::vector<Measurement>& measurements,
+                         const noiseModel::mEstimator::Base::shared_ptr& robust,
+                         Vector& b, std::initializer_list<Matrix*> jacobians) {
+  const auto numMeas = static_cast<Eigen::Index>(measurements.size());
+  b.resize(numMeas);
+  for (Eigen::Index i = 0; i < numMeas; ++i) {
+    const double invSigma = 1.0 / measurements[static_cast<size_t>(i)].sigma;
+    const double rhs = -residuals(i) * invSigma;
+    const double weight = robust ? robust->sqrtWeight(rhs) : 1.0;
+    const double scale = weight * invSigma;
+    b(i) = weight * rhs;
+    for (Matrix* J : jacobians) {
+      J->row(i) *= scale;
+    }
+  }
+}
 
 }  // namespace gnss
 }  // namespace gtsam
