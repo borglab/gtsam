@@ -16,6 +16,7 @@
  * @date    October 2022
  */
 
+#include <gtsam/discrete/TableFactor.h>
 #include <gtsam/hybrid/HybridSmoother.h>
 
 #include <algorithm>
@@ -113,6 +114,36 @@ HybridGaussianFactorGraph HybridSmoother::removeFixedValues(
 }
 
 /* ************************************************************************* */
+// The default ordering puts all discrete keys last. Pruning needs their
+// joint, so avoid factoring a full separator table into a chain and then
+// immediately multiplying the chain back together.
+static HybridBayesNet eliminateForPruning(
+    const HybridGaussianFactorGraph& graph, const Ordering& ordering) {
+  const size_t count = graph.discreteKeySet().size();
+  if (count < 2 || count >= ordering.size())
+    return *graph.eliminateSequential(ordering);
+
+  const auto split = ordering.end() - count;
+  auto [net, remaining] =
+      graph.eliminatePartialSequential(Ordering(ordering.begin(), split));
+  const Ordering discrete(split, ordering.end());
+  // A full-scope table bounds the product's support. Keep sequential scaling
+  // for longer products and avoid forming a joint across independent scopes.
+  const bool hasJoint = std::any_of(
+      remaining->begin(), remaining->end(), [count](const auto& factor) {
+        return factor && factor->size() == count &&
+               dynamic_cast<const TableFactor*>(factor.get());
+      });
+  if (hasJoint && remaining->size() <= 2) {
+    net->push_back(EliminateHybrid(*remaining, discrete).first);
+  } else {
+    const auto suffix = remaining->eliminateSequential(discrete);
+    for (const auto& conditional : *suffix) net->push_back(conditional);
+  }
+  return *net;
+}
+
+/* ************************************************************************* */
 void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
                             const Values& initial,
                             std::optional<size_t> maxNrLeaves,
@@ -155,7 +186,10 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
   gttic_(HybridSmootherEliminate);
 #endif
   // Eliminate.
-  HybridBayesNet bayesNetFragment = *updatedGraph.eliminateSequential(ordering);
+  HybridBayesNet bayesNetFragment =
+      maxNrLeaves && !given_ordering
+          ? eliminateForPruning(updatedGraph, ordering)
+          : *updatedGraph.eliminateSequential(ordering);
 #if GTSAM_HYBRID_TIMING
   gttoc_(HybridSmootherEliminate);
 #endif
