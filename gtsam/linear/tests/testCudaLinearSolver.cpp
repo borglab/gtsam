@@ -330,32 +330,32 @@ TEST(LinearSolverSession, DispatchesOrderedSparsePreparedSystem) {
 /* ************************************************************************* */
 
 
-// Dense CUDA accepts the usable #2856 pivot, rejects the weaker #2653 case,
-// and honors a reference diagonal supplied before Schur elimination.
+// Dense CUDA accepts usable ill-conditioned pivots, rejects roundoff-level
+// pivots, and honors a reference diagonal supplied before Schur elimination.
 TEST(LinearSolverSession, DenseCholeskyUsesSharedPivotCheck) {
   LinearSolverOptions options;
   options.backend = LinearSolverType::DenseCholesky;
   LinearSolverSession session(options);
   session.analyze(2);
   DeviceArray<double> matrix, rhs, solution, reference;
-  for (double strength : {1e8, 1e10}) {
+  for (double strength : {1e8, 1e10, 1e14}) {
     matrix.upload({strength + 1.0, -strength, -strength, strength});
     rhs.upload({0.1, 0.0});
     DenseSpdSystemView system{2, 2, matrix.data(), rhs.data()};
-    if (strength == 1e8) {
+    if (strength <= 1e10) {
       session.solve(system, &solution);
       std::vector<double> actual;
       solution.download(&actual);
       GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
-      DOUBLES_EQUAL(0.1, actual[0], 1e-8);
-      DOUBLES_EQUAL(0.1, actual[1], 1e-8);
+      DOUBLES_EQUAL(0.1, actual[0], 1e-6);
+      DOUBLES_EQUAL(0.1, actual[1], 1e-6);
     } else {
       CHECK_EXCEPTION(session.solve(system, &solution), gtsam::CholeskyFailed);
     }
   }
   matrix.upload({1.0});
   rhs.upload({0.1});
-  reference.upload({1e10});
+  reference.upload({1e14});
   DenseSpdSystemView schur{1, 1, matrix.data(), rhs.data(), reference.data()};
   CHECK_EXCEPTION(session.solve(schur, &solution), gtsam::CholeskyFailed);
 }

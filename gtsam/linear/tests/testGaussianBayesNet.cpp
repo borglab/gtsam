@@ -24,6 +24,7 @@
 #include <gtsam/linear/GaussianDensity.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/JacobianFactor.h>
+#include <gtsam/linear/linearExceptions.h>
 
 // STL/C++
 #include <iostream>
@@ -385,6 +386,109 @@ TEST(GaussianBayesNet, Dot) {
     "}");
 }
 
+/* ************************************************************************* */
+namespace pivot_check_fixture {
+
+// Unit priors on x0 and x1, so the reference diagonal is one.
+GaussianFactorGraph unitPriors() {
+  GaussianFactorGraph graph;
+  graph.emplace_shared<JacobianFactor>(X(0), I_1x1, Vector1(0.0));
+  graph.emplace_shared<JacobianFactor>(X(1), I_1x1, Vector1(0.0));
+  return graph;
+}
+
+// p(x0 | x1) p(x1), with the given pivot for x1.
+GaussianBayesNet withLastPivot(double pivot) {
+  GaussianBayesNet bayesNet;
+  bayesNet.emplace_shared<GaussianConditional>(X(0), Vector1(0.0), I_1x1, X(1),
+                                               I_1x1);
+  bayesNet.emplace_shared<GaussianConditional>(X(1), Vector1(0.0),
+                                               Matrix11{{pivot}});
+  return bayesNet;
+}
+
+// Pivots are compared with the diagonal of the graph that was eliminated,
+// with a tolerance that depends on how the conditionals were computed.
+TEST(GaussianBayesNet, CheckPivots) {
+  const GaussianFactorGraph eliminated = unitPriors();
+  withLastPivot(1e-5).checkPivots(eliminated,
+                                  GaussianBayesNet::choleskyPivotTolerance);
+
+  const GaussianBayesNet beyondCholesky = withLastPivot(1e-10);
+  beyondCholesky.checkPivots(eliminated, GaussianBayesNet::qrPivotTolerance);
+  try {
+    beyondCholesky.checkPivots(eliminated,
+                               GaussianBayesNet::choleskyPivotTolerance);
+    FAIL("expected IndeterminateSystemException");
+  } catch (const IndeterminateSystemException& exception) {
+    EXPECT(exception.nearbyVariable() == X(1));
+  }
+
+  for (double pivot : {0.0, std::numeric_limits<double>::quiet_NaN(),
+                       std::numeric_limits<double>::infinity(),
+                       -std::numeric_limits<double>::infinity()}) {
+    CHECK_EXCEPTION(withLastPivot(pivot).checkPivots(
+                        eliminated, GaussianBayesNet::qrPivotTolerance),
+                    IndeterminateSystemException);
+  }
+
+  // Zero reference diagonal must reject a zero pivot rather than passing 0>=0.
+  GaussianFactorGraph zeroColumn;
+  zeroColumn.emplace_shared<JacobianFactor>(X(0), I_1x1, Vector1(0.0));
+  zeroColumn.emplace_shared<JacobianFactor>(X(1), Z_1x1, Vector1(0.0));
+  CHECK_EXCEPTION(withLastPivot(0.0).checkPivots(
+                      zeroColumn, GaussianBayesNet::qrPivotTolerance),
+                  IndeterminateSystemException);
+
+  // Large finite scales must not overflow pivot^2.
+  GaussianFactorGraph hugeScale;
+  hugeScale.emplace_shared<JacobianFactor>(X(0), I_1x1, Vector1(0.0));
+  hugeScale.emplace_shared<JacobianFactor>(X(1), Matrix11{{1e150}},
+                                           Vector1(0.0));
+  withLastPivot(1e150).checkPivots(hugeScale,
+                                   GaussianBayesNet::choleskyPivotTolerance);
+}
+
+// Hard constraints are not checked and do not inflate the reference diagonal,
+// while mixed constraints still check their unconstrained rows.
+TEST(GaussianBayesNet, CheckPivotsIgnoresConstraints) {
+  GaussianBayesNet constrained;
+  constrained.emplace_shared<GaussianConditional>(
+      X(0), Vector1(0.0), Matrix11{{0.0}}, noiseModel::Constrained::All(1));
+  constrained.checkPivots(unitPriors(), GaussianBayesNet::qrPivotTolerance);
+
+  // A weak prior is the only information scale on x1, so its pivot is fine.
+  GaussianFactorGraph eliminated;
+  eliminated.emplace_shared<JacobianFactor>(X(1), I_1x1, Vector1(0.0),
+                                            noiseModel::Constrained::All(1));
+  eliminated.emplace_shared<JacobianFactor>(
+      X(1), I_1x1, Vector1(0.0), noiseModel::Isotropic::Sigma(1, 1e8));
+  GaussianBayesNet weak;
+  weak.emplace_shared<GaussianConditional>(X(1), Vector1(0.0),
+                                           Matrix11{{1e-8}});
+  weak.checkPivots(eliminated, GaussianBayesNet::choleskyPivotTolerance);
+
+  // Mixed hard/soft constraint: row 0 is constrained (skipped), row 1 is soft
+  // and must still be checked against its unconstrained diagonal.
+  const auto mixedModel =
+      noiseModel::Constrained::MixedSigmas(Vector2{0.0, 1.0});
+  GaussianFactorGraph mixedGraph;
+  mixedGraph.emplace_shared<JacobianFactor>(X(0), I_2x2, Vector2::Zero(),
+                                            mixedModel);
+  GaussianBayesNet mixedValid;
+  mixedValid.emplace_shared<GaussianConditional>(
+      X(0), Vector2::Zero(), Matrix2{{0.0, 0.0}, {0.0, 1.0}}, mixedModel);
+  mixedValid.checkPivots(mixedGraph, GaussianBayesNet::choleskyPivotTolerance);
+
+  GaussianBayesNet mixedSingular;
+  mixedSingular.emplace_shared<GaussianConditional>(
+      X(0), Vector2::Zero(), Matrix2{{0.0, 0.0}, {0.0, 0.0}}, mixedModel);
+  CHECK_EXCEPTION(
+      mixedSingular.checkPivots(mixedGraph, GaussianBayesNet::qrPivotTolerance),
+      IndeterminateSystemException);
+}
+
+}  // namespace pivot_check_fixture
 /* ************************************************************************* */
 int main() {
   TestResult tr;

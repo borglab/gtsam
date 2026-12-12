@@ -536,5 +536,57 @@ TEST(GaussianBayesTree, SubstitutionsParallelSiblingsAndConcurrentQueries) {
 
 }  // namespace substitution_fixture
 /* ************************************************************************* */
+namespace pivot_check_fixture {
+
+// GaussianBayesTree::checkPivots checks every clique's frontal pivots against
+// the original graph's unconstrained Hessian diagonal.
+TEST(GaussianBayesTree, CheckPivots) {
+  GaussianFactorGraph graph;
+  graph.emplace_shared<JacobianFactor>(0, I_1x1, Vector1{0.0});
+  graph.emplace_shared<JacobianFactor>(1, I_1x1, Vector1{0.0});
+  graph.emplace_shared<JacobianFactor>(2, I_1x1, Vector1{0.0});
+
+  auto makeTree = [](double rootPivot) {
+    GaussianBayesTree tree;
+    auto root = std::make_shared<GaussianBayesTreeClique>(
+        std::make_shared<GaussianConditional>(1, Vector1{0.0},
+                                              Matrix11{{rootPivot}}));
+    auto child0 = std::make_shared<GaussianBayesTreeClique>(
+        std::make_shared<GaussianConditional>(0, Vector1{0.0}, I_1x1, 1,
+                                              -I_1x1));
+    auto child2 = std::make_shared<GaussianBayesTreeClique>(
+        std::make_shared<GaussianConditional>(2, Vector1{0.0}, I_1x1, 1,
+                                              -I_1x1));
+    tree.addClique(root);
+    tree.addClique(child0, root);
+    tree.addClique(child2, root);
+    return tree;
+  };
+
+  // Usable pivot passes both tolerances.
+  makeTree(1e-5).checkPivots(graph, GaussianBayesNet::choleskyPivotTolerance);
+
+  // Pivot below Cholesky tolerance but above QR tolerance throws only for
+  // Cholesky and reports the root variable.
+  const GaussianBayesTree beyondCholesky = makeTree(1e-10);
+  beyondCholesky.checkPivots(graph, GaussianBayesNet::qrPivotTolerance);
+  try {
+    beyondCholesky.checkPivots(graph, GaussianBayesNet::choleskyPivotTolerance);
+    FAIL("expected IndeterminateSystemException");
+  } catch (const IndeterminateSystemException& exception) {
+    EXPECT(exception.nearbyVariable() == 1);
+  }
+
+  // Roundoff, zero, NaN, and Inf pivots are rejected even under QR tolerance.
+  for (double pivot : {1e-16, 0.0, std::numeric_limits<double>::quiet_NaN(),
+                       std::numeric_limits<double>::infinity()}) {
+    CHECK_EXCEPTION(
+        makeTree(pivot).checkPivots(graph, GaussianBayesNet::qrPivotTolerance),
+        IndeterminateSystemException);
+  }
+}
+
+}  // namespace pivot_check_fixture
+/* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr);}
 /* ************************************************************************* */

@@ -24,6 +24,7 @@
 #include <gtsam/linear/VectorValues.h>
 #include <gtsam/linear/SubgraphSolver.h>
 #include <gtsam/linear/PCGSolver.h>
+#include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/GaussianBayesTree.h>
 #include <gtsam/linear/internal/CholmodSolver.h>
@@ -175,6 +176,7 @@ VectorValues NonlinearOptimizer::solve(const GaussianFactorGraph& gfg,
   // Check which solver we are using
   if (params.isMultifrontal()) {
     // Multifrontal QR or Cholesky (decided by params.getEliminationFunction())
+    GaussianBayesTree::shared_ptr bayesTree;
     if (params.ordering) {
       if (!indexedJunctionTreeCache_ ||
           !indexedJunctionTreeCache_->matches(gfg, *params.ordering)) {
@@ -182,21 +184,36 @@ VectorValues NonlinearOptimizer::solve(const GaussianFactorGraph& gfg,
             std::make_unique<IndexedJunctionTreeCache>(gfg, *params.ordering);
       }
 
-      delta = gfg.eliminateMultifrontal(indexedJunctionTreeCache_->tree,
-                                        params.getEliminationFunction())
-                  ->optimize();
-    } else
-      delta = gfg.optimize(params.getEliminationFunction());
+      bayesTree = gfg.eliminateMultifrontal(indexedJunctionTreeCache_->tree,
+                                            params.getEliminationFunction());
+    } else {
+      bayesTree = gfg.eliminateMultifrontal(params.orderingType,
+                                            params.getEliminationFunction());
+    }
+    // Each clique only sees what earlier cliques left behind, so check
+    // frontal pivots against the original system as well.
+    bayesTree->checkPivots(
+        gfg,
+        params.linearSolverType == NonlinearOptimizerParams::MULTIFRONTAL_QR
+            ? GaussianBayesNet::qrPivotTolerance
+            : GaussianBayesNet::choleskyPivotTolerance);
+    delta = bayesTree->optimize();
   } else if (params.isSequential()) {
     // Sequential QR or Cholesky (decided by params.getEliminationFunction())
-    if (params.ordering)
-      delta = gfg.eliminateSequential(*params.ordering,
+    const GaussianBayesNet::shared_ptr bayesNet =
+        params.ordering
+            ? gfg.eliminateSequential(*params.ordering,
                                       params.getEliminationFunction())
-                  ->optimize();
-    else
-      delta = gfg.eliminateSequential(params.orderingType,
-                                      params.getEliminationFunction())
-                  ->optimize();
+            : gfg.eliminateSequential(params.orderingType,
+                                      params.getEliminationFunction());
+    // Each sequential step only sees what earlier steps left behind, so check
+    // the pivots against the original system as well.
+    bayesNet->checkPivots(
+        gfg,
+        params.linearSolverType == NonlinearOptimizerParams::SEQUENTIAL_QR
+            ? GaussianBayesNet::qrPivotTolerance
+            : GaussianBayesNet::choleskyPivotTolerance);
+    delta = bayesNet->optimize();
   } else if (params.isIterative()) {
     // Conjugate Gradient -> needs params.iterativeParams
     if (!params.iterativeParams)

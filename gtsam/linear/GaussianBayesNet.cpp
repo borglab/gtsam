@@ -19,6 +19,7 @@
 #include <gtsam/inference/FactorGraph-inst.h>
 #include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
+#include <gtsam/linear/internal/PivotCheck.h>
 
 #include <iterator>
 
@@ -40,6 +41,18 @@ namespace gtsam {
   VectorValues GaussianBayesNet::optimize() const {
     VectorValues solution;  // no missing variables -> create an empty vector
     return optimize(solution);
+  }
+
+  void GaussianBayesNet::checkPivots(const GaussianFactorGraph& eliminated,
+                                     double tolerance) const {
+    const VectorValues originalDiagonal =
+        internal::unconstrainedHessianDiagonal(eliminated);
+    for (const auto& conditional : *this) {
+      if (conditional) {
+        internal::checkConditionalPivots(*conditional, originalDiagonal,
+                                         tolerance);
+      }
+    }
   }
 
   VectorValues GaussianBayesNet::optimize(const VectorValues& given) const {
