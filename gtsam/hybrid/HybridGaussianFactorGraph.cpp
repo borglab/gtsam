@@ -41,12 +41,17 @@
 #include <gtsam/linear/GaussianJunctionTree.h>
 #include <gtsam/linear/HessianFactor.h>
 #include <gtsam/linear/JacobianFactor.h>
+#include <gtsam/linear/Scatter.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <iostream>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -370,12 +375,51 @@ static std::shared_ptr<Factor> createDiscreteFactor(
 #if GTSAM_HYBRID_TIMING
   gttic_(DiscreteBoundaryErrors);
 #endif
-  AlgebraicDecisionTree<Key> errors(eliminationResults, calculateError);
+  // Both the separator and Assignment are ordered by key. Record only live
+  // paths, avoiding intermediate error and probability trees. A merged live
+  // path needs the general converter to expand the omitted keys.
+  std::vector<std::pair<size_t, double>> errors;
+  double minimum = std::numeric_limits<double>::infinity();
+  bool merged = false;
+  auto record = [&](const Assignment<Key> &path, const Result &r) {
+    if (merged || (!r.conditional && !r.factor)) return;
+    if (path.size() != discreteSeparator.size()) {
+      merged = true;
+      return;
+    }
+    size_t index = 0, i = 0;
+    for (const auto &[key, value] : path)
+      index = index * discreteSeparator[i++].second + value;
+    const double error = calculateError(r);
+    minimum = std::min(minimum, error);
+    errors.emplace_back(index, error);
+  };
+  eliminationResults.visitWith(record);
 #if GTSAM_HYBRID_TIMING
   gttoc_(DiscreteBoundaryErrors);
   gttic_(DiscreteBoundaryResult);
 #endif
-  auto result = DiscreteFactorFromErrors(discreteSeparator, errors);
+  DiscreteFactor::shared_ptr result;
+  if (merged) {
+    AlgebraicDecisionTree<Key> tree(eliminationResults, calculateError);
+    result = DiscreteFactorFromErrors(discreteSeparator, tree);
+  } else {
+    size_t count = 1;
+    for (const auto &[key, n] : discreteSeparator) {
+      if (!n || count > std::numeric_limits<int64_t>::max() / n)
+        throw std::overflow_error("Discrete separator exceeds table capacity");
+      count *= n;
+    }
+    // Tree traversal need not follow sparse storage order.
+    std::sort(errors.begin(), errors.end());
+    SparseVector table(count);
+    table.reserve(errors.size());
+    for (const auto &[index, error] : errors) {
+      const double p = std::exp(-(error - minimum));
+      if (p > TableFactor::kTreeProbabilityCutoff) table.insertBack(index) = p;
+    }
+    result = std::make_shared<TableFactor>(discreteSeparator, table);
+  }
 #if GTSAM_HYBRID_TIMING
   gttoc_(DiscreteBoundaryResult);
 #endif
@@ -411,27 +455,127 @@ static std::shared_ptr<Factor> createHybridGaussianFactor(
 }
 
 /* *******************************************************************************/
-// Eliminate the continuous `keys` from one leaf of the product factor.
-static Result eliminateLeaf(const GaussianFactorGraphValuePair &leaf,
-                            const Ordering &keys) {
-  const auto &[graph, scalar] = leaf;
+namespace {
 
-  // Check if a factor is null
-  auto isNull = [](const GaussianFactor::shared_ptr &ptr) { return !ptr; };
+// Build only the final graphs, stopping as soon as any factor is pruned.
+// Keep collectProductFactor's public behavior and virtual asProductFactor
+// dispatch for other factor types.
+HybridGaussianProductFactor eliminationProduct(
+    const HybridGaussianFactorGraph &graph) {
+  std::vector<HybridGaussianFactor::FactorValuePairs> inputs;
+  inputs.reserve(graph.size());
+  for (const auto &factor : graph) {
+    const auto conditional = dynamic_pointer_cast<HybridConditional>(factor);
+    const auto &f = conditional ? conditional->inner() : factor;
+    if (auto gf = dynamic_pointer_cast<GaussianFactor>(f)) {
+      inputs.emplace_back(GaussianFactorValuePair{gf, 0.0});
+    } else if (auto hf = dynamic_pointer_cast<HybridGaussianFactor>(f)) {
+      const auto &hybrid = *hf;
+      if (typeid(hybrid) != typeid(HybridGaussianFactor) &&
+          typeid(hybrid) != typeid(HybridGaussianConditional))
+        return graph.collectProductFactor().removeEmpty();
+      inputs.push_back(hf->factors());
+    } else {
+      return graph.collectProductFactor().removeEmpty();
+    }
+  }
+  auto combine = [](const std::vector<const GaussianFactorValuePair *> &leaves,
+                    GaussianFactorGraphValuePair *product) {
+    product->first.reserve(leaves.size());
+    for (const auto *leaf : leaves) {
+      product->first.push_back(leaf->first);
+      product->second += leaf->second;
+    }
+  };
+  return internal::applyAll<GaussianFactorGraphValuePair>(
+      inputs, combine, [](const auto &leaf) { return !leaf.first; });
+}
 
-  // If any product contains a pruned factor, prune it here. Done here as it's
-  // non-trivial to do within collectProductFactor.
-  if (graph.empty() || std::any_of(graph.begin(), graph.end(), isNull)) {
-    return {nullptr, 0.0, nullptr, 0.0};
+// All live assignments must use the same scatter. Limit caching to known
+// unconstrained factors so QR and custom elimination behavior stay intact.
+bool compatible(const GaussianFactor &factor, const GaussianFactor &reference) {
+  if (typeid(factor) != typeid(HessianFactor)) {
+    if (typeid(factor) != typeid(JacobianFactor) &&
+        typeid(factor) != typeid(GaussianConditional))
+      return false;
+    const auto &jacobian = static_cast<const JacobianFactor &>(factor);
+    const auto &model = jacobian.get_model();
+    if (jacobian.cols() <= 1 || (model && model->isConstrained())) return false;
+  }
+  if (factor.keys() != reference.keys()) return false;
+  for (size_t i = 0; i < factor.size(); ++i)
+    if (factor.getDim(factor.begin() + i) !=
+        reference.getDim(reference.begin() + i))
+      return false;
+  return true;
+}
+
+// Prepare repeated augmented Hessians once per clique. The cache is read-only
+// during parallelMap and each assignment gets its own Cholesky factorization.
+struct CliqueHessians {
+  std::optional<HessianFactor> zero;
+  std::unordered_map<const GaussianFactor *, SymmetricBlockMatrix> cached;
+
+  CliqueHessians(const HybridGaussianProductFactor &product,
+                 const Ordering &keys) {
+    const GaussianFactorGraph *reference = nullptr;
+    std::unordered_map<const GaussianFactor *, size_t> uses;
+    std::vector<const GaussianFactor *> repeated;
+    bool valid = true;
+    product.visit([&](const GaussianFactorGraphValuePair &leaf) {
+      const auto &graph = leaf.first;
+      if (!valid || graph.empty()) return;
+      if (!reference) reference = &graph;
+      valid = graph.size() == reference->size();
+      for (size_t i = 0; valid && i < graph.size(); ++i) {
+        const auto *factor = graph[i].get();
+        const size_t count = ++uses[factor];
+        if (count == 1 || graph[i] != (*reference)[i])
+          valid = compatible(*factor, *(*reference)[i]);
+        // Pick candidates in traversal order, independent of pointer hashes.
+        if (count == 4 && repeated.size() < 64) repeated.push_back(factor);
+      }
+    });
+    if (!valid || repeated.empty()) return;
+
+    // Stay below the dense solver's parallel threshold. At most 64 matrices
+    // of 50 x 50 doubles use about 1.2 MiB per clique.
+    const Scatter scatter(*reference, keys);
+    size_t rows = 1;
+    for (const auto &slot : scatter) {
+      rows += slot.dimension;
+      if (!slot.dimension || rows > 50) return;
+    }
+    zero.emplace(GaussianFactorGraph{}, scatter);
+    for (const auto *factor : repeated) {
+      auto &info = cached.emplace(factor, zero->info()).first->second;
+      factor->updateHessian(zero->keys(), &info);
+    }
   }
 
-  // Expensive elimination of product factor.
-  auto [conditional, factor] =
-      EliminatePreferCholesky(graph, keys);  /// <<<<<< MOST COMPUTE IS HERE
+  Result eliminate(const GaussianFactorGraphValuePair &leaf,
+                   const Ordering &keys) const {
+    const auto &[graph, scalar] = leaf;
+    if (graph.empty()) return {};
+    if (!zero) {
+      auto [conditional, factor] = EliminatePreferCholesky(graph, keys);
+      return {conditional, conditional->negLogConstant(), factor, scalar};
+    }
+    auto joint = std::make_shared<HessianFactor>(*zero);
+    // Preserve the original factor order when accumulating contributions.
+    for (const auto &factor : graph) {
+      auto it = cached.find(factor.get());
+      if (it != cached.end())
+        joint->info().addUpperTriangular(it->second);
+      else
+        factor->updateHessian(joint->keys(), &joint->info());
+    }
+    auto conditional = joint->eliminateCholesky(keys);
+    return {conditional, conditional->negLogConstant(), joint, scalar};
+  }
+};
 
-  // We pass on the scalar unmodified.
-  return {conditional, conditional->negLogConstant(), factor, scalar};
-}
+}  // namespace
 
 /* *******************************************************************************/
 /// Get the discrete keys from the HybridGaussianFactorGraph as DiscreteKeys.
@@ -456,7 +600,7 @@ HybridGaussianFactorGraph::eliminate(const Ordering &keys) const {
   // factor, every assignment also has a scalar error, in this case the sum of
   // all errors in the graph. This error is assignment-specific and accounts for
   // any difference in noise models used.
-  HybridGaussianProductFactor productFactor = collectProductFactor();
+  const auto productFactor = eliminationProduct(*this);
 #if GTSAM_HYBRID_TIMING
   gttoc_(HybridCollectProductFactor);
 #endif
@@ -466,9 +610,10 @@ HybridGaussianFactorGraph::eliminate(const Ordering &keys) const {
 #endif
   // Perform elimination! Leaves are independent, so they can be eliminated in
   // parallel.
+  const CliqueHessians cache(productFactor, keys);
   const ResultTree eliminationResults =
       productFactor.parallelMap([&](const GaussianFactorGraphValuePair &leaf) {
-        return eliminateLeaf(leaf, keys);
+        return cache.eliminate(leaf, keys);
       });
 #if GTSAM_HYBRID_TIMING
   gttoc_(HybridEliminate);

@@ -980,6 +980,101 @@ namespace gtsam {
   }
 
   /* ************************************************************************ */
+  namespace internal {
+
+  /**
+   * Apply an operation to matching leaves of several trees in input order.
+   * Split on the highest remaining label, as in binary apply. An absorbing
+   * input yields Z{} for the whole subtree. Otherwise combine fills the
+   * output directly, avoiding copies of potentially large leaf values.
+   */
+  template <class Z, class L, class Y, class Combine, class Absorbing>
+  DecisionTree<L, Z> applyAll(const std::vector<DecisionTree<L, Y>>& trees,
+                             Combine combine, Absorbing absorbing) {
+    using Tree = DecisionTree<L, Y>;
+    using Output = DecisionTree<L, Z>;
+    using Split = typename Output::Choice;
+    using Result = typename Output::Leaf;
+    using Choice = typename Tree::Choice;
+    using Leaf = typename Tree::Leaf;
+    using Nodes = std::vector<const typename Tree::Node*>;
+    Nodes roots;
+    for (const auto& tree : trees) {
+      if (tree.empty()) throw std::invalid_argument("applyAll: empty tree");
+      roots.push_back(tree.root_.get());
+    }
+    std::vector<const Y*> values(trees.size());
+    auto walk = [&](const auto& self,
+                    const Nodes& nodes) -> typename Output::NodePtr {
+      const Choice* split = nullptr;
+      for (size_t i = 0; i < nodes.size(); ++i) {
+        const auto* node = nodes[i];
+        if (node->isLeaf()) {
+          values[i] = &static_cast<const Leaf*>(node)->constant();
+          if (absorbing(*values[i])) return std::make_shared<Result>(Z{});
+        } else {
+          const auto* choice = static_cast<const Choice*>(node);
+          if (!split || choice->label() > split->label()) split = choice;
+        }
+      }
+      if (!split) {
+        auto leaf = std::make_shared<Result>();
+        combine(values, &leaf->constant_);
+        return leaf;
+      }
+
+      auto result = std::make_shared<Split>(split->label(), split->nrChoices());
+      Nodes next(nodes);
+      for (size_t b = 0; b < split->nrChoices(); ++b) {
+        for (size_t i = 0; i < nodes.size(); ++i) {
+          if (nodes[i]->isLeaf()) continue;
+          const auto* choice = static_cast<const Choice*>(nodes[i]);
+          if (choice->label() == split->label())
+            next[i] = choice->branches().at(b).get();
+        }
+        result->push_back(self(self, next));
+      }
+      return Split::MergeBranches(result);
+    };
+    return Output(walk(walk, roots));
+  }
+
+  /**
+   * Transform only leaves reached by the supplied assignments. Each split
+   * projects the remaining support onto its own label. A merged leaf survives
+   * if any of its assignments reach it, regardless of omitted labels.
+   */
+  template <class L, class Y, class Index, class Branch, class Transform>
+  DecisionTree<L, Y> applySparse(const DecisionTree<L, Y>& tree,
+                                 const std::vector<Index>& support,
+                                 Branch branch, Transform transform,
+                                 const Y& missing) {
+    using Tree = DecisionTree<L, Y>;
+    using Leaf = typename Tree::Leaf;
+    using Choice = typename Tree::Choice;
+    using NodePtr = typename Tree::NodePtr;
+    auto walk = [&](const auto& self, const NodePtr& node,
+                    const std::vector<Index>& indices) -> NodePtr {
+      if (indices.empty()) return std::make_shared<Leaf>(missing);
+      if (node->isLeaf())
+        return std::make_shared<Leaf>(
+            transform(static_cast<const Leaf&>(*node).constant()));
+      const auto& choice = static_cast<const Choice&>(*node);
+      std::vector<std::vector<Index>> groups(choice.nrChoices());
+      for (const auto& index : indices)
+        groups.at(branch(choice.label(), index)).push_back(index);
+      auto result =
+          std::make_shared<Choice>(choice.label(), choice.nrChoices());
+      for (size_t i = 0; i < groups.size(); ++i)
+        result->push_back(self(self, choice.branches()[i], groups[i]));
+      return Choice::MergeBranches(result);
+    };
+    return Tree(walk(walk, tree.root_, support));
+  }
+
+  }  // namespace internal
+
+  /* ************************************************************************ */
   template <typename L, typename Y>
   template <typename Func>
   auto DecisionTree<L, Y>::parallelMap(
