@@ -17,10 +17,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - name: Identify the comparison base
+        id: diff
+        env:
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          # PR checkout is a merge commit. For a multi-commit push, compare the
+          # whole push. Manual and nightly runs check the tip against its parent.
+          base=HEAD^1
+          if [[ "$GITHUB_EVENT_NAME" == push && "$PUSH_BASE" != 0000000000000000000000000000000000000000 ]]; then
+            base=$PUSH_BASE
+            if ! git cat-file -e "$base^{commit}"; then
+              git fetch --no-tags --depth=1 origin "$base"
+            fi
+          fi
+          echo "base=$(git rev-parse "$base")" >> "$GITHUB_OUTPUT"
       - name: Test quality checker
         run: python3 -m unittest discover -s scripts -p test_code_quality.py
       - name: Check source conventions
-        run: python3 scripts/check_code_quality.py
+        env:
+          BASE: ${{ steps.diff.outputs.base }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
+             ! git diff --quiet "$BASE" HEAD -- scripts/check_code_quality.py .github/workflows/code-quality.yml; then
+            python3 scripts/check_code_quality.py
+          else
+            python3 scripts/check_code_quality.py --diff --base "$BASE" --style
+          fi
 
   clang-tidy:
     name: Clang-Tidy (changed C++ lines)

@@ -129,12 +129,12 @@ class GTSAM_EXPORT AttitudeFactor : public NoiseModelFactorN<VALUE> {
   const Unit3& bMeasured() const { return bMeasured_; }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  [[deprecated("Use nRef() instead")]]
+  /// @deprecated Use nRef() instead.
   const Unit3& nZ() const {
     return nRef_;
   }
 
-  [[deprecated("Use bMeasured() instead")]]
+  /// @deprecated Use bMeasured() instead.
   const Unit3& bRef() const {
     return bMeasured_;
   }

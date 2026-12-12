@@ -1,8 +1,20 @@
 """Regression tests for the lightweight GTSAM source checks."""
 
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import ANY, patch
 
-from check_code_quality import check_source
+from check_code_quality import (
+    DOC_COMMENT_MESSAGE,
+    TEST_COMMENT_MESSAGE,
+    check_source,
+    compute_local_diff,
+    line_in_ranges,
+    main,
+    parse_added_ranges,
+    parse_deletion_candidate_lines,
+)
 
 
 class CodeQualityTest(unittest.TestCase):
@@ -63,10 +75,33 @@ class CodeQualityTest(unittest.TestCase):
         self.assertTrue(list(check_source("gtsam/linear/Foo.cpp", f"throw {name}(key);")))
         self.assertEqual(list(check_source("gtsam/linear/linearExceptions.h", f"using {name} = IndeterminateSystemException;")), [])
 
+    def test_deprecated_attribute(self):
+        self.assertTrue(list(check_source(
+            "gtsam/base/Foo.h",
+            '[[deprecated("use Bar instead")]] void Foo();',
+        )))
+        self.assertTrue(list(check_source("gtsam/base/Foo.h", "[[deprecated]] void Foo();")))
+        self.assertEqual(
+            list(check_source(
+                "gtsam/base/Foo.h",
+                "#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43\n"
+                "/// @deprecated Use Bar instead.\n"
+                "using Foo = Bar;\n"
+                "#endif",
+            )),
+            [],
+        )
+
+    def test_deprecated_attribute_scoped_to_cpp_files(self):
+        source = '[[deprecated("use Bar instead")]] void Foo();'
+        self.assertEqual(list(check_source("gtsam/base/Foo.i", source)), [])
+        self.assertTrue(list(check_source("gtsam/base/Foo.h", source)))
+
     def test_comments_and_literals(self):
         source = '''/*
 #include <gtsam_unstable/foo.h>
 GTSAM_UNSTABLE_EXPORT
+[[deprecated]]
 */
 // IndeterminantLinearSystemException
 const char* example = "GTSAM_UNSTABLE_EXPORT";
@@ -75,6 +110,186 @@ const char* raw = R"doc(
 )doc";
 '''
         self.assertEqual(list(check_source("gtsam/base/Foo.h", source)), [])
+
+    def test_single_line_doxygen_comment(self):
+        self.assertTrue(list(check_source("gtsam/base/Foo.h", "/** does a thing */\nint x;", style=True)))
+        self.assertEqual(list(check_source("gtsam/base/Foo.h", "/**\n * does a thing\n */\nint x;", style=True)), [])
+        self.assertEqual(list(check_source("gtsam/base/Foo.h", "/* not doxygen */\nint x;", style=True)), [])
+        self.assertEqual(list(check_source("gtsam/base/Foo.i", "/** does a thing */\nint x;", style=True)), [])
+        self.assertEqual(list(check_source("gtsam/base/Foo.h", "/** does a thing */\nint x;")), [])
+
+    def test_test_macro_comment(self):
+        self.assertTrue(list(check_source("gtsam/base/tests/testFoo.cpp", "TEST(Suite, Case) {\n}\n", style=True)))
+        self.assertEqual(
+            list(check_source(
+                "gtsam/base/tests/testFoo.cpp",
+                "// Verifies the thing.\nTEST(Suite, Case) {\n}\n",
+                style=True,
+            )),
+            [],
+        )
+        self.assertEqual(list(check_source("gtsam/base/tests/testFoo.i", "TEST(Suite, Case) {\n}\n", style=True)), [])
+        self.assertEqual(list(check_source("gtsam/base/tests/testFoo.cpp", "TEST(Suite, Case) {\n}\n")), [])
+
+
+class DiffRangesTest(unittest.TestCase):
+    def test_parse_added_ranges_simple_hunk(self):
+        diff = """diff --git a/gtsam/base/Foo.h b/gtsam/base/Foo.h
+--- a/gtsam/base/Foo.h
++++ b/gtsam/base/Foo.h
+@@ -10,0 +11,2 @@
++added line one
++added line two
+"""
+        self.assertEqual(parse_added_ranges(diff), {"gtsam/base/Foo.h": [(11, 12)]})
+
+    def test_parse_added_ranges_zero_count_hunk_is_a_pure_deletion(self):
+        diff = """diff --git a/gtsam/base/Foo.cpp b/gtsam/base/Foo.cpp
+--- a/gtsam/base/Foo.cpp
++++ b/gtsam/base/Foo.cpp
+@@ -5,2 +5,0 @@
+-removed line one
+-removed line two
+"""
+        self.assertEqual(parse_added_ranges(diff), {"gtsam/base/Foo.cpp": []})
+
+    def test_line_in_ranges(self):
+        self.assertTrue(line_in_ranges(12, [(11, 12)]))
+        self.assertFalse(line_in_ranges(5, [(11, 12)]))
+
+
+class DeletionCandidateLinesTest(unittest.TestCase):
+    def test_pure_deletion_hunk_yields_the_first_surviving_line(self):
+        diff = """diff --git a/gtsam/base/tests/testFoo.cpp b/gtsam/base/tests/testFoo.cpp
+--- a/gtsam/base/tests/testFoo.cpp
++++ b/gtsam/base/tests/testFoo.cpp
+@@ -5 +4,0 @@ line4
+-// Verifies the expected result.
+"""
+        self.assertEqual(
+            parse_deletion_candidate_lines(diff), {"gtsam/base/tests/testFoo.cpp": {5}},
+        )
+
+    def test_deletion_at_the_start_of_the_file(self):
+        diff = """diff --git a/gtsam/base/tests/testFoo.cpp b/gtsam/base/tests/testFoo.cpp
+--- a/gtsam/base/tests/testFoo.cpp
++++ b/gtsam/base/tests/testFoo.cpp
+@@ -1 +0,0 @@
+-// Verifies the expected result.
+"""
+        self.assertEqual(
+            parse_deletion_candidate_lines(diff), {"gtsam/base/tests/testFoo.cpp": {1}},
+        )
+
+    def test_a_non_deletion_hunk_yields_no_candidates(self):
+        diff = """diff --git a/gtsam/base/Foo.h b/gtsam/base/Foo.h
+--- a/gtsam/base/Foo.h
++++ b/gtsam/base/Foo.h
+@@ -10,0 +11,2 @@
++added line one
++added line two
+"""
+        self.assertEqual(parse_deletion_candidate_lines(diff), {})
+
+
+class ComputeLocalDiffTest(unittest.TestCase):
+    def test_uses_merge_base_origin_develop_by_default(self):
+        with patch("check_code_quality.subprocess.run") as run:
+            run.return_value.stdout = "diff text"
+            self.assertEqual(compute_local_diff("/repo"), "diff text")
+            args = run.call_args.args[0]
+            self.assertIn("--merge-base", args)
+            self.assertIn("origin/develop", args)
+
+    def test_uses_explicit_base_when_given(self):
+        with patch("check_code_quality.subprocess.run") as run:
+            run.return_value.stdout = ""
+            compute_local_diff("/repo", base="abc123")
+            args = run.call_args.args[0]
+            self.assertIn("abc123", args)
+            self.assertNotIn("--merge-base", args)
+
+
+class MainDiffModeTest(unittest.TestCase):
+    def test_diff_mode_computes_its_own_diff(self):
+        with patch("check_code_quality.compute_local_diff", return_value="") as diff_mock:
+            self.assertEqual(main(["--diff"]), 0)
+            diff_mock.assert_called_once_with(ANY, None)
+
+    def test_diff_mode_forwards_an_explicit_base(self):
+        with patch("check_code_quality.compute_local_diff", return_value="") as diff_mock:
+            self.assertEqual(main(["--diff", "--base", "abc123"]), 0)
+            diff_mock.assert_called_once_with(ANY, "abc123")
+
+    def test_deleting_the_comment_above_an_unchanged_test_is_caught(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            test_path = root / "gtsam" / "base" / "tests" / "testFoo.cpp"
+            test_path.parent.mkdir(parents=True)
+            test_path.write_text("line1\nline2\nTEST(Suite, Case) {\n}\n")
+            diff = (
+                "diff --git a/gtsam/base/tests/testFoo.cpp b/gtsam/base/tests/testFoo.cpp\n"
+                "--- a/gtsam/base/tests/testFoo.cpp\n"
+                "+++ b/gtsam/base/tests/testFoo.cpp\n"
+                "@@ -3 +2,0 @@ line2\n"
+                "-// Verifies the expected result.\n"
+            )
+            with patch("check_code_quality.__file__", str(root / "scripts" / "check_code_quality.py")), \
+                 patch("check_code_quality.compute_local_diff", return_value=diff), \
+                 patch("check_code_quality.print") as print_mock:
+                self.assertEqual(main(["--diff", "--style"]), 1)
+            printed = " ".join(str(call.args[0]) for call in print_mock.call_args_list)
+            self.assertIn("gtsam/base/tests/testFoo.cpp:3", printed)
+            self.assertIn(TEST_COMMENT_MESSAGE, printed)
+
+    def test_replacing_the_comment_with_a_blank_line_is_caught(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            test_path = root / "gtsam" / "base" / "tests" / "testFoo.cpp"
+            test_path.parent.mkdir(parents=True)
+            test_path.write_text("line1\nline2\n\nTEST(Suite, Case) {\n}\n")
+            diff = (
+                "diff --git a/gtsam/base/tests/testFoo.cpp b/gtsam/base/tests/testFoo.cpp\n"
+                "--- a/gtsam/base/tests/testFoo.cpp\n"
+                "+++ b/gtsam/base/tests/testFoo.cpp\n"
+                "@@ -3 +3 @@\n"
+                "-// Verifies the expected result.\n"
+                "+\n"
+            )
+            with patch("check_code_quality.__file__", str(root / "scripts" / "check_code_quality.py")), \
+                 patch("check_code_quality.compute_local_diff", return_value=diff), \
+                 patch("check_code_quality.print") as print_mock:
+                self.assertEqual(main(["--diff", "--style"]), 1)
+            printed = " ".join(str(call.args[0]) for call in print_mock.call_args_list)
+            self.assertIn("gtsam/base/tests/testFoo.cpp:4", printed)
+            self.assertIn(TEST_COMMENT_MESSAGE, printed)
+
+    def test_core_violation_on_unchanged_line_fails_while_style_violation_does_not(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            foo_path = root / "gtsam" / "base" / "Foo.h"
+            foo_path.parent.mkdir(parents=True)
+            foo_path.write_text(
+                "// header comment\n"
+                '[[deprecated("old")]] void Foo();\n'
+                "/** does a thing */\n"
+                "int x;\n"
+                "int y;\n"
+            )
+            diff = (
+                "diff --git a/gtsam/base/Foo.h b/gtsam/base/Foo.h\n"
+                "--- a/gtsam/base/Foo.h\n"
+                "+++ b/gtsam/base/Foo.h\n"
+                "@@ -4,0 +5 @@ int x;\n"
+                "+int y;\n"
+            )
+            with patch("check_code_quality.__file__", str(root / "scripts" / "check_code_quality.py")), \
+                 patch("check_code_quality.compute_local_diff", return_value=diff), \
+                 patch("check_code_quality.print") as print_mock:
+                self.assertEqual(main(["--diff", "--style"]), 1)
+            printed = " ".join(str(call.args[0]) for call in print_mock.call_args_list)
+            self.assertIn("gtsam/base/Foo.h:2", printed)
+            self.assertNotIn(DOC_COMMENT_MESSAGE, printed)
 
 
 if __name__ == "__main__":
