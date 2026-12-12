@@ -8,7 +8,10 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/navigation/PseudorangeFactor.h>
+#include <gtsam/base/numericalDerivative.h>
 #include <gtsam/navigation/tests/gnssTestHelpers.h>
+#include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
+#include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/factorTesting.h>
 
 #include <cmath>
@@ -24,7 +27,7 @@ TEST(TestPseudorangeFactor, Constructor) {
 
   Matrix Hpos, Hbias;
   const double error =
-      factor.evaluateError(Point3::Zero(), 0.0, Hpos, Hbias)[0];
+      factor.evaluateError(Point3::Zero(), 0.0, &Hpos, &Hbias)[0];
   EXPECT_DOUBLES_EQUAL(0.0, error, 1e-9);
 
   // Derivatives are technically undefined if the receiver and satellite
@@ -52,10 +55,19 @@ TEST(TestPseudorangeFactor, Jacobians1) {
   const double error = factor.evaluateError(Vector3::Zero(), 0.0)[0];
   EXPECT_DOUBLES_EQUAL(-1.0, error, 1e-6);
 
-  Values values;
-  values.insert(Key(0), Vector3(1.0, 2.0, 3.0));
-  values.insert(Key(1), 0.0);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
+  Matrix Hpos, Hclk;
+  factor.evaluateError(Point3(1.0, 2.0, 3.0), 0.0, &Hpos, &Hclk);
+  const auto fEval = [&factor](const Point3& p, const double& c) -> Vector {
+    return factor.evaluateError(p, c);
+  };
+  EXPECT(assert_equal(
+      numericalDerivative21<Vector, Point3, double>(fEval, Point3(1, 2, 3), 0.0,
+                                                    1e-3),
+      Hpos, 1e-5));
+  EXPECT(assert_equal(
+      Matrix(numericalDerivative22<Vector, Point3, double>(
+          fEval, Point3(1, 2, 3), 0.0, 1e-3)),
+      Hclk, 1e-5));
 }
 
 // *************************************************************************
@@ -65,10 +77,20 @@ TEST(TestPseudorangeFactor, Jacobians2) {
       Key(0), Key(1), sample::kPseudorange, sample::kSatPos,
       sample::kSatClkBias);
 
-  Values values;
-  values.insert(Key(0), sample::kReceiverPos);
-  values.insert(Key(1), sample::kReceiverClock);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
+  Matrix Hpos, Hclk;
+  factor.evaluateError(sample::kReceiverPos, sample::kReceiverClock, &Hpos,
+                       &Hclk);
+  const auto fEval = [&factor](const Point3& p, const double& c) -> Vector {
+    return factor.evaluateError(p, c);
+  };
+  EXPECT(assert_equal(numericalDerivative21<Vector, Point3, double>(
+                          fEval, sample::kReceiverPos, sample::kReceiverClock,
+                          1e-3),
+                      Hpos, 1e-5));
+  EXPECT(assert_equal(Matrix(numericalDerivative22<Vector, Point3, double>(
+                          fEval, sample::kReceiverPos, sample::kReceiverClock,
+                          1e-3)),
+                      Hclk, 1e-5));
 }
 
 // *************************************************************************
@@ -247,7 +269,7 @@ TEST(TestPseudorangeFactorArm, Constructor) {
 
   Matrix Hpose, Hbias;
   const double error =
-      factor.evaluateError(Pose3::Identity(), 0.0, Hpose, Hbias)[0];
+      factor.evaluateError(Pose3::Identity(), 0.0, &Hpose, &Hbias)[0];
 
   // With identity pose and zero satellite position, the antenna is at the
   // lever arm position, so range = ||leverArm|| = sqrt(0.01+0.04+0.09)
@@ -264,11 +286,19 @@ TEST(TestPseudorangeFactorArm, Jacobians1) {
   const auto factor = PseudorangeFactorArm(
       Key(0), Key(1), 4.0, Vector3(0.0, 0.0, 3.0), leverArm, 0.0);
 
-  Values values;
-  values.insert(Key(0), Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3),
-                               Point3(1.0, 2.0, 3.0)));
-  values.insert(Key(1), 0.0);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
+  const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
+  Matrix Hpose, Hclk;
+  factor.evaluateError(pose, 0.0, &Hpose, &Hclk);
+  const auto fEval = [&factor](const Pose3& p, const double& c) -> Vector {
+    return factor.evaluateError(p, c);
+  };
+  EXPECT(assert_equal(
+      numericalDerivative21<Vector, Pose3, double>(fEval, pose, 0.0, 1e-5),
+      Hpose, 1e-5));
+  EXPECT(assert_equal(
+      Matrix(numericalDerivative22<Vector, Pose3, double>(fEval, pose, 0.0,
+                                                          1e-5)),
+      Hclk, 1e-5));
 }
 
 // *************************************************************************
@@ -278,11 +308,21 @@ TEST(TestPseudorangeFactorArm, Jacobians2) {
       Key(0), Key(1), sample::kPseudorange, sample::kSatPos, leverArm,
       sample::kSatClkBias);
 
-  Values values;
-  values.insert(Key(0),
-                Pose3(Rot3::RzRyRx(0.05, -0.03, 0.1), sample::kReceiverPos));
-  values.insert(Key(1), sample::kReceiverClock);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
+  const Pose3 pose(Rot3::RzRyRx(0.05, -0.03, 0.1), sample::kReceiverPos);
+  Matrix Hpose, Hclk;
+  factor.evaluateError(pose, sample::kReceiverClock, &Hpose, &Hclk);
+  const auto fEval = [&factor](const Pose3& p, const double& c) -> Vector {
+    return factor.evaluateError(p, c);
+  };
+  EXPECT(assert_equal(
+      numericalDerivative21<Vector, Pose3, double>(fEval, pose,
+                                                   sample::kReceiverClock,
+                                                   1e-3),
+      Hpose, 1e-5));
+  EXPECT(assert_equal(
+      Matrix(numericalDerivative22<Vector, Pose3, double>(
+          fEval, pose, sample::kReceiverClock, 1e-3)),
+      Hclk, 1e-5));
 }
 
 // *************************************************************************
@@ -515,11 +555,19 @@ TEST(TestPseudorangeFactorArm, EcefTnavIdentityJacobians) {
       Key(0), Key(1), 4.0, Vector3(0.0, 0.0, 3.0), leverArm,
       Pose3::Identity(), 0.0);
 
-  Values values;
-  values.insert(Key(0), Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3),
-                               Point3(1.0, 2.0, 3.0)));
-  values.insert(Key(1), 0.0);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
+  const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
+  Matrix Hpose, Hclk;
+  factor.evaluateError(pose, 0.0, &Hpose, &Hclk);
+  const auto fEval = [&factor](const Pose3& p, const double& c) -> Vector {
+    return factor.evaluateError(p, c);
+  };
+  EXPECT(assert_equal(
+      numericalDerivative21<Vector, Pose3, double>(fEval, pose, 0.0, 1e-5),
+      Hpose, 1e-5));
+  EXPECT(assert_equal(
+      Matrix(numericalDerivative22<Vector, Pose3, double>(fEval, pose, 0.0,
+                                                          1e-5)),
+      Hclk, 1e-5));
 }
 
 // *************************************************************************
@@ -530,11 +578,21 @@ TEST(TestPseudorangeFactorArm, EcefTnavENUJacobians) {
       Key(0), Key(1), sample::kPseudorange, sample::kSatPos, leverArm,
       ecef_T_nav, sample::kSatClkBias);
 
-  Values values;
-  values.insert(Key(0), Pose3(Rot3::RzRyRx(0.05, -0.03, 0.1),
-                               Point3(10.0, 20.0, 5.0)));
-  values.insert(Key(1), sample::kReceiverClock);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
+  const Pose3 pose(Rot3::RzRyRx(0.05, -0.03, 0.1), Point3(10.0, 20.0, 5.0));
+  Matrix Hpose, Hclk;
+  factor.evaluateError(pose, sample::kReceiverClock, &Hpose, &Hclk);
+  const auto fEval = [&factor](const Pose3& p, const double& c) -> Vector {
+    return factor.evaluateError(p, c);
+  };
+  EXPECT(assert_equal(
+      numericalDerivative21<Vector, Pose3, double>(fEval, pose,
+                                                   sample::kReceiverClock,
+                                                   1e-3),
+      Hpose, 1e-5));
+  EXPECT(assert_equal(
+      Matrix(numericalDerivative22<Vector, Pose3, double>(
+          fEval, pose, sample::kReceiverClock, 1e-3)),
+      Hclk, 1e-5));
 }
 
 // *************************************************************************
@@ -795,6 +853,207 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, equals) {
   CHECK(f1.equals(f1));
   CHECK(f2.equals(f2));
 }
+
+/* ************************************************************************* */
+namespace batched_pseudorange {
+
+std::vector<PseudorangeMeasurement> sampleMeasurements(
+    const Point3& trueAntennaPos, double trueClockBias,
+    double outlierOffset = 0.0) {
+  const Point3 sats[6] = {
+      Point3(-22000000.0, 12000000.0, 11000000.0),
+      Point3(-15000000.0, 21000000.0, 8000000.0),
+      Point3(-25000000.0, -6000000.0, 10000000.0),
+      Point3(-11000000.0, 14000000.0, 20000000.0),
+      Point3(-19000000.0, 2000000.0, 18000000.0),
+      Point3(-13000000.0, 19000000.0, -5000000.0),
+  };
+  const double satClks[6] = {1.1e-4, -2.3e-4, 0.5e-4, -1.7e-4, 2.0e-4, -0.8e-4};
+  const double sigmas[6] = {1.2, 1.8, 0.9, 2.4, 1.5, 2.0};
+  const double noise[6] = {0.35, -0.42, 0.21, -0.60, 0.18, -0.25};
+
+  std::vector<PseudorangeMeasurement> measurements;
+  measurements.reserve(6);
+  Point3 e;
+  for (int i = 0; i < 6; ++i) {
+    const double range = gnss::geodist(sats[i], trueAntennaPos, e);
+    double pr = range + kCLight * (trueClockBias - satClks[i]) + noise[i];
+    if (i == 5) pr += outlierOffset;
+    measurements.emplace_back(pr, sats[i], satClks[i], sigmas[i]);
+  }
+  return measurements;
+}
+
+bool matricesRelativelyClose(const Matrix& expected, const Matrix& actual,
+                             double relTol = 1e-12) {
+  if (expected.rows() != actual.rows() || expected.cols() != actual.cols()) {
+    return false;
+  }
+  for (Eigen::Index r = 0; r < expected.rows(); ++r) {
+    for (Eigen::Index c = 0; c < expected.cols(); ++c) {
+      const double scale = std::max(1.0, std::abs(expected(r, c)));
+      if (std::abs(expected(r, c) - actual(r, c)) > relTol * scale) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Verifies a single batched PseudorangeFactor matches multiple scalar
+// PseudorangeFactors on the same keys in error, Hessian, and optimization.
+TEST(TestPseudorangeFactor, BatchedMatchesMultipleScalarFactors) {
+  const Point3 truePos = sample::kReceiverPos;
+  const double trueClk = 1.2e-5;
+  const auto measurements = sampleMeasurements(truePos, trueClk);
+
+  PseudorangeFactor batched(Key(0), Key(1));
+  NonlinearFactorGraph individualGraph;
+  for (const auto& m : measurements) {
+    batched.add(m);
+    const auto model = noiseModel::Diagonal::Sigmas(Vector1(m.sigma));
+    individualGraph.emplace_shared<PseudorangeFactor>(
+        Key(0), Key(1), m.measuredPseudorange, m.satellitePosition,
+        m.satelliteClockBias, model);
+  }
+  EXPECT_LONGS_EQUAL(6, static_cast<long>(batched.size()));
+  EXPECT_LONGS_EQUAL(6, static_cast<long>(batched.dim()));
+
+  Values initial;
+  initial.insert(Key(0), Point3(truePos + Point3(15.0, -10.0, 8.0)));
+  initial.insert(Key(1), trueClk + 2.0e-7);
+
+  EXPECT_DOUBLES_EQUAL(individualGraph.error(initial), batched.error(initial),
+                       1e-10);
+
+  NonlinearFactorGraph batchedGraph;
+  batchedGraph.add(batched);
+  const auto [H_indiv, g_indiv] = individualGraph.linearize(initial)->hessian();
+  const auto [H_batch, g_batch] = batchedGraph.linearize(initial)->hessian();
+  EXPECT(matricesRelativelyClose(H_indiv, H_batch));
+  EXPECT(matricesRelativelyClose(g_indiv, g_batch));
+
+  const Values solIndiv =
+      LevenbergMarquardtOptimizer(individualGraph, initial).optimize();
+  const Values solBatch =
+      LevenbergMarquardtOptimizer(batchedGraph, initial).optimize();
+  EXPECT(assert_equal(solIndiv.at<Point3>(Key(0)), solBatch.at<Point3>(Key(0)),
+                      1e-6));
+  EXPECT_DOUBLES_EQUAL(solIndiv.at<double>(Key(1)), solBatch.at<double>(Key(1)),
+                       1e-12);
+}
+
+// Verifies per-satellite Huber weighting in batched PseudorangeFactor matches
+// multiple scalar Robust PseudorangeFactors and isolates a multipath outlier.
+TEST(TestPseudorangeFactor, BatchedPerSatelliteRobustEquivalence) {
+  const Point3 truePos = sample::kReceiverPos;
+  const double trueClk = 1.2e-5;
+  const auto measurements = sampleMeasurements(truePos, trueClk, 150.0);
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+
+  PseudorangeFactor batched(Key(0), Key(1), measurements, huber);
+  NonlinearFactorGraph individualGraph;
+  for (const auto& m : measurements) {
+    const auto model = noiseModel::Robust::Create(
+        huber, noiseModel::Diagonal::Sigmas(Vector1(m.sigma)));
+    individualGraph.emplace_shared<PseudorangeFactor>(
+        Key(0), Key(1), m.measuredPseudorange, m.satellitePosition,
+        m.satelliteClockBias, model);
+  }
+
+  Values initial;
+  initial.insert(Key(0), Point3(truePos + Point3(5.0, -4.0, 3.0)));
+  initial.insert(Key(1), trueClk + 1.0e-7);
+
+  EXPECT_DOUBLES_EQUAL(individualGraph.error(initial), batched.error(initial),
+                       1e-10);
+  NonlinearFactorGraph batchedGraph;
+  batchedGraph.add(batched);
+  const auto [H_indiv, g_indiv] = individualGraph.linearize(initial)->hessian();
+  const auto [H_batch, g_batch] = batchedGraph.linearize(initial)->hessian();
+  EXPECT(matricesRelativelyClose(H_indiv, H_batch));
+  EXPECT(matricesRelativelyClose(g_indiv, g_batch));
+}
+
+// Verifies batched PseudorangeFactorArm matches multiple scalar
+// PseudorangeFactorArm instances in both ECEF and local nav frames.
+TEST(TestPseudorangeFactorArm, BatchedEquivalenceEcefAndNav) {
+  const Point3 leverArm(0.25, -0.15, 0.85);
+  const Pose3 ecef_T_nav = tokyo::ecefTnav();
+  const Pose3 navPose(Rot3::RzRyRx(0.1, -0.05, 0.4), Point3(12.0, -7.0, 3.0));
+  const Pose3 ecefPose = ecef_T_nav * navPose;
+  const Point3 trueAntennaPos =
+      ecefPose.translation() + ecefPose.rotation().matrix() * leverArm;
+  const double trueClk = -3.5e-6;
+  const auto measurements = sampleMeasurements(trueAntennaPos, trueClk, 80.0);
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
+
+  // ECEF pose frame.
+  PseudorangeFactorArm batchedEcef(Key(0), Key(1), leverArm, measurements,
+                                   huber);
+  NonlinearFactorGraph indivEcef;
+  for (const auto& m : measurements) {
+    const auto model = noiseModel::Robust::Create(
+        huber, noiseModel::Diagonal::Sigmas(Vector1(m.sigma)));
+    indivEcef.emplace_shared<PseudorangeFactorArm>(
+        Key(0), Key(1), m.measuredPseudorange, m.satellitePosition, leverArm,
+        m.satelliteClockBias, model);
+  }
+  Values valEcef;
+  valEcef.insert(Key(0), ecefPose * Pose3(Rot3::RzRyRx(0.02, -0.01, 0.03),
+                                          Point3(3.0, -2.0, 1.0)));
+  valEcef.insert(Key(1), trueClk + 5.0e-8);
+
+  EXPECT_DOUBLES_EQUAL(indivEcef.error(valEcef), batchedEcef.error(valEcef),
+                       1e-10);
+  NonlinearFactorGraph batchEcefGraph;
+  batchEcefGraph.add(batchedEcef);
+  const auto [H_ie, g_ie] = indivEcef.linearize(valEcef)->hessian();
+  const auto [H_be, g_be] = batchEcefGraph.linearize(valEcef)->hessian();
+  EXPECT(matricesRelativelyClose(H_ie, H_be));
+  EXPECT(matricesRelativelyClose(g_ie, g_be));
+
+  // Local nav pose frame with ecef_T_nav.
+  PseudorangeFactorArm batchedNav(Key(0), Key(1), leverArm, ecef_T_nav,
+                                  measurements, huber);
+  NonlinearFactorGraph indivNav;
+  for (const auto& m : measurements) {
+    const auto model = noiseModel::Robust::Create(
+        huber, noiseModel::Diagonal::Sigmas(Vector1(m.sigma)));
+    indivNav.emplace_shared<PseudorangeFactorArm>(
+        Key(0), Key(1), m.measuredPseudorange, m.satellitePosition, leverArm,
+        ecef_T_nav, m.satelliteClockBias, model);
+  }
+  Values valNav;
+  valNav.insert(Key(0), navPose * Pose3(Rot3::RzRyRx(0.02, -0.01, 0.03),
+                                        Point3(3.0, -2.0, 1.0)));
+  valNav.insert(Key(1), trueClk + 5.0e-8);
+
+  EXPECT_DOUBLES_EQUAL(indivNav.error(valNav), batchedNav.error(valNav), 1e-10);
+  NonlinearFactorGraph batchNavGraph;
+  batchNavGraph.add(batchedNav);
+  const auto [H_in, g_in] = indivNav.linearize(valNav)->hessian();
+  const auto [H_bn, g_bn] = batchNavGraph.linearize(valNav)->hessian();
+  EXPECT(matricesRelativelyClose(H_in, H_bn));
+  EXPECT(matricesRelativelyClose(g_in, g_bn));
+}
+
+// Verifies empty batched factor behavior and invalid sigma rejection.
+TEST(TestPseudorangeFactor, EmptyAndValidation) {
+  PseudorangeFactor empty(Key(0), Key(1));
+  Values values;
+  values.insert(Key(0), sample::kReceiverPos);
+  values.insert(Key(1), 0.0);
+  EXPECT_LONGS_EQUAL(0, static_cast<long>(empty.dim()));
+  EXPECT_DOUBLES_EQUAL(0.0, empty.error(values), 1e-12);
+  CHECK(empty.linearize(values) != nullptr);
+
+  THROWS_EXCEPTION(PseudorangeMeasurement(2.0e7, sample::kSatPos, 0.0, 0.0));
+  THROWS_EXCEPTION(PseudorangeMeasurement(2.0e7, sample::kSatPos, 0.0, -1.0));
+}
+
+}  // namespace batched_pseudorange
+/* ************************************************************************* */
 
 // *************************************************************************
 int main() {

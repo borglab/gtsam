@@ -10,6 +10,8 @@
 #include <gtsam/dllexport.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
+#include <gtsam/linear/LossFunctions.h>
+#include <gtsam/linear/NoiseModel.h>
 
 #include <optional>
 
@@ -151,6 +153,17 @@ struct GTSAM_EXPORT LeverArm {
 
   bool equals(const LeverArm& other, double tol) const;
 };
+
+/**
+ * Extract a 1-D standard deviation and optional M-estimator from a
+ * SharedNoiseModel for single-measurement compatibility constructors.
+ *
+ * Accepts nullptr (sigma = 1.0, robust = nullptr), Diagonal/Isotropic/Unit
+ * (1-D), Gaussian (1-D), or Robust wrapping one of the above.
+ */
+GTSAM_EXPORT void extractScalarNoiseModel(
+    const SharedNoiseModel& model, double& sigma,
+    noiseModel::mEstimator::Base::shared_ptr& robust);
 
 }  // namespace gnss
 }  // namespace gtsam

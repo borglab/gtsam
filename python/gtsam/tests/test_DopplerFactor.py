@@ -256,6 +256,76 @@ class TestDopplerFactorArm(GtsamTestCase):
                                         self.model)
         factor.serialize()
 
+    def test_batched_matches_multiple_scalar_factors_with_huber(self):
+        dt = 0.5
+        sats = [
+            (-1500.0, SAT_POS, np.array([-1200.0, 2400.0, 800.0]), 1.2e-9, 0.05),
+            (850.0, np.array([-2.1e7, 1.1e7, 1.4e7]),
+             np.array([1800.0, -900.0, 1500.0]), -0.8e-9, 0.08),
+            (-420.0, np.array([-1.5e7, 2.1e7, 0.8e7]),
+             np.array([-600.0, -2100.0, 1200.0]), 2.1e-9, 0.04),
+        ]
+        huber = gtsam.noiseModel.mEstimator.Huber.Create(1.345)
+        batched_add = gtsam.DopplerFactor(0, 1, 2, dt, huber)
+        meas_list = []
+        indiv_graph = gtsam.NonlinearFactorGraph()
+        for doppler, sat_pos, sat_vel, sat_drift, sigma in sats:
+            meas = gtsam.DopplerMeasurement(doppler, LAMBDA_L1, sat_pos,
+                                            sat_vel, RCV_POS, sat_drift, sigma)
+            batched_add.add(meas)
+            meas_list.append(meas)
+            model = gtsam.noiseModel.Robust.Create(
+                huber, gtsam.noiseModel.Diagonal.Sigmas(np.array([sigma])))
+            indiv_graph.add(
+                gtsam.DopplerFactor(0, 1, 2, doppler, LAMBDA_L1, sat_pos,
+                                    sat_vel, RCV_POS, dt, sat_drift, model))
+
+        batched_vec = gtsam.DopplerFactor(0, 1, 2, dt, meas_list, huber)
+        self.assertEqual(batched_add.size(), len(sats))
+        self.assertTrue(batched_add.equals(batched_vec, 1e-12))
+
+        values = gtsam.Values()
+        values.insert(0, np.array([2.5, -1.2, 0.4]))
+        values.insert(1, 1.0e-6)
+        values.insert(2, 1.0e-6 + 4.5e-9 * dt)
+        self.assertAlmostEqual(
+            batched_vec.error(values), indiv_graph.error(values), places=9)
+
+    def test_arm_batched_matches_multiple_scalar_factors(self):
+        dt = 0.25
+        lever = np.array([0.5, -0.3, 1.0])
+        omega = np.array([0.02, -0.05, 0.1])
+        ecef_T_nav = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.1, 0.4, -0.7), RCV_POS)
+        nav_pose = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.3, -0.2, 0.5), np.zeros(3))
+        sats = [
+            (-1500.0, SAT_POS, np.array([-1200.0, 2400.0, 800.0]), 1.2e-9, 0.06),
+            (850.0, np.array([-2.1e7, 1.1e7, 1.4e7]),
+             np.array([1800.0, -900.0, 1500.0]), -0.8e-9, 0.09),
+        ]
+        meas_list = [
+            gtsam.DopplerMeasurement(doppler, LAMBDA_L1, sat_pos, sat_vel,
+                                     RCV_POS, sat_drift, sigma)
+            for doppler, sat_pos, sat_vel, sat_drift, sigma in sats
+        ]
+        batched = gtsam.DopplerFactorArm(0, 1, 2, 3, lever, ecef_T_nav, omega,
+                                         dt, meas_list)
+        indiv_graph = gtsam.NonlinearFactorGraph()
+        for doppler, sat_pos, sat_vel, sat_drift, sigma in sats:
+            model = gtsam.noiseModel.Diagonal.Sigmas(np.array([sigma]))
+            indiv_graph.add(
+                gtsam.DopplerFactorArm(0, 1, 2, 3, doppler, LAMBDA_L1, sat_pos,
+                                       sat_vel, RCV_POS, lever, ecef_T_nav,
+                                       omega, dt, sat_drift, model))
+
+        values = gtsam.Values()
+        values.insert(0, nav_pose)
+        values.insert(1, np.array([5.0, -2.0, 0.3]))
+        values.insert(2, 1.0e-6)
+        values.insert(3, 1.0e-6 + 3.0e-9 * dt)
+        self.assertAlmostEqual(
+            batched.error(values), indiv_graph.error(values), places=9)
+        np.testing.assert_allclose(batched.leverArm(), lever, atol=1e-12)
+
 
 if __name__ == "__main__":
     unittest.main()
