@@ -243,6 +243,9 @@ virtual class HybridBayesTree {
   gtsam::HybridValues optimize() const;
   gtsam::VectorValues optimize(const gtsam::DiscreteValues& assignment) const;
 
+  void prune(const size_t maxNumberLeaves,
+             gtsam::PruneTiePolicy tiePolicy = gtsam::PruneTiePolicy::Warn);
+
   gtsam::GaussianBayesTree choose(const gtsam::DiscreteValues& assignment) const;
   double error(const gtsam::HybridValues& values) const;
   gtsam::DiscreteValues mpe() const;
