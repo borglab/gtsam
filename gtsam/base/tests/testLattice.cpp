@@ -20,7 +20,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <random>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -39,6 +41,55 @@ Matrix randomGenerator(Eigen::Index n, Eigen::Index m, uint64_t seed) {
     }
   }
   return G;
+}
+
+// Dependent rows must fail before a zero pivot can stall LLL.
+TEST(Lattice, RejectDependentRows) {
+  for (const auto reduction : {LatticeReduction::None, LatticeReduction::LLL,
+                               LatticeReduction::KZ}) {
+    CHECK_EXCEPTION(Lattice(Matrix2::Ones(), reduction), std::invalid_argument);
+    CHECK_EXCEPTION(Lattice(Matrix2::Zero(), reduction), std::invalid_argument);
+  }
+}
+
+// Non-finite targets cannot produce a valid candidate list.
+TEST(Lattice, RejectNonfiniteTarget) {
+  const Lattice lattice(Matrix2::Identity());
+  const Vector2 x{0.0, std::numeric_limits<double>::quiet_NaN()};
+  CHECK_EXCEPTION(lattice.closestPoint(x), std::invalid_argument);
+  CHECK_EXCEPTION(lattice.kClosestPoints(x, 2), std::invalid_argument);
+}
+
+// A projected basis change must preserve size reduction in earlier columns.
+TEST(Lattice, KzSizeReduction) {
+  const Matrix3 generator{{1.0, 0.0, 0.0},
+                          {0.4, 1.0, 0.0},
+                          {-0.4, 0.499, 0.865}};
+  const Lattice lattice(generator, LatticeReduction::KZ);
+  EXPECT(lattice.isKzReduced());
+  EXPECT(lattice.reducedGenerator().isApprox(
+      lattice.unimodularTransform() * generator, 1e-12));
+}
+
+// Rescaling the generator must not turn a shortest vector into the origin.
+TEST(Lattice, SmallShortestVector) {
+  const Matrix2 generator = Vector2{2e-9, 6e-10}.asDiagonal();
+  const Lattice lattice(generator, LatticeReduction::None);
+  const auto shortest = lattice.shortestVector();
+  EXPECT_DOUBLES_EQUAL(0.0, shortest.coordinates(0), 0.0);
+  EXPECT_DOUBLES_EQUAL(1.0, std::abs(shortest.coordinates(1)), 0.0);
+  EXPECT_DOUBLES_EQUAL(3.6e-19, shortest.squaredDistance, 1e-30);
+}
+
+// Orthogonal offsets change full distances but cancel in normalized weights.
+TEST(Lattice, OrthogonalResidualWeights) {
+  const Lattice lattice(Matrix12{{1.0, 0.0}});
+  const auto inSpan = lattice.kClosestPoints(Vector2{0.1, 0.0}, 3);
+  const auto offset = lattice.kClosestPoints(Vector2{0.1, 1e9}, 3);
+  EXPECT(equal_with_abs_tol(inSpan.coordinates, offset.coordinates, 1e-12));
+  EXPECT(equal_with_abs_tol(inSpan.weights, offset.weights, 1e-12));
+  EXPECT(inSpan.weights(0) > inSpan.weights(1));
+  EXPECT_DOUBLES_EQUAL(1e18, offset.squaredDistances(0), 1.0);
 }
 
 // Verifies unimodularity, QR factorization identities, and reduction predicates

@@ -61,7 +61,9 @@ void lowerTriangularQR(const Matrix& G2, Matrix* G3, Matrix* Q) {
       G3->col(i) = -G3->col(i);
       Q->row(i) = -Q->row(i);
     }
-    if ((*G3)(i, i) <= 1e-15) {
+    const double tolerance = std::numeric_limits<double>::epsilon() *
+                             static_cast<double>(m) * G2.row(i).norm();
+    if (!std::isfinite((*G3)(i, i)) || (*G3)(i, i) <= tolerance) {
       throw std::invalid_argument(
           "Lattice: generator matrix rows are linearly dependent");
     }
@@ -210,13 +212,10 @@ std::vector<std::pair<double, Vector>> decodeKBest(const Matrix& H,
  */
 std::pair<Vector, double> decodeShortestNonzero(const Matrix& H) {
   const Eigen::Index n = H.rows();
-  // Seed bestdist with the shortest basis vector norm so the search starts
-  // with a tight finite bound immediately.
-  double bestdist = std::numeric_limits<double>::infinity();
-  Vector uBest = Vector::Zero(n);
-  // First row of G_3 = H^{-1} has norm 1 / H(0, 0)
-  bestdist = (1.0 / H(0, 0)) * (1.0 / H(0, 0)) * (1.0 + 1e-12);
-  uBest(0) = 1.0;
+  // The first basis vector provides a nonzero candidate at every scale.
+  const double length = 1.0 / H(0, 0);
+  double bestdist = length * length;
+  Vector uBest = Vector::Unit(n, 0);
 
   Eigen::Index k = n - 1;
   Vector dist = Vector::Zero(n);
@@ -242,7 +241,7 @@ std::pair<Vector, double> decodeShortestNonzero(const Matrix& H) {
         y = (e(k, k) - u(k)) / H(k, k);
         step(k) = sgnStar(y);
       } else {
-        if (newdist > 1e-18) {
+        if (!u.isZero(0.0)) {
           uBest = u;
           bestdist = newdist;
           if (n == 1) {
@@ -271,6 +270,21 @@ std::pair<Vector, double> decodeShortestNonzero(const Matrix& H) {
   }
 }
 
+/// Subtract a multiple of row j while keeping both representations in sync.
+void sizeReduce(Matrix* basis, MatrixInt* transform, Matrix* lower,
+                Eigen::Index k, Eigen::Index j) {
+  const double ratio = (*lower)(k, j) / (*lower)(j, j);
+  if (std::abs(ratio) <= 0.5) return;
+  if (!std::isfinite(ratio) || std::abs(ratio) >= 0x1p63) {
+    throw std::overflow_error("Lattice: reduction coefficient out of range");
+  }
+  const int64_t q = std::llround(ratio);
+  const double scale = static_cast<double>(q);
+  lower->row(k).head(j + 1) -= scale * lower->row(j).head(j + 1);
+  basis->row(k) -= scale * basis->row(j);
+  transform->row(k) -= q * transform->row(j);
+}
+
 /**
  * LLL reduction of row-basis generator matrix G2, updating unimodular W such
  * that G2 = W * G is preserved. Uses delta = 0.99 (standard strong LLL).
@@ -295,6 +309,12 @@ void reduceLLL(Matrix* G2, MatrixInt* W, double delta = 0.99) {
       }
       ortho.row(i) = v.transpose();
       normSq(i) = v.squaredNorm();
+      const double tolerance = std::numeric_limits<double>::epsilon() *
+                               static_cast<double>(m) * G2->row(i).norm();
+      if (!std::isfinite(normSq(i)) || normSq(i) <= tolerance * tolerance) {
+        throw std::invalid_argument(
+            "Lattice: generator matrix rows are linearly dependent");
+      }
     }
   };
 
@@ -374,7 +394,7 @@ MatrixInt unimodularCompletion(const VectorInt& uRow) {
  * Korkine-Zolotareff (KZ) reduction (Agrell et al., 2002, Section II eqs. (5)-(7)
  * and Section VI-D). Starts from an LLL-reduced basis, then recursively places
  * an exact shortest nonzero vector in each projected sublattice and size-reduces
- * all subsequent rows against it.
+ * that row against its predecessors.
  */
 void reduceKZ(Matrix* G2, MatrixInt* W) {
   const Eigen::Index n = G2->rows();
@@ -430,16 +450,10 @@ void reduceKZ(Matrix* G2, MatrixInt* W) {
       }
     }
 
-    // Size-reduce all rows k > i against row i so |v_{k, i}| <= |v_{i, i}| / 2
-    // (Agrell eq. (6))
-    const double vii = G3(i, i);
-    for (Eigen::Index k = i + 1; k < n; ++k) {
-      const double ratio = G3(k, i) / vii;
-      if (std::abs(ratio) > 0.5) {
-        const int64_t q = static_cast<int64_t>(std::llround(ratio));
-        G2->row(k) -= static_cast<double>(q) * G2->row(i);
-        W->row(k) -= q * W->row(i);
-      }
+    // Once the projected vector is fixed, reduce its earlier components in
+    // reverse order. Subtracting row j can only change columns 0 through j.
+    for (Eigen::Index j = i - 1; j >= 0; --j) {
+      sizeReduce(G2, W, &G3, i, j);
     }
   }
 }
@@ -555,7 +569,9 @@ LatticePoint Lattice::closestPoint(const Vector& x) const {
     throw std::invalid_argument(
         "Lattice::closestPoint: target vector dimension mismatch");
   }
-  // Step 4: project x into lower-triangular frame: x3 = Q * x
+  if (!x.allFinite()) {
+    throw std::invalid_argument("Lattice: target vector must be finite");
+  }
   const Vector x3 = rotation_ * x;
   // Orthogonal component residual outside span(rows(G)) (zero when n == m)
   const Vector xProj = rotation_.transpose() * x3;
@@ -583,6 +599,9 @@ KClosestPointsResult Lattice::kClosestPoints(const Vector& x, size_t k) const {
     throw std::invalid_argument("Lattice::kClosestPoints: k must be >= 1");
   }
 
+  if (!x.allFinite()) {
+    throw std::invalid_argument("Lattice: target vector must be finite");
+  }
   const Vector x3 = rotation_ * x;
   const auto raw = decodeKBest(inverseLowerTriangular_, x3, k);
   const Eigen::Index K = static_cast<Eigen::Index>(raw.size());
@@ -605,13 +624,16 @@ KClosestPointsResult Lattice::kClosestPoints(const Vector& x, size_t k) const {
     sqDists(i) = (x - pt).squaredNorm();
   }
 
-  // Compute numerically stable normalized Bayesian mixture weights
-  // w_h proportional to exp(-0.5 * sqDist_h)
+  // A large common residual orthogonal to the lattice can erase the
+  // differences between full distances. It cancels in normalized weights.
+  if (raw.size() != k) {
+    throw std::runtime_error("Lattice: non-finite search distance");
+  }
   Vector weights(K);
-  const double minDist = sqDists.minCoeff();
+  const double minDist = raw.front().first;
   double sumW = 0.0;
   for (Eigen::Index i = 0; i < K; ++i) {
-    weights(i) = std::exp(-0.5 * (sqDists(i) - minDist));
+    weights(i) = std::exp(-0.5 * (raw[i].first - minDist));
     sumW += weights(i);
   }
   weights /= sumW;

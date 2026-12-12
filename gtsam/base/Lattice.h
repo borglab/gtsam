@@ -145,7 +145,7 @@ class GTSAM_EXPORT Lattice {
    * matrix Lambda:
    *   min_{u in Z^n} (u - uHat)^T Lambda (u - uHat).
    *
-   * Factors Lambda = L L^T and sets G = L^T so that G G^T = Lambda.
+   * Factors Lambda = L L^T and sets G = L so that G G^T = Lambda.
    *
    * @param information n x n symmetric positive-definite precision matrix.
    * @param reduction Basis reduction strategy (default: LLL).
