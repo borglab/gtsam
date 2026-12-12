@@ -348,6 +348,18 @@ discreteElimination(const HybridGaussianFactorGraph &factors,
 }
 
 /* ************************************************************************ */
+// Bound every linear index before computing it, including on merged paths.
+static Eigen::Index separatorTableSize(const DiscreteKeys &separator) {
+  size_t count = 1;
+  for (const auto &[key, n] : separator) {
+    if (!n || count > std::numeric_limits<Eigen::Index>::max() / n)
+      throw std::overflow_error("Discrete separator exceeds table capacity");
+    count *= n;
+  }
+  return static_cast<Eigen::Index>(count);
+}
+
+/* ************************************************************************ */
 /**
  * Compute the probability p(μ;m) = exp(-error(μ;m)) * sqrt(det(2π Σ_m)
  * from the residual error ||b||^2 at the mean μ.
@@ -378,6 +390,7 @@ static std::shared_ptr<Factor> createDiscreteFactor(
   // Both the separator and Assignment are ordered by key. Record only live
   // paths, avoiding intermediate error and probability trees. A merged live
   // path needs the general converter to expand the omitted keys.
+  const auto tableSize = separatorTableSize(discreteSeparator);
   std::vector<std::pair<size_t, double>> errors;
   double minimum = std::numeric_limits<double>::infinity();
   bool merged = false;
@@ -404,19 +417,14 @@ static std::shared_ptr<Factor> createDiscreteFactor(
     AlgebraicDecisionTree<Key> tree(eliminationResults, calculateError);
     result = DiscreteFactorFromErrors(discreteSeparator, tree);
   } else {
-    size_t count = 1;
-    for (const auto &[key, n] : discreteSeparator) {
-      if (!n || count > std::numeric_limits<int64_t>::max() / n)
-        throw std::overflow_error("Discrete separator exceeds table capacity");
-      count *= n;
-    }
     // Tree traversal need not follow sparse storage order.
     std::sort(errors.begin(), errors.end());
-    SparseVector table(count);
-    table.reserve(errors.size());
+    SparseVector table(tableSize);
+    table.reserve(static_cast<Eigen::Index>(errors.size()));
     for (const auto &[index, error] : errors) {
       const double p = std::exp(-(error - minimum));
-      if (p > TableFactor::kTreeProbabilityCutoff) table.insertBack(index) = p;
+      if (p > TableFactor::kTreeProbabilityCutoff)
+        table.insertBack(static_cast<Eigen::Index>(index)) = p;
     }
     result = std::make_shared<TableFactor>(discreteSeparator, table);
   }
@@ -503,10 +511,9 @@ bool compatible(const GaussianFactor &factor, const GaussianFactor &reference) {
     if (jacobian.cols() <= 1 || (model && model->isConstrained())) return false;
   }
   if (factor.keys() != reference.keys()) return false;
-  for (size_t i = 0; i < factor.size(); ++i)
-    if (factor.getDim(factor.begin() + i) !=
-        reference.getDim(reference.begin() + i))
-      return false;
+  auto other = reference.begin();
+  for (auto it = factor.begin(); it != factor.end(); ++it, ++other)
+    if (factor.getDim(it) != reference.getDim(other)) return false;
   return true;
 }
 
@@ -565,10 +572,11 @@ struct CliqueHessians {
     // Preserve the original factor order when accumulating contributions.
     for (const auto &factor : graph) {
       auto it = cached.find(factor.get());
-      if (it != cached.end())
+      if (it != cached.end()) {
         joint->info().addUpperTriangular(it->second);
-      else
+      } else {
         factor->updateHessian(joint->keys(), &joint->info());
+      }
     }
     auto conditional = joint->eliminateCholesky(keys);
     return {conditional, conditional->negLogConstant(), joint, scalar};

@@ -878,10 +878,11 @@ TEST(HybridGaussianFactorGraph, ConstrainedLeaves) {
   HybridGaussianFactorGraph graph;
   graph.add(JacobianFactor(X(0), I_1x1, Vector1(3.0),
                            noiseModel::Constrained::All(1)));
-  for (const auto &mode : {m0, m1})
+  for (const auto &mode : {m0, m1}) {
     graph.add(HybridGaussianFactor(
         mode, {make_shared<JacobianFactor>(X(0), I_1x1, Vector1(0.0)),
                make_shared<JacobianFactor>(X(0), I_1x1, Vector1(1.0))}));
+  }
   const auto result = graph.eliminate(Ordering{X(0)});
   for (const auto &assignment : DiscreteValues::CartesianProduct({m0, m1})) {
     const auto actual = result.first->asHybrid()->choose(assignment);

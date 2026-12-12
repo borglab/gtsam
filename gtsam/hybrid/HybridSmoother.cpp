@@ -123,7 +123,8 @@ static HybridBayesNet eliminateForPruning(
   if (count < 2 || count >= ordering.size())
     return *graph.eliminateSequential(ordering);
 
-  const auto split = ordering.end() - count;
+  const auto split =
+      ordering.end() - static_cast<Ordering::difference_type>(count);
   auto [net, remaining] =
       graph.eliminatePartialSequential(Ordering(ordering.begin(), split));
   const Ordering discrete(split, ordering.end());

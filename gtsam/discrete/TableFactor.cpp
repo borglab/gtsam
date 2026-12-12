@@ -363,7 +363,8 @@ std::vector<Vector> TableFactor::marginalProbabilities() const {
   std::vector<Vector> marginals;
   for (Key key : keys_) {
     strides.push_back(denominators_.at(key));
-    marginals.emplace_back(Vector::Zero(cardinalities_.at(key)));
+    marginals.emplace_back(
+        Vector::Zero(static_cast<Eigen::Index>(cardinalities_.at(key))));
   }
 
   double total = 0.0;
@@ -371,7 +372,7 @@ std::vector<Vector> TableFactor::marginalProbabilities() const {
     total += it.value();
     for (size_t i = 0; i < marginals.size(); ++i) {
       const size_t value = (it.index() / strides[i]) % marginals[i].size();
-      marginals[i][value] += it.value();
+      marginals[i][static_cast<Eigen::Index>(value)] += it.value();
     }
   }
   if (!(total > 0.0))
