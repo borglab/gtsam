@@ -421,22 +421,6 @@ std::vector<SatDopplerData> sampleDopplerData(const Point3& rcvPos,
   return data;
 }
 
-bool matricesRelativelyClose(const Matrix& expected, const Matrix& actual,
-                             double relTol = 1e-12) {
-  if (expected.rows() != actual.rows() || expected.cols() != actual.cols()) {
-    return false;
-  }
-  for (Eigen::Index r = 0; r < expected.rows(); ++r) {
-    for (Eigen::Index c = 0; c < expected.cols(); ++c) {
-      const double scale = std::max(1.0, std::abs(expected(r, c)));
-      if (std::abs(expected(r, c) - actual(r, c)) > relTol * scale) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
 // Verifies a single batched DopplerFactor matches multiple scalar
 // DopplerFactors on the same keys in error, Hessian, and optimization.
 TEST(TestDopplerFactor, BatchedMatchesMultipleScalarFactors) {
@@ -449,7 +433,7 @@ TEST(TestDopplerFactor, BatchedMatchesMultipleScalarFactors) {
   const auto data = sampleDopplerData(rcvPos, trueVel, trueDrift, 25.0);
   const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
 
-  DopplerFactor batched(Key(0), Key(1), Key(2), dt, huber);
+  DopplerFactor batched(Key(0), Key(1), Key(2), dt, {}, huber);
   NonlinearFactorGraph individualGraph;
   for (const auto& d : data) {
     batched.add({d.measDoppler, kLambdaL1, d.satPos, d.satVel, rcvPos,
@@ -460,7 +444,7 @@ TEST(TestDopplerFactor, BatchedMatchesMultipleScalarFactors) {
         Key(0), Key(1), Key(2), d.measDoppler, kLambdaL1, d.satPos, d.satVel,
         rcvPos, dt, d.satClkDrift, model);
   }
-  EXPECT_LONGS_EQUAL(5, static_cast<long>(batched.size()));
+  EXPECT_LONGS_EQUAL(3, static_cast<long>(batched.size()));
   EXPECT_LONGS_EQUAL(5, static_cast<long>(batched.dim()));
 
   Values initial;
@@ -572,6 +556,32 @@ TEST(TestDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
   const auto [H_bn, g_bn] = batchNavGraph.linearize(valNav)->hessian();
   EXPECT(matricesRelativelyClose(H_in, H_bn));
   EXPECT(matricesRelativelyClose(g_in, g_bn));
+}
+
+// Check the packed blocks against the separately evaluated Jacobians. Include
+// both clock columns, the zero pose translation columns and the RHS.
+TEST(TestDopplerFactorArm, WhitenedNavigationJacobian) {
+  const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3::Zero());
+  const Vector3 velocity(1.0, 2.0, -1.0);
+  const Values values{{0, genericValue(pose)},
+                      {1, genericValue(velocity)},
+                      {2, genericValue(0.0)},
+                      {3, genericValue(1e-9)}};
+  DopplerFactorArm factor(0, 1, 2, 3, Point3(1, 0, 0), tokyo::ecefTnav(),
+                          Point3(0, 0, 0.5), 0.2);
+  for (const auto& d : sampleDopplerData(sample::kReceiverPos, velocity, 0.0)) {
+    factor.add({d.measDoppler, kLambdaL1, d.satPos, d.satVel,
+                sample::kReceiverPos, d.satClkDrift, d.sigma});
+  }
+  Matrix Hpose, Hvel, Hprev, Hcurr;
+  const Vector errors = factor.evaluateError(pose, velocity, 0.0, 1e-9, &Hpose,
+                                             &Hvel, &Hprev, &Hcurr);
+  Matrix expected(errors.size(), 12);
+  expected << Hpose, Hvel, Hprev, Hcurr, -errors;
+  for (size_t i = 0; i < factor.dim(); ++i)
+    expected.row(i) /= factor.measurements()[i].sigma;
+  EXPECT(matricesRelativelyClose(
+      expected, factor.linearize(values)->augmentedJacobian()));
 }
 
 // Verifies empty batched factor behavior and invalid dt / sigma rejection.

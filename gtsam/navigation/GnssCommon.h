@@ -13,7 +13,7 @@
 #include <gtsam/linear/LossFunctions.h>
 #include <gtsam/linear/NoiseModel.h>
 
-#include <initializer_list>
+#include <cmath>
 #include <optional>
 #include <vector>
 
@@ -189,52 +189,39 @@ bool measurementsEqual(const std::vector<Measurement>& lhs,
   return true;
 }
 
-/**
- * Sum per-satellite negative log-likelihood error over a batched epoch.
- *
- * Each residual is whitened by `measurements[i].sigma` and evaluated through
- * `robust->loss(-whitened)` when `robust` is non-null, or `0.5 * whitened^2`
- * otherwise.
- */
-template <typename Measurement>
-double batchedError(const Vector& residuals,
-                    const std::vector<Measurement>& measurements,
-                    const noiseModel::mEstimator::Base::shared_ptr& robust) {
-  double totalError = 0.0;
-  const auto numMeas = static_cast<Eigen::Index>(measurements.size());
-  for (Eigen::Index i = 0; i < numMeas; ++i) {
-    const double whitened =
-        residuals(i) / measurements[static_cast<size_t>(i)].sigma;
-    totalError += robust ? robust->loss(-whitened) : 0.5 * whitened * whitened;
-  }
-  return totalError;
+/// A one-row block uses its norm. Scalar estimators see the signed RHS.
+inline double robustArgument(const noiseModel::mEstimator::Base& robust,
+                             double rhs) {
+  return robust.reweightScheme() == noiseModel::mEstimator::Base::Block
+             ? std::abs(rhs)
+             : rhs;
 }
 
-/**
- * Whiten and apply per-satellite scalar IRLS weights to a batched linear
- * system in place.
- *
- * Given unwhitened residuals `r` and unwhitened Jacobian blocks `J_k`, sets
- * `b(i) = -weight_i * r(i) / sigma_i` and scales row `i` of each Jacobian in
- * `jacobians` by `weight_i / sigma_i`.
- */
-template <typename Measurement>
-void whitenBatchedSystem(const Vector& residuals,
-                         const std::vector<Measurement>& measurements,
-                         const noiseModel::mEstimator::Base::shared_ptr& robust,
-                         Vector& b, std::initializer_list<Matrix*> jacobians) {
-  const auto numMeas = static_cast<Eigen::Index>(measurements.size());
-  b.resize(numMeas);
-  for (Eigen::Index i = 0; i < numMeas; ++i) {
-    const double invSigma = 1.0 / measurements[static_cast<size_t>(i)].sigma;
-    const double rhs = -residuals(i) * invSigma;
-    const double weight = robust ? robust->sqrtWeight(rhs) : 1.0;
-    const double scale = weight * invSigma;
-    b(i) = weight * rhs;
-    for (Matrix* J : jacobians) {
-      J->row(i) *= scale;
-    }
+/// Accumulate independent satellite losses without allocating a residual
+/// vector.
+template <typename Measurement, typename Residual>
+double batchedError(const std::vector<Measurement>& measurements,
+                    const noiseModel::mEstimator::Base::shared_ptr& robust,
+                    Residual residual) {
+  double total = 0.0;
+  for (const auto& measurement : measurements) {
+    const double rhs = -residual(measurement) / measurement.sigma;
+    total +=
+        robust ? robust->loss(robustArgument(*robust, rhs)) : 0.5 * rhs * rhs;
   }
+  return total;
+}
+
+/// Write one whitened right-hand side and return its Jacobian row scale.
+inline double whitenRow(double residual, double sigma,
+                        const noiseModel::mEstimator::Base::shared_ptr& robust,
+                        double& b) {
+  const double invSigma = 1.0 / sigma;
+  const double rhs = -residual * invSigma;
+  const double weight =
+      robust ? robust->sqrtWeight(robustArgument(*robust, rhs)) : 1.0;
+  b = weight * rhs;
+  return weight * invSigma;
 }
 
 }  // namespace gnss

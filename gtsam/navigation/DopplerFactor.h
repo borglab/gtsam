@@ -39,11 +39,9 @@ namespace gtsam {
  */
 struct GTSAM_EXPORT DopplerMeasurement {
   double measRangeRate = 0.0;  ///< Measured range rate = -lambda*D [m/s].
-  Point3 satVel{0, 0, 0};      ///< Satellite ECEF velocity [m/s].
   Point3 los{0, 0, 0};         ///< Unit LOS, receiver -> satellite.
-  double satClkDrift = 0.0;    ///< Satellite clock drift [s/s].
-  Point3 velSagnac{0, 0, 0};   ///< Sagnac rate coeff, d(rate)/d(v_ant).
-  double sagnacOffset = 0.0;   ///< v_ant-independent Sagnac offset [m/s].
+  Vector3 velocityGradient{0, 0, 0};  ///< ECEF derivative including Sagnac.
+  double satelliteRate = 0.0;  ///< Satellite motion and clock terms [m/s].
   double sigma = 1.0;          ///< 1-D range-rate std dev [m/s], > 0.
 
   DopplerMeasurement() = default;
@@ -65,6 +63,12 @@ struct GTSAM_EXPORT DopplerMeasurement {
                      const Point3& receiverPosition,
                      double satelliteClockDrift = 0.0, double sigma = 1.0);
 
+  /// Predicted minus measured range rate, with clock rate in m/s.
+  double residual(const Vector3& velocity, double clockRate) const {
+    return satelliteRate + clockRate + velocityGradient.dot(velocity) -
+           measRangeRate;
+  }
+
   /// Print the measurement.
   void print(const std::string& s = "") const;
 
@@ -77,11 +81,9 @@ struct GTSAM_EXPORT DopplerMeasurement {
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     ar& BOOST_SERIALIZATION_NVP(measRangeRate);
-    ar& BOOST_SERIALIZATION_NVP(satVel);
     ar& BOOST_SERIALIZATION_NVP(los);
-    ar& BOOST_SERIALIZATION_NVP(satClkDrift);
-    ar& BOOST_SERIALIZATION_NVP(velSagnac);
-    ar& BOOST_SERIALIZATION_NVP(sagnacOffset);
+    ar& BOOST_SERIALIZATION_NVP(velocityGradient);
+    ar& BOOST_SERIALIZATION_NVP(satelliteRate);
     ar& BOOST_SERIALIZATION_NVP(sigma);
   }
 #endif
@@ -104,7 +106,7 @@ struct traits<DopplerMeasurement> : public Testable<DopplerMeasurement> {};
  *           - (-lambda_i * Doppler_i)
  *
  * Construct with a vector of DopplerMeasurements or incrementally via add().
- * When an optional M-estimator is provided, per-satellite scalar IRLS weights
+ * When an optional M-estimator is provided, per-satellite IRLS weights
  * are applied independently to each satellite residual so a single outlier
  * does not downweight clean satellites in the same epoch.
  *
@@ -130,15 +132,10 @@ class GTSAM_EXPORT DopplerFactor : public NonlinearFactor {
   DopplerFactor() = default;
   ~DopplerFactor() override = default;
 
-  /// Construct an empty batched DopplerFactor; populate with add().
-  DopplerFactor(
-      Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey, double dt,
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
   /// Construct a batched DopplerFactor from a vector of measurements.
   DopplerFactor(
       Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey, double dt,
-      const std::vector<DopplerMeasurement>& measurements,
+      std::vector<DopplerMeasurement> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
   /**
@@ -155,9 +152,6 @@ class GTSAM_EXPORT DopplerFactor : public NonlinearFactor {
 
   /// Add a satellite Doppler measurement to this epoch.
   void add(const DopplerMeasurement& measurement);
-
-  /// Number of satellite measurements in this epoch.
-  size_t size() const { return measurements_.size(); }
 
   /// Total residual dimension (one scalar residual per satellite).
   size_t dim() const override { return measurements_.size(); }
@@ -259,24 +253,11 @@ class GTSAM_EXPORT DopplerFactorArm : public NonlinearFactor {
   DopplerFactorArm() = default;
   ~DopplerFactorArm() override = default;
 
-  /// Construct an empty batched DopplerFactorArm (ECEF pose key).
-  DopplerFactorArm(
-      Key poseKey, Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey,
-      const Point3& leverArm, const Point3& angularVelocity, double dt,
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
-  /// Construct an empty batched DopplerFactorArm (local nav pose key).
-  DopplerFactorArm(
-      Key poseKey, Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey,
-      const Point3& leverArm, const Pose3& ecef_T_nav,
-      const Point3& angularVelocity, double dt,
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
   /// Construct a batched DopplerFactorArm from measurements (ECEF pose key).
   DopplerFactorArm(
       Key poseKey, Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey,
       const Point3& leverArm, const Point3& angularVelocity, double dt,
-      const std::vector<DopplerMeasurement>& measurements,
+      std::vector<DopplerMeasurement> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
   /// Construct a batched DopplerFactorArm from measurements (nav pose key).
@@ -284,7 +265,7 @@ class GTSAM_EXPORT DopplerFactorArm : public NonlinearFactor {
       Key poseKey, Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey,
       const Point3& leverArm, const Pose3& ecef_T_nav,
       const Point3& angularVelocity, double dt,
-      const std::vector<DopplerMeasurement>& measurements,
+      std::vector<DopplerMeasurement> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
   /**
@@ -315,9 +296,6 @@ class GTSAM_EXPORT DopplerFactorArm : public NonlinearFactor {
 
   /// Add a satellite Doppler measurement to this epoch.
   void add(const DopplerMeasurement& measurement);
-
-  /// Number of satellite measurements in this epoch.
-  size_t size() const { return measurements_.size(); }
 
   /// Total residual dimension (one scalar residual per satellite).
   size_t dim() const override { return measurements_.size(); }

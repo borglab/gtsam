@@ -266,7 +266,7 @@ class TestDopplerFactorArm(GtsamTestCase):
              np.array([-600.0, -2100.0, 1200.0]), 2.1e-9, 0.04),
         ]
         huber = gtsam.noiseModel.mEstimator.Huber.Create(1.345)
-        batched_add = gtsam.DopplerFactor(0, 1, 2, dt, huber)
+        batched_add = gtsam.DopplerFactor(0, 1, 2, dt, robust=huber)
         meas_list = []
         indiv_graph = gtsam.NonlinearFactorGraph()
         for doppler, sat_pos, sat_vel, sat_drift, sigma in sats:
@@ -281,7 +281,8 @@ class TestDopplerFactorArm(GtsamTestCase):
                                     sat_vel, RCV_POS, dt, sat_drift, model))
 
         batched_vec = gtsam.DopplerFactor(0, 1, 2, dt, meas_list, huber)
-        self.assertEqual(batched_add.size(), len(sats))
+        self.assertEqual(batched_add.size(), 3)
+        self.assertEqual(batched_add.dim(), len(sats))
         self.assertTrue(batched_add.equals(batched_vec, 1e-12))
 
         values = gtsam.Values()
@@ -322,6 +323,8 @@ class TestDopplerFactorArm(GtsamTestCase):
         values.insert(1, np.array([5.0, -2.0, 0.3]))
         values.insert(2, 1.0e-6)
         values.insert(3, 1.0e-6 + 3.0e-9 * dt)
+        self.assertEqual(batched.size(), 4)
+        self.assertEqual(batched.dim(), len(sats))
         self.assertAlmostEqual(
             batched.error(values), indiv_graph.error(values), places=9)
         np.testing.assert_allclose(batched.leverArm(), lever, atol=1e-12)

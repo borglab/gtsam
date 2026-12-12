@@ -150,7 +150,8 @@ bool robustEquals(const noiseModel::mEstimator::Base::shared_ptr& lhs,
                   double tol) {
   if (!lhs && !rhs) return true;
   if (!lhs || !rhs) return false;
-  return lhs->equals(*rhs, tol);
+  return lhs->reweightScheme() == rhs->reweightScheme() &&
+         lhs->equals(*rhs, tol);
 }
 
 }  // namespace gnss

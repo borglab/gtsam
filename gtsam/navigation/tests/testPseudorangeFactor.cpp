@@ -7,8 +7,9 @@
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
-#include <gtsam/navigation/PseudorangeFactor.h>
 #include <gtsam/base/numericalDerivative.h>
+#include <gtsam/linear/JacobianFactor.h>
+#include <gtsam/navigation/PseudorangeFactor.h>
 #include <gtsam/navigation/tests/gnssTestHelpers.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
@@ -884,20 +885,36 @@ std::vector<PseudorangeMeasurement> sampleMeasurements(
   return measurements;
 }
 
-bool matricesRelativelyClose(const Matrix& expected, const Matrix& actual,
-                             double relTol = 1e-12) {
-  if (expected.rows() != actual.rows() || expected.cols() != actual.cols()) {
-    return false;
-  }
-  for (Eigen::Index r = 0; r < expected.rows(); ++r) {
-    for (Eigen::Index c = 0; c < expected.cols(); ++c) {
-      const double scale = std::max(1.0, std::abs(expected(r, c)));
-      if (std::abs(expected(r, c) - actual(r, c)) > relTol * scale) {
-        return false;
-      }
+// Compare against the original one-dimensional noise model, including the
+// sign convention for asymmetric scalar and block estimators.
+TEST(TestPseudorangeFactor, AsymmetricNoiseMatchesNoiseModel) {
+  using namespace noiseModel::mEstimator;
+  const Point3 receiver = Point3::Zero();
+  const Point3 satellite(0, 0, 10);
+  Values values;
+  values.insert(0, receiver);
+  values.insert(1, 0.0);
+
+  for (const auto scheme : {Base::Scalar, Base::Block}) {
+    const auto tukey = AsymmetricTukey::Create(2.0, scheme);
+    const auto model =
+        noiseModel::Robust::Create(tukey, noiseModel::Unit::Create(1));
+    PseudorangeFactor factor(0, 1, 7.0, satellite, 0.0, model);
+    factor.add({13.0, satellite});
+    factor.add({9.0, satellite});
+    const Vector errors = factor.evaluateError(receiver, 0.0);
+    const Matrix actual = factor.linearize(values)->augmentedJacobian();
+    double expected = 0;
+    for (Eigen::Index i = 0; i < errors.size(); ++i) {
+      expected += model->loss(Vector1(errors(i)));
+      Matrix A = Matrix14{{0, 0, -1, gnss::C_LIGHT}};
+      Vector b = Vector1(-errors(i));
+      model->WhitenSystem(A, b);
+      EXPECT(assert_equal(A, Matrix(actual.row(i).head<4>()), 1e-9));
+      EXPECT_DOUBLES_EQUAL(b(0), actual(i, 4), 1e-12);
     }
+    EXPECT_DOUBLES_EQUAL(expected, factor.error(values), 1e-12);
   }
-  return true;
 }
 
 // Verifies a single batched PseudorangeFactor matches multiple scalar
@@ -916,7 +933,7 @@ TEST(TestPseudorangeFactor, BatchedMatchesMultipleScalarFactors) {
         Key(0), Key(1), m.measuredPseudorange, m.satellitePosition,
         m.satelliteClockBias, model);
   }
-  EXPECT_LONGS_EQUAL(6, static_cast<long>(batched.size()));
+  EXPECT_LONGS_EQUAL(2, static_cast<long>(batched.size()));
   EXPECT_LONGS_EQUAL(6, static_cast<long>(batched.dim()));
 
   Values initial;

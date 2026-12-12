@@ -93,7 +93,7 @@ struct traits<PseudorangeMeasurement>
  * Ionospheric and tropospheric terms are omitted in this simplified factor.
  *
  * Construct with a vector of PseudorangeMeasurements or incrementally via
- * add(). When an optional M-estimator is provided, per-satellite scalar IRLS
+ * add(). When an optional M-estimator is provided, per-satellite IRLS
  * weights are applied independently to each satellite residual so a single
  * multipath outlier does not downweight clean satellites in the same epoch.
  *
@@ -123,17 +123,6 @@ class GTSAM_EXPORT PseudorangeFactor : public NonlinearFactor {
   ~PseudorangeFactor() override = default;
 
   /**
-   * Construct an empty batched PseudorangeFactor; populate with add().
-   *
-   * @param receiverPositionKey Receiver gtsam::Point3 ECEF position node.
-   * @param receiverClockBiasKey Receiver clock bias node [s].
-   * @param robust Optional per-satellite robust M-estimator (nullptr = L2).
-   */
-  PseudorangeFactor(
-      Key receiverPositionKey, Key receiverClockBiasKey,
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
-  /**
    * Construct a batched PseudorangeFactor from a vector of measurements.
    *
    * @param receiverPositionKey Receiver gtsam::Point3 ECEF position node.
@@ -143,7 +132,7 @@ class GTSAM_EXPORT PseudorangeFactor : public NonlinearFactor {
    */
   PseudorangeFactor(
       Key receiverPositionKey, Key receiverClockBiasKey,
-      const std::vector<PseudorangeMeasurement>& measurements,
+      std::vector<PseudorangeMeasurement> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
   /**
@@ -166,9 +155,6 @@ class GTSAM_EXPORT PseudorangeFactor : public NonlinearFactor {
 
   /// Add a satellite pseudorange measurement to this epoch.
   void add(const PseudorangeMeasurement& measurement);
-
-  /// Number of satellite measurements in this epoch.
-  size_t size() const { return measurements_.size(); }
 
   /// Total residual dimension (one scalar residual per satellite).
   size_t dim() const override { return measurements_.size(); }
@@ -532,28 +518,17 @@ class GTSAM_EXPORT PseudorangeFactorArm : public NonlinearFactor {
 
   ~PseudorangeFactorArm() override = default;
 
-  /// Construct an empty batched PseudorangeFactorArm (ECEF pose key).
-  PseudorangeFactorArm(
-      Key poseKey, Key receiverClockBiasKey, const Point3& leverArm,
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
-  /// Construct an empty batched PseudorangeFactorArm (local nav pose key).
-  PseudorangeFactorArm(
-      Key poseKey, Key receiverClockBiasKey, const Point3& leverArm,
-      const Pose3& ecef_T_nav,
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
   /// Construct a batched PseudorangeFactorArm from measurements (ECEF pose).
   PseudorangeFactorArm(
       Key poseKey, Key receiverClockBiasKey, const Point3& leverArm,
-      const std::vector<PseudorangeMeasurement>& measurements,
+      std::vector<PseudorangeMeasurement> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
   /// Construct a batched PseudorangeFactorArm from measurements (nav pose).
   PseudorangeFactorArm(
       Key poseKey, Key receiverClockBiasKey, const Point3& leverArm,
       const Pose3& ecef_T_nav,
-      const std::vector<PseudorangeMeasurement>& measurements,
+      std::vector<PseudorangeMeasurement> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
   /**
@@ -578,9 +553,6 @@ class GTSAM_EXPORT PseudorangeFactorArm : public NonlinearFactor {
 
   /// Add a satellite pseudorange measurement to this epoch.
   void add(const PseudorangeMeasurement& measurement);
-
-  /// Number of satellite measurements in this epoch.
-  size_t size() const { return measurements_.size(); }
 
   /// Total residual dimension (one scalar residual per satellite).
   size_t dim() const override { return measurements_.size(); }

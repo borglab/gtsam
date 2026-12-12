@@ -21,13 +21,51 @@
 #include <gtsam/base/MatrixConstants.h>
 #include <gtsam/linear/JacobianFactor.h>
 
+#include <array>
 #include <stdexcept>
+#include <utility>
 
 namespace gtsam {
 
 using gnss::C_LIGHT;
 
 namespace {
+
+double pseudorangeResidual(const PseudorangeMeasurement& meas,
+                           const Point3& antennaPos, double clockBias,
+                           OptionalJacobian<1, 3> H = {}) {
+  Point3 direction;
+  const double range =
+      gnss::geodist(meas.satellitePosition, antennaPos, direction, H);
+  return range + C_LIGHT * (clockBias - meas.satelliteClockBias) -
+         meas.measuredPseudorange;
+}
+
+GaussianFactor::shared_ptr linearizePseudorange(
+    const KeyVector& keys,
+    const std::vector<PseudorangeMeasurement>& measurements,
+    const noiseModel::mEstimator::Base::shared_ptr& robust,
+    const Point3& antennaPos, double clockBias,
+    const Matrix36* Hpose = nullptr) {
+  const Eigen::Index n = measurements.size();
+  VerticalBlockMatrix Ab(std::array{Hpose ? 6 : 3, 1}, n, true);
+  auto position = Ab(0), clock = Ab(1), b = Ab(2);
+  for (Eigen::Index i = 0; i < n; ++i) {
+    const auto& meas = measurements[i];
+    Matrix13 gradient;
+    const double residual =
+        pseudorangeResidual(meas, antennaPos, clockBias, gradient);
+    const double scale = gnss::whitenRow(residual, meas.sigma, robust, b(i, 0));
+    gradient *= scale;
+    if (Hpose) {
+      position.row(i) = gradient * (*Hpose);
+    } else {
+      position.row(i) = gradient;
+    }
+    clock(i, 0) = scale * C_LIGHT;
+  }
+  return std::make_shared<JacobianFactor>(keys, std::move(Ab), nullptr);
+}
 
 Vector evaluatePseudorangeResiduals(
     const Point3& antennaPos, const double receiverClockBias,
@@ -38,15 +76,11 @@ Vector evaluatePseudorangeResiduals(
   if (H_ant) H_ant->resize(numMeas, 3);
   if (H_clk) H_clk->resize(numMeas, 1);
 
-  Point3 e;
   Matrix13 H_geo;
   for (Eigen::Index i = 0; i < numMeas; ++i) {
-    const auto& meas = measurements[static_cast<size_t>(i)];
-    const double range = gnss::geodist(meas.satellitePosition, antennaPos, e,
-                                       H_ant ? &H_geo : nullptr);
-    const double rho =
-        range + C_LIGHT * (receiverClockBias - meas.satelliteClockBias);
-    errors(i) = rho - meas.measuredPseudorange;
+    errors(i) =
+        pseudorangeResidual(measurements[i], antennaPos, receiverClockBias,
+                            H_ant ? &H_geo : nullptr);
     if (H_ant) H_ant->row(i) = H_geo;
     if (H_clk) (*H_clk)(i, 0) = C_LIGHT;
   }
@@ -95,16 +129,10 @@ bool PseudorangeMeasurement::equals(const PseudorangeMeasurement& other,
 //***************************************************************************
 PseudorangeFactor::PseudorangeFactor(
     const Key receiverPositionKey, const Key receiverClockBiasKey,
-    const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : PseudorangeFactor(receiverPositionKey, receiverClockBiasKey,
-                        std::vector<PseudorangeMeasurement>{}, robust) {}
-
-PseudorangeFactor::PseudorangeFactor(
-    const Key receiverPositionKey, const Key receiverClockBiasKey,
-    const std::vector<PseudorangeMeasurement>& measurements,
+    std::vector<PseudorangeMeasurement> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base(KeyVector{receiverPositionKey, receiverClockBiasKey}),
-      measurements_(measurements),
+      measurements_(std::move(measurements)),
       robust_(robust) {}
 
 PseudorangeFactor::PseudorangeFactor(const Key receiverPositionKey,
@@ -113,7 +141,7 @@ PseudorangeFactor::PseudorangeFactor(const Key receiverPositionKey,
                                      const Point3& satellitePosition,
                                      const double satelliteClockBias,
                                      const SharedNoiseModel& model)
-    : Base(KeyVector{receiverPositionKey, receiverClockBiasKey}) {
+    : PseudorangeFactor(receiverPositionKey, receiverClockBiasKey) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
   measurements_.emplace_back(measuredPseudorange, satellitePosition,
@@ -153,10 +181,11 @@ Vector PseudorangeFactor::evaluateError(
 
 double PseudorangeFactor::error(const Values& values) const {
   if (measurements_.empty()) return 0.0;
-  const Vector errors = evaluatePseudorangeResiduals(
-      values.at<Point3>(keys_[0]), values.at<double>(keys_[1]), measurements_,
-      nullptr, nullptr);
-  return gnss::batchedError(errors, measurements_, robust_);
+  const auto& antennaPos = values.at<Point3>(keys_[0]);
+  const double clockBias = values.at<double>(keys_[1]);
+  return gnss::batchedError(measurements_, robust_, [&](const auto& meas) {
+    return pseudorangeResidual(meas, antennaPos, clockBias);
+  });
 }
 
 GaussianFactor::shared_ptr PseudorangeFactor::linearize(
@@ -164,13 +193,9 @@ GaussianFactor::shared_ptr PseudorangeFactor::linearize(
   if (measurements_.empty()) {
     return std::make_shared<JacobianFactor>();
   }
-  Matrix A_pos, A_clk;
-  const Vector errors = evaluatePseudorangeResiduals(
-      values.at<Point3>(keys_[0]), values.at<double>(keys_[1]), measurements_,
-      &A_pos, &A_clk);
-  Vector b;
-  gnss::whitenBatchedSystem(errors, measurements_, robust_, b, {&A_pos, &A_clk});
-  return std::make_shared<JacobianFactor>(keys_[0], A_pos, keys_[1], A_clk, b);
+  return linearizePseudorange(keys_, measurements_, robust_,
+                              values.at<Point3>(keys_[0]),
+                              values.at<double>(keys_[1]));
 }
 
 //***************************************************************************
@@ -239,42 +264,30 @@ Vector UndifferencedPseudorangeFactor::evaluateError(
 //***************************************************************************
 PseudorangeFactorArm::PseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Point3& leverArm,
-    const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : PseudorangeFactorArm(poseKey, receiverClockBiasKey, leverArm,
-                           std::vector<PseudorangeMeasurement>{}, robust) {}
-
-PseudorangeFactorArm::PseudorangeFactorArm(
-    const Key poseKey, const Key receiverClockBiasKey, const Point3& leverArm,
-    const Pose3& ecef_T_nav,
-    const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : PseudorangeFactorArm(poseKey, receiverClockBiasKey, leverArm, ecef_T_nav,
-                           std::vector<PseudorangeMeasurement>{}, robust) {}
-
-PseudorangeFactorArm::PseudorangeFactorArm(
-    const Key poseKey, const Key receiverClockBiasKey, const Point3& leverArm,
-    const std::vector<PseudorangeMeasurement>& measurements,
+    std::vector<PseudorangeMeasurement> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base(KeyVector{poseKey, receiverClockBiasKey}),
       arm_(leverArm),
-      measurements_(measurements),
+      measurements_(std::move(measurements)),
       robust_(robust) {}
 
 PseudorangeFactorArm::PseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Point3& leverArm,
-    const Pose3& ecef_T_nav,
-    const std::vector<PseudorangeMeasurement>& measurements,
+    const Pose3& ecef_T_nav, std::vector<PseudorangeMeasurement> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base(KeyVector{poseKey, receiverClockBiasKey}),
       arm_(leverArm, ecef_T_nav),
-      measurements_(measurements),
+      measurements_(std::move(measurements)),
       robust_(robust) {}
 
-PseudorangeFactorArm::PseudorangeFactorArm(
-    const Key poseKey, const Key receiverClockBiasKey,
-    const double measuredPseudorange, const Point3& satellitePosition,
-    const Point3& leverArm, const double satelliteClockBias,
-    const SharedNoiseModel& model)
-    : Base(KeyVector{poseKey, receiverClockBiasKey}), arm_(leverArm) {
+PseudorangeFactorArm::PseudorangeFactorArm(const Key poseKey,
+                                           const Key receiverClockBiasKey,
+                                           const double measuredPseudorange,
+                                           const Point3& satellitePosition,
+                                           const Point3& leverArm,
+                                           const double satelliteClockBias,
+                                           const SharedNoiseModel& model)
+    : PseudorangeFactorArm(poseKey, receiverClockBiasKey, leverArm) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
   measurements_.emplace_back(measuredPseudorange, satellitePosition,
@@ -286,8 +299,8 @@ PseudorangeFactorArm::PseudorangeFactorArm(
     const double measuredPseudorange, const Point3& satellitePosition,
     const Point3& leverArm, const Pose3& ecef_T_nav,
     const double satelliteClockBias, const SharedNoiseModel& model)
-    : Base(KeyVector{poseKey, receiverClockBiasKey}),
-      arm_(leverArm, ecef_T_nav) {
+    : PseudorangeFactorArm(poseKey, receiverClockBiasKey, leverArm,
+                           ecef_T_nav) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
   measurements_.emplace_back(measuredPseudorange, satellitePosition,
@@ -431,9 +444,10 @@ Vector PseudorangeFactorArm::evaluateError(
 double PseudorangeFactorArm::error(const Values& values) const {
   if (measurements_.empty()) return 0.0;
   const Point3 antennaPos = arm_.antennaPosition(values.at<Pose3>(keys_[0]));
-  const Vector errors = evaluatePseudorangeResiduals(
-      antennaPos, values.at<double>(keys_[1]), measurements_, nullptr, nullptr);
-  return gnss::batchedError(errors, measurements_, robust_);
+  const double clockBias = values.at<double>(keys_[1]);
+  return gnss::batchedError(measurements_, robust_, [&](const auto& meas) {
+    return pseudorangeResidual(meas, antennaPos, clockBias);
+  });
 }
 
 //***************************************************************************
@@ -446,15 +460,9 @@ GaussianFactor::shared_ptr PseudorangeFactorArm::linearize(
   const Point3 antennaPos =
       arm_.antennaPosition(values.at<Pose3>(keys_[0]), &frame);
 
-  Matrix A_ant, A_clk;
-  const Vector errors = evaluatePseudorangeResiduals(
-      antennaPos, values.at<double>(keys_[1]), measurements_, &A_ant, &A_clk);
-  Vector b;
-  gnss::whitenBatchedSystem(errors, measurements_, robust_, b,
-                            {&A_ant, &A_clk});
-  const Matrix A_pose = A_ant * arm_.antennaPoseJacobian(frame);
-
-  return std::make_shared<JacobianFactor>(keys_[0], A_pose, keys_[1], A_clk, b);
+  const Matrix36 Hpose = arm_.antennaPoseJacobian(frame);
+  return linearizePseudorange(keys_, measurements_, robust_, antennaPos,
+                              values.at<double>(keys_[1]), &Hpose);
 }
 
 //***************************************************************************

@@ -64,7 +64,7 @@ class TestPseudorangeFactor(GtsamTestCase):
         ]
         huber = gtsam.noiseModel.mEstimator.Huber.Create(1.345)
 
-        batched_add = gtsam.PseudorangeFactor(0, 1, huber)
+        batched_add = gtsam.PseudorangeFactor(0, 1, robust=huber)
         meas_list = []
         indiv_graph = gtsam.NonlinearFactorGraph()
         for pr, sat_pos, sat_clk, sigma in sats:
@@ -77,7 +77,8 @@ class TestPseudorangeFactor(GtsamTestCase):
                 gtsam.PseudorangeFactor(0, 1, pr, sat_pos, sat_clk, model))
 
         batched_vec = gtsam.PseudorangeFactor(0, 1, meas_list, huber)
-        self.assertEqual(batched_add.size(), len(sats))
+        self.assertEqual(batched_add.size(), 2)
+        self.assertEqual(batched_add.dim(), len(sats))
         self.assertTrue(batched_add.equals(batched_vec, 1e-12))
 
         values = gtsam.Values()
@@ -113,6 +114,8 @@ class TestPseudorangeFactor(GtsamTestCase):
         values = gtsam.Values()
         values.insert(0, nav_pose)
         values.insert(1, clk)
+        self.assertEqual(batched.size(), 2)
+        self.assertEqual(batched.dim(), len(sats))
         self.assertAlmostEqual(
             batched.error(values), indiv_graph.error(values), places=9)
         np.testing.assert_allclose(batched.leverArm(), lever, atol=1e-12)
