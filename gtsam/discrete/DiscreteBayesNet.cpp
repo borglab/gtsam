@@ -126,9 +126,8 @@ DiscreteBayesNet DiscreteBayesNet::prune(
   if (joint.keys().empty()) return result;
 
   // Prune the joint. NOTE: again, possibly quite expensive.
-  joint.checkPruneTies(maxNrLeaves, tiePolicy);
-  result.push_back(
-      std::static_pointer_cast<DiscreteConditional>(joint.prune(maxNrLeaves)));
+  result.push_back(std::static_pointer_cast<DiscreteConditional>(
+      joint.prune(maxNrLeaves, tiePolicy)));
   return result;
 }
 

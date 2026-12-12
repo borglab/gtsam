@@ -202,9 +202,8 @@ void HybridBayesTree::prune(const size_t maxNrLeaves,
   auto discreteProbs = this->roots_.at(0)->conditional()->asDiscrete();
 
   // Prune the discrete probabilities and store them back in the root.
-  discreteProbs->checkPruneTies(maxNrLeaves, tiePolicy);
   auto prunedDiscreteProbs = std::static_pointer_cast<DiscreteConditional>(
-      discreteProbs->prune(maxNrLeaves));
+      discreteProbs->prune(maxNrLeaves, tiePolicy));
   this->roots_.at(0)->conditional() =
       std::make_shared<HybridConditional>(prunedDiscreteProbs);
 
