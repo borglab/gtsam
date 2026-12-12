@@ -367,6 +367,28 @@ namespace gtsam {
     template <typename Func, typename X>
     X fold(Func f, X x0) const;
 
+    /**
+     * @brief Build a tree with the same structure whose leaves are
+     * func(leaf), calling func on several leaves in parallel when GTSAM is
+     * built with TBB.
+     *
+     * Use this when func is expensive.
+     * Small trees are converted sequentially, since threads would cost more
+     * than they save there. If func throws, the exception thrown is the one
+     * from the first leaf in depth-first order, as in a sequential conversion.
+     *
+     * @param func Thread-safe function from a leaf value to the new leaf
+     * value, whose result type must be default-constructible.
+     * @param minLeaves Fewest leaves for which to use threads.
+     * @param grainSize Number of leaves each thread takes at a time.
+     *
+     * Example:
+     *   auto doubled = tree.parallelMap([](int y) { return 2 * y; });
+     */
+    template <typename Func>
+    auto parallelMap(Func&& func, size_t minLeaves = 64,
+                     size_t grainSize = 16) const;
+
     /** Retrieve all unique labels as a set. */
     std::set<L> labels() const;
 

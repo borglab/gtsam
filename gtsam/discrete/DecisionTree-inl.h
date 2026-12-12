@@ -19,9 +19,11 @@
 
 #pragma once
 
+#include <gtsam/config.h>  // for GTSAM_USE_TBB
 #include <gtsam/discrete/DecisionTree.h>
 
 #include <cassert>
+#include <exception>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -30,7 +32,14 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
+
+#ifdef GTSAM_USE_TBB
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+#endif
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>  // for TARGET_OS_IPHONE in DecisionTree::dot()
@@ -968,6 +977,49 @@ namespace gtsam {
   X DecisionTree<L, Y>::fold(Func f, X x0) const {
     visit([&](const Y& y) { x0 = f(y, x0); });
     return x0;
+  }
+
+  /****************************************************************************/
+  template <typename L, typename Y>
+  template <typename Func>
+  auto DecisionTree<L, Y>::parallelMap(
+      Func&& func, [[maybe_unused]] size_t minLeaves,
+      [[maybe_unused]] size_t grainSize) const {
+    using Z = std::decay_t<std::invoke_result_t<Func, const Y&>>;
+    if (!root_) return DecisionTree<L, Z>();
+#ifdef GTSAM_USE_TBB
+    std::vector<const Y*> leaves;
+    visit([&](const Y& leaf) { leaves.push_back(&leaf); });
+    if (leaves.size() >= minLeaves) {
+      std::vector<Z> results(leaves.size());
+      // Keep every leaf's exception and rethrow the one a sequential
+      // conversion would have thrown first, so it does not depend on timing.
+      std::vector<std::exception_ptr> errors(leaves.size());
+      {
+        TbbOpenMPMixedScope threadLimiter;  // Limits OpenMP threads under TBB
+        tbb::parallel_for(
+            tbb::blocked_range<size_t>(0, leaves.size(), grainSize),
+            [&](const tbb::blocked_range<size_t>& range) {
+              for (size_t i = range.begin(); i != range.end(); ++i) {
+                try {
+                  results[i] = func(*leaves[i]);
+                } catch (...) {
+                  errors[i] = std::current_exception();
+                }
+              }
+            });
+      }
+      for (const auto& error : errors) {
+        if (error) std::rethrow_exception(error);
+      }
+      // The converting constructor visits leaves in the same depth-first
+      // order as visit, so each result goes back to the leaf it came from.
+      size_t next = 0;
+      return DecisionTree<L, Z>(
+          *this, [&](const Y&) { return std::move(results[next++]); });
+    }
+#endif
+    return DecisionTree<L, Z>(*this, func);
   }
 
   /****************************************************************************/

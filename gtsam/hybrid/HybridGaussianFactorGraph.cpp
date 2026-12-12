@@ -19,7 +19,6 @@
  */
 
 #include <gtsam/base/utilities.h>
-#include <gtsam/config.h>  // for GTSAM_USE_TBB
 #include <gtsam/discrete/Assignment.h>
 #include <gtsam/discrete/DiscreteEliminationTree.h>
 #include <gtsam/discrete/DiscreteFactorGraph.h>
@@ -45,17 +44,11 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <exception>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
-
-#ifdef GTSAM_USE_TBB
-#include <tbb/blocked_range.h>
-#include <tbb/parallel_for.h>
-#endif
 
 namespace gtsam {
 
@@ -439,52 +432,6 @@ static Result eliminateLeaf(const GaussianFactorGraphValuePair &leaf,
 }
 
 /* *******************************************************************************/
-// Eliminate every leaf of the product factor. The results are in the
-// depth-first order in which DecisionTree visits leaves, which is also the
-// order in which its converting constructor consumes them.
-static std::vector<Result> eliminateLeaves(
-    const HybridGaussianProductFactor &productFactor, const Ordering &keys) {
-  std::vector<const GaussianFactorGraphValuePair *> leaves;
-  productFactor.visit([&](const GaussianFactorGraphValuePair &leaf) {
-    leaves.push_back(&leaf);
-  });
-  std::vector<Result> results(leaves.size());
-
-#ifdef GTSAM_USE_TBB
-  // Leaves are independent, so eliminating them in parallel gives the same
-  // results. Leaves are often tiny, so small trees stay sequential and threads
-  // take leaves in batches, keeping the scheduling overhead small.
-  constexpr size_t kMinLeavesForParallel = 64, kLeavesPerTask = 16;
-  if (leaves.size() >= kMinLeavesForParallel) {
-    TbbOpenMPMixedScope threadLimiter;  // Limits OpenMP threads under TBB
-    // Keep every leaf's exception and rethrow the one sequential elimination
-    // would have thrown first, so the error does not depend on thread timing.
-    std::vector<std::exception_ptr> errors(leaves.size());
-    tbb::parallel_for(
-        tbb::blocked_range<size_t>(0, leaves.size(), kLeavesPerTask),
-        [&](const tbb::blocked_range<size_t> &range) {
-          for (size_t i = range.begin(); i != range.end(); ++i) {
-            try {
-              results[i] = eliminateLeaf(*leaves[i], keys);
-            } catch (...) {
-              errors[i] = std::current_exception();
-            }
-          }
-        });
-    for (const auto &error : errors) {
-      if (error) std::rethrow_exception(error);
-    }
-    return results;
-  }
-#endif
-
-  for (size_t i = 0; i < leaves.size(); ++i) {
-    results[i] = eliminateLeaf(*leaves[i], keys);
-  }
-  return results;
-}
-
-/* *******************************************************************************/
 /// Get the discrete keys from the HybridGaussianFactorGraph as DiscreteKeys.
 static auto GetDiscreteKeys =
     [](const HybridGaussianFactorGraph &hfg) -> DiscreteKeys {
@@ -515,24 +462,22 @@ HybridGaussianFactorGraph::eliminate(const Ordering &keys) const {
 #if GTSAM_HYBRID_TIMING
   gttic_(HybridEliminate);
 #endif
-  // Perform elimination!
-  const std::vector<Result> results = eliminateLeaves(productFactor, keys);
-
-  // Build the result tree, consuming the results in the same leaf order.
-  size_t nextResult = 0;
-  const ResultTree eliminationResults(
-      productFactor, [&](const GaussianFactorGraphValuePair &) {
-        return results[nextResult++];
+  // Perform elimination! Leaves are independent, so they can be eliminated in
+  // parallel.
+  const ResultTree eliminationResults =
+      productFactor.parallelMap([&](const GaussianFactorGraphValuePair &leaf) {
+        return eliminateLeaf(leaf, keys);
       });
 #if GTSAM_HYBRID_TIMING
   gttoc_(HybridEliminate);
 #endif
 
   // Record whether there are any continuous variables left
-  const bool someContinuousLeft =
-      std::any_of(results.begin(), results.end(), [](const Result &result) {
-        return result.factor && !result.factor->empty();
-      });
+  const bool someContinuousLeft = eliminationResults.fold(
+      [](const Result &result, bool someLeft) {
+        return someLeft || (result.factor && !result.factor->empty());
+      },
+      false);
 
   // If there are no more continuous parents we create a DiscreteFactor with the
   // error for each discrete choice. Otherwise, create a HybridGaussianFactor
