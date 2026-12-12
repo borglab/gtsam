@@ -594,6 +594,14 @@ DiscreteFactor::shared_ptr DiscreteConditional::prune(
       nrFrontals(), *factor_->prune(maxNrAssignments));
 }
 
+/* ************************************************************************* */
+DiscreteFactor::shared_ptr DiscreteConditional::prune(
+    size_t maxNrAssignments, PruneTiePolicy tiePolicy) const {
+  checkPruneTies(maxNrAssignments, tiePolicy);
+  // Virtual call, so derived classes such as TableDistribution keep their type.
+  return prune(maxNrAssignments);
+}
+
 /* ************************************************************************ */
 void DiscreteConditional::removeDiscreteModes(const DiscreteValues& given) {
   const DiscreteFactor::shared_ptr restricted = restrict(given);

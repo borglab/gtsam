@@ -21,6 +21,7 @@
 #include <gtsam/base/serializationTestHelpers.h>
 #include <gtsam/discrete/DecisionTreeFactor.h>
 #include <gtsam/discrete/DiscreteConditional.h>
+#include <gtsam/discrete/TableDistribution.h>
 #include <gtsam/discrete/TableFactor.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/discrete/DiscreteFactorGraph.h>
@@ -438,6 +439,31 @@ TEST(DiscreteConditional, PruneCapsTies) {
     CHECK(pruned);
     EXPECT(assert_equal(expected, *pruned));
   }
+}
+
+/* ************************************************************************* */
+// The tie-policy overload throws only when pruning breaks ties, and otherwise
+// matches prune(maxNrAssignments), keeping the derived type.
+TEST(DiscreteConditional, PruneTiePolicy) {
+  const DiscreteKey X(0, 4);
+  const DiscreteConditional uniform(X, "1/1/1/1");
+  CHECK_EXCEPTION(uniform.prune(2, PruneTiePolicy::Throw), std::runtime_error);
+
+  const auto ignored = std::dynamic_pointer_cast<DiscreteConditional>(
+      uniform.prune(2, PruneTiePolicy::Ignore));
+  CHECK(ignored);
+  const auto plain =
+      std::dynamic_pointer_cast<DiscreteConditional>(uniform.prune(2));
+  EXPECT(assert_equal(*plain, *ignored));
+
+  // No tie at the cutoff, so Throw prunes normally.
+  const TableDistribution distribution(X, "1 2 3 4");
+  const auto pruned = std::dynamic_pointer_cast<TableDistribution>(
+      distribution.prune(2, PruneTiePolicy::Throw));
+  CHECK(pruned);
+  EXPECT(assert_equal(*std::dynamic_pointer_cast<TableDistribution>(
+                          distribution.prune(2)),
+                      *pruned));
 }
 
 /* ************************************************************************* */
