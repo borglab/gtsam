@@ -199,14 +199,6 @@ void PseudorangeFactor::add(const PseudorangeMeasurement& measurement) {
   measurements_.push_back(measurement);
 }
 
-void PseudorangeFactor::add(const double measuredPseudorange,
-                            const Point3& satellitePosition,
-                            const double satelliteClockBias,
-                            const double sigma) {
-  measurements_.emplace_back(measuredPseudorange, satellitePosition,
-                             satelliteClockBias, sigma);
-}
-
 void PseudorangeFactor::print(const std::string& s,
                               const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
@@ -382,14 +374,6 @@ PseudorangeFactorArm::PseudorangeFactorArm(
 
 void PseudorangeFactorArm::add(const PseudorangeMeasurement& measurement) {
   measurements_.push_back(measurement);
-}
-
-void PseudorangeFactorArm::add(const double measuredPseudorange,
-                               const Point3& satellitePosition,
-                               const double satelliteClockBias,
-                               const double sigma) {
-  measurements_.emplace_back(measuredPseudorange, satellitePosition,
-                             satelliteClockBias, sigma);
 }
 
 //***************************************************************************

@@ -167,10 +167,6 @@ class GTSAM_EXPORT PseudorangeFactor : public NonlinearFactor {
   /// Add a satellite pseudorange measurement to this epoch.
   void add(const PseudorangeMeasurement& measurement);
 
-  /// Add a satellite pseudorange measurement directly from fields.
-  void add(double measuredPseudorange, const Point3& satellitePosition,
-           double satelliteClockBias = 0.0, double sigma = 1.0);
-
   /// Number of satellite measurements in this epoch.
   size_t size() const { return measurements_.size(); }
 
@@ -204,14 +200,8 @@ class GTSAM_EXPORT PseudorangeFactor : public NonlinearFactor {
   /// Unwhitened residual vector of size measurements().size().
   Vector evaluateError(const Point3& receiverPosition,
                        const double& receiverClockBias,
-                       OptionalMatrixType HreceiverPos,
+                       OptionalMatrixType HreceiverPos = nullptr,
                        OptionalMatrixType HreceiverClockBias = nullptr) const;
-
-  /// Unwhitened residual vector without Jacobians.
-  Vector evaluateError(const Point3& receiverPosition,
-                       const double& receiverClockBias) const {
-    return evaluateError(receiverPosition, receiverClockBias, nullptr, nullptr);
-  }
 
   /// Total negative log-likelihood error summed over all satellites.
   double error(const Values& values) const override;
@@ -589,10 +579,6 @@ class GTSAM_EXPORT PseudorangeFactorArm : public NonlinearFactor {
   /// Add a satellite pseudorange measurement to this epoch.
   void add(const PseudorangeMeasurement& measurement);
 
-  /// Add a satellite pseudorange measurement directly from fields.
-  void add(double measuredPseudorange, const Point3& satellitePosition,
-           double satelliteClockBias = 0.0, double sigma = 1.0);
-
   /// Number of satellite measurements in this epoch.
   size_t size() const { return measurements_.size(); }
 
@@ -625,14 +611,8 @@ class GTSAM_EXPORT PseudorangeFactorArm : public NonlinearFactor {
 
   /// Unwhitened residual vector of size measurements().size().
   Vector evaluateError(const Pose3& pose, const double& receiverClockBias,
-                       OptionalMatrixType H_pose,
+                       OptionalMatrixType H_pose = nullptr,
                        OptionalMatrixType HreceiverClockBias = nullptr) const;
-
-  /// Unwhitened residual vector without Jacobians.
-  Vector evaluateError(const Pose3& pose,
-                       const double& receiverClockBias) const {
-    return evaluateError(pose, receiverClockBias, nullptr, nullptr);
-  }
 
   /// Total negative log-likelihood error summed over all satellites.
   double error(const Values& values) const override;

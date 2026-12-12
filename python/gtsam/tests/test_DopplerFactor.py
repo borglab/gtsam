@@ -270,11 +270,10 @@ class TestDopplerFactorArm(GtsamTestCase):
         meas_list = []
         indiv_graph = gtsam.NonlinearFactorGraph()
         for doppler, sat_pos, sat_vel, sat_drift, sigma in sats:
-            batched_add.add(doppler, LAMBDA_L1, sat_pos, sat_vel, RCV_POS,
-                            sat_drift, sigma)
-            meas_list.append(
-                gtsam.DopplerMeasurement(doppler, LAMBDA_L1, sat_pos, sat_vel,
-                                         RCV_POS, sat_drift, sigma))
+            meas = gtsam.DopplerMeasurement(doppler, LAMBDA_L1, sat_pos,
+                                            sat_vel, RCV_POS, sat_drift, sigma)
+            batched_add.add(meas)
+            meas_list.append(meas)
             model = gtsam.noiseModel.Robust.Create(
                 huber, gtsam.noiseModel.Diagonal.Sigmas(np.array([sigma])))
             indiv_graph.add(

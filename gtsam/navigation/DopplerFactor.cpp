@@ -252,16 +252,6 @@ void DopplerFactor::add(const DopplerMeasurement& measurement) {
   measurements_.push_back(measurement);
 }
 
-void DopplerFactor::add(const double measuredDoppler, const double wavelength,
-                        const Point3& satellitePosition,
-                        const Point3& satelliteVelocity,
-                        const Point3& receiverPosition,
-                        const double satelliteClockDrift, const double sigma) {
-  measurements_.emplace_back(measuredDoppler, wavelength, satellitePosition,
-                             satelliteVelocity, receiverPosition,
-                             satelliteClockDrift, sigma);
-}
-
 void DopplerFactor::print(const std::string& s,
                           const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
@@ -445,18 +435,6 @@ DopplerFactorArm::DopplerFactorArm(
 
 void DopplerFactorArm::add(const DopplerMeasurement& measurement) {
   measurements_.push_back(measurement);
-}
-
-void DopplerFactorArm::add(const double measuredDoppler,
-                           const double wavelength,
-                           const Point3& satellitePosition,
-                           const Point3& satelliteVelocity,
-                           const Point3& receiverPosition,
-                           const double satelliteClockDrift,
-                           const double sigma) {
-  measurements_.emplace_back(measuredDoppler, wavelength, satellitePosition,
-                             satelliteVelocity, receiverPosition,
-                             satelliteClockDrift, sigma);
 }
 
 void DopplerFactorArm::print(const std::string& s,

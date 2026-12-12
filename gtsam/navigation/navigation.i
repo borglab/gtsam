@@ -879,13 +879,13 @@ virtual class PseudorangeFactor : gtsam::NonlinearFactor {
                     const gtsam::noiseModel::Base* model);
 
   void add(const gtsam::PseudorangeMeasurement& measurement);
-  void add(double measuredPseudorange, const gtsam::Point3& satellitePosition,
-           double satelliteClockBias, double sigma);
   size_t size() const;
 
   // Standard Interface
-  gtsam::Vector evaluateError(const gtsam::Point3& receiverPosition,
-                              const double& receiverClockBias) const;
+  gtsam::Vector evaluateError(
+      const gtsam::Point3& receiverPosition, const double& receiverClockBias,
+      gtsam::OptionalMatrixType HreceiverPos = nullptr,
+      gtsam::OptionalMatrixType HreceiverClockBias = nullptr) const;
 
   // enable serialization functionality
   void serialize() const;
@@ -1013,13 +1013,13 @@ virtual class PseudorangeFactorArm : gtsam::NonlinearFactor {
                         const gtsam::noiseModel::Base* model);
 
   void add(const gtsam::PseudorangeMeasurement& measurement);
-  void add(double measuredPseudorange, const gtsam::Point3& satellitePosition,
-           double satelliteClockBias, double sigma);
   size_t size() const;
 
   // Standard Interface
-  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
-                              const double& receiverClockBias) const;
+  gtsam::Vector evaluateError(
+      const gtsam::Pose3& pose, const double& receiverClockBias,
+      gtsam::OptionalMatrixType H_pose = nullptr,
+      gtsam::OptionalMatrixType HreceiverClockBias = nullptr) const;
   const gtsam::Point3& leverArm() const;
 
   // enable serialization functionality
@@ -1273,16 +1273,14 @@ virtual class DopplerFactor : gtsam::NonlinearFactor {
                 const gtsam::noiseModel::Base* model);
 
   void add(const gtsam::DopplerMeasurement& measurement);
-  void add(double measuredDoppler, double wavelength,
-           const gtsam::Point3& satellitePosition,
-           const gtsam::Point3& satelliteVelocity,
-           const gtsam::Point3& receiverPosition, double satelliteClockDrift,
-           double sigma);
   size_t size() const;
 
-  gtsam::Vector evaluateError(const gtsam::Vector3& velocity,
-                              const double& clockBiasPrev,
-                              const double& clockBiasCurr) const;
+  gtsam::Vector evaluateError(
+      const gtsam::Vector3& velocity, const double& clockBiasPrev,
+      const double& clockBiasCurr,
+      gtsam::OptionalMatrixType Hvelocity = nullptr,
+      gtsam::OptionalMatrixType HclockBiasPrev = nullptr,
+      gtsam::OptionalMatrixType HclockBiasCurr = nullptr) const;
   double measuredRangeRate() const;
   const gtsam::Point3& lineOfSight() const;
   double dt() const;
@@ -1356,17 +1354,15 @@ virtual class DopplerFactorArm : gtsam::NonlinearFactor {
                    const gtsam::noiseModel::Base* model);
 
   void add(const gtsam::DopplerMeasurement& measurement);
-  void add(double measuredDoppler, double wavelength,
-           const gtsam::Point3& satellitePosition,
-           const gtsam::Point3& satelliteVelocity,
-           const gtsam::Point3& receiverPosition, double satelliteClockDrift,
-           double sigma);
   size_t size() const;
 
-  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
-                              const gtsam::Vector3& velocity,
-                              const double& clockBiasPrev,
-                              const double& clockBiasCurr) const;
+  gtsam::Vector evaluateError(
+      const gtsam::Pose3& pose, const gtsam::Vector3& velocity,
+      const double& clockBiasPrev, const double& clockBiasCurr,
+      gtsam::OptionalMatrixType Hpose = nullptr,
+      gtsam::OptionalMatrixType Hvelocity = nullptr,
+      gtsam::OptionalMatrixType HclockBiasPrev = nullptr,
+      gtsam::OptionalMatrixType HclockBiasCurr = nullptr) const;
   double measuredRangeRate() const;
   const gtsam::Point3& lineOfSight() const;
   double dt() const;

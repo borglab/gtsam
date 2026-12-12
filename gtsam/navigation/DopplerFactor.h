@@ -156,12 +156,6 @@ class GTSAM_EXPORT DopplerFactor : public NonlinearFactor {
   /// Add a satellite Doppler measurement to this epoch.
   void add(const DopplerMeasurement& measurement);
 
-  /// Add a satellite Doppler measurement directly from raw observation fields.
-  void add(double measuredDoppler, double wavelength,
-           const Point3& satellitePosition, const Point3& satelliteVelocity,
-           const Point3& receiverPosition, double satelliteClockDrift = 0.0,
-           double sigma = 1.0);
-
   /// Number of satellite measurements in this epoch.
   size_t size() const { return measurements_.size(); }
 
@@ -193,16 +187,9 @@ class GTSAM_EXPORT DopplerFactor : public NonlinearFactor {
   /// Unwhitened residual vector of size measurements().size().
   Vector evaluateError(const Vector3& velocity, const double& clockBiasPrev,
                        const double& clockBiasCurr,
-                       OptionalMatrixType Hvelocity,
+                       OptionalMatrixType Hvelocity = nullptr,
                        OptionalMatrixType HclockBiasPrev = nullptr,
                        OptionalMatrixType HclockBiasCurr = nullptr) const;
-
-  /// Unwhitened residual vector without Jacobians.
-  Vector evaluateError(const Vector3& velocity, const double& clockBiasPrev,
-                       const double& clockBiasCurr) const {
-    return evaluateError(velocity, clockBiasPrev, clockBiasCurr, nullptr,
-                         nullptr, nullptr);
-  }
 
   /// Total negative log-likelihood error summed over all satellites.
   double error(const Values& values) const override;
@@ -329,12 +316,6 @@ class GTSAM_EXPORT DopplerFactorArm : public NonlinearFactor {
   /// Add a satellite Doppler measurement to this epoch.
   void add(const DopplerMeasurement& measurement);
 
-  /// Add a satellite Doppler measurement directly from raw observation fields.
-  void add(double measuredDoppler, double wavelength,
-           const Point3& satellitePosition, const Point3& satelliteVelocity,
-           const Point3& receiverPosition, double satelliteClockDrift = 0.0,
-           double sigma = 1.0);
-
   /// Number of satellite measurements in this epoch.
   size_t size() const { return measurements_.size(); }
 
@@ -366,18 +347,10 @@ class GTSAM_EXPORT DopplerFactorArm : public NonlinearFactor {
   /// Unwhitened residual vector of size measurements().size().
   Vector evaluateError(const Pose3& pose, const Vector3& velocity,
                        const double& clockBiasPrev, const double& clockBiasCurr,
-                       OptionalMatrixType Hpose,
+                       OptionalMatrixType Hpose = nullptr,
                        OptionalMatrixType Hvelocity = nullptr,
                        OptionalMatrixType HclockBiasPrev = nullptr,
                        OptionalMatrixType HclockBiasCurr = nullptr) const;
-
-  /// Unwhitened residual vector without Jacobians.
-  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
-                       const double& clockBiasPrev,
-                       const double& clockBiasCurr) const {
-    return evaluateError(pose, velocity, clockBiasPrev, clockBiasCurr, nullptr,
-                         nullptr, nullptr, nullptr);
-  }
 
   /// Total negative log-likelihood error summed over all satellites.
   double error(const Values& values) const override;

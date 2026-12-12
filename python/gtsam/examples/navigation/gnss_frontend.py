@@ -326,14 +326,15 @@ def doppler_observations(previous, current, data):
     Only satellites seen at both epochs are returned, because the receiver
     clock drift is modelled as the difference of the two clock-bias states and
     the satellite clock drift is differenced from the same pair.  The argument
-    tuples splat straight into ``add(...)`` on the two batched factors::
+    tuples splat straight into ``DopplerMeasurement(...)`` for either batched
+    factor::
 
         factor = DopplerFactor(vel, biasPrev, biasCurr, dt)
-        factor.add(*o.meas_args, o.sat_drift, sigma)
+        factor.add(DopplerMeasurement(*o.meas_args, o.sat_drift, sigma))
 
         factor = DopplerFactorArm(pose, vel, biasPrev, biasCurr,
                                   leverArm, angularVelocity, dt)
-        factor.add(*o.meas_args, o.sat_drift, sigma)
+        factor.add(DopplerMeasurement(*o.meas_args, o.sat_drift, sigma))
     """
     from cssrlib.gnss import timediff
 

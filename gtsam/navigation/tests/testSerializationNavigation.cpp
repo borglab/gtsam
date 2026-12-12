@@ -700,8 +700,8 @@ TEST(NhcFactorCalib, Serialization) {
 TEST(PseudorangeFactor, BatchedSerialization) {
   const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
   PseudorangeFactor f(0, 1, huber);
-  f.add(2.15e7, Point3(-1.5e7, 2.0e7, 1.0e7), 1.2e-4, 1.5);
-  f.add(2.25e7, Point3(-2.1e7, 1.1e7, 1.4e7), -0.8e-4, 2.0);
+  f.add({2.15e7, Point3(-1.5e7, 2.0e7, 1.0e7), 1.2e-4, 1.5});
+  f.add({2.25e7, Point3(-2.1e7, 1.1e7, 1.4e7), -0.8e-4, 2.0});
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
@@ -720,10 +720,10 @@ TEST(DopplerFactor, BatchedSerialization) {
   const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
   const Point3 rcvPos(-3.9e6, 3.3e6, 3.7e6);
   DopplerFactor f(0, 1, 2, 0.5, huber);
-  f.add(-1200.0, 0.19029367, Point3(-1.5e7, 2.0e7, 1.0e7),
-        Point3(-1200.0, 2400.0, 800.0), rcvPos, 1.2e-9, 0.05);
-  f.add(850.0, 0.19029367, Point3(-2.1e7, 1.1e7, 1.4e7),
-        Point3(1800.0, -900.0, 1500.0), rcvPos, -0.8e-9, 0.08);
+  f.add({-1200.0, 0.19029367, Point3(-1.5e7, 2.0e7, 1.0e7),
+         Point3(-1200.0, 2400.0, 800.0), rcvPos, 1.2e-9, 0.05});
+  f.add({850.0, 0.19029367, Point3(-2.1e7, 1.1e7, 1.4e7),
+         Point3(1800.0, -900.0, 1500.0), rcvPos, -0.8e-9, 0.08});
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));

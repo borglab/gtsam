@@ -452,8 +452,8 @@ TEST(TestDopplerFactor, BatchedMatchesMultipleScalarFactors) {
   DopplerFactor batched(Key(0), Key(1), Key(2), dt, huber);
   NonlinearFactorGraph individualGraph;
   for (const auto& d : data) {
-    batched.add(d.measDoppler, kLambdaL1, d.satPos, d.satVel, rcvPos,
-                d.satClkDrift, d.sigma);
+    batched.add({d.measDoppler, kLambdaL1, d.satPos, d.satVel, rcvPos,
+                 d.satClkDrift, d.sigma});
     const auto model = noiseModel::Robust::Create(
         huber, noiseModel::Diagonal::Sigmas(Vector1(d.sigma)));
     individualGraph.emplace_shared<DopplerFactor>(

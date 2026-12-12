@@ -68,9 +68,9 @@ class TestPseudorangeFactor(GtsamTestCase):
         meas_list = []
         indiv_graph = gtsam.NonlinearFactorGraph()
         for pr, sat_pos, sat_clk, sigma in sats:
-            batched_add.add(pr, sat_pos, sat_clk, sigma)
-            meas_list.append(
-                gtsam.PseudorangeMeasurement(pr, sat_pos, sat_clk, sigma))
+            meas = gtsam.PseudorangeMeasurement(pr, sat_pos, sat_clk, sigma)
+            batched_add.add(meas)
+            meas_list.append(meas)
             model = gtsam.noiseModel.Robust.Create(
                 huber, gtsam.noiseModel.Diagonal.Sigmas(np.array([sigma])))
             indiv_graph.add(
