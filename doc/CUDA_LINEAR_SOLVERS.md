@@ -1,5 +1,7 @@
 # CUDA linear solvers
 
+Contributing author: Frank Dellaert.
+
 CUDA optimizers prepare a linear system and hand it to
 `gtsam::cuda::LinearSolverSession`. The session owns reusable solver state,
 validates the selected backend, and reports backend-independent statistics.
@@ -77,6 +79,46 @@ against a prebuilt GTSAM but cannot build one.
 
 Projects consuming an installed GTSAM locate cuDSS the same way through
 `GTSAMConfig.cmake`, so `CUDSS_ROOT` applies to them too.
+
+## Independent graphs
+
+Use `gtsam.cuda.optimizeBatch(graphs, initialValues, params)` for independent
+LM optimizations with the same graph topology on the current CUDA device.
+Each graph uses the same key names and tangent dimensions. Corresponding factor
+slots must agree on presence, ordered keys, residual dimension, and whether
+the factor can run on a worker thread. Measurements, weights, initial values,
+damping, and stopping points can differ. Results and diagnostics follow input order.
+
+The optimizer compiles the first graph's layout and compares the others in one
+pass over their variable and factor metadata. A mismatch raises
+`std::invalid_argument` (Python `ValueError`) with the input index before any
+GPU setup. During CUDA linearization each active factor must return an
+unconstrained `JacobianFactor` with the planned rows, keys, and block sizes.
+An incompatible factor raises the same error with the graph and factor indices.
+
+cuDSS uses one symbolic analysis per active batch. On cuDSS 0.x the native
+call handles at most 15 systems. Shorter calls mask unused lanes and reuse the
+same analysis. Each active system gets its own numerical factorization.
+The same group assembles the normal equations for members with a fresh
+linearization. A shared table identifies the factors incident on each
+Jacobian column. The GPU reads each member's Jacobian and residual and writes
+its own Hessian, right-hand side, and damping diagonal into its solve buffers.
+A member retrying a step reuses those buffers and applies its own new lambda.
+The timing field `normalJtJ` includes the fused right-hand-side and diagonal
+work and apportions the group time across the participating linearizations.
+Dense Cholesky uses cuSOLVER's batched factorization. Both direct solvers
+download the steps and model errors for an active group in one transfer.
+Each graph then evaluates its own trial step. Matrix-free PCG shares
+indices and block layout across independent CUDA streams and supports up to
+16 tangent scalars per variable. The batch reports host plan, device layout,
+and cuDSS analysis counts. Per-graph direct-solve times refer to the same
+operation for participating graphs. [NVIDIA's cuDSS workaround](https://forums.developer.nvidia.com/t/384903/2)
+
+Run `python timing/cuda_sparse/timeBatchedLM.py --backend Cudss` for the
+nine-position odometry comparison. Build `timeCudaBatchedWindowLM` for the
+eight-window, 192-scalar benchmark. It accepts `CPU`, `Cudss`, or
+`DenseCholesky` and an optional repeat count. Both benchmarks check all
+estimates against independent CPU LM.
 
 ## Ordering
 
@@ -160,8 +202,8 @@ print(result.finalError, result.iterations)
 values = result.optimizedValues
 ```
 
-`DenseCholesky` is available only to CUDA SFM. General CUDA LM accepts `Pcg`
-or `Cudss`; selecting `Cudss` requires a build with
+`DenseCholesky` is available to CUDA SFM and independent graph batches.
+The single-graph sparse optimizer accepts `Pcg` or `Cudss`. Selecting `Cudss` requires a build with
 `GTSAM_ENABLE_CUDSS=ON` and a separate cuDSS installation.
 
 ## Build and test

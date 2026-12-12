@@ -13,6 +13,7 @@
  * @file    StreamingSparseJacobianLinearizer.cpp
  * @brief   Linearizes a factor graph into a preplanned CSR host buffer
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 14, 2026
  */
 
@@ -33,6 +34,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -103,9 +105,10 @@ DirectJacobianStatus scatterOneFactor(
 
   const auto* jacobian = dynamic_cast<const JacobianFactor*>(gaussian.get());
   if (!jacobian) {
-    return factorFailureStatus(DirectJacobianFailure::UnsupportedGaussianFactor,
-                         factorIndex,
-                         "linearization result is not a JacobianFactor");
+    const GaussianFactor& factor = *gaussian;
+    return factorFailureStatus(
+        DirectJacobianFailure::UnsupportedGaussianFactor, factorIndex,
+        "expected JacobianFactor, got " + demangle(typeid(factor).name()));
   }
 
   const SparseJacobianFactorWritePlan& factorPlan = plan.factor(factorIndex);

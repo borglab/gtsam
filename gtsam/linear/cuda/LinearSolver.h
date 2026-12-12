@@ -13,6 +13,7 @@
  * @file    LinearSolver.h
  * @brief   Shared CUDA linear-solver session and backend selection
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Aug 15, 2026
  */
 
@@ -104,9 +105,65 @@ class GTSAM_EXPORT LinearSolverSession {
              DeviceArray<double>* solution,
              cudaStream_t stream = nullptr);
 
+  /// Maximum systems in a single native uniform cuDSS call for this build.
+  static size_t maxCudssBatchSize();
+
+  /// Factor and solve equal-size, equally strided dense systems in place.
+  void solveBatch(const std::vector<DenseSpdSystemView>& systems,
+                  cudaStream_t stream = nullptr);
+  /**
+   * Analyze one CSR pattern and solve a uniform cuDSS batch.
+   * @param systems Nonempty list of device systems with identical CSR row
+   *   offsets, column indices and scalar ordering. Each supplies one RHS.
+   * @param[out] solutions Distinct device outputs in system order, resized
+   *   to the scalar dimension.
+   * @param scalarPermutation Original scalar indices in elimination order,
+   *   or an empty vector to let cuDSS choose the ordering.
+   * @param stream CUDA stream on which inputs are ready and results are
+   *   queued. Keep all device buffers alive until this work completes.
+   * @param batchCapacity Number of systems the analysis reserves for this
+   *   and later calls. Zero uses systems.size(). An explicit capacity must
+   *   be between systems.size() and maxCudssBatchSize(), inclusive. Unused
+   *   positions are masked during factorization and solve.
+   * @pre The caller establishes identical CSR indices across systems. Only
+   *   sizes are checked. Different indices with matching sizes can yield
+   *   incorrect solutions or a numerical failure.
+   */
+  void solveBatch(const std::vector<const DeviceSparseSpdSystem*>& systems,
+                  const std::vector<DeviceArray<double>*>& solutions,
+                  const std::vector<int>& scalarPermutation,
+                  cudaStream_t stream = nullptr, size_t batchCapacity = 0);
+
+  /**
+   * Factor and solve new numerical systems using a previous batch analysis.
+   * @param systems Active systems with fresh matrix values and RHS vectors.
+   *   Their device allocations may differ from those used for analysis.
+   * @param[out] solutions Distinct device outputs in system order, resized
+   *   to the scalar dimension.
+   * @param stream CUDA stream ordered after previous solves and input updates.
+   *   Keep all device buffers alive until the queued work completes.
+   * @param batchCapacity Capacity used for analysis. Zero means systems.size(),
+   *   so pass the original capacity explicitly for a smaller active group.
+   * @pre A successful sparse solveBatch() established the same CSR row offsets,
+   *   column indices, scalar ordering and effective capacity on this session.
+   * @throws std::invalid_argument for missing batch analysis, incompatible
+   *   capacity, dimensions or array sizes, an empty batch, or null entries.
+   *   The solver reuses its saved indices without comparing device buffers.
+   *   A different pattern or scalar layout of the same size can therefore
+   *   produce incorrect solutions or a numerical failure.
+   */
+  void solveBatchWithAnalyzedPattern(
+      const std::vector<const DeviceSparseSpdSystem*>& systems,
+      const std::vector<DeviceArray<double>*>& solutions, cudaStream_t stream,
+      size_t batchCapacity = 0);
+
   /** Discard an iterative warm start after the operator's numerics change.
    * Direct backends have no warm-start state and treat this as a no-op. */
   void invalidateWarmStart();
+
+  /// Reuse a PCG workspace for a new independent system and reset its
+  /// statistics.
+  void startIndependentPcgSystem();
 
   /// Harvest completed backend work and return cumulative statistics.
   const LinearSolveStats& stats() const;

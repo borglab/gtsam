@@ -13,6 +13,7 @@
  * @file    PcgOperatorBuilder.h
  * @brief   Builds the matrix-free normal operator and preconditioner for PCG
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 25, 2026
  */
 
@@ -76,20 +77,30 @@ class GTSAM_EXPORT PcgOperatorBuilder {
   PcgOperatorBuilder& operator=(PcgOperatorBuilder&&) noexcept;
 
   /**
-   * One-time setup: allocates CG vectors and preconditioner block storage,
-   * creates dense-vector descriptors and the SpMV workspace, and validates
-   * that each variable block's columns share an identical Jᵀ row pattern
-   * (which the sparse-plan construction guarantees and the Gram kernel
-   * exploits). blockOffsets holds numBlocks+1 ascending scalar-column
-   * offsets with blockOffsets.back() == columns. Synchronizes the stream
-   * once for the validation result.
+   * Bind a device Jacobian and prepare the normal operator and preconditioner.
+   * @param handle Borrowed cuSPARSE handle that outlives the builder.
+   * @param rows Number of Jacobian rows (scalar residuals).
+   * @param columns Number of Jacobian columns (scalar unknowns).
+   * @param j Borrowed device sparse-matrix descriptor for J.
+   * @param jt Borrowed descriptor for the explicitly stored transpose Jᵀ.
+   *   Both descriptors and their backing storage must outlive the builder.
+   * @param jtRowPointers Borrowed device CSR offsets for the rows of Jᵀ.
+   * @param blockOffsets Host variable-block boundaries in scalar columns,
+   *   starting at zero and ending at columns. Each width is in [1, 16].
+   * @param options PCG settings specifying the preconditioner to construct.
+   * @param stream Fixed CUDA stream for this builder and its operators.
+   * @param collectProfile Record preconditioner build and preparation times.
+   * @param source Optional initialized builder with the same Jacobian pattern,
+   *   block boundaries and preconditioner type. Shares its device block
+   *   indices, which must be ready on stream, and allocates fresh numerics.
    */
   void initialize(cusparseHandle_t handle, int rows, int columns,
                   cusparseSpMatDescr_t j, cusparseSpMatDescr_t jt,
                   const DeviceArray<int>& jtRowPointers,
                   const std::vector<int>& blockOffsets,
                   const DevicePcgOptions& options, cudaStream_t stream,
-                  bool collectProfile);
+                  bool collectProfile,
+                  const PcgOperatorBuilder* source = nullptr);
 
   /**
    * Per outer linearization: rebuild the undamped Gram blocks from the

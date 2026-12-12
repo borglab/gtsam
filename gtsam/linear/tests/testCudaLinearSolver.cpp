@@ -13,6 +13,7 @@
  * @file    testCudaLinearSolver.cpp
  * @brief   Unit tests for the shared CUDA linear-solver session
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Aug 15, 2026
  */
 
@@ -303,7 +304,102 @@ TEST(LinearSolverSession, DispatchesDensePreparedSystem) {
   LONGS_EQUAL(1, session.stats().solveCount);
 }
 
+// A supplied pivot scale in the second system is checked as in a scalar solve.
+TEST(LinearSolverSession, DenseBatchChecksEveryPivot) {
+  LinearSolverSession session({LinearSolverType::DenseCholesky});
+  DeviceArray<double> firstMatrix, firstRhs, secondMatrix, secondRhs, reference;
+  firstMatrix.upload({4.0});
+  firstRhs.upload({8.0});
+  secondMatrix.upload({1.0});
+  secondRhs.upload({3.0});
+  reference.upload({1e10});
+  const DenseSpdSystemView first{1, 1, firstMatrix.data(), firstRhs.data()};
+  const DenseSpdSystemView second{1, 1, secondMatrix.data(), secondRhs.data(),
+                                  reference.data()};
+  CHECK_EXCEPTION(session.solveBatch({first, second}), gtsam::CholeskyFailed);
+  LONGS_EQUAL(0, session.stats().solveCount);
+
+  firstMatrix.upload({4.0});
+  secondMatrix.upload({1.0});
+  reference.upload({1.0});
+  session.solveBatch({first, second});
+  std::vector<double> x, y;
+  firstRhs.download(&x);
+  secondRhs.download(&y);
+  GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
+  DOUBLES_EQUAL(2.0, x[0], 1e-12);
+  DOUBLES_EQUAL(3.0, y[0], 1e-12);
+  LONGS_EQUAL(1, session.stats().solveCount);
+}
+
 #if GTSAM_ENABLE_CUDSS
+// The singleton tail may be solved again after the original graph is gone.
+TEST(LinearSolverSession, CudssBatchOwnsAnalyzedPattern) {
+  LinearSolverOptions options;
+  options.backend = LinearSolverType::Cudss;
+  LinearSolverSession session(options);
+  DeviceSparseSpdSystem replacement;
+  replacement.uploadPattern(2, {0, 2, 3}, {0, 1, 1});
+  replacement.values().upload({4.0, 1.0, 3.0});
+  replacement.rhs().upload({1.0, 2.0});
+  DeviceArray<double> solution;
+  {
+    DeviceSparseSpdSystem first;
+    first.uploadPattern(2, {0, 2, 3}, {0, 1, 1});
+    first.values().upload({2.0, 0.3, 2.0});
+    first.rhs().upload({3.0, -1.0});
+    DeviceArray<double> firstSolution;
+    session.solveBatch({&first}, {&firstSolution}, {1, 0});
+    GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
+  }
+  CHECK_EXCEPTION(
+      session.solveBatchWithAnalyzedPattern({&replacement, &replacement},
+                                            {&solution, &solution}, nullptr),
+      std::invalid_argument);
+  session.solveBatchWithAnalyzedPattern({&replacement}, {&solution}, nullptr);
+  std::vector<double> actual;
+  solution.download(&actual);
+  GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
+  DOUBLES_EQUAL(1.0 / 11.0, actual[0], 1e-12);
+  DOUBLES_EQUAL(7.0 / 11.0, actual[1], 1e-12);
+  EXPECT(session.stats().userOrderingApplied);
+  LONGS_EQUAL(1, session.stats().analysisCount);
+  LONGS_EQUAL(2, session.stats().factorizationCount);
+}
+
+// A partial first solve, full solve, and partial tail all share one analysis.
+TEST(LinearSolverSession, CudssChangesActiveWidth) {
+  DeviceSparseSpdSystem first, second;
+  first.uploadPattern(1, {0, 1}, {0});
+  first.values().upload({2.0});
+  first.rhs().upload({4.0});
+  second.sharePattern(first);
+  second.values().upload({3.0});
+  second.rhs().upload({15.0});
+  DeviceArray<double> x, y;
+  LinearSolverSession session({LinearSolverType::Cudss});
+  CHECK_EXCEPTION(
+      session.solveBatchWithAnalyzedPattern({&first}, {&x}, nullptr, 2),
+      std::invalid_argument);
+  session.solveBatch({&first}, {&x}, {}, nullptr, 2);
+  // Omitting capacity here would request a capacity of one.
+  CHECK_EXCEPTION(
+      session.solveBatchWithAnalyzedPattern({&second}, {&y}, nullptr),
+      std::invalid_argument);
+  session.solveBatchWithAnalyzedPattern({&first, &second}, {&x, &y}, nullptr,
+                                        2);
+  std::vector<double> actual;
+  y.download(&actual);
+  GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
+  DOUBLES_EQUAL(5.0, actual[0], 1e-12);
+  session.solveBatchWithAnalyzedPattern({&second}, {&x}, nullptr, 2);
+  x.download(&actual);
+  GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
+  DOUBLES_EQUAL(5.0, actual[0], 1e-12);
+  LONGS_EQUAL(1, session.stats().analysisCount);
+  LONGS_EQUAL(3, session.stats().factorizationCount);
+}
+
 // Verifies LinearSolverSession::DispatchesOrderedSparsePreparedSystem.
 TEST(LinearSolverSession, DispatchesOrderedSparsePreparedSystem) {
   DeviceSparseSpdSystem system;

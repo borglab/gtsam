@@ -13,6 +13,7 @@
  * @file    PcgOperatorBuilder.cpp
  * @brief   Builds the matrix-free normal operator and preconditioner for PCG
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 25, 2026
  */
 
@@ -34,11 +35,14 @@ PcgOperatorBuilder::PcgOperatorBuilder(PcgOperatorBuilder&&) noexcept = default;
 PcgOperatorBuilder& PcgOperatorBuilder::operator=(PcgOperatorBuilder&&) noexcept =
     default;
 
-void PcgOperatorBuilder::initialize(
-    cusparseHandle_t handle, int rows, int columns, cusparseSpMatDescr_t j,
-    cusparseSpMatDescr_t jt, const DeviceArray<int>& jtRowPointers,
-    const std::vector<int>& blockOffsets, const DevicePcgOptions& options,
-    cudaStream_t stream, bool collectProfile) {
+void PcgOperatorBuilder::initialize(cusparseHandle_t handle, int rows,
+                                    int columns, cusparseSpMatDescr_t j,
+                                    cusparseSpMatDescr_t jt,
+                                    const DeviceArray<int>& jtRowPointers,
+                                    const std::vector<int>& blockOffsets,
+                                    const DevicePcgOptions& options,
+                                    cudaStream_t stream, bool collectProfile,
+                                    const PcgOperatorBuilder* source) {
   if (rows <= 0 || columns <= 0) {
     throw std::invalid_argument(
         "PcgOperatorBuilder requires positive dimensions");
@@ -51,9 +55,9 @@ void PcgOperatorBuilder::initialize(
 
   auto state = std::make_unique<Impl>();
   state->linearOperator.initialize(handle, rows, columns, j, jt, stream);
-  state->preconditioner.initialize(columns, jtRowPointers, blockOffsets,
-                                   options.preconditioner, stream,
-                                   collectProfile);
+  state->preconditioner.initialize(
+      columns, jtRowPointers, blockOffsets, options.preconditioner, stream,
+      collectProfile, source ? &source->impl_->preconditioner : nullptr);
   state->initialized = true;
   impl_ = std::move(state);
 }

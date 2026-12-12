@@ -13,6 +13,7 @@
  * @file    DeviceSparseJacobianNormalEquations.h
  * @brief   Device pipeline from a packed sparse Jacobian to normal equations
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 14, 2026
  */
 
@@ -21,9 +22,10 @@
 #include <cuda_runtime_api.h>
 #include <gtsam/base/Vector.h>
 #include <gtsam/dllexport.h>
+#include <gtsam/linear/LMDampingParams.h>
 #include <gtsam/linear/cuda/DeviceSparseSpdSystem.h>
-#include <gtsam/nonlinear/cuda/internal/PcgOperatorBuilder.h>
 #include <gtsam/nonlinear/cuda/internal/HostSparseJacobian.h>
+#include <gtsam/nonlinear/cuda/internal/PcgOperatorBuilder.h>
 #include <gtsam/nonlinear/cuda/internal/SparseJacobianPlan.h>
 
 #include <cstddef>
@@ -54,6 +56,7 @@ struct DeviceNormalSolverOptions {
   DevicePcgOptions pcg;
   std::vector<int> columnBlockOffsets;
   std::vector<int> scalarPermutation;
+  bool groupAssembly = false;  ///< Assemble cuDSS batch members together.
 };
 
 /// Old and trial linearized-model errors for one LM attempt.
@@ -62,6 +65,21 @@ struct LinearizedModelErrors {
   double newError = 0.0;
 
   double change() const { return oldError - newError; }
+};
+
+/**
+ * Device storage for one graph in a direct-solver batch. A fresh linearization
+ * replaces its numerical data. A damping retry reuses it with a new lambda.
+ */
+struct DeviceDirectLmSlot {
+  DeviceSparseSpdSystem system;  ///< Shared CSR indices, private H and Jᵀb.
+  DeviceArray<double> jacobian;  ///< Packed J values for trial-error evaluation.
+  DeviceArray<double> residual;  ///< Linearized RHS b in Jacobian row order.
+  DeviceArray<double> oldError;  ///< Linearized error before taking the step.
+  DeviceArray<double> undampedDiagonal;  ///< Original diagonal of H = JᵀJ.
+  DeviceArray<double> dampingDiagonal;   ///< D in H + lambda D.
+  DeviceArray<double> delta;  ///< Solved step in this graph's scalar ordering.
+  DeviceArray<double> dense;  ///< Column-major factorization buffer for dense LM.
 };
 
 /// Host-owned result downloaded after evaluating a solved device delta.
@@ -114,6 +132,21 @@ struct DeviceSparseJacobianProfile {
   size_t totalD2hBytes() const { return setupD2hBytes + attemptD2hBytes; }
 };
 
+/// Borrows one graph's data for downloadDirectBatch(). Result order follows
+/// the order of these entries, including when only some graphs are active.
+struct DirectLmDownload {
+  const DeviceDirectLmSlot& slot;       ///< Solved step and its linearization.
+  DeviceSparseJacobianProfile& profile;  ///< Receives this graph's transfer cost.
+};
+
+/// Inputs and destinations for one graph that needs a fresh linearization.
+/// Graphs retrying damping reuse their slot and are omitted from assembleBatch().
+struct DirectLmLinearization {
+  const HostSparseJacobian& host;        ///< Pinned J values and RHS to upload.
+  DeviceDirectLmSlot& slot;              ///< Destination for the undamped system.
+  DeviceSparseJacobianProfile& profile;  ///< Receives this graph's assembly cost.
+};
+
 /**
  * Persistent producer for sparse-Jacobian normal-equation solves.
  *
@@ -151,6 +184,20 @@ class GTSAM_EXPORT DeviceSparseJacobianNormalEquations {
                   bool collectProfile = false,
                   const DeviceNormalSolverOptions& solverOptions = {});
   /**
+   * Set up a producer for one common graph topology.
+   * @param plan Sparse Jacobian layout for every graph in the batch.
+   * @param stream Fixed CUDA stream. It must outlive the producer.
+   * @param collectProfile Collect device-stage timings.
+   * @param solverOptions Backend, ordering, damping-block layout and assembly mode.
+   * @param patternSource Optional initialized batch PCG producer with the same
+   *   layout and preconditioner type. The two producers share ownership of the
+   *   immutable indices and keep independent numerical buffers.
+   */
+  void initializeBatch(
+      const SparseJacobianPlan& plan, cudaStream_t stream, bool collectProfile,
+      const DeviceNormalSolverOptions& solverOptions,
+      const DeviceSparseJacobianNormalEquations* patternSource = nullptr);
+  /**
    * Asynchronously upload refreshed numerical values.
    *
    * The pinned host storage must remain alive and unmodified until the fixed
@@ -160,6 +207,32 @@ class GTSAM_EXPORT DeviceSparseJacobianNormalEquations {
                       cudaStream_t stream = nullptr);
   /// Form the undamped direct-solver system or PCG preconditioner.
   void formUndampedSystem(cudaStream_t stream = nullptr);
+
+  /// Attribute subsequent device work to this graph. Keep its profile alive
+  /// while selected and until all recorded events have been harvested.
+  void setLaneProfile(DeviceSparseJacobianProfile& profile);
+  /// Copy the producer's prepared linearization and damping diagonals into
+  /// the graph's slot on the fixed stream. Its CSR indices are shared.
+  void saveLinearization(DeviceDirectLmSlot& slot);
+  /**
+   * Queue one grouped assembly of the fresh graphs on the fixed stream.
+   * @param fresh Graphs with updated Jacobians in the producer's layout.
+   *   Keep host inputs intact through upload and slots and profiles alive
+   *   through downloadDirectBatch(), which harvests the assembly timings.
+   * @param damping Selects identity or bounded diagonal damping for each slot.
+   */
+  void assembleBatch(const std::vector<DirectLmLinearization>& fresh,
+                     const LMDampingParams& damping);
+  /// Set the diagonal of the slot's system to its saved undamped diagonal
+  /// plus lambda times its damping diagonal. Safe to repeat for another lambda.
+  void dampSlot(DeviceDirectLmSlot& slot, double lambda);
+  /**
+   * Evaluate solved steps, copy the packed results to the host, and wait once.
+   * @param active Solved slots and their profiles, in the desired result order.
+   * @return One host-owned step and its old and trial linearized errors per slot.
+   */
+  std::vector<DeviceSparseJacobianAttemptResult> downloadDirectBatch(
+      const std::vector<DirectLmDownload>& active);
 
   // Every stream-taking operation after initialize() must receive the fixed
   // stream. Consumers of system() must use that stream, or establish ordering
@@ -200,6 +273,11 @@ class GTSAM_EXPORT DeviceSparseJacobianNormalEquations {
   DeviceArray<double>& deviceDelta();
 
  private:
+  void initializeImpl(const SparseJacobianPlan& plan, cudaStream_t stream,
+                      bool collectProfile,
+                      const DeviceNormalSolverOptions& solverOptions,
+                      const DeviceSparseJacobianNormalEquations* patternSource,
+                      bool batch);
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

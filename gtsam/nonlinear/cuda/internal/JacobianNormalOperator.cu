@@ -13,6 +13,7 @@
  * @file    JacobianNormalOperator.cu
  * @brief   Matrix-free J'J + lambda D operator and its Jacobi preconditioner
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Aug 16, 2026
  */
 
@@ -32,7 +33,7 @@ namespace gtsam::cuda {
 namespace {
 
 constexpr int kBlockSize = 256;
-constexpr int kMaxBlockWidth = 16;
+constexpr int kMaxBlockWidth = JacobianNormalPreconditioner::kMaxBlockWidth;
 constexpr double kPivotRelativeTolerance = 1e-14;
 constexpr double kTinyDiagonal = 1e-300;
 constexpr double kAlpha = 1.0;
@@ -239,7 +240,7 @@ __global__ void applyJacobiKernel(const double* undampedDiagonal,
 struct WidthClass {
   int width = 0;
   int count = 0;
-  DeviceArray<int> columnBegins;
+  std::shared_ptr<DeviceArray<int>> columnBegins;
   DeviceArray<double> gramBlocks;
   DeviceArray<double> inverseBlocks;
 };
@@ -426,20 +427,14 @@ JacobianNormalPreconditioner::operator=(
 void JacobianNormalPreconditioner::initialize(
     int columns, const DeviceArray<int>& transposeRowPointers,
     const std::vector<int>& blockOffsets, DevicePcgPreconditioner type,
-    cudaStream_t stream, bool collectProfile) {
+    cudaStream_t stream, bool collectProfile,
+    const JacobianNormalPreconditioner* source) {
   if (columns <= 0 || transposeRowPointers.size() !=
                           static_cast<size_t>(columns) + 1 ||
       blockOffsets.size() < 2 || blockOffsets.front() != 0 ||
       blockOffsets.back() != columns) {
     throw std::invalid_argument(
         "JacobianNormalPreconditioner has invalid dimensions or blocks");
-  }
-  for (size_t i = 1; i < blockOffsets.size(); ++i) {
-    const int width = blockOffsets[i] - blockOffsets[i - 1];
-    if (width <= 0 || width > kMaxBlockWidth) {
-      throw std::invalid_argument(
-          "JacobianNormalPreconditioner block widths must be in [1,16]");
-    }
   }
   auto state = std::make_unique<Impl>();
   state->columns = columns;
@@ -448,6 +443,27 @@ void JacobianNormalPreconditioner::initialize(
   state->fixedStream = stream;
   state->collectProfile = collectProfile;
 
+  if (source) {
+    for (const auto& original : source->impl_->widthClasses) {
+      WidthClass lane;
+      lane.width = original.width;
+      lane.count = original.count;
+      lane.columnBegins = original.columnBegins;
+      lane.gramBlocks.resize(original.gramBlocks.size());
+      lane.inverseBlocks.resize(original.inverseBlocks.size());
+      state->widthClasses.push_back(std::move(lane));
+    }
+    state->undampedDiagonal.resize(source->impl_->undampedDiagonal.size());
+    impl_ = std::move(state);
+    return;
+  }
+  for (size_t i = 1; i < blockOffsets.size(); ++i) {
+    const int width = blockOffsets[i] - blockOffsets[i - 1];
+    if (width <= 0 || width > kMaxBlockWidth) {
+      throw std::invalid_argument(
+          "JacobianNormalPreconditioner block widths must be in [1,16]");
+    }
+  }
   std::vector<int> hostRows(static_cast<size_t>(columns) + 1);
   checkRuntimeStatus(cudaMemcpyAsync(hostRows.data(), transposeRowPointers.data(),
                             sizeof(int) * hostRows.size(),
@@ -473,7 +489,8 @@ void JacobianNormalPreconditioner::initialize(
       WidthClass widthClass;
       widthClass.width = width;
       widthClass.count = static_cast<int>(begins.size());
-      widthClass.columnBegins.upload(begins, stream);
+      widthClass.columnBegins = std::make_shared<DeviceArray<int>>();
+      widthClass.columnBegins->upload(begins, stream);
       const size_t packed = static_cast<size_t>(width) * (width + 1) / 2 *
                             begins.size();
       widthClass.gramBlocks.resize(packed);
@@ -502,7 +519,7 @@ void JacobianNormalPreconditioner::build(
       const int grid = widthClass.count / warps +
                        (widthClass.count % warps != 0);
       buildGramBlocksKernel<<<grid, kBlockSize, 0, stream>>>(
-          widthClass.columnBegins.data(), widthClass.count, widthClass.width,
+          widthClass.columnBegins->data(), widthClass.count, widthClass.width,
           impl_->rowPointers, transposeValues.data(),
           widthClass.gramBlocks.data());
       checkRuntimeStatus(cudaGetLastError(), "Gram block build launch");
@@ -541,7 +558,7 @@ void JacobianNormalPreconditioner::prepare(
     for (WidthClass& widthClass : impl_->widthClasses) {
       dampInvertBlocksKernel<<<gridSize(widthClass.count), kBlockSize, 0,
                                stream>>>(
-          widthClass.gramBlocks.data(), widthClass.columnBegins.data(),
+          widthClass.gramBlocks.data(), widthClass.columnBegins->data(),
           widthClass.count, widthClass.width, dampingDiagonal.data(), lambda,
           widthClass.inverseBlocks.data());
       checkRuntimeStatus(cudaGetLastError(), "damped block inversion launch");
@@ -573,7 +590,7 @@ void JacobianNormalPreconditioner::apply(const double* input,
       for (const WidthClass& widthClass : impl_->widthClasses) {
         applyBlockInverseKernel<<<gridSize(widthClass.count), kBlockSize, 0,
                                   stream>>>(
-            widthClass.inverseBlocks.data(), widthClass.columnBegins.data(),
+            widthClass.inverseBlocks.data(), widthClass.columnBegins->data(),
             widthClass.count, widthClass.width, input, output);
         checkRuntimeStatus(cudaGetLastError(), "block preconditioner apply launch");
       }

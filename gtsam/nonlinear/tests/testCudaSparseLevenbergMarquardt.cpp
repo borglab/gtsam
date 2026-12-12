@@ -13,6 +13,7 @@
  * @file    testCudaSparseLevenbergMarquardt.cpp
  * @brief   Unit tests for the general CUDA sparse Levenberg-Marquardt optimizer
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 14, 2026
  */
 
@@ -862,9 +863,8 @@ TEST(SparseLevenbergMarquardt, FallsBackForDirectJacobianSemanticFailure) {
                    DirectJacobianFailure::ConstrainedFactor, 0);
 }
 
-// Verifies SparseLevenbergMarquardt::FallsBackForReturnedHessianWithExactFactorStatus.
-TEST(SparseLevenbergMarquardt,
-     FallsBackForReturnedHessianWithExactFactorStatus) {
+// A Hessian linearization triggers scalar fallback and is invalid in a batch.
+TEST(SparseLevenbergMarquardt, ReturnedHessianFallsBackOnlyForScalarLM) {
   if (!CanRunSparseLevenbergMarquardt()) return;
 
   NonlinearFactorGraph graph;
@@ -877,7 +877,9 @@ TEST(SparseLevenbergMarquardt,
   CheckCpuFallback(result_, name_, graph, initial,
                    SparseLevenbergMarquardtFallbackReason::DirectJacobianUnsupported,
                    DirectJacobianFailure::UnsupportedGaussianFactor, 1,
-                   "linearization result is not a JacobianFactor");
+                   "expected JacobianFactor, got " +
+                       demangle(typeid(HessianFactor).name()));
+  CHECK_EXCEPTION(optimizeBatch({graph}, {initial}), std::invalid_argument);
 }
 
 // Verifies SparseLevenbergMarquardt::ChangingRowsRestartCpuFromOriginalAfterAcceptedCudaPrefix.
@@ -1610,6 +1612,301 @@ TEST(SparseLevenbergMarquardt,
 
   CheckCudaAgainstReference(result_, name_, problem.graph, problem.initial,
                             params, expected);
+}
+
+// Compare independent trajectories with repeated keys and different initial
+// rotations.
+TEST(BatchedLM, IndependentPose2Solutions) {
+  if (!HasCudaDevice()) return;
+  auto first = MakePose2LmProblem();
+  first.graph.emplace_shared<BetweenFactor<Pose2>>(
+      kPose2, kPose0, Pose2(-3.4, 0.1, 0.05),
+      noiseModel::Isotropic::Sigma(3, 0.2));
+  auto second = first;
+  second.initial.update(kPose2, Pose2(1.0, 0.3, 1.8));
+  auto done = first;
+  done.initial =
+      LevenbergMarquardtOptimizer(done.graph, done.initial).optimize();
+  for (const auto backend : {LinearSolverType::Pcg, LinearSolverType::Cudss,
+                             LinearSolverType::DenseCholesky}) {
+    if (backend == LinearSolverType::Cudss && !CanRunSparseLevenbergMarquardt())
+      continue;
+    SparseLevenbergMarquardtParams params;
+    params.linear.backend = backend;
+    params.fallbackOnUnsupported = false;
+    params.pcg.relativeTolerance = 1e-9;
+    if (backend == LinearSolverType::Cudss)
+      params.ordering = Ordering{kPose2, kPose0, kPose1};
+    params.errorTol = done.graph.error(done.initial) + 1e-12;
+    const auto batch =
+        optimizeBatch({first.graph, done.graph, second.graph},
+                      {first.initial, done.initial, second.initial}, params);
+    EXPECT_LONGS_EQUAL(3, batch.values.size());
+    EXPECT_LONGS_EQUAL(0, batch.diagnostics.at(1).lambdaAttempts);
+    for (const size_t i : {size_t(0), size_t(2)}) {
+      const auto& problem = i == 0 ? first : second;
+      const Values reference =
+          LevenbergMarquardtOptimizer(problem.graph, problem.initial, params)
+              .optimize();
+      CHECK(batch.values.at(i).equals(reference, 1e-5));
+      EXPECT_DOUBLES_EQUAL(problem.graph.error(reference),
+                           batch.diagnostics.at(i).finalError, 1e-8);
+      CHECK(batch.diagnostics.at(i).linearSolveStats.solveCount > 0);
+      if (backend == LinearSolverType::Cudss)
+        CHECK(batch.diagnostics.at(i).linearSolveStats.userOrderingApplied);
+    }
+  }
+}
+
+// Contract checking precedes solver selection, fallback, and early termination.
+TEST(BatchedLM, RejectsDifferentTopologyBeforeOptimization) {
+  const auto chain = MakePose2LmProblem();
+  auto star = chain;
+  star.graph[2] = std::make_shared<BetweenFactor<Pose2>>(
+      kPose0, kPose2, Pose2(0.4, -0.3, 0.2), noiseModel::Unit::Create(3));
+  std::vector<NonlinearFactorGraph> graphs(17, chain.graph);
+  graphs[8] = star.graph;
+  std::vector<Values> initials(graphs.size(), chain.initial);
+  SparseLevenbergMarquardtParams params;
+  params.maxIterations = 0;
+  for (bool fallback : {false, true}) {
+    params.fallbackOnUnsupported = fallback;
+    try {
+      optimizeBatch(graphs, initials, params);
+      CHECK(false);
+    } catch (const std::invalid_argument& error) {
+      CHECK(std::string(error.what()).find("batch[8]: factor[2]") !=
+            std::string::npos);
+    }
+  }
+}
+
+TEST(BatchedLM, RejectsChangingJacobianDespiteFallback) {
+  if (!CanRunCudaSparsePcg()) return;
+  NonlinearFactorGraph graph;
+  graph.addPrior(kScalar0, 2.0, noiseModel::Unit::Create(1));
+  graph.emplace_shared<ChangingRowScalarFactor>(
+      kScalar0, 2.0, std::make_shared<ChangingRowState>());
+  Values initial;
+  initial.insert(kScalar0, -2.0);
+  SparseLevenbergMarquardtParams params;
+  params.linear.backend = LinearSolverType::Pcg;
+  try {
+    optimizeBatch({graph}, {initial}, params);
+    CHECK(false);
+  } catch (const std::invalid_argument& error) {
+    CHECK(std::string(error.what()).find("batch[0]") != std::string::npos);
+    CHECK(std::string(error.what()).find("factor 1") != std::string::npos);
+  }
+}
+
+// The quadratic residual needs damping retries near zero. The linear residual
+// accepts its first step. Both start active and report their own attempt
+// history.
+TEST(BatchedLM, MixedActiveRetries) {
+  if (!CanRunCudaSparsePcg()) return;
+  std::vector<NonlinearFactorGraph> graphs(2);
+  for (size_t i = 0; i < graphs.size(); ++i)
+    graphs[i].emplace_shared<CustomFactor>(
+        noiseModel::Unit::Create(1), KeyVector{kScalar0},
+        [i](const CustomFactor&, const Values& values,
+            OptionalJacobianVector H) -> Vector {
+          const double x = values.at<double>(kScalar0);
+          if (H) H->get()[0] = Matrix11::Constant(i ? 2 * x : 1.0);
+          return Vector1(i ? x * x - 1 : x - 1);
+        });
+  Values initial;
+  initial.insert(kScalar0, 0.01);
+  for (auto backend : {LinearSolverType::Cudss, LinearSolverType::DenseCholesky,
+                       LinearSolverType::Pcg}) {
+    if (backend == LinearSolverType::Cudss && !CanRunSparseLevenbergMarquardt())
+      continue;
+    SparseLevenbergMarquardtParams params;
+    params.linear.backend = backend;
+    params.maxIterations = 1;
+    params.fallbackOnUnsupported = false;
+    params.collectAttemptTrace = true;
+    params.collectTiming = true;
+    const auto batch = optimizeBatch(graphs, {initial, initial}, params);
+    EXPECT_LONGS_EQUAL(1, batch.diagnostics[0].lambdaAttempts);
+    CHECK(batch.diagnostics[1].lambdaAttempts > 1);
+    for (size_t i = 0; i < graphs.size(); ++i) {
+      LevenbergMarquardtOptimizer cpu(graphs[i], initial, params);
+      CHECK(batch.values[i].equals(cpu.optimize(), 1e-7));
+      EXPECT_LONGS_EQUAL(cpu.getInnerIterations(),
+                         batch.diagnostics[i].lambdaAttempts);
+      // Each active direct lane downloads its scalar step and two model errors.
+      if (backend != LinearSolverType::Pcg) {
+        const auto& diagnostic = batch.diagnostics[i];
+        EXPECT_LONGS_EQUAL(3 * sizeof(double) * diagnostic.lambdaAttempts,
+                           diagnostic.transfers.attemptD2hBytes);
+        CHECK(diagnostic.timings.attemptD2h > 0);
+      }
+    }
+  }
+}
+
+// One member refreshes its Jacobian while the other retries its old system.
+TEST(BatchedLM, CudssAssemblesOnlyFreshMembers) {
+  if (!CanRunSparseLevenbergMarquardt()) return;
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<CustomFactor>(
+      noiseModel::Unit::Create(1), KeyVector{kScalar0},
+      [](const CustomFactor&, const Values& values,
+         OptionalJacobianVector H) -> Vector {
+        const double x = values.at<double>(kScalar0);
+        if (H) H->get()[0] = Matrix11::Constant(2 * x);
+        return Vector1(x * x - 1);
+      });
+  std::vector<Values> initials(2);
+  initials[0].insert(kScalar0, 0.01);
+  initials[1].insert(kScalar0, 2.0);
+  SparseLevenbergMarquardtParams params;
+  params.linear.backend = LinearSolverType::Cudss;
+  params.fallbackOnUnsupported = false;
+  params.maxIterations = 3;
+  params.collectAttemptTrace = true;
+  params.collectTiming = true;
+  params.dampingParams.diagonalDamping = true;
+  params.dampingParams.minDiagonal = 0.25;
+  params.dampingParams.maxDiagonal = 4.0;
+  const auto batch = optimizeBatch({graph, graph}, initials, params);
+  CHECK(!batch.diagnostics.at(0).attemptTrace.at(0).accepted);
+  CHECK(batch.diagnostics.at(1).attemptTrace.at(0).accepted);
+  for (size_t i = 0; i < initials.size(); ++i) {
+    const auto expected = RunCpuTryLambdaReference(graph, initials[i], params);
+    const auto& actual = batch.diagnostics[i];
+    EXPECT_LONGS_EQUAL(expected.outerLinearizations,
+                       actual.outerLinearizations);
+    EXPECT_LONGS_EQUAL(2 * sizeof(double) * expected.outerLinearizations,
+                       actual.transfers.numericH2dBytes);
+    CHECK(actual.timings.normalJtJ > 0);
+    EXPECT_LONGS_EQUAL(expected.attempts.size(), actual.attemptTrace.size());
+    for (size_t j = 0; j < expected.attempts.size(); ++j) {
+      const auto& attempt = actual.attemptTrace.at(j);
+      CHECK(attempt.accepted == expected.attempts[j].accepted);
+      DOUBLES_EQUAL(expected.attempts[j].lambda, attempt.lambda, 1e-12);
+    }
+    CHECK(expected.values.equals(batch.values[i], 1e-8));
+  }
+}
+
+// A wide Jacobian needs more CUDA threads to pack the step than to evaluate
+// the residual. Check the last coordinate of each independent solution.
+TEST(BatchedLM, DownloadsFullStepForWideJacobian) {
+  if (!CanRunCudaSparsePcg()) return;
+  constexpr int dimension = 257;
+  std::vector<NonlinearFactorGraph> graphs(2);
+  Values initial;
+  initial.insert<Vector>(0, Vector::Zero(dimension));
+  for (size_t i = 0; i < graphs.size(); ++i) {
+    graphs[i].emplace_shared<CustomFactor>(
+        noiseModel::Unit::Create(1), KeyVector{0},
+        [target = static_cast<double>(i + 1)](
+            const CustomFactor&, const Values& values,
+            OptionalJacobianVector H) -> Vector {
+          const auto& x = values.at<Vector>(0);
+          if (H) H->get()[0] = Matrix::Ones(1, x.size());
+          return Vector1(x.sum() - target);
+        });
+  }
+  for (auto backend :
+       {LinearSolverType::Cudss, LinearSolverType::DenseCholesky}) {
+    if (backend == LinearSolverType::Cudss && !CanRunSparseLevenbergMarquardt())
+      continue;
+    SparseLevenbergMarquardtParams params;
+    params.linear.backend = backend;
+    params.fallbackOnUnsupported = false;
+    params.maxIterations = 1;
+    params.lambdaInitial = 1;
+    const auto batch = optimizeBatch(graphs, {initial, initial}, params);
+    for (size_t i = 0; i < graphs.size(); ++i) {
+      const auto reference =
+          LevenbergMarquardtOptimizer(graphs[i], initial, params).optimize();
+      CHECK(batch.values[i].equals(reference, 1e-8));
+    }
+  }
+}
+
+// PCG's independent block-Jacobi workspaces support up to 16 scalars per key.
+TEST(BatchedLM, PcgVariableWidth) {
+  if (!CanRunCudaSparsePcg()) return;
+  SparseLevenbergMarquardtParams params;
+  params.linear.backend = LinearSolverType::Pcg;
+  params.fallbackOnUnsupported = false;
+  for (int dim : {16, 17}) {
+    NonlinearFactorGraph graph;
+    graph.addPrior<Vector>(0, Vector::Ones(dim), noiseModel::Unit::Create(dim));
+    Values initial;
+    initial.insert<Vector>(0, Vector::Zero(dim));
+    if (dim == 17) {
+      CHECK_EXCEPTION(optimizeBatch({graph}, {initial}, params),
+                      std::invalid_argument);
+    } else {
+      const auto batch =
+          optimizeBatch({graph, graph}, {initial, initial}, params);
+      EXPECT_LONGS_EQUAL(1, batch.deviceLayouts);
+      CHECK(batch.values[0].equals(
+          LevenbergMarquardtOptimizer(graph, initial).optimize(), 1e-8));
+      CHECK(batch.values[1].equals(batch.values[0], 1e-8));
+    }
+  }
+}
+
+// Each trajectory has a different normal matrix and RHS, including across
+// native batch boundaries. The last partial chunk uses the original analysis.
+TEST(BatchedLM, CudssUsesOneAnalysisForFullAndPartialChunks) {
+  if (!CanRunSparseLevenbergMarquardt()) return;
+  constexpr size_t count = 256;
+  std::vector<NonlinearFactorGraph> graphs(count);
+  std::vector<Values> initials(count);
+  for (size_t i = 0; i < count; ++i) {
+    const double offset = static_cast<double>(i);
+    graphs[i].addPrior(0, Point2(offset + 1.0, -2.0),
+                       noiseModel::Isotropic::Sigma(2, 1.0 + 0.1 * offset));
+    initials[i].insert(0, Point2(0.0, 0.0));
+  }
+  SparseLevenbergMarquardtParams params;
+  params.fallbackOnUnsupported = false;
+  params.maxIterations = 1;
+  params.lambdaInitial = 1;
+  const auto batch = optimizeBatch(graphs, initials, params);
+  EXPECT_LONGS_EQUAL(1, batch.hostPlans);
+  EXPECT_LONGS_EQUAL(1, batch.deviceLayouts);
+  EXPECT_LONGS_EQUAL(1, batch.cudssAnalyses);
+  const size_t width = LinearSolverSession::maxCudssBatchSize();
+  for (size_t i = 0; i < count; ++i) {
+    const auto reference =
+        LevenbergMarquardtOptimizer(graphs[i], initials[i], params).optimize();
+    CHECK(batch.values[i].equals(reference, 1e-8));
+    const bool firstAtWidth = i < width;
+    EXPECT_LONGS_EQUAL(firstAtWidth ? 1 : 0,
+                       batch.diagnostics[i].cudssAnalyses);
+    EXPECT_LONGS_EQUAL(
+        1, batch.diagnostics[i].linearSolveStats.factorizationCount);
+  }
+}
+
+// A lane at its optimum stays finished while another retries its damping.
+TEST(BatchedLM, IndependentRetries) {
+  if (!CanRunCudaSparsePcg()) return;
+  const auto problem = MakePose2LmProblem();
+  const Values solved =
+      LevenbergMarquardtOptimizer(problem.graph, problem.initial).optimize();
+  SparseLevenbergMarquardtParams params;
+  params.linear.backend = LinearSolverType::Pcg;
+  params.fallbackOnUnsupported = false;
+  params.errorTol = 1e-12;
+  params.minModelFidelity = 2;
+  params.relativeErrorTol = 0;
+  params.lambdaInitial = 1;
+  params.lambdaUpperBound = 100;
+  const auto batch = optimizeBatch({problem.graph, problem.graph},
+                                   {solved, problem.initial}, params);
+  EXPECT_LONGS_EQUAL(0, batch.diagnostics[0].lambdaAttempts);
+  CHECK(batch.diagnostics[1].lambdaAttempts > 1);
+  CHECK(batch.diagnostics[1].termination ==
+        SparseLevenbergMarquardtTerminationReason::LambdaUpperBound);
 }
 
 }  // namespace sparse_lm_fixture

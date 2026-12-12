@@ -1,5 +1,6 @@
 //*************************************************************************
 // General CUDA nonlinear optimization
+// Contributing author: Frank Dellaert
 //*************************************************************************
 
 namespace gtsam {
@@ -99,6 +100,22 @@ class SparseLevenbergMarquardtOptimizer {
   const gtsam::cuda::SparseLevenbergMarquardtParams& params() const;
   const gtsam::cuda::SparseLevenbergMarquardtResult& result() const;
 };
+
+class BatchedLevenbergMarquardtResult {
+  std::vector<gtsam::Values> values;
+  std::vector<gtsam::cuda::SparseLevenbergMarquardtResult> diagnostics;
+  size_t hostPlans;
+  size_t deviceLayouts;
+  size_t cudssAnalyses;
+  double validationSeconds;
+  double setupSeconds;
+};
+
+gtsam::cuda::BatchedLevenbergMarquardtResult optimizeBatch(
+    const std::vector<gtsam::NonlinearFactorGraph>& graphs,
+    const std::vector<gtsam::Values>& initialValues,
+    const gtsam::cuda::SparseLevenbergMarquardtParams& params =
+        gtsam::cuda::SparseLevenbergMarquardtParams());
 
 }  // namespace cuda
 

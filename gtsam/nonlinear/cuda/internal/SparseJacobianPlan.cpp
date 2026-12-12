@@ -13,6 +13,7 @@
  * @file    SparseJacobianPlan.cpp
  * @brief   Symbolic plan mapping a factor graph onto a fixed sparse Jacobian
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 14, 2026
  */
 
@@ -121,7 +122,7 @@ void appendColumns(Fnv1a64* hash, const KeyInfo& keyInfo) {
 uint64_t computeStoredFingerprint(
     const KeyInfo& columnInfo,
     const std::vector<SparseJacobianFactorWritePlan>& factors,
-    const std::vector<bool>& factorIsNull) {
+    const std::vector<uint8_t>& factorIsNull) {
   Fnv1a64 hash;
   appendColumns(&hash, columnInfo);
   hash.appendSize(factors.size());
@@ -136,34 +137,6 @@ uint64_t computeStoredFingerprint(
       hash.appendInt(block.width);
     }
     hash.appendBool(factor.sendable);
-  }
-  return hash.value();
-}
-
-uint64_t computeGraphFingerprint(const NonlinearFactorGraph& graph,
-                                 const KeyInfo& columns) {
-  Fnv1a64 hash;
-  appendColumns(&hash, columns);
-  hash.appendSize(graph.size());
-
-  for (const NonlinearFactor::shared_ptr& factor : graph) {
-    const bool isNull = !factor;
-    hash.appendBool(isNull);
-    if (isNull) {
-      hash.appendInt(0);
-      hash.appendSize(0);
-      hash.appendBool(true);
-      continue;
-    }
-
-    hash.appendInt(checkedSizeToInt(factor->dim(), "factor row count"));
-    hash.appendSize(factor->keys().size());
-    for (Key key : factor->keys()) {
-      const KeyInfoEntry& column = findColumnOrThrow(columns, key);
-      hash.appendUint64(static_cast<uint64_t>(key));
-      hash.appendSize(column.dim);
-    }
-    hash.appendBool(factor->sendable());
   }
   return hash.value();
 }
@@ -407,65 +380,76 @@ uint64_t SparseJacobianPlan::structuralFingerprint() const {
   return structuralFingerprint_;
 }
 
-bool SparseJacobianPlan::matches(
-    const NonlinearFactorGraph& graph, const KeyInfo& columns) const {
-  try {
-    if (computeGraphFingerprint(graph, columns) != structuralFingerprint_) {
-      return false;
-    }
-
-    if (checkedSizeToInt(columns.numCols(), "total column count") != columns_ ||
-        !sameKeyInfo(columnInfo_, columns) ||
-        graph.size() != factors_.size() ||
-        factorIsNull_.size() != factors_.size()) {
-      return false;
-    }
-
-    int rowBegin = 0;
-    for (size_t index = 0; index < graph.size(); ++index) {
-      const NonlinearFactor::shared_ptr& factor = graph[index];
-      const SparseJacobianFactorWritePlan& expected = factors_[index];
-      const bool isNull = !factor;
-      if (isNull != factorIsNull_[index] || expected.rowBegin != rowBegin) {
-        return false;
-      }
-
-      if (isNull) {
-        if (expected.rowCount != 0 || expected.nonzerosPerRow != 0 ||
-            !expected.blocks.empty() || !expected.sendable) {
-          return false;
-        }
-        continue;
-      }
-
-      const int rowCount = checkedSizeToInt(factor->dim(), "factor row count");
-      if (rowCount != expected.rowCount ||
-          factor->sendable() != expected.sendable ||
-          factor->keys().size() != expected.blocks.size()) {
-        return false;
-      }
-
-      for (size_t localBlockIndex = 0; localBlockIndex < factor->keys().size();
-           ++localBlockIndex) {
-        const Key key = factor->keys()[localBlockIndex];
-        const SparseJacobianBlockWritePlan& expectedBlock =
-            expected.blocks[localBlockIndex];
-        const KeyInfoEntry& column = columns.at(key);
-        if (expectedBlock.key != key ||
-            expectedBlock.localBlockIndex != localBlockIndex ||
-            expectedBlock.width !=
-                checkedSizeToInt(column.dim, "column block dimension") ||
-            expectedBlock.globalColumnBegin !=
-                checkedSizeToInt(column.start, "column block offset")) {
-          return false;
-        }
-      }
-      rowBegin = checkedAdd(rowBegin, rowCount, "total row count");
-    }
-    return rowBegin == rows_;
-  } catch (...) {
-    return false;
+void SparseJacobianPlan::validateFactorLayout(
+    const NonlinearFactorGraph& graph) const {
+  if (graph.size() != factors_.size())
+    throw std::invalid_argument("expected " + std::to_string(factors_.size()) +
+                                " factor slots, got " +
+                                std::to_string(graph.size()));
+  for (size_t i = 0; i < graph.size(); ++i) {
+    const auto& factor = graph[i];
+    const auto& expected = factors_[i];
+    auto mismatch = [i](const std::string& detail) {
+      throw std::invalid_argument("factor[" + std::to_string(i) +
+                                  "]: " + detail);
+    };
+    const bool isNull = !factor;
+    if (isNull != static_cast<bool>(factorIsNull_[i]))
+      mismatch(factor ? "expected empty slot, got a factor"
+                      : "expected a factor, got empty slot");
+    if (!factor) continue;
+    const auto& keys = factor->keys();
+    if (keys.size() != expected.blocks.size())
+      mismatch("expected " + std::to_string(expected.blocks.size()) +
+               " keys, got " + std::to_string(keys.size()));
+    for (size_t j = 0; j < keys.size(); ++j)
+      if (keys[j] != expected.blocks[j].key)
+        mismatch("key[" + std::to_string(j) + "]: expected " +
+                 DefaultKeyFormatter(expected.blocks[j].key) + ", got " +
+                 DefaultKeyFormatter(keys[j]));
+    const size_t rows = factor->dim();
+    if (rows != static_cast<size_t>(expected.rowCount))
+      mismatch("expected " + std::to_string(expected.rowCount) +
+               " residual rows, got " + std::to_string(rows));
+    if (factor->sendable() != expected.sendable)
+      mismatch(expected.sendable
+                   ? "expected sendable factor, got caller-thread factor"
+                   : "expected caller-thread factor, got sendable factor");
   }
 }
 
+void SparseJacobianPlan::validateLayout(const NonlinearFactorGraph& graph,
+                                        const Values& values) const {
+  auto column = columnInfo_.begin();
+  for (const auto entry : values) {
+    if (column == columnInfo_.end())
+      throw std::invalid_argument("unexpected key " +
+                                  DefaultKeyFormatter(entry.key));
+    if (entry.key != column->first)
+      throw std::invalid_argument("expected key " +
+                                  DefaultKeyFormatter(column->first) +
+                                  ", got " + DefaultKeyFormatter(entry.key));
+    const size_t dim = entry.value.dim();
+    if (dim != column->second.dim)
+      throw std::invalid_argument(
+          "key " + DefaultKeyFormatter(entry.key) + ": expected dimension " +
+          std::to_string(column->second.dim) + ", got " + std::to_string(dim));
+    ++column;
+  }
+  if (column != columnInfo_.end())
+    throw std::invalid_argument("missing key " +
+                                DefaultKeyFormatter(column->first));
+  validateFactorLayout(graph);
+}
+
+bool SparseJacobianPlan::matches(const NonlinearFactorGraph& graph,
+                                 const KeyInfo& columns) const {
+  if (!sameKeyInfo(columnInfo_, columns)) return false;
+  try {
+    validateFactorLayout(graph);
+    return true;
+  } catch (const std::invalid_argument&) {
+    return false;
+  }
+}
 }  // namespace gtsam::cuda

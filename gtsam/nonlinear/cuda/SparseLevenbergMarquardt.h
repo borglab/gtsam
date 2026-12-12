@@ -13,6 +13,7 @@
  * @file    SparseLevenbergMarquardt.h
  * @brief   Levenberg-Marquardt with a persistent CUDA sparse linear system
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 14, 2026
  */
 
@@ -34,6 +35,7 @@ namespace gtsam::cuda {
 
 class SparseLevenbergMarquardtOptimizer;
 struct SparseLevenbergMarquardtResult;
+struct BatchedLevenbergMarquardtResult;
 
 /// CUDA-specific controls layered on the standard LM parameter set.
 class GTSAM_EXPORT SparseLevenbergMarquardtParams
@@ -56,6 +58,20 @@ class GTSAM_EXPORT SparseLevenbergMarquardtParams
   LinearSolverOptions linear{gtsam::cuda::LinearSolverType::Cudss};
   PcgOptions pcg;
 };
+
+/**
+ * Optimize independent graphs on the calling thread's current CUDA device.
+ * Graphs share the same keys, tangent dimensions, factor slots, ordered factor
+ * keys, residual dimensions, and sendability. Measurements, initial values,
+ * and LM trajectories are independent. Active factors must linearize to
+ * unconstrained JacobianFactors on the CUDA path. A topology mismatch or an
+ * incompatible linearization throws std::invalid_argument identifying the
+ * input. DenseCholesky requests dense storage for each normal matrix.
+ */
+GTSAM_EXPORT BatchedLevenbergMarquardtResult
+optimizeBatch(const std::vector<NonlinearFactorGraph>& graphs,
+              const std::vector<Values>& initialValues,
+              const SparseLevenbergMarquardtParams& params = {});
 
 /**
  * Batch Levenberg-Marquardt optimizer with a persistent CUDA sparse system.
@@ -92,6 +108,9 @@ class GTSAM_EXPORT SparseLevenbergMarquardtOptimizer {
   const SparseLevenbergMarquardtResult& result() const;
 
  private:
+  friend BatchedLevenbergMarquardtResult optimizeBatch(
+      const std::vector<NonlinearFactorGraph>&, const std::vector<Values>&,
+      const SparseLevenbergMarquardtParams&);
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
@@ -238,6 +257,8 @@ struct SparseLevenbergMarquardtResult {
   size_t iterations = 0;
   size_t lambdaAttempts = 0;
   size_t acceptedSteps = 0;
+  /// Analyses performed while this graph participated in a solve. A batch
+  /// can reuse another group's analysis and report zero for this graph.
   size_t cudssAnalyses = 0;
   size_t pcgIterationsTotal = 0;
   size_t pcgSolves = 0;
@@ -251,6 +272,22 @@ struct SparseLevenbergMarquardtResult {
   LinearSolveStats linearSolveStats;
   std::vector<int> appliedScalarPermutation;
   std::vector<SparseLevenbergMarquardtAttemptRecord> attemptTrace;
+};
+
+/// Independent estimates and diagnostics in input graph order.
+struct BatchedLevenbergMarquardtResult {
+  std::vector<Values> values;
+  std::vector<SparseLevenbergMarquardtResult> diagnostics;
+  /// Number of canonical host plans compiled for this call.
+  size_t hostPlans = 0;
+  /// Number of distinct device sparse layouts initialized.
+  size_t deviceLayouts = 0;
+  /// Number of cuDSS symbolic analyses across all lanes and attempts.
+  size_t cudssAnalyses = 0;
+  /// Wall time to compile the canonical plan and validate the inputs.
+  double validationSeconds = 0;
+  /// Wall time to initialize the shared producer and host staging buffers.
+  double setupSeconds = 0;
 };
 
 }  // namespace gtsam::cuda
