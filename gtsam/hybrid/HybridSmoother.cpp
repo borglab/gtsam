@@ -19,6 +19,7 @@
 #include <gtsam/hybrid/HybridSmoother.h>
 
 #include <algorithm>
+#include <cassert>
 #include <unordered_set>
 
 // #define DEBUG_SMOOTHER
@@ -205,6 +206,11 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
         } else if (auto discrete = conditional->asDiscrete()) {
           // A fixed mode can only be a parent here and the conditional with it
           // as a frontal was part of this update.
+          // `choose` would silently ignore a fixed frontal, so check the
+          // assumption in debug builds.
+          assert(std::none_of(
+              discrete->beginFrontals(), discrete->endFrontals(),
+              [&](Key key) { return newlyFixedValues.count(key) > 0; }));
           conditional = std::make_shared<HybridConditional>(
               discrete->choose(newlyFixedValues));
         }
