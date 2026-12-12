@@ -8,20 +8,19 @@ Consult [ARCHITECTURE.md](../ARCHITECTURE.md) before adding functionality to
 identify existing abstractions and appropriate extension points. Run
 `python3 scripts/check_code_quality.py` for the automated source conventions.
 
-For opt-in local Clang-Tidy checks, generate a compilation database with
-`cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON`, then run
-`clang-tidy -p build path/to/file.cpp` on the affected translation units.
-See [the local setup and changed-line command](../DEVELOP.md#opt-in-local-clang-tidy)
-for the CI tool version and build options. To avoid discrepancies between local
-runs and CI's `clang-tidy` job:
+Before pushing C++ changes, run the
+[changed-line Clang-Tidy check](../DEVELOP.md#opt-in-local-clang-tidy)
+after the final edits and formatting. CI treats warnings as errors.
+For a quick check of one file, use `clang-tidy -p build-tidy path/to/file.cpp`
+after generating the compilation database as described in the linked setup.
 
 * Match the CI `clang-tidy` version pinned in `.github/workflows/code-quality.yml`
   (installed via `pip install clang-tidy==23.1.4` in a venv) rather than an
   older system or Homebrew LLVM, since newer releases catch additional patterns
   (for example, `bugprone-float-loop-counter` on multiplicative float loops).
-* Re-run `clang-tidy-diff.py` against the full `origin/develop` merge-base diff
-  **after** the final refactor or `clang-format` pass; any line touched by
-  reformatting or cleanup enters CI's diff filter.
+* Run `clang-tidy-diff.py` on the full diff from the merge base with the PR's
+  target branch. If the PR targets another branch, replace `origin/develop`
+  in the linked command with that branch's remote-tracking ref.
 * Account for Linux `libstdc++` vs. macOS `libc++` differences: CI runs on
   Ubuntu with GCC `libstdc++`, where `bugprone-throwing-static-initialization`
   flags namespace-scope dynamic containers (such as `const KeyVector` or
