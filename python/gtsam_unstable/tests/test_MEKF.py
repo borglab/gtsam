@@ -236,17 +236,32 @@ class TestMEKF(GtsamTestCase):
                                    gtsam.Rot3.ExpmapDerivative(eta[ATTITUDE]))
         np.testing.assert_allclose(B[3:, 3:], np.eye(12))
 
-    def test_repeated_retrieval(self):
-        """const& accessors are read-only views that track the filter."""
+    def test_state_is_snapshot(self):
+        """state() returns a copy, independent of the filter."""
         state = self.filter.state()
+        state.R = gtsam.Rot3.Yaw(0.3)
+        for field in ("v", "p", "b_gyro", "b_accel"):
+            setattr(state, field, np.array([10.0, 0.0, 0.0]))
+
+        # Modifying the returned state leaves the filter unchanged.
+        np.testing.assert_allclose(self.filter.errorStateVector(self.X0),
+                                   np.zeros(15))
+        np.testing.assert_allclose(self.filter.covariance(), self.P0)
+
+        # Updating the filter leaves an earlier snapshot unchanged.
+        before = self.filter.state()
+        self.filter.updatePosition(np.array([1.0, 0.0, 0.0]), np.eye(3))
+        self.assertGreater(self.filter.state().p[0], 0.0)
+        np.testing.assert_allclose(before.p, np.zeros(3))
+
+    def test_repeated_retrieval(self):
+        """covariance() is a read-only view that tracks the filter."""
         covariance = self.filter.covariance()
         snapshot = covariance.copy()
         self.assertFalse(covariance.flags.writeable)
         self.filter.updatePosition(np.array([1.0, 0.0, 0.0]), np.eye(3))
 
-        # The earlier views follow the update; the copy does not.
-        np.testing.assert_allclose(state.p, self.filter.position())
-        self.assertGreater(state.p[0], 0.0)
+        # The earlier view follows the update; the copy does not.
         np.testing.assert_allclose(covariance, self.filter.covariance())
         self.assertFalse(np.allclose(covariance, snapshot))
         np.testing.assert_allclose(snapshot, self.P0)
@@ -256,9 +271,8 @@ class TestMEKF(GtsamTestCase):
         self.filter.updatePosition(np.array([2.0, 0.0, 0.0]), np.eye(3))
         self.assertFalse(np.allclose(position, self.filter.position()))
 
-        # The views outlive the Python handle to the filter.
+        # The view outlives the Python handle to the filter.
         del self.filter
-        self.assertEqual(state.p.shape, (3,))
         self.assertEqual(covariance.shape, (15, 15))
 
 

@@ -1161,7 +1161,12 @@ class MEKF {
       const gtsam::mekf::MEKF::TangentVector& eta);
 
   // Inherited from gtsam::ManifoldEKF<MEKFState>.
-  const gtsam::mekf::MEKFState& state() const;
+  // state() returns a copy: MEKFState has writable fields, so a reference would
+  // let Python change the estimate without updating its covariance.
+  @pybind_lambda
+  gtsam::mekf::MEKFState state() const;
+  // In Python this is a read-only view that follows the filter. Use
+  // covariance().copy() to save a history.
   const gtsam::mekf::MEKF::Covariance& covariance() const;
   size_t dimension() const;
   void predict(const gtsam::mekf::MEKFState& X_next,
