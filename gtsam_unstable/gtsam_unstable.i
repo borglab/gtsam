@@ -1117,6 +1117,9 @@ class PositionOutput {
 
 class DepthOutput {
   static double predict(const gtsam::mekf::MEKFState& X);
+  // Python receives this 1x15 row as a 1-D array. Restore the row before
+  // passing it to MEKF.updateWithVector():
+  //   H = mekf.DepthOutput.jacobian().reshape(1, -1)
   static gtsam::mekf::DepthOutput::Jacobian jacobian();
 };
 

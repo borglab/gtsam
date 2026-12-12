@@ -214,6 +214,26 @@ class TestMEKF(GtsamTestCase):
         expected_H[Z_INDEX] = 1.0
         np.testing.assert_array_equal(mekf.DepthOutput.jacobian(), expected_H)
 
+    def test_depth_update_with_vector(self):
+        """updateWithVector with the depth row matches updateDepthDirect."""
+        R_depth = np.array([[1e-4]])
+        # Correlate the error state so the update moves more than z.
+        root = np.eye(15) + 0.1 * np.tri(15)
+        P0 = 0.01 * root @ root.T
+        generic = mekf.MEKF(self.X0, P0)
+        direct = mekf.MEKF(self.X0, P0)
+
+        # The Jacobian arrives as a 1-D array; the update needs a 1x15 row.
+        H = mekf.DepthOutput.jacobian().reshape(1, -1)
+        prediction = np.array([mekf.DepthOutput.predict(generic.state())])
+        generic.updateWithVector(prediction, H, np.array([0.3]), R_depth)
+        direct.updateDepthDirect(0.3, R_depth)
+
+        np.testing.assert_allclose(generic.errorStateVector(direct.state()),
+                                   np.zeros(15), atol=1e-12)
+        np.testing.assert_allclose(generic.covariance(), direct.covariance(),
+                                   atol=1e-12)
+
     def test_error_state_vector(self):
         """The error is body-multiplicative on attitude, additive elsewhere."""
         error = np.linspace(-0.05, 0.05, 15)
