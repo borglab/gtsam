@@ -20,12 +20,14 @@
 #include <gtsam/base/std_optional_serialization.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
+#include <gtsam/linear/LossFunctions.h>
 #include <gtsam/navigation/GnssCommon.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace gtsam {
 
@@ -39,20 +41,61 @@ namespace gtsam {
 using PseudorangeBase = GnssMeasurementBase;
 
 /**
- * Simplified GNSS pseudorange model for basic positioning problems.
+ * Single satellite pseudorange observation for PseudorangeFactor[Arm].
  *
- * This factor implements a simplified version of equation 5.6 [1]
+ * Stores the measured pseudorange, satellite ECEF position, satellite clock
+ * bias, and 1-D standard deviation for one satellite at a single epoch.
+ *
+ * @ingroup navigation
+ */
+struct GTSAM_EXPORT PseudorangeMeasurement {
+  double measuredPseudorange = 0.0;   ///< Measured pseudorange [m].
+  Point3 satellitePosition{0, 0, 0};  ///< Satellite ECEF position [m].
+  double satelliteClockBias = 0.0;    ///< Satellite clock bias [s].
+  double sigma = 1.0;                 ///< 1-D standard deviation [m], > 0.
+
+  PseudorangeMeasurement() = default;
+  PseudorangeMeasurement(double measuredPseudorange,
+                         const Point3& satellitePosition,
+                         double satelliteClockBias = 0.0, double sigma = 1.0);
+
+  /// Print the measurement.
+  void print(const std::string& s = "") const;
+
+  /// Check equality up to a tolerance.
+  bool equals(const PseudorangeMeasurement& other, double tol = 1e-9) const;
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class ARCHIVE>
+  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+    ar& BOOST_SERIALIZATION_NVP(measuredPseudorange);
+    ar& BOOST_SERIALIZATION_NVP(satellitePosition);
+    ar& BOOST_SERIALIZATION_NVP(satelliteClockBias);
+    ar& BOOST_SERIALIZATION_NVP(sigma);
+  }
+#endif
+};
+
+template <>
+struct traits<PseudorangeMeasurement>
+    : public Testable<PseudorangeMeasurement> {};
+
+/**
+ * GNSS pseudorange factor batching all satellites observed at a single epoch.
+ *
+ * Implements equation 5.6 [1] for each satellite in the epoch:
  * \rho = r + c[\delta t_u - \delta t^s] + I_{\rho} + T_{\rho} + \epsilon_{\rho}
- * where `\rho` is measured pseudorange (in meters) from the receiver,
- * `r` true range (in meters) between receiver antenna and satellite,
- * `c` is speed of light in a vacuum (m/s),
- * `\delta t_u` is receiver clock bias (seconds),
- * `\delta t_s` is satellite clock bias (seconds),
- * and `I_{\rho}`, `T_{\rho}`, and `\epsilon_{\rho}` are ionospheric,
- * tropospheric, and unmodeled errors respectively.
- *
+ * where `\rho` is measured pseudorange (m), `r` is the Sagnac-corrected
+ * geometric range (m), `c` is the speed of light (m/s), `\delta t_u` is the
+ * receiver clock bias (s), and `\delta t^s` is the satellite clock bias (s).
  * Ionospheric and tropospheric terms are omitted in this simplified factor.
- * Note that this factor is also designed for code-phase measurements.
+ *
+ * Construct with a vector of PseudorangeMeasurements or incrementally via
+ * add(). When an optional M-estimator is provided, per-satellite scalar IRLS
+ * weights are applied independently to each satellite residual so a single
+ * multipath outlier does not downweight clean satellites in the same epoch.
  *
  * @ingroup navigation
  *
@@ -60,16 +103,14 @@ using PseudorangeBase = GnssMeasurementBase;
  * [1] P. Misra et. al., "Global Positioning Systems: Signals, Measurements, and
  * Performance", Second Edition, 2012.
  */
-class GTSAM_EXPORT PseudorangeFactor
-    : public NoiseModelFactorT<Vector1, Point3, double>,
-                                       private PseudorangeBase {
+class GTSAM_EXPORT PseudorangeFactor : public NonlinearFactor {
  private:
-  typedef NoiseModelFactorT<Vector1, Point3, double> Base;
+  typedef NonlinearFactor Base;
+
+  std::vector<PseudorangeMeasurement> measurements_;
+  noiseModel::mEstimator::Base::shared_ptr robust_;
 
  public:
-  // Provide access to the Matrix& version of evaluateError:
-  using Base::evaluateError;
-
   /// shorthand for a smart pointer to a factor
   typedef std::shared_ptr<PseudorangeFactor> shared_ptr;
 
@@ -79,14 +120,39 @@ class GTSAM_EXPORT PseudorangeFactor
   /** default constructor - only use for serialization */
   PseudorangeFactor() = default;
 
-  virtual ~PseudorangeFactor() = default;
+  ~PseudorangeFactor() override = default;
 
   /**
-   * Construct a PseudorangeFactor that models the distance between a receiver
-   * and a satellite.
+   * Construct an empty batched PseudorangeFactor; populate with add().
    *
    * @param receiverPositionKey Receiver gtsam::Point3 ECEF position node.
-   * @param receiverClockBiasKey Receiver clock bias node.
+   * @param receiverClockBiasKey Receiver clock bias node [s].
+   * @param robust Optional per-satellite robust M-estimator (nullptr = L2).
+   */
+  PseudorangeFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
+
+  /**
+   * Construct a batched PseudorangeFactor from a vector of measurements.
+   *
+   * @param receiverPositionKey Receiver gtsam::Point3 ECEF position node.
+   * @param receiverClockBiasKey Receiver clock bias node [s].
+   * @param measurements Satellite pseudorange measurements at this epoch.
+   * @param robust Optional per-satellite robust M-estimator (nullptr = L2).
+   */
+  PseudorangeFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      const std::vector<PseudorangeMeasurement>& measurements,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
+
+  /**
+   * Construct a single-satellite PseudorangeFactor (scalar convenience
+   * constructor; prefer the batched constructor or add() for multi-satellite
+   * epochs).
+   *
+   * @param receiverPositionKey Receiver gtsam::Point3 ECEF position node.
+   * @param receiverClockBiasKey Receiver clock bias node [s].
    * @param measuredPseudorange Receiver-measured pseudorange in meters.
    * @param satellitePosition Satellite ECEF position in meters.
    * @param satelliteClockBias Satellite clock bias in seconds.
@@ -98,10 +164,33 @@ class GTSAM_EXPORT PseudorangeFactor
       double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
+  /// Add a satellite pseudorange measurement to this epoch.
+  void add(const PseudorangeMeasurement& measurement);
+
+  /// Add a satellite pseudorange measurement directly from fields.
+  void add(double measuredPseudorange, const Point3& satellitePosition,
+           double satelliteClockBias = 0.0, double sigma = 1.0);
+
+  /// Number of satellite measurements in this epoch.
+  size_t size() const { return measurements_.size(); }
+
+  /// Total residual dimension (one scalar residual per satellite).
+  size_t dim() const override { return measurements_.size(); }
+
+  /// Stored satellite measurements.
+  const std::vector<PseudorangeMeasurement>& measurements() const {
+    return measurements_;
+  }
+
+  /// Optional per-satellite robust M-estimator.
+  const noiseModel::mEstimator::Base::shared_ptr& robust() const {
+    return robust_;
+  }
+
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+        std::make_shared<This>(*this));
   }
 
   /// print
@@ -112,11 +201,23 @@ class GTSAM_EXPORT PseudorangeFactor
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  /// vector of errors
-  Vector1 evaluateError(const Point3& receiverPosition,
-                        const double& receiverClockBias,
-                        OptionalMatrixType HreceiverPos,
-                        OptionalMatrixType HreceiverClockBias) const override;
+  /// Unwhitened residual vector of size measurements().size().
+  Vector evaluateError(const Point3& receiverPosition,
+                       const double& receiverClockBias,
+                       OptionalMatrixType HreceiverPos,
+                       OptionalMatrixType HreceiverClockBias = nullptr) const;
+
+  /// Unwhitened residual vector without Jacobians.
+  Vector evaluateError(const Point3& receiverPosition,
+                       const double& receiverClockBias) const {
+    return evaluateError(receiverPosition, receiverClockBias, nullptr, nullptr);
+  }
+
+  /// Total negative log-likelihood error summed over all satellites.
+  double error(const Values& values) const override;
+
+  /// Linearize all satellites into a single whitened JacobianFactor.
+  GaussianFactor::shared_ptr linearize(const Values& values) const override;
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
@@ -125,9 +226,8 @@ class GTSAM_EXPORT PseudorangeFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(measurement_);
-    ar& BOOST_SERIALIZATION_NVP(satPos_);
-    ar& BOOST_SERIALIZATION_NVP(satClkBias_);
+    ar& BOOST_SERIALIZATION_NVP(measurements_);
+    ar& BOOST_SERIALIZATION_NVP(robust_);
   }
 #endif
 };
@@ -406,18 +506,14 @@ struct traits<DifferentialPseudorangeFactor>
     : public Testable<DifferentialPseudorangeFactor> {};
 
 /**
- * GNSS pseudorange factor with lever arm correction.
+ * Batched GNSS pseudorange factor with lever arm correction.
  *
  * Like PseudorangeFactor, but uses a Pose3 (position + attitude) as the
- * receiver state variable, allowing compensation for a lever arm offset
- * between the body frame origin and the GNSS antenna location.
+ * receiver state variable, computing the antenna ECEF position and 3x6
+ * antenna-to-pose Jacobian once per epoch rather than repeating the pose and
+ * lever-arm transform for every satellite:
  *
- * The antenna position is computed as:
  *   antenna_pos = ecef_T_body.translation() + ecef_R_body * leverArm
- *
- * where leverArm is the body-frame translation from the body origin to the
- * antenna. The error model is:
- *   error = ||antenna_pos - satPos|| + c*(dt_u - dt_s) - pseudorange
  *
  * When the optional ecef_T_nav transform is provided, the pose key is
  * interpreted as a local navigation frame pose (e.g., ENU), and the factor
@@ -426,18 +522,15 @@ struct traits<DifferentialPseudorangeFactor>
  *
  * @ingroup navigation
  */
-class GTSAM_EXPORT PseudorangeFactorArm
-    : public NoiseModelFactorT<Vector1, Pose3, double>,
-      private PseudorangeBase {
+class GTSAM_EXPORT PseudorangeFactorArm : public NonlinearFactor {
  private:
-  typedef NoiseModelFactorT<Vector1, Pose3, double> Base;
+  typedef NonlinearFactor Base;
 
   gnss::LeverArm arm_;  ///< Lever arm + optional ecef_T_nav.
+  std::vector<PseudorangeMeasurement> measurements_;
+  noiseModel::mEstimator::Base::shared_ptr robust_;
 
  public:
-  // Provide access to the Matrix& version of evaluateError:
-  using Base::evaluateError;
-
   /// shorthand for a smart pointer to a factor
   typedef std::shared_ptr<PseudorangeFactorArm> shared_ptr;
 
@@ -445,50 +538,81 @@ class GTSAM_EXPORT PseudorangeFactorArm
   typedef PseudorangeFactorArm This;
 
   /** default constructor - only use for serialization */
-  PseudorangeFactorArm() : PseudorangeBase{0.0, Point3(0, 0, 0), 0.0} {}
+  PseudorangeFactorArm() = default;
 
-  virtual ~PseudorangeFactorArm() = default;
+  ~PseudorangeFactorArm() override = default;
+
+  /// Construct an empty batched PseudorangeFactorArm (ECEF pose key).
+  PseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const Point3& leverArm,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
+
+  /// Construct an empty batched PseudorangeFactorArm (local nav pose key).
+  PseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const Point3& leverArm,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
+
+  /// Construct a batched PseudorangeFactorArm from measurements (ECEF pose).
+  PseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const Point3& leverArm,
+      const std::vector<PseudorangeMeasurement>& measurements,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
+
+  /// Construct a batched PseudorangeFactorArm from measurements (nav pose).
+  PseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const Point3& leverArm,
+      const Pose3& ecef_T_nav,
+      const std::vector<PseudorangeMeasurement>& measurements,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
   /**
-   * Construct a PseudorangeFactorArm (ECEF pose key).
-   *
-   * @param poseKey Receiver gtsam::Pose3 key (body pose in ECEF frame).
-   * @param receiverClockBiasKey Receiver clock bias node.
-   * @param measuredPseudorange Receiver-measured pseudorange in meters.
-   * @param satellitePosition Satellite ECEF position in meters.
-   * @param leverArm Translation from body origin to antenna in body frame.
-   * @param satelliteClockBias Satellite clock bias in seconds.
-   * @param model 1-D pseudorange noise model.
+   * Construct a single-satellite PseudorangeFactorArm (ECEF pose key; scalar
+   * convenience constructor).
    */
   PseudorangeFactorArm(
-      Key poseKey, Key receiverClockBiasKey,
-      double measuredPseudorange, const Point3& satellitePosition,
-      const Point3& leverArm, double satelliteClockBias = 0.0,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-
-  /**
-   * Construct a PseudorangeFactorArm with ecef_T_nav (local nav frame pose key).
-   *
-   * @param poseKey Receiver gtsam::Pose3 key (body pose in local nav frame).
-   * @param receiverClockBiasKey Receiver clock bias node.
-   * @param measuredPseudorange Receiver-measured pseudorange in meters.
-   * @param satellitePosition Satellite ECEF position in meters.
-   * @param leverArm Translation from body origin to antenna in body frame.
-   * @param ecef_T_nav Transform from local navigation frame to ECEF.
-   * @param satelliteClockBias Satellite clock bias in seconds.
-   * @param model 1-D pseudorange noise model.
-   */
-  PseudorangeFactorArm(
-      Key poseKey, Key receiverClockBiasKey,
-      double measuredPseudorange, const Point3& satellitePosition,
-      const Point3& leverArm, const Pose3& ecef_T_nav,
+      Key poseKey, Key receiverClockBiasKey, double measuredPseudorange,
+      const Point3& satellitePosition, const Point3& leverArm,
       double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+
+  /**
+   * Construct a single-satellite PseudorangeFactorArm with ecef_T_nav (local
+   * nav frame pose key; scalar convenience constructor).
+   */
+  PseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, double measuredPseudorange,
+      const Point3& satellitePosition, const Point3& leverArm,
+      const Pose3& ecef_T_nav, double satelliteClockBias = 0.0,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+
+  /// Add a satellite pseudorange measurement to this epoch.
+  void add(const PseudorangeMeasurement& measurement);
+
+  /// Add a satellite pseudorange measurement directly from fields.
+  void add(double measuredPseudorange, const Point3& satellitePosition,
+           double satelliteClockBias = 0.0, double sigma = 1.0);
+
+  /// Number of satellite measurements in this epoch.
+  size_t size() const { return measurements_.size(); }
+
+  /// Total residual dimension (one scalar residual per satellite).
+  size_t dim() const override { return measurements_.size(); }
+
+  /// Stored satellite measurements.
+  const std::vector<PseudorangeMeasurement>& measurements() const {
+    return measurements_;
+  }
+
+  /// Optional per-satellite robust M-estimator.
+  const noiseModel::mEstimator::Base::shared_ptr& robust() const {
+    return robust_;
+  }
 
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+        std::make_shared<This>(*this));
   }
 
   /// print
@@ -499,17 +623,30 @@ class GTSAM_EXPORT PseudorangeFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  /// vector of errors
-  Vector1 evaluateError(const Pose3& pose,
-                        const double& receiverClockBias,
-                        OptionalMatrixType H_pose,
-                        OptionalMatrixType HreceiverClockBias) const override;
+  /// Unwhitened residual vector of size measurements().size().
+  Vector evaluateError(const Pose3& pose, const double& receiverClockBias,
+                       OptionalMatrixType H_pose,
+                       OptionalMatrixType HreceiverClockBias = nullptr) const;
+
+  /// Unwhitened residual vector without Jacobians.
+  Vector evaluateError(const Pose3& pose,
+                       const double& receiverClockBias) const {
+    return evaluateError(pose, receiverClockBias, nullptr, nullptr);
+  }
+
+  /// Total negative log-likelihood error summed over all satellites.
+  double error(const Values& values) const override;
+
+  /// Linearize all satellites into a single whitened JacobianFactor.
+  GaussianFactor::shared_ptr linearize(const Values& values) const override;
 
   /// return the lever arm, a position in the body frame
   inline const Point3& leverArm() const { return arm_.b; }
 
   /// return the optional ecef_T_nav transform
-  inline const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
+  inline const std::optional<Pose3>& ecefTnav() const {
+    return arm_.ecef_T_nav;
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
@@ -518,11 +655,10 @@ class GTSAM_EXPORT PseudorangeFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(measurement_);
-    ar& BOOST_SERIALIZATION_NVP(satPos_);
-    ar& BOOST_SERIALIZATION_NVP(satClkBias_);
     ar& boost::serialization::make_nvp("bL_", arm_.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
+    ar& BOOST_SERIALIZATION_NVP(measurements_);
+    ar& BOOST_SERIALIZATION_NVP(robust_);
   }
 #endif
 };

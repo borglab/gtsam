@@ -49,6 +49,8 @@ BOOST_CLASS_EXPORT_GUID(noiseModel::Diagonal, "gtsam_noiseModel_Diagonal")
 BOOST_CLASS_EXPORT_GUID(noiseModel::Gaussian, "gtsam_noiseModel_Gaussian")
 BOOST_CLASS_EXPORT_GUID(noiseModel::Unit, "gtsam_noiseModel_Unit")
 BOOST_CLASS_EXPORT_GUID(noiseModel::Isotropic, "gtsam_noiseModel_Isotropic")
+BOOST_CLASS_EXPORT_GUID(noiseModel::mEstimator::Huber,
+                        "gtsam_noiseModel_mEstimator_Huber")
 BOOST_CLASS_EXPORT_GUID(SharedNoiseModel, "gtsam_SharedNoiseModel")
 BOOST_CLASS_EXPORT_GUID(SharedDiagonal, "gtsam_SharedDiagonal")
 BOOST_CLASS_EXPORT_GUID(PreintegratedImuMeasurements,
@@ -691,6 +693,47 @@ TEST(NhcFactorCalib, Serialization) {
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
+}
+
+/* ************************************************************************* */
+// Round-trips batched PseudorangeFactor and PseudorangeFactorArm with Huber.
+TEST(PseudorangeFactor, BatchedSerialization) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+  PseudorangeFactor f(0, 1, huber);
+  f.add(2.15e7, Point3(-1.5e7, 2.0e7, 1.0e7), 1.2e-4, 1.5);
+  f.add(2.25e7, Point3(-2.1e7, 1.1e7, 1.4e7), -0.8e-4, 2.0);
+  EXPECT(equalsObj(f));
+  EXPECT(equalsXML(f));
+  EXPECT(equalsBinary(f));
+
+  const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
+  PseudorangeFactorArm fArm(0, 1, Point3(0.2, -0.1, 0.5), ecef_T_nav,
+                            f.measurements(), huber);
+  EXPECT(equalsObj(fArm));
+  EXPECT(equalsXML(fArm));
+  EXPECT(equalsBinary(fArm));
+}
+
+/* ************************************************************************* */
+// Round-trips batched DopplerFactor and DopplerFactorArm with Huber.
+TEST(DopplerFactor, BatchedSerialization) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
+  const Point3 rcvPos(-3.9e6, 3.3e6, 3.7e6);
+  DopplerFactor f(0, 1, 2, 0.5, huber);
+  f.add(-1200.0, 0.19029367, Point3(-1.5e7, 2.0e7, 1.0e7),
+        Point3(-1200.0, 2400.0, 800.0), rcvPos, 1.2e-9, 0.05);
+  f.add(850.0, 0.19029367, Point3(-2.1e7, 1.1e7, 1.4e7),
+        Point3(1800.0, -900.0, 1500.0), rcvPos, -0.8e-9, 0.08);
+  EXPECT(equalsObj(f));
+  EXPECT(equalsXML(f));
+  EXPECT(equalsBinary(f));
+
+  const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
+  DopplerFactorArm fArm(0, 1, 2, 3, Point3(0.2, -0.1, 0.5), ecef_T_nav,
+                        Point3(0.05, -0.02, 0.1), 0.5, f.measurements(), huber);
+  EXPECT(equalsObj(fArm));
+  EXPECT(equalsXML(fArm));
+  EXPECT(equalsBinary(fArm));
 }
 
 /* ************************************************************************* */
