@@ -25,7 +25,7 @@ numerical algorithms, and execution backends can evolve independently.
 | [slam](gtsam/slam) | SLAM-specific factors, smart projection factors, pose-graph initialization, synchronization, and dataset I/O. |
 | [sfm](gtsam/sfm) | Structure-from-motion algorithms, global positioning, rotation and translation recovery, and specialized bundle adjustment. |
 | [navigation](gtsam/navigation) | Navigation states, IMU preintegration, navigation measurement factors, geometric filters, and scenarios. |
-| [planning](gtsam/planning) | Sampling-based trajectory optimization: `SamplingPlanner`, `MPPI`, `CEM`, `PredictiveSampling`, `GaussianProposal`, and `TrajectoryCosts`. |
+| [planning](gtsam/planning) | `SamplingPlanner` scores control trajectories against a factor graph. Proposals such as `GaussianProposal` generate candidates, and `MPPI`, `CEM`, or `PredictiveSampling` update the search. `ILQRTracking` and `DDPTracking` compute feedback along a reference trajectory. |
 
 The [CMake module list](gtsam/CMakeLists.txt) defines the stable library.
 These modules share one C++ library. The table describes conceptual
@@ -176,8 +176,8 @@ semantics and configuration of the corresponding CPU functionality.
 | New state or Lie group | `traits<T>`, `Manifold`, `LieGroup`, and existing geometry types |
 | New nonlinear optimizer | `NonlinearOptimizer`, `NonlinearOptimizerParams`, `NonlinearFactorGraph`, and existing optimizer implementations |
 | New linear solver | `GaussianFactorGraph`, `Ordering`, and relevant existing solver interfaces |
-| New continuous-time factor | `WnoaFactorGraph`, `WnoaMotionFactor`, `WnoaInterpFactor`, and `WnoaInterpolator` |
-| New sampling-based planner | `SamplingPlanner`, [sampling algorithms](gtsam/planning/SamplingAlgorithms.h), [control proposals](gtsam/planning/ControlProposals.h), and [candidate scoring](gtsam/planning/CandidateScoring.h) |
+| New continuous-time factor | `WnoaFactorGraph`, `WnoaMotionFactor`, `WnoaInterpFactor`, and [`Interpolator<PoseType>`](gtsam/nonlinear/WnoaInterpolator.h) |
+| New sampling-based planner | [`SamplingPlanner`](gtsam/planning/SamplingPlanner.h) handles rollout and graph scoring. Extend the [update rule](gtsam/planning/SamplingAlgorithms.h) to change how costs influence the next search, or the [control proposal](gtsam/planning/ControlProposals.h) to change how candidates are drawn. |
 | New constrained optimization method | `ConstrainedOptProblem`, `QpProblem`, `NonlinearConstraint`, and existing solvers |
 | New GPU backend | `gtsam::cuda::LinearSolverSession` and the existing CUDA frontends |
 
@@ -203,17 +203,17 @@ algorithms in the library and use examples to demonstrate their use.
   [numericalDerivative.h](gtsam/base/numericalDerivative.h),
   [chartTesting.h](gtsam/base/chartTesting.h), and
   [factorTesting.h](gtsam/nonlinear/factorTesting.h) where applicable.
-- Shared test fixtures, reference baselines, and synthetic scenarios reused
-  across unit tests and `timing/` benchmarks belong in headers under the owning
-  module's `tests/` directory (for example,
-  `gtsam/planning/tests/ReferenceDDPTracking.h`). Both `tests/` and `timing/`
-  may include `tests/` headers; library code must not.
+- Keep shared fixtures, reference baselines, and synthetic scenarios in the
+  owning module's `tests/` directory. For example, the smart projection factor
+  tests share [smartFactorScenarios.h](gtsam/slam/tests/smartFactorScenarios.h).
+  Only tests and timing benchmarks may include these headers.
 
 ## Automated quality checks
 
 Run `python3 scripts/check_code_quality.py` from the repository root to check
-module include direction, stable-to-unstable includes, export macro ownership,
-and the deprecated exception spelling. CI runs the same checks. The script
+module include direction, use of test headers in stable library code,
+stable-to-unstable includes, export macro ownership, and the deprecated
+exception spelling. CI runs the same checks. The script
 scans tracked C++ and wrapper sources, excludes vendored dependencies, and
 documents existing exceptions.
 
