@@ -76,7 +76,7 @@ GaussianFactor::shared_ptr linearizeDoppler(
     const Vector3& antennaVelocity, double clockRate, double dt,
     const Matrix3* Hrot = nullptr, const Matrix3* Rvel = nullptr) {
   const double clockCoefficient = C_LIGHT / dt;
-  const Eigen::Index n = measurements.size();
+  const auto n = static_cast<Eigen::Index>(measurements.size());
   VerticalBlockMatrix Ab =
       Hrot ? VerticalBlockMatrix(std::array{6, 3, 1, 1}, n, true)
            : VerticalBlockMatrix(std::array{3, 1, 1}, n, true);

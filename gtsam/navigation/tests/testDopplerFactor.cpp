@@ -578,7 +578,7 @@ TEST(TestDopplerFactorArm, WhitenedNavigationJacobian) {
                                              &Hvel, &Hprev, &Hcurr);
   Matrix expected(errors.size(), 12);
   expected << Hpose, Hvel, Hprev, Hcurr, -errors;
-  for (size_t i = 0; i < factor.dim(); ++i)
+  for (Eigen::Index i = 0; i < expected.rows(); ++i)
     expected.row(i) /= factor.measurements()[i].sigma;
   EXPECT(matricesRelativelyClose(
       expected, factor.linearize(values)->augmentedJacobian()));
