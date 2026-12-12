@@ -395,6 +395,8 @@ namespace gtsam {
 
     /** Choose multiple values, ignoring labels the tree does not contain. */
     DecisionTree restrict(const Assignment<L>& assignment) const {
+      // labels() needs a root, and an empty assignment changes nothing.
+      if (!root_ || assignment.empty()) return *this;
       // Each choose call rebuilds the tree, so skip labels it would not find.
       NodePtr newRoot = root_;
       for (const L& label : labels()) {

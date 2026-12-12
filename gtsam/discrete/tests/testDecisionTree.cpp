@@ -672,6 +672,18 @@ TEST(DecisionTree, RestrictWithOtherLabels) {
   EXPECT(assert_equal(DT({DT::LabelC("C", 2)}, "3 7"), mixed));
 }
 
+/* ************************************************************************** */
+// Restrict returns an empty tree unchanged, and an empty assignment leaves any
+// tree unchanged without walking it.
+TEST(DecisionTree, RestrictEmpty) {
+  const DT empty;
+  EXPECT(empty.restrict({}).empty());
+  EXPECT(empty.restrict({{"A", 0}}).empty());
+
+  const DT tree({DT::LabelC("C", 2), DT::LabelC("B", 2)}, "1 2 3 4");
+  EXPECT(tree.restrict({}).root_ == tree.root_);
+}
+
 /* ************************************************************************* */
 int main() {
   TestResult tr;
