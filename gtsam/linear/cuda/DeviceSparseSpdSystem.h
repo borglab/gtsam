@@ -13,6 +13,7 @@
  * @file    DeviceSparseSpdSystem.h
  * @brief   Persistent device storage for an int32 upper-CSR SPD system
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jun 16, 2026
  */
 

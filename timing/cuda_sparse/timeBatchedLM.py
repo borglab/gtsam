@@ -1,4 +1,7 @@
-"""Time independent, disconnected, and batched forward LM on learned-odometry paths."""
+"""Time independent, disconnected, and batched forward LM on learned-odometry paths.
+
+Author: Frank Dellaert
+"""
 
 import argparse
 import json

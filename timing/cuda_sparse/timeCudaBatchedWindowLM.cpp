@@ -9,7 +9,10 @@
 
  * -------------------------------------------------------------------------- */
 
-/** Benchmark the eight-window DFG-TAMP workload from borglab/gtsam#2955.
+/** @file timeCudaBatchedWindowLM.cpp
+ * @author Frank Dellaert
+ *
+ * Benchmark the eight-window DFG-TAMP workload from borglab/gtsam#2955.
  * The generator, seed, and LM settings match Kartik Shaji's original benchmark.
  */
 #include <gtsam/inference/Symbol.h>

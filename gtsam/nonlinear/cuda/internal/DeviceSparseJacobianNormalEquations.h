@@ -13,6 +13,7 @@
  * @file    DeviceSparseJacobianNormalEquations.h
  * @brief   Device pipeline from a packed sparse Jacobian to normal equations
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 14, 2026
  */
 
@@ -66,12 +67,19 @@ struct LinearizedModelErrors {
   double change() const { return oldError - newError; }
 };
 
-/// Lane-local numerics retained across retries while direct LM shares one
-/// assembly pipeline.
+/**
+ * Device storage for one graph in a direct-solver batch. A fresh linearization
+ * replaces its numerical data. A damping retry reuses it with a new lambda.
+ */
 struct DeviceDirectLmSlot {
-  DeviceSparseSpdSystem system;
-  DeviceArray<double> jacobian, residual, oldError, undampedDiagonal,
-      dampingDiagonal, delta, dense;
+  DeviceSparseSpdSystem system;  ///< Shared CSR indices, private H and Jᵀb.
+  DeviceArray<double> jacobian;  ///< Packed J values for trial-error evaluation.
+  DeviceArray<double> residual;  ///< Linearized RHS b in Jacobian row order.
+  DeviceArray<double> oldError;  ///< Linearized error before taking the step.
+  DeviceArray<double> undampedDiagonal;  ///< Original diagonal of H = JᵀJ.
+  DeviceArray<double> dampingDiagonal;   ///< D in H + lambda D.
+  DeviceArray<double> delta;  ///< Solved step in this graph's scalar ordering.
+  DeviceArray<double> dense;  ///< Column-major factorization buffer for dense LM.
 };
 
 /// Host-owned result downloaded after evaluating a solved device delta.
@@ -124,17 +132,19 @@ struct DeviceSparseJacobianProfile {
   size_t totalD2hBytes() const { return setupD2hBytes + attemptD2hBytes; }
 };
 
-/// A solved direct system and the graph to charge for its result transfer.
+/// Borrows one graph's data for downloadDirectBatch(). Result order follows
+/// the order of these entries, including when only some graphs are active.
 struct DirectLmDownload {
-  const DeviceDirectLmSlot& slot;
-  DeviceSparseJacobianProfile& profile;
+  const DeviceDirectLmSlot& slot;       ///< Solved step and its linearization.
+  DeviceSparseJacobianProfile& profile;  ///< Receives this graph's transfer cost.
 };
 
-/// A freshly linearized group member. Members retrying lambda keep their slot.
+/// Inputs and destinations for one graph that needs a fresh linearization.
+/// Graphs retrying damping reuse their slot and are omitted from assembleBatch().
 struct DirectLmLinearization {
-  const HostSparseJacobian& host;
-  DeviceDirectLmSlot& slot;
-  DeviceSparseJacobianProfile& profile;
+  const HostSparseJacobian& host;        ///< Pinned J values and RHS to upload.
+  DeviceDirectLmSlot& slot;              ///< Destination for the undamped system.
+  DeviceSparseJacobianProfile& profile;  ///< Receives this graph's assembly cost.
 };
 
 /**
@@ -173,8 +183,16 @@ class GTSAM_EXPORT DeviceSparseJacobianNormalEquations {
   void initialize(const SparseJacobianPlan& plan, cudaStream_t stream = nullptr,
                   bool collectProfile = false,
                   const DeviceNormalSolverOptions& solverOptions = {});
-  /// Allocate a batch producer, optionally borrowing an initialized PCG
-  /// producer's indices.
+  /**
+   * Set up a producer for one common graph topology.
+   * @param plan Sparse Jacobian layout for every graph in the batch.
+   * @param stream Fixed CUDA stream. It must outlive the producer.
+   * @param collectProfile Collect device-stage timings.
+   * @param solverOptions Backend, ordering, damping-block layout and assembly mode.
+   * @param patternSource Optional initialized batch PCG producer with the same
+   *   layout and preconditioner type. The two producers share ownership of the
+   *   immutable indices and keep independent numerical buffers.
+   */
   void initializeBatch(
       const SparseJacobianPlan& plan, cudaStream_t stream, bool collectProfile,
       const DeviceNormalSolverOptions& solverOptions,
@@ -190,17 +208,29 @@ class GTSAM_EXPORT DeviceSparseJacobianNormalEquations {
   /// Form the undamped direct-solver system or PCG preconditioner.
   void formUndampedSystem(cudaStream_t stream = nullptr);
 
-  /// Charge queued stage events to this batch member. It must outlive the
-  /// queued work.
+  /// Attribute subsequent device work to this graph. Keep its profile alive
+  /// while selected and until all recorded events have been harvested.
   void setLaneProfile(DeviceSparseJacobianProfile& profile);
-  /// Save a new undamped linearization into a reusable direct-solve slot.
+  /// Copy the producer's prepared linearization and damping diagonals into
+  /// the graph's slot on the fixed stream. Its CSR indices are shared.
   void saveLinearization(DeviceDirectLmSlot& slot);
-  /// Form each fresh member's undamped system directly in its solve slot.
+  /**
+   * Queue one grouped assembly of the fresh graphs on the fixed stream.
+   * @param fresh Graphs with updated Jacobians in the producer's layout.
+   *   Keep host inputs intact through upload and slots and profiles alive
+   *   through downloadDirectBatch(), which harvests the assembly timings.
+   * @param damping Selects identity or bounded diagonal damping for each slot.
+   */
   void assembleBatch(const std::vector<DirectLmLinearization>& fresh,
                      const LMDampingParams& damping);
-  /// Apply this lane's current damping using the common diagonal offsets.
+  /// Set the diagonal of the slot's system to its saved undamped diagonal
+  /// plus lambda times its damping diagonal. Safe to repeat for another lambda.
   void dampSlot(DeviceDirectLmSlot& slot, double lambda);
-  /// Evaluate the active solutions and download them together in input order.
+  /**
+   * Evaluate solved steps, copy the packed results to the host, and wait once.
+   * @param active Solved slots and their profiles, in the desired result order.
+   * @return One host-owned step and its old and trial linearized errors per slot.
+   */
   std::vector<DeviceSparseJacobianAttemptResult> downloadDirectBatch(
       const std::vector<DirectLmDownload>& active);
 

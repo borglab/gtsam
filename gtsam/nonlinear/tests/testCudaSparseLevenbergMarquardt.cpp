@@ -13,6 +13,7 @@
  * @file    testCudaSparseLevenbergMarquardt.cpp
  * @brief   Unit tests for the general CUDA sparse Levenberg-Marquardt optimizer
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 14, 2026
  */
 
@@ -1860,8 +1861,9 @@ TEST(BatchedLM, CudssUsesOneAnalysisForFullAndPartialChunks) {
   std::vector<NonlinearFactorGraph> graphs(count);
   std::vector<Values> initials(count);
   for (size_t i = 0; i < count; ++i) {
-    graphs[i].addPrior(0, Point2(i + 1.0, -2.0),
-                       noiseModel::Isotropic::Sigma(2, 1.0 + 0.1 * i));
+    const double offset = static_cast<double>(i);
+    graphs[i].addPrior(0, Point2(offset + 1.0, -2.0),
+                       noiseModel::Isotropic::Sigma(2, 1.0 + 0.1 * offset));
     initials[i].insert(0, Point2(0.0, 0.0));
   }
   SparseLevenbergMarquardtParams params;

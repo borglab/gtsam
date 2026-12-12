@@ -13,6 +13,7 @@
  * @file    SparseJacobianPlan.h
  * @brief   Symbolic plan mapping a factor graph onto a fixed sparse Jacobian
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 14, 2026
  */
 

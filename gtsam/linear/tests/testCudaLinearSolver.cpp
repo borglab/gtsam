@@ -13,6 +13,7 @@
  * @file    testCudaLinearSolver.cpp
  * @brief   Unit tests for the shared CUDA linear-solver session
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Aug 15, 2026
  */
 
@@ -303,6 +304,34 @@ TEST(LinearSolverSession, DispatchesDensePreparedSystem) {
   LONGS_EQUAL(1, session.stats().solveCount);
 }
 
+// A supplied pivot scale in the second system is checked as in a scalar solve.
+TEST(LinearSolverSession, DenseBatchChecksEveryPivot) {
+  LinearSolverSession session({LinearSolverType::DenseCholesky});
+  DeviceArray<double> firstMatrix, firstRhs, secondMatrix, secondRhs, reference;
+  firstMatrix.upload({4.0});
+  firstRhs.upload({8.0});
+  secondMatrix.upload({1.0});
+  secondRhs.upload({3.0});
+  reference.upload({1e10});
+  const DenseSpdSystemView first{1, 1, firstMatrix.data(), firstRhs.data()};
+  const DenseSpdSystemView second{1, 1, secondMatrix.data(), secondRhs.data(),
+                                  reference.data()};
+  CHECK_EXCEPTION(session.solveBatch({first, second}), gtsam::CholeskyFailed);
+  LONGS_EQUAL(0, session.stats().solveCount);
+
+  firstMatrix.upload({4.0});
+  secondMatrix.upload({1.0});
+  reference.upload({1.0});
+  session.solveBatch({first, second});
+  std::vector<double> x, y;
+  firstRhs.download(&x);
+  secondRhs.download(&y);
+  GTSAM_CUDA_CHECK(cudaDeviceSynchronize());
+  DOUBLES_EQUAL(2.0, x[0], 1e-12);
+  DOUBLES_EQUAL(3.0, y[0], 1e-12);
+  LONGS_EQUAL(1, session.stats().solveCount);
+}
+
 #if GTSAM_ENABLE_CUDSS
 // The singleton tail may be solved again after the original graph is gone.
 TEST(LinearSolverSession, CudssBatchOwnsAnalyzedPattern) {
@@ -349,7 +378,14 @@ TEST(LinearSolverSession, CudssChangesActiveWidth) {
   second.rhs().upload({15.0});
   DeviceArray<double> x, y;
   LinearSolverSession session({LinearSolverType::Cudss});
+  CHECK_EXCEPTION(
+      session.solveBatchWithAnalyzedPattern({&first}, {&x}, nullptr, 2),
+      std::invalid_argument);
   session.solveBatch({&first}, {&x}, {}, nullptr, 2);
+  // Omitting capacity here would request a capacity of one.
+  CHECK_EXCEPTION(
+      session.solveBatchWithAnalyzedPattern({&second}, {&y}, nullptr),
+      std::invalid_argument);
   session.solveBatchWithAnalyzedPattern({&first, &second}, {&x, &y}, nullptr,
                                         2);
   std::vector<double> actual;

@@ -13,6 +13,7 @@
  * @file    JacobianNormalOperator.h
  * @brief   Matrix-free J'J + lambda D operator and its Jacobi preconditioner
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Aug 16, 2026
  */
 
@@ -119,10 +120,22 @@ class GTSAM_EXPORT JacobianNormalPreconditioner final
   JacobianNormalPreconditioner& operator=(
       const JacobianNormalPreconditioner&) = delete;
 
-  /// Records the structure: the transposed Jacobian's row pointers, the variable
-  /// block boundaries, and which preconditioner to build. Called once per
-  /// symbolic structure. Set collectProfile to accumulate the timings below,
-  /// which costs a synchronization per call.
+  /**
+   * Allocate numerical storage for the selected preconditioner.
+   * @param columns Scalar column count of the Jacobian.
+   * @param transposeRowPointers Borrowed device CSR row offsets of Jᵀ. Keep
+   *   this allocation alive while the preconditioner is in use.
+   * @param blockOffsets Scalar-column boundaries of the variable blocks, from
+   *   zero through columns, with widths from 1 through kMaxBlockWidth.
+   * @param type Preconditioner to build from this layout.
+   * @param stream Fixed CUDA stream for setup, build, prepare and apply.
+   * @param collectProfile Measure preconditioner build and preparation times.
+   * @param source Optional initialized preconditioner with the same Jacobian
+   *   pattern, block boundaries and type. Its block index arrays are shared
+   *   by ownership and must be ready on stream. Each instance keeps its own
+   *   numerical blocks and diagonal. Without a source, setup validates the
+   *   layout and constructs the block indices.
+   */
   void initialize(int columns, const DeviceArray<int>& transposeRowPointers,
                   const std::vector<int>& blockOffsets,
                   DevicePcgPreconditioner type, cudaStream_t stream = nullptr,

@@ -1,5 +1,6 @@
 //*************************************************************************
 // General CUDA nonlinear optimization
+// Contributing author: Frank Dellaert
 //*************************************************************************
 
 namespace gtsam {

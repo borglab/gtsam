@@ -6,6 +6,8 @@ All Rights Reserved
 See LICENSE for the license information
 
 General CUDA Levenberg-Marquardt Python wrapper tests.
+
+Contributing author: Frank Dellaert
 """
 
 import unittest

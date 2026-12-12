@@ -13,6 +13,7 @@
  * @file    JacobianNormalOperator.cu
  * @brief   Matrix-free J'J + lambda D operator and its Jacobi preconditioner
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Aug 16, 2026
  */
 

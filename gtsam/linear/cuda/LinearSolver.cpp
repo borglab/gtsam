@@ -13,6 +13,7 @@
  * @file    LinearSolver.cpp
  * @brief   Shared CUDA linear-solver session and backend selection
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Aug 18, 2026
  */
 

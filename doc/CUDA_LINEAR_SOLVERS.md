@@ -1,5 +1,7 @@
 # CUDA linear solvers
 
+Contributing author: Frank Dellaert.
+
 CUDA optimizers prepare a linear system and hand it to
 `gtsam::cuda::LinearSolverSession`. The session owns reusable solver state,
 validates the selected backend, and reports backend-independent statistics.

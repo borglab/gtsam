@@ -13,6 +13,7 @@
  * @file    SparseLevenbergMarquardt.h
  * @brief   Levenberg-Marquardt with a persistent CUDA sparse linear system
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 14, 2026
  */
 

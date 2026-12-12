@@ -13,6 +13,7 @@
  * @file    DenseCholeskySolver.cpp
  * @brief   Persistent cuSOLVER DN Cholesky backend for dense SPD systems
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Aug 15, 2026
  */
 
@@ -98,15 +99,17 @@ void checkCusolver(cusolverStatus_t status, const char* expression) {
 
 #define GTSAM_CUSOLVER_CHECK(expr) checkCusolver((expr), #expr)
 
-void checkDeviceInfo(const DeviceArray<int>& info, cudaStream_t stream,
+void checkDeviceInfo(const int* info, size_t count, cudaStream_t stream,
                      const char* operation, bool factorization = false) {
-  std::vector<int> hostInfo;
-  info.download(&hostInfo, stream);
+  std::vector<int> hostInfo(count);
+  GTSAM_CUDA_CHECK(cudaMemcpyAsync(hostInfo.data(), info, count * sizeof(int),
+                                   cudaMemcpyDeviceToHost, stream));
   GTSAM_CUDA_CHECK(cudaStreamSynchronize(stream));
-  if (!hostInfo.empty() && hostInfo[0] != 0) {
-    if (factorization && hostInfo[0] > 0) throw gtsam::CholeskyFailed();
+  for (int status : hostInfo) {
+    if (status == 0) continue;
+    if (factorization && status > 0) throw gtsam::CholeskyFailed();
     std::ostringstream os;
-    os << operation << " failed with device info " << hostInfo[0];
+    os << operation << " failed with device info " << status;
     throw std::runtime_error(os.str());
   }
 }
@@ -131,6 +134,42 @@ struct DenseCholeskySolver::Impl {
   ~Impl() {
     if (handle) cusolverDnDestroy(handle);
   }
+
+  // A single view and a uniform batch use the same layout and pivot checks.
+  void prepareSystems(const DenseSpdSystemView* systems, size_t count,
+                      cudaStream_t stream) {
+    const int n = systems[0].dimension, ld = systems[0].leadingDimension;
+    for (size_t i = 0; i < count; ++i) {
+      const auto& system = systems[i];
+      if (n <= 0 || ld < n || system.dimension != n ||
+          system.leadingDimension != ld || !system.values || !system.rhs)
+        throw std::invalid_argument(
+            "dense Cholesky requires valid systems with matching dimensions");
+    }
+
+    GTSAM_CUSOLVER_CHECK(cusolverDnSetStream(handle, stream));
+    info.resize(count);
+    for (size_t i = 0; i < count; ++i) {
+      if (systems[i].referenceDiagonal) continue;
+      referenceDiagonal.resize(count * n);
+      internal::saveCholeskyDiagonal(systems[i].values, n, ld,
+                                     referenceDiagonal.data() + i * n, stream);
+    }
+  }
+
+  void checkFactorization(const DenseSpdSystemView* systems, size_t count,
+                          cudaStream_t stream, const char* operation) {
+    for (size_t i = 0; i < count; ++i) {
+      const auto& system = systems[i];
+      const double* reference = system.referenceDiagonal;
+      if (!reference)
+        reference = referenceDiagonal.data() + i * system.dimension;
+      internal::checkCholeskyPivots(system.values, system.dimension,
+                                    system.leadingDimension, reference,
+                                    info.data() + i, stream);
+    }
+    checkDeviceInfo(info.data(), count, stream, operation, true);
+  }
 };
 
 DenseCholeskySolver::DenseCholeskySolver()
@@ -154,35 +193,19 @@ void DenseCholeskySolver::analyze(int maximumDimension,
 void DenseCholeskySolver::solveInPlace(DenseSpdSystemView system,
                                            cudaStream_t stream,
                                            LinearSolveStats* stats) {
-  if (system.dimension <= 0 || system.leadingDimension < system.dimension ||
-      !system.values || !system.rhs) {
-    throw std::invalid_argument(
-        "DenseCholeskySolver requires a nonempty valid dense system");
-  }
-  GTSAM_CUSOLVER_CHECK(cusolverDnSetStream(impl_->handle, stream));
+  impl_->prepareSystems(&system, 1, stream);
   int workspaceSize = 0;
   GTSAM_CUSOLVER_CHECK(cusolverDnDpotrf_bufferSize(
       impl_->handle, CUBLAS_FILL_MODE_LOWER, system.dimension, system.values,
       system.leadingDimension, &workspaceSize));
   impl_->workspace.resize(static_cast<size_t>(workspaceSize));
-  impl_->info.resize(1);
-
-  const double* reference = system.referenceDiagonal;
-  if (!reference) {
-    impl_->referenceDiagonal.resize(static_cast<size_t>(system.dimension));
-    internal::saveCholeskyDiagonal(system.values, system.dimension,
-        system.leadingDimension, impl_->referenceDiagonal.data(), stream);
-    reference = impl_->referenceDiagonal.data();
-  }
 
   const auto factorizationStart = std::chrono::steady_clock::now();
   GTSAM_CUSOLVER_CHECK(cusolverDnDpotrf(
       impl_->handle, CUBLAS_FILL_MODE_LOWER, system.dimension, system.values,
       system.leadingDimension, impl_->workspace.data(), workspaceSize,
       impl_->info.data()));
-  internal::checkCholeskyPivots(system.values, system.dimension,
-      system.leadingDimension, reference, impl_->info.data(), stream);
-  checkDeviceInfo(impl_->info, stream, "cusolverDnDpotrf / Cholesky pivot check", true);
+  impl_->checkFactorization(&system, 1, stream, "cusolverDnDpotrf");
   const double factorizationSeconds = elapsed(factorizationStart);
 
   const auto solveStart = std::chrono::steady_clock::now();
@@ -190,7 +213,7 @@ void DenseCholeskySolver::solveInPlace(DenseSpdSystemView system,
       impl_->handle, CUBLAS_FILL_MODE_LOWER, system.dimension, 1,
       system.values, system.leadingDimension, system.rhs, system.dimension,
       impl_->info.data()));
-  checkDeviceInfo(impl_->info, stream, "cusolverDnDpotrs");
+  checkDeviceInfo(impl_->info.data(), 1, stream, "cusolverDnDpotrs");
   const double solveSeconds = elapsed(solveStart);
 
   impl_->analyzedDimension =
@@ -213,55 +236,38 @@ void DenseCholeskySolver::solveBatch(
   const int count = static_cast<int>(systems.size());
   const int n = systems.front().dimension,
             ld = systems.front().leadingDimension;
-  if (n <= 0 || ld < n)
-    throw std::invalid_argument("invalid dense batch dimensions");
+  impl_->prepareSystems(systems.data(), systems.size(), stream);
   std::vector<double*> matrices, rhs;
+  matrices.reserve(count);
+  rhs.reserve(count);
   for (const auto& system : systems) {
-    if (system.dimension != n || system.leadingDimension != ld ||
-        !system.values || !system.rhs)
-      throw std::invalid_argument("dense Cholesky requires compatible systems");
     matrices.push_back(system.values);
     rhs.push_back(system.rhs);
   }
   impl_->batchMatrices.upload(matrices, stream);
   impl_->batchRhs.upload(rhs, stream);
-  impl_->referenceDiagonal.resize(size_t(n) * count);
-  impl_->info.resize(count);
-  for (int i = 0; i < count; ++i) {
-    if (!systems[i].referenceDiagonal)
-      internal::saveCholeskyDiagonal(
-          matrices[i], n, ld, impl_->referenceDiagonal.data() + size_t(i) * n,
-          stream);
-  }
-  GTSAM_CUSOLVER_CHECK(cusolverDnSetStream(impl_->handle, stream));
+
   const auto factorizationStart = std::chrono::steady_clock::now();
   GTSAM_CUSOLVER_CHECK(cusolverDnDpotrfBatched(
       impl_->handle, CUBLAS_FILL_MODE_LOWER, n, impl_->batchMatrices.data(), ld,
       impl_->info.data(), count));
-  for (int i = 0; i < count; ++i) {
-    const auto reference = systems[i].referenceDiagonal;
-    internal::checkCholeskyPivots(
-        matrices[i], n, ld,
-        reference ? reference : impl_->referenceDiagonal.data() + size_t(i) * n,
-        impl_->info.data() + i, stream);
+  impl_->checkFactorization(systems.data(), systems.size(), stream,
+                            "cusolverDnDpotrfBatched");
+  if (stats) {
+    stats->backend = LinearSolverType::DenseCholesky;
+    stats->factorizationSeconds += elapsed(factorizationStart);
+    ++stats->factorizationCount;
   }
-  std::vector<int> info;
-  impl_->info.download(&info, stream);
-  GTSAM_CUDA_CHECK(cudaStreamSynchronize(stream));
-  for (const int status : info) {
-    if (status > 0) throw gtsam::CholeskyFailed();
-    if (status < 0)
-      throw std::runtime_error("invalid batched Cholesky argument");
-  }
-  stats->factorizationSeconds += elapsed(factorizationStart);
-  ++stats->factorizationCount;
   const auto solveStart = std::chrono::steady_clock::now();
   GTSAM_CUSOLVER_CHECK(cusolverDnDpotrsBatched(
       impl_->handle, CUBLAS_FILL_MODE_LOWER, n, 1, impl_->batchMatrices.data(),
       ld, impl_->batchRhs.data(), n, impl_->info.data(), count));
-  checkDeviceInfo(impl_->info, stream, "cusolverDnDpotrsBatched");
-  stats->solveSeconds += elapsed(solveStart);
-  ++stats->solveCount;
+  // potrsBatched reports one argument status for the entire call.
+  checkDeviceInfo(impl_->info.data(), 1, stream, "cusolverDnDpotrsBatched");
+  if (stats) {
+    stats->solveSeconds += elapsed(solveStart);
+    ++stats->solveCount;
+  }
 }
 
 void DenseCholeskySolver::solve(DenseSpdSystemView system,

@@ -13,6 +13,7 @@
  * @file    PcgOperatorBuilder.cpp
  * @brief   Builds the matrix-free normal operator and preconditioner for PCG
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 25, 2026
  */
 

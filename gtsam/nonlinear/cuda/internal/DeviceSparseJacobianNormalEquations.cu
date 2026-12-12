@@ -13,6 +13,7 @@
  * @file    DeviceSparseJacobianNormalEquations.cu
  * @brief   Device pipeline from a packed sparse Jacobian to normal equations
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 14, 2026
  */
 

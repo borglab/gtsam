@@ -13,6 +13,7 @@
  * @file    StreamingSparseJacobianLinearizer.cpp
  * @brief   Linearizes a factor graph into a preplanned CSR host buffer
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Jul 14, 2026
  */
 

@@ -13,6 +13,7 @@
  * @file    PcgSolver.cu
  * @brief   Device-resident preconditioned conjugate gradient recurrence
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Aug 15, 2026
  *
  * Implements textbook left-preconditioned conjugate gradient — Saad, "Iterative
