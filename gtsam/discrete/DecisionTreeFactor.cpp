@@ -536,13 +536,13 @@ namespace gtsam {
     // std::numeric_limits<size_t>::max() rather than at N, so one leaf covering
     // more than N assignments is caught, and it is compared with the room left
     // before adding, so the sum cannot overflow.
-    constexpr size_t maxCapacit = std::numeric_limits<size_t>::max();
+    constexpr size_t kNoCap = std::numeric_limits<size_t>::max();
     size_t nrAtOrAbove = 0;
     bool exceedsN = false;
     this->visitWith([&](const Assignment<Key>& path, const double& value) {
       if (exceedsN || value < threshold) return;
       const size_t nrAssignments =
-          nrAssignmentsCovered(cardinalities_, path, maxCapacit);
+          nrAssignmentsCovered(cardinalities_, path, kNoCap);
       if (nrAssignments > N - nrAtOrAbove) {
         exceedsN = true;
       } else {
