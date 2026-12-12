@@ -13,6 +13,7 @@
  * @file    DenseCholeskySolver.h
  * @brief   Persistent cuSOLVER DN Cholesky backend for dense SPD systems
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Aug 18, 2026
  */
 
@@ -62,26 +63,52 @@ class DenseCholeskySolver {
   DenseCholeskySolver(DenseCholeskySolver&&) noexcept;
   DenseCholeskySolver& operator=(DenseCholeskySolver&&) noexcept;
 
-  /// Binds the stream and records the dimension to expect; allocates nothing.
+  /**
+   * Bind the cuSOLVER handle and record the dimension for subsequent solves.
+   * @param maximumDimension Nonnegative scalar dimension to record.
+   * @param stream CUDA stream to bind to the handle.
+   */
   void analyze(int maximumDimension, cudaStream_t stream = nullptr);
 
   /**
-   * Factors and solves, overwriting the system: values becomes the Cholesky
-   * factor and rhs becomes the solution.
-   *
-   * Throws std::invalid_argument on an empty or malformed view and
-   * std::runtime_error if the matrix is not positive definite. stats, when
-   * given, is accumulated into rather than overwritten.
+   * Factor a dense SPD matrix and solve for one right-hand side.
+   * @param[in,out] system Column-major device matrix and RHS. The lower
+   *   triangle receives the factor and the RHS receives the solution. An
+   *   optional reference diagonal supplies the original scale for pivot checks.
+   * @param stream CUDA stream on which the inputs are ready and the solve runs.
+   * @param[in,out] stats Optional accumulator for factorization and solve counts
+   *   and elapsed times.
+   * @throws std::invalid_argument for an empty or malformed view.
+   * @throws gtsam::CholeskyFailed if the factorization or pivot check fails
+   *   on a non-positive or numerically weak pivot.
    */
   void solveInPlace(DenseSpdSystemView system,
                     cudaStream_t stream = nullptr,
                     LinearSolveStats* stats = nullptr);
 
-  /// As solveInPlace(), but also copies the solution into solution, resizing it.
+  /**
+   * Solve in place and copy the resulting vector to a separate device array.
+   * @param[in,out] system Dense SPD matrix and RHS, overwritten as in solveInPlace().
+   * @param[out] solution Device array resized to the matrix dimension.
+   * @param stream CUDA stream used for the solve and the queued output copy.
+   * @param[in,out] stats Optional accumulator for solveInPlace() statistics.
+   */
   void solve(DenseSpdSystemView system,
              DeviceArray<double>* solution,
              cudaStream_t stream = nullptr,
              LinearSolveStats* stats = nullptr);
+
+  /**
+   * Factor and solve a uniform batch with one RHS per matrix.
+   * @param[in,out] systems Nonempty list of distinct device systems with a
+   *   common dimension and leading dimension. Each lower triangle receives its
+   *   factor and each RHS receives its solution, as in solveInPlace().
+   * @param stream CUDA stream on which all inputs are ready and the batch runs.
+   * @param[in,out] stats Optional accumulator. A successful batch contributes
+   *   one factorization and one solve, regardless of the number of systems.
+   */
+  void solveBatch(const std::vector<DenseSpdSystemView>& systems,
+                  cudaStream_t stream, LinearSolveStats* stats);
 
  private:
   struct Impl;

@@ -13,6 +13,7 @@
  * @file    LinearSolver.cpp
  * @brief   Shared CUDA linear-solver session and backend selection
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Aug 18, 2026
  */
 
@@ -22,6 +23,12 @@
 #include <gtsam/linear/cuda/internal/DenseCholeskySolver.h>
 #include <gtsam/linear/cuda/internal/PcgSolver.h>
 
+#if GTSAM_ENABLE_CUDSS
+#include <cudss.h>
+#endif
+
+#include <algorithm>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 
@@ -135,8 +142,48 @@ void LinearSolverSession::solve(
   impl_->pcg->solve(linearOperator, preconditioner, rhs, solution, stream);
 }
 
+size_t LinearSolverSession::maxCudssBatchSize() {
+#if GTSAM_ENABLE_CUDSS && CUDSS_VERSION_MAJOR < 1
+  // NVIDIA's workaround for incorrect uniform-batch results in cuDSS 0.x.
+  return 15;
+#else
+  return std::numeric_limits<int>::max();
+#endif
+}
+
+void LinearSolverSession::solveBatch(
+    const std::vector<DenseSpdSystemView>& systems, cudaStream_t stream) {
+  validate(impl_->options, LinearSystemKind::Dense);
+  impl_->dense->solveBatch(systems, stream, &impl_->localStats);
+}
+
+void LinearSolverSession::solveBatch(
+    const std::vector<const DeviceSparseSpdSystem*>& systems,
+    const std::vector<DeviceArray<double>*>& solutions,
+    const std::vector<int>& scalarPermutation, cudaStream_t stream,
+    size_t batchCapacity) {
+  validate(impl_->options, LinearSystemKind::Sparse);
+  if (std::max(systems.size(), batchCapacity) > maxCudssBatchSize())
+    throw std::invalid_argument("uniform batch exceeds maxCudssBatchSize()");
+  impl_->cudss->solveBatch(systems, solutions, &scalarPermutation, stream,
+                           batchCapacity);
+}
+
+void LinearSolverSession::solveBatchWithAnalyzedPattern(
+    const std::vector<const DeviceSparseSpdSystem*>& systems,
+    const std::vector<DeviceArray<double>*>& solutions, cudaStream_t stream,
+    size_t batchCapacity) {
+  validate(impl_->options, LinearSystemKind::Sparse);
+  impl_->cudss->solveBatch(systems, solutions, nullptr, stream, batchCapacity);
+}
+
 void LinearSolverSession::invalidateWarmStart() {
   if (impl_->pcg) impl_->pcg->invalidateWarmStart();
+}
+
+void LinearSolverSession::startIndependentPcgSystem() {
+  validate(impl_->options, LinearSystemKind::Operator);
+  impl_->pcg->startIndependentSystem();
 }
 
 const LinearSolveStats& LinearSolverSession::stats() const {

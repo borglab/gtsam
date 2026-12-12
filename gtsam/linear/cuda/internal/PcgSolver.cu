@@ -13,6 +13,7 @@
  * @file    PcgSolver.cu
  * @brief   Device-resident preconditioned conjugate gradient recurrence
  * @author  Ruogu Li
+ * @author  Frank Dellaert
  * @date    Aug 15, 2026
  *
  * Implements textbook left-preconditioned conjugate gradient — Saad, "Iterative
@@ -541,6 +542,12 @@ void PcgSolver::solve(const LinearOperator& linearOperator,
 
 const LinearSolveStats& PcgSolver::stats() const {
   return impl_->statistics;
+}
+
+void PcgSolver::startIndependentSystem() {
+  invalidateWarmStart();
+  impl_->statistics = {};
+  impl_->statistics.backend = LinearSolverType::Pcg;
 }
 
 void PcgSolver::invalidateWarmStart() { impl_->warmStartValid = false; }
