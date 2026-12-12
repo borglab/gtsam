@@ -17,6 +17,10 @@ import gtsam
 import numpy as np
 from gtsam.utils.LandmarkLocalizationDataset import (
     LandmarkLocalizationDataset,
+    LandmarkMeasurement,
+    Measurements,
+    OdometryMeasurement,
+    write_g2o,
 )
 from gtsam.symbol_shorthand import L
 
@@ -109,6 +113,53 @@ class TestLandmarkLocalizationDataset(unittest.TestCase):
         for num_poses in (3, 20):
             with self.subTest(num_poses=num_poses):
                 self.check_g2o_round_trip(num_poses)
+
+    def test_write_g2o_writes_the_given_problem(self):
+        """The module-level writer stores its own poses, landmarks and odometry sigma."""
+        wTks = (
+            gtsam.Pose3(),
+            gtsam.Pose3(gtsam.Rot3.Yaw(0.5), np.array([1.0, -0.5, 0.2])),
+        )
+        wLs = (np.array([3.0, 1.0, -2.0]), np.array([-1.0, 2.0, 4.0]))
+        information = np.array(
+            [[400.0, 30.0, 0.0], [30.0, 100.0, -20.0], [0.0, -20.0, 50.0]]
+        )
+        landmarks = tuple(
+            LandmarkMeasurement(k, l, wL, wTk.transformTo(wL), information)
+            for k, wTk in enumerate(wTks)
+            for l, wL in enumerate(wLs)
+        )
+        odometry = (OdometryMeasurement(0, 1, wTks[0].between(wTks[1])),)
+        odometry_sigma = 0.004
+
+        with TemporaryDirectory() as directory:
+            filename = str(Path(directory) / "problem.g2o")
+            write_g2o(
+                filename, wTks, wLs, Measurements(landmarks, odometry), odometry_sigma
+            )
+            graph, values = gtsam.readG2o(filename, is3D=True)
+
+        for k, wTk in enumerate(wTks):
+            self.assertTrue(values.atPose3(k).equals(wTk, 1e-5))
+        for l, wL in enumerate(wLs):
+            np.testing.assert_allclose(values.atPoint3(L(l)), wL)
+
+        landmark_keys = []
+        for index in range(graph.size()):
+            factor = graph.at(index)
+            if isinstance(factor, gtsam.BetweenFactorPose3):
+                self.assertEqual(tuple(factor.keys()), (0, 1))
+                np.testing.assert_allclose(
+                    factor.noiseModel().information(),
+                    np.eye(6) / odometry_sigma**2,
+                    rtol=1e-6,
+                )
+            else:
+                landmark_keys.append(tuple(factor.keys()))
+        self.assertEqual(graph.size(), 5)
+        self.assertEqual(
+            landmark_keys, [(k, L(l)) for k in range(2) for l in range(2)]
+        )
 
     def test_committed_datasets_are_reproducible(self):
         """Committed g2o files match deterministic generator output."""
