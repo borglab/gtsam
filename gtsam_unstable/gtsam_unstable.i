@@ -1056,10 +1056,15 @@ class TGEqF {
   gtsam::Vector9 biases() const;
 
   // Inherited from gtsam::EquivariantFilter<State, TGSymmetry>.
-  const gtsam::tgeqf::State& state() const;
+  // state() and groupEstimate() return copies: State and TGElement have writable
+  // fields, so a reference would let Python change the estimate without updating
+  // its covariance.
+  @pybind_lambda
+  gtsam::tgeqf::State state() const;
   gtsam::tgeqf::TGEqF::CovarianceM covariance() const;
   const gtsam::tgeqf::TGEqF::CovarianceM& errorCovariance() const;
-  const gtsam::tgeqf::TGElement& groupEstimate() const;
+  @pybind_lambda
+  gtsam::tgeqf::TGElement groupEstimate() const;
   gtsam::tgeqf::TGEqF::MatrixM actionDifferential() const;
 };
 
