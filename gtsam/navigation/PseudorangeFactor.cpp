@@ -48,7 +48,7 @@ GaussianFactor::shared_ptr linearizePseudorange(
     const Point3& antennaPos, double clockBias,
     const Matrix36* Hpose = nullptr) {
   const auto n = static_cast<Eigen::Index>(measurements.size());
-  VerticalBlockMatrix Ab(std::array{Hpose ? 6 : 3, 1}, n, true);
+  VerticalBlockMatrix Ab{std::array{Hpose ? 6 : 3, 1}, n, true};
   auto position = Ab(0), clock = Ab(1), b = Ab(2);
   for (Eigen::Index i = 0; i < n; ++i) {
     const auto& meas = measurements[i];
