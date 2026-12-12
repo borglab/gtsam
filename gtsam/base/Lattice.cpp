@@ -42,6 +42,7 @@ inline double sgnStar(double z) { return (z <= 0.0) ? -1.0 : 1.0; }
 /**
  * Compute lower-triangular QR representation G_2 = G_3 * Q with G_3 n x n
  * lower-triangular (strictly positive diagonal) and Q n x m with Q Q^T = I_n.
+ * Pass nullptr for Q when only the triangular factor is needed.
  * (Agrell et al., 2002, Section IV, Step 2.)
  */
 void lowerTriangularQR(const Matrix& G2, Matrix* G3, Matrix* Q) {
@@ -49,17 +50,16 @@ void lowerTriangularQR(const Matrix& G2, Matrix* G3, Matrix* Q) {
   const Eigen::Index m = G2.cols();
   // Thin QR of G2^T (m x n) = Q_t (m x n) * R_t (n x n)
   Eigen::HouseholderQR<Matrix> qr(G2.transpose());
-  Matrix Qt = qr.householderQ() * Matrix::Identity(m, n);
+  if (Q) *Q = (qr.householderQ() * Matrix::Identity(m, n)).transpose();
   Matrix Rt = qr.matrixQR().topRows(n).triangularView<Eigen::Upper>();
 
   *G3 = Rt.transpose();  // n x n lower-triangular
-  *Q = Qt.transpose();   // n x m orthonormal rows
 
   // Enforce positive diagonal elements on G3 (Agrell Section IV)
   for (Eigen::Index i = 0; i < n; ++i) {
     if ((*G3)(i, i) < 0.0) {
       G3->col(i) = -G3->col(i);
-      Q->row(i) = -Q->row(i);
+      if (Q) Q->row(i) = -Q->row(i);
     }
     const double tolerance = std::numeric_limits<double>::epsilon() *
                              static_cast<double>(m) * G2.row(i).norm();
@@ -81,15 +81,17 @@ std::pair<Vector, double> decodeSingle(const Matrix& H, const Vector& x3) {
   Eigen::Index k = n - 1;
 
   Vector dist = Vector::Zero(n);
-  Matrix e = Matrix::Zero(n, n);
+  Matrix e(n, n);
+  const Matrix columns = H.transpose();  // Contiguous updates on descent.
+  const Vector lengths = H.diagonal().cwiseInverse();
   Vector u = Vector::Zero(n);
   Vector uBest = Vector::Zero(n);
   Vector step = Vector::Zero(n);
 
-  // Line 5: e_n = x3 * H (row vector) => (H^T * x3)
-  e.row(n - 1) = (H.transpose() * x3).transpose();
+  // Store the partial coordinates of each level in a column.
+  e.col(n - 1).noalias() = columns * x3;
   u(k) = std::round(e(k, k));
-  double y = (e(k, k) - u(k)) / H(k, k);
+  double y = (e(k, k) - u(k)) * lengths(k);
   step(k) = sgnStar(y);
 
   for (;;) {
@@ -97,13 +99,11 @@ std::pair<Vector, double> decodeSingle(const Matrix& H, const Vector& x3) {
     if (newdist < bestdist) {
       if (k != 0) {
         // Case A: move down to (k - 1)-dimensional sublayer
-        for (Eigen::Index i = 0; i < k; ++i) {
-          e(k - 1, i) = e(k, i) - y * H(k, i);
-        }
+        e.col(k - 1).head(k) = e.col(k).head(k) - y * columns.col(k).head(k);
         --k;
         dist(k) = newdist;
         u(k) = std::round(e(k, k));
-        y = (e(k, k) - u(k)) / H(k, k);
+        y = (e(k, k) - u(k)) * lengths(k);
         step(k) = sgnStar(y);
       } else {
         // Case B: found improved lattice point at leaf k == 0
@@ -114,7 +114,7 @@ std::pair<Vector, double> decodeSingle(const Matrix& H, const Vector& x3) {
         }
         ++k;
         u(k) += step(k);
-        y = (e(k, k) - u(k)) / H(k, k);
+        y = (e(k, k) - u(k)) * lengths(k);
         step(k) = -step(k) - sgnStar(step(k));
       }
     } else {
@@ -124,11 +124,16 @@ std::pair<Vector, double> decodeSingle(const Matrix& H, const Vector& x3) {
       }
       ++k;
       u(k) += step(k);
-      y = (e(k, k) - u(k)) / H(k, k);
+      y = (e(k, k) - u(k)) * lengths(k);
       step(k) = -step(k) - sgnStar(step(k));
     }
   }
 }
+
+struct Candidates {
+  Matrix coordinates;  // Reduced coordinates, one column per candidate.
+  Vector distances;
+};
 
 /**
  * Exact K-best generalization of Agrell et al. (2002) Algorithm DECODE(H, x).
@@ -136,29 +141,36 @@ std::pair<Vector, double> decodeSingle(const Matrix& H, const Vector& x3) {
  * than jumping immediately to k == 1 so adjacent points on the same 1-D line
  * are never missed.
  */
-std::vector<std::pair<double, Vector>> decodeKBest(const Matrix& H,
-                                                   const Vector& x3,
-                                                   size_t kBest) {
+Candidates decodeKBest(const Matrix& H, const Vector& x3, size_t kBest) {
   const Eigen::Index n = H.rows();
   if (kBest == 1) {
     auto [uBest, distSq] = decodeSingle(H, x3);
-    return {{distSq, uBest}};
+    return {uBest, Vector::Constant(1, distSq)};
   }
 
   double bestdist = std::numeric_limits<double>::infinity();
   Eigen::Index k = n - 1;
 
   Vector dist = Vector::Zero(n);
-  Matrix e = Matrix::Zero(n, n);
+  Matrix e(n, n);
+  const Matrix columns = H.transpose();  // Contiguous updates on descent.
+  const Vector lengths = H.diagonal().cwiseInverse();
   Vector u = Vector::Zero(n);
   Vector step = Vector::Zero(n);
 
-  std::vector<std::pair<double, Vector>> best;
-  best.reserve(kBest + 1);
+  // Keep candidate vectors in fixed slots and move only distance/index pairs.
+  struct Entry {
+    double distance;
+    Eigen::Index slot;
+  };
+  std::vector<Entry> best;
+  best.reserve(kBest);
+  const auto count = static_cast<Eigen::Index>(kBest);
+  Matrix candidates(n, count);
 
-  e.row(n - 1) = (H.transpose() * x3).transpose();
+  e.col(n - 1).noalias() = columns * x3;
   u(k) = std::round(e(k, k));
-  double y = (e(k, k) - u(k)) / H(k, k);
+  double y = (e(k, k) - u(k)) * lengths(k);
   step(k) = sgnStar(y);
 
   for (;;) {
@@ -166,40 +178,45 @@ std::vector<std::pair<double, Vector>> decodeKBest(const Matrix& H,
     if (newdist < bestdist) {
       if (k != 0) {
         // Case A: descend
-        for (Eigen::Index i = 0; i < k; ++i) {
-          e(k - 1, i) = e(k, i) - y * H(k, i);
-        }
+        e.col(k - 1).head(k) = e.col(k).head(k) - y * columns.col(k).head(k);
         --k;
         dist(k) = newdist;
         u(k) = std::round(e(k, k));
-        y = (e(k, k) - u(k)) / H(k, k);
+        y = (e(k, k) - u(k)) * lengths(k);
         step(k) = sgnStar(y);
       } else {
         // Case B: record candidate and stay on leaf level k == 0
-        auto it = std::lower_bound(
-            best.begin(), best.end(), newdist,
-            [](const std::pair<double, Vector>& a, double val) {
-              return a.first < val;
-            });
-        best.insert(it, {newdist, u});
-        if (best.size() > kBest) {
+        Eigen::Index slot = static_cast<Eigen::Index>(best.size());
+        if (best.size() == kBest) {
+          slot = best.back().slot;
           best.pop_back();
         }
-        if (best.size() == kBest) {
-          bestdist = best.back().first;
-        }
+        candidates.col(slot) = u;
+        const auto it = std::lower_bound(
+            best.begin(), best.end(), newdist,
+            [](const Entry& entry, double d) { return entry.distance < d; });
+        best.insert(it, Entry{newdist, slot});
+        if (best.size() == kBest) bestdist = best.back().distance;
         u(0) += step(0);
-        y = (e(0, 0) - u(0)) / H(0, 0);
+        y = (e(0, 0) - u(0)) * lengths(0);
         step(0) = -step(0) - sgnStar(step(0));
       }
     } else {
       // Case C: prune and ascend
       if (k == n - 1) {
-        return best;
+        if (best.size() != kBest) {
+          throw std::runtime_error("Lattice: non-finite search distance");
+        }
+        Candidates result{Matrix(n, count), Vector(count)};
+        for (Eigen::Index i = 0; i < count; ++i) {
+          result.coordinates.col(i) = candidates.col(best[i].slot);
+          result.distances(i) = best[i].distance;
+        }
+        return result;
       }
       ++k;
       u(k) += step(k);
-      y = (e(k, k) - u(k)) / H(k, k);
+      y = (e(k, k) - u(k)) * lengths(k);
       step(k) = -step(k) - sgnStar(step(k));
     }
   }
@@ -294,49 +311,41 @@ void reduceLLL(Matrix* G2, MatrixInt* W, double delta = 0.99) {
   if (n <= 1) {
     return;
   }
-  const Eigen::Index m = G2->cols();
+  // Maintain the triangular factor of the row basis. Size reduction
+  // changes only one row. A swap requires one orthogonal transformation.
+  Matrix lower;
+  lowerTriangularQR(*G2, &lower, nullptr);
 
-  Matrix ortho(n, m);
-  Matrix mu = Matrix::Zero(n, n);
-  Vector normSq(n);
-
-  auto computeGS = [&]() {
-    for (Eigen::Index i = 0; i < n; ++i) {
-      Vector v = G2->row(i).transpose();
-      for (Eigen::Index j = 0; j < i; ++j) {
-        mu(i, j) = G2->row(i).dot(ortho.row(j)) / normSq(j);
-        v -= mu(i, j) * ortho.row(j).transpose();
-      }
-      ortho.row(i) = v.transpose();
-      normSq(i) = v.squaredNorm();
-      const double tolerance = std::numeric_limits<double>::epsilon() *
-                               static_cast<double>(m) * G2->row(i).norm();
-      if (!std::isfinite(normSq(i)) || normSq(i) <= tolerance * tolerance) {
-        throw std::invalid_argument(
-            "Lattice: generator matrix rows are linearly dependent");
-      }
-    }
-  };
-
-  computeGS();
   Eigen::Index k = 1;
   while (k < n) {
-    for (Eigen::Index j = k - 1; j >= 0; --j) {
-      if (std::abs(mu(k, j)) > 0.5) {
-        const int64_t q = static_cast<int64_t>(std::llround(mu(k, j)));
-        G2->row(k) -= static_cast<double>(q) * G2->row(j);
-        W->row(k) -= q * W->row(j);
-        computeGS();
+    const Eigen::Index p = k - 1;
+    sizeReduce(G2, W, &lower, k, p);
+    const double a = lower(p, p), b = lower(k, p), c = lower(k, k);
+    if (b * b + c * c >= delta * a * a) {
+      // Earlier columns cannot affect the Lovasz test.
+      for (Eigen::Index j = p - 1; j >= 0; --j) {
+        sizeReduce(G2, W, &lower, k, j);
       }
-    }
-    if (normSq(k) >= (delta - mu(k, k - 1) * mu(k, k - 1)) * normSq(k - 1)) {
       ++k;
-    } else {
-      G2->row(k).swap(G2->row(k - 1));
-      W->row(k).swap(W->row(k - 1));
-      computeGS();
-      k = std::max<Eigen::Index>(k - 1, 1);
+      continue;
     }
+
+    G2->row(k).swap(G2->row(p));
+    W->row(k).swap(W->row(p));
+    lower.row(k).head(p).swap(lower.row(p).head(p));
+
+    // Reflect [b, c] to [r, 0] and [a, 0] to [a*b/r, a*c/r].
+    const double r = std::hypot(b, c);
+    const double x = b / r, y = c / r;
+    lower(p, p) = r;
+    lower(k, p) = a * x;
+    lower(k, k) = a * y;
+    for (Eigen::Index i = k + 1; i < n; ++i) {
+      const double left = lower(i, p), right = lower(i, k);
+      lower(i, p) = x * left + y * right;
+      lower(i, k) = y * left - x * right;
+    }
+    k = std::max<Eigen::Index>(p, 1);
   }
 }
 
@@ -405,9 +414,9 @@ void reduceKZ(Matrix* G2, MatrixInt* W) {
   // Step 0: LLL-reduce first so SHORTESTVECTOR is fast (Agrell p. 2210-2211)
   reduceLLL(G2, W, 0.99);
 
-  Matrix G3, Q;
+  Matrix G3;
   for (Eigen::Index i = 0; i < n; ++i) {
-    lowerTriangularQR(*G2, &G3, &Q);
+    lowerTriangularQR(*G2, &G3, nullptr);
     const Eigen::Index d = n - i;
 
     if (d > 1) {
@@ -416,8 +425,8 @@ void reduceKZ(Matrix* G2, MatrixInt* W) {
       MatrixInt Wsub = MatrixInt::Identity(d, d);
       // LLL-reduce projected sublattice for fast SHORTESTVECTOR
       reduceLLL(&Gsub, &Wsub, 0.99);
-      Matrix Gsub3, Qsub;
-      lowerTriangularQR(Gsub, &Gsub3, &Qsub);
+      Matrix Gsub3;
+      lowerTriangularQR(Gsub, &Gsub3, nullptr);
       Matrix Hsub = Gsub3.triangularView<Eigen::Lower>().solve(
           Matrix::Identity(d, d));
 
@@ -446,7 +455,7 @@ void reduceKZ(Matrix* G2, MatrixInt* W) {
         MatrixInt WBlock = W->bottomRows(d);
         G2->bottomRows(d) = U.cast<double>() * G2Block;
         W->bottomRows(d) = U * WBlock;
-        lowerTriangularQR(*G2, &G3, &Q);
+        lowerTriangularQR(*G2, &G3, nullptr);
       }
     }
 
@@ -573,20 +582,13 @@ LatticePoint Lattice::closestPoint(const Vector& x) const {
     throw std::invalid_argument("Lattice: target vector must be finite");
   }
   const Vector x3 = rotation_ * x;
-  // Orthogonal component residual outside span(rows(G)) (zero when n == m)
-  const Vector xProj = rotation_.transpose() * x3;
-  const double orthSq = (x - xProj).squaredNorm();
 
-  // Step 5: DECODE(H3, x3)
-  auto [u3, distSqInSpan] = decodeSingle(inverseLowerTriangular_, x3);
-  (void)distSqInSpan;
+  const Vector u3 = decodeSingle(inverseLowerTriangular_, x3).first;
 
-  // Step 6: map back to original basis u = W^T * u3 and point = G^T * u
-  const Vector uOrig =
-      (unimodularTransform_.transpose() * u3).array().round().matrix();
+  // Both W and u3 are integer-valued, so their product needs no rounding.
+  const Vector uOrig = unimodularTransform_.transpose() * u3;
   const Vector pt = generator_.transpose() * uOrig;
   const double sqDist = (x - pt).squaredNorm();
-  (void)orthSq;
   return LatticePoint{uOrig, pt, sqDist};
 }
 
@@ -604,41 +606,15 @@ KClosestPointsResult Lattice::kClosestPoints(const Vector& x, size_t k) const {
   }
   const Vector x3 = rotation_ * x;
   const auto raw = decodeKBest(inverseLowerTriangular_, x3, k);
-  const Eigen::Index K = static_cast<Eigen::Index>(raw.size());
-  const Eigen::Index n = generator_.rows();
-  const Eigen::Index m = generator_.cols();
-
-  Matrix coords(K, n);
-  Matrix pts(K, m);
-  Vector sqDists(K);
-
-  for (Eigen::Index i = 0; i < K; ++i) {
-    const Vector uOrig =
-        (unimodularTransform_.transpose() * raw[i].second)
-            .array()
-            .round()
-            .matrix();
-    const Vector pt = generator_.transpose() * uOrig;
-    coords.row(i) = uOrig.transpose();
-    pts.row(i) = pt.transpose();
-    sqDists(i) = (x - pt).squaredNorm();
-  }
-
-  // A large common residual orthogonal to the lattice can erase the
-  // differences between full distances. It cancels in normalized weights.
-  if (raw.size() != k) {
-    throw std::runtime_error("Lattice: non-finite search distance");
-  }
-  Vector weights(K);
-  const double minDist = raw.front().first;
-  double sumW = 0.0;
-  for (Eigen::Index i = 0; i < K; ++i) {
-    weights(i) = std::exp(-0.5 * (raw[i].first - minDist));
-    sumW += weights(i);
-  }
-  weights /= sumW;
-
-  return KClosestPointsResult{coords, pts, sqDists, weights};
+  // Transform all columns together. The common orthogonal residual cancels
+  // when normalizing the weights, so use the in-span search distances.
+  const Matrix coordinates = unimodularTransform_.transpose() * raw.coordinates;
+  const Matrix points = generator_.transpose() * coordinates;
+  Vector distances = (points.colwise() - x).colwise().squaredNorm().transpose();
+  Vector weights = (-0.5 * (raw.distances.array() - raw.distances(0))).exp();
+  weights /= weights.sum();
+  return {coordinates.transpose(), points.transpose(), std::move(distances),
+          std::move(weights)};
 }
 
 LatticePoint Lattice::closestInteger(const Vector& uHat) const {
@@ -659,10 +635,8 @@ KClosestPointsResult Lattice::kClosestIntegers(const Vector& uHat,
 }
 
 LatticePoint Lattice::shortestVector() const {
-  auto [u3, distSq] = decodeShortestNonzero(inverseLowerTriangular_);
-  (void)distSq;
-  const Vector uOrig =
-      (unimodularTransform_.transpose() * u3).array().round().matrix();
+  const Vector u3 = decodeShortestNonzero(inverseLowerTriangular_).first;
+  const Vector uOrig = unimodularTransform_.transpose() * u3;
   const Vector pt = generator_.transpose() * uOrig;
   return LatticePoint{uOrig, pt, pt.squaredNorm()};
 }

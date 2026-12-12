@@ -176,6 +176,28 @@ TEST(Lattice, ClosestAndKClosestVsBruteForce) {
   }
 }
 
+// The single-candidate path returns the origin with unit weight. Keep
+// distinct tied neighbors when a better candidate replaces the worst slot.
+TEST(Lattice, SingleAndTiedCandidates) {
+  const Lattice lattice(Matrix2::Identity());
+  const auto single = lattice.kClosestPoints(Vector2::Zero(), 1);
+  EXPECT_LONGS_EQUAL(1, static_cast<long>(single.size()));
+  EXPECT_DOUBLES_EQUAL(1.0, single.weights(0), 0.0);
+  EXPECT(single.coordinates.isZero());
+
+  const auto result = lattice.kClosestPoints(Vector2::Zero(), 5);
+  EXPECT_LONGS_EQUAL(5, static_cast<long>(result.size()));
+  EXPECT(result.coordinates.isApprox(result.points));
+  EXPECT_DOUBLES_EQUAL(0.0, result.squaredDistances(0), 0.0);
+  for (Eigen::Index i = 1; i < 5; ++i) {
+    EXPECT_DOUBLES_EQUAL(1.0, result.squaredDistances(i), 0.0);
+    EXPECT_DOUBLES_EQUAL(result.weights(1), result.weights(i), 1e-14);
+    for (Eigen::Index j = 0; j < i; ++j) {
+      EXPECT(!result.coordinates.row(i).isApprox(result.coordinates.row(j)));
+    }
+  }
+}
+
 // Verifies 1-D edge case and rectangular (n < m) closest-point search.
 TEST(Lattice, OneDimensionalAndRectangular) {
   Matrix G1(1, 1);
