@@ -74,6 +74,9 @@ project:
         - pattern: ./gtsam_unstable/slam/doc/*.ipynb
     - file: ./doc/examples.md
       children:
+      - title: Base
+        children:
+        - pattern: ./python/gtsam/examples/base/*.ipynb
       - title: Geometry
         children:
         - pattern: ./python/gtsam/examples/geometry/*.ipynb

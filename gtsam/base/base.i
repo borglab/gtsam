@@ -110,4 +110,61 @@ virtual class GenericValue : gtsam::Value {
   void serializable() const;
 };
 
+#include <gtsam/base/Lattice.h>
+enum class LatticeReduction { None, LLL, KZ };
+
+class LatticePoint {
+  LatticePoint();
+  gtsam::Vector coordinates;
+  gtsam::Vector point;
+  double squaredDistance;
+  void print(string s = "") const;
+  bool equals(const gtsam::LatticePoint& other, double tol = 1e-9) const;
+};
+
+class KClosestPointsResult {
+  KClosestPointsResult();
+  gtsam::Matrix coordinates;
+  gtsam::Matrix points;
+  gtsam::Vector squaredDistances;
+  gtsam::Vector weights;
+  size_t size() const;
+  void print(string s = "") const;
+  bool equals(const gtsam::KClosestPointsResult& other,
+              double tol = 1e-9) const;
+};
+
+class Lattice {
+  Lattice(const gtsam::Matrix& generator,
+          gtsam::LatticeReduction reduction = gtsam::LatticeReduction::LLL);
+  static gtsam::Lattice FromCovariance(
+      const gtsam::Matrix& covariance,
+      gtsam::LatticeReduction reduction = gtsam::LatticeReduction::LLL);
+  static gtsam::Lattice FromInformation(
+      const gtsam::Matrix& information,
+      gtsam::LatticeReduction reduction = gtsam::LatticeReduction::LLL);
+
+  gtsam::LatticePoint closestPoint(const gtsam::Vector& x) const;
+  gtsam::KClosestPointsResult kClosestPoints(const gtsam::Vector& x,
+                                             size_t k) const;
+  gtsam::LatticePoint closestInteger(const gtsam::Vector& uHat) const;
+  gtsam::KClosestPointsResult kClosestIntegers(const gtsam::Vector& uHat,
+                                               size_t k) const;
+  gtsam::LatticePoint shortestVector() const;
+
+  size_t dimension() const;
+  size_t ambientDimension() const;
+  gtsam::LatticeReduction reduction() const;
+  const gtsam::Matrix& generator() const;
+  const gtsam::Matrix& reducedGenerator() const;
+  const gtsam::Matrix& unimodularTransform() const;
+  const gtsam::Matrix& lowerTriangular() const;
+  const gtsam::Matrix& rotation() const;
+  const gtsam::Matrix& inverseLowerTriangular() const;
+  bool isLllReduced(double delta = 0.75, double tol = 1e-9) const;
+  bool isKzReduced(double tol = 1e-9) const;
+  void print(string s = "") const;
+  bool equals(const gtsam::Lattice& other, double tol = 1e-9) const;
+};
+
 }  // namespace gtsam
