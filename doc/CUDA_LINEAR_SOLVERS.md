@@ -120,6 +120,39 @@ eight-window, 192-scalar benchmark. It accepts `CPU`, `Cudss`, or
 `DenseCholesky` and an optional repeat count. Both benchmarks check all
 estimates against independent CPU LM.
 
+### Differentiating the optimized paths
+
+Pass the original graphs and their optimized values to `gtsam.BatchedGradients`.
+Whether the solutions came from CPU LM or `gtsam.cuda.optimizeBatch`, the
+constructor checks the same topology contract. Each solution must contain exactly
+the graph's variable keys, including those of inactive factors, with matching
+tangent dimensions across the batch. Each variable must occur in a factor that
+declares at least one residual row. Every factor slot must agree on presence,
+ordered keys, declared residual dimension, and sendability. A mismatch
+raises `ValueError` in Python (`std::invalid_argument` in C++) with the input
+index before any Bayes tree is built.
+
+Measurements, noise parameters, and factor activity at the solution may differ.
+Each active factor must return its declared number of residual rows and one\nJacobian block of the correct width per key. Each graph supplies these\nJacobians at its own optimized values. Its
+undamped Gaussian Bayes tree is built on the CPU and queried with the same two
+sparse substitutions as `gtsam.Gradients`.
+
+```python
+solutions = gtsam.cuda.optimizeBatch(graphs, initials, params).values
+gradients = gtsam.BatchedGradients(graphs, solutions)
+contributions = gradients.backward(loss_seeds, [calibration_tag], [odometry_noise])
+```
+
+Supply one `VectorValues` loss seed per graph. A single pullback per graph
+serves all requested parameter tags and noise models. For graph `i`,
+`contributions[i].parameters[0]` is the calibration contribution and
+`contributions[i].noise[0]` is the sigma contribution for that noise model
+instance. An absent contribution is `None`. The caller chooses how to weight
+and reduce contributions across graphs. Run
+`python timing/cuda_sparse/timeBatchedGradients.py` with a CUDA-enabled Python
+build and PyTorch to measure optimization, tree construction, substitutions
+and the learned odometry factor callbacks.
+
 ## Ordering
 
 Set the inherited optional `Ordering` when using cuDSS. The frontend validates
