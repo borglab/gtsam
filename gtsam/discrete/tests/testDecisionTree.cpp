@@ -27,7 +27,9 @@
 #include <gtsam/discrete/Signature.h>
 #include <gtsam/inference/Symbol.h>
 
+#include <algorithm>
 #include <iomanip>
+#include <stdexcept>
 
 using std::map;
 using std::string;
@@ -656,6 +658,81 @@ TEST(DecisionTree, Restrict) {
   DT restrictMore = tree.restrict({{"A", 1}, {"B", 1}, {"C", 1}});
   EXPECT(assert_equal(DT(8), restrictMore));
 }
+
+/* ************************************************************************** */
+// Restrict ignores labels the tree does not contain, so restricting a small
+// tree with a large assignment does not copy the tree once per entry.
+TEST(DecisionTree, RestrictWithOtherLabels) {
+  const vector<DT::LabelC> keys{DT::LabelC("C", 2), DT::LabelC("B", 2),
+                                DT::LabelC("A", 2)};
+  DT tree(keys, "1 2 3 4 5 6 7 8");
+
+  DT unrelated = tree.restrict({{"D", 1}, {"E", 0}});
+  EXPECT(unrelated.root_ == tree.root_);
+
+  DT mixed = tree.restrict({{"A", 0}, {"B", 1}, {"D", 1}});
+  EXPECT(assert_equal(DT({DT::LabelC("C", 2)}, "3 7"), mixed));
+}
+
+/* ************************************************************************** */
+// Restrict returns an empty tree unchanged, and an empty assignment leaves any
+// tree unchanged without walking it.
+TEST(DecisionTree, RestrictEmpty) {
+  const DT empty;
+  EXPECT(empty.restrict({}).empty());
+  EXPECT(empty.restrict({{"A", 0}}).empty());
+
+  const DT tree({DT::LabelC("C", 2), DT::LabelC("B", 2)}, "1 2 3 4");
+  EXPECT(tree.restrict({}).root_ == tree.root_);
+}
+
+/* ************************************************************************** */
+namespace parallel_map {
+
+// A tree on seven binary labels with 128 distinct leaves, enough for
+// parallelMap to use threads with its default minLeaves of 64.
+DT largeTree() {
+  vector<DT::LabelC> keys;
+  for (char label = 'A'; label < 'H'; ++label)
+    keys.emplace_back(string(1, label), 2);
+  string table;
+  for (int y = 0; y < 128; ++y) table += std::to_string(y) + " ";
+  return DT(keys, table);
+}
+
+// parallelMap puts each result on the leaf it came from, as the converting
+// constructor does, whether or not the tree is large enough to use threads.
+TEST(DecisionTree, ParallelMap) {
+  const DT tree = largeTree();
+  auto twice = [](const int& y) { return 2 * y; };
+  const DT expected(tree, twice);
+  EXPECT(assert_equal(expected, DT(tree.parallelMap(twice))));
+  EXPECT(assert_equal(expected, DT(tree.parallelMap(twice, 1000))));
+  EXPECT(DT().parallelMap(twice).empty());
+}
+
+// parallelMap rethrows the exception of the first throwing leaf in depth-first
+// order, whichever thread throws first.
+TEST(DecisionTree, ParallelMapThrows) {
+  const DT tree = largeTree();
+  vector<int> leaves;
+  tree.visit([&](const int& y) { leaves.push_back(y); });
+  auto throws = [](const int& y) { return y >= 100; };
+  const int firstThrowing = *std::find_if(leaves.begin(), leaves.end(), throws);
+
+  string message;
+  try {
+    tree.parallelMap([&](const int& y) {
+      if (throws(y)) throw std::runtime_error(std::to_string(y));
+      return y;
+    });
+  } catch (const std::runtime_error& error) {
+    message = error.what();
+  }
+  EXPECT(message == std::to_string(firstThrowing));
+}
+
+}  // namespace parallel_map
 
 /* ************************************************************************* */
 int main() {

@@ -39,6 +39,7 @@
 #include <gtsam/inference/BayesNet.h>
 #include <gtsam/inference/Key.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/linear/HessianFactor.h>
 #include <gtsam/linear/JacobianFactor.h>
 
 #include <cstddef>
@@ -837,6 +838,43 @@ TEST(HybridGaussianFactorGraph, EliminateSwitchingNetwork) {
 
   // Ratio test
   EXPECT(ratioTest(bn, measurements, *posterior));
+}
+
+/* ****************************************************************************/
+// Check that every leaf's elimination result lands at its own assignment when
+// there are enough leaves (2^7 = 128) to be eliminated in parallel under TBB.
+TEST(HybridGaussianFactorGraph, EliminateManyLeaves) {
+  // Each mode shifts the prior mean on x0 by a different power of two, so
+  // every assignment yields a different conditional and leftover factor.
+  HybridGaussianFactorGraph hfg;
+  DiscreteKeys modes;
+  for (size_t i = 0; i < 7; ++i) {
+    modes.emplace_back(M(i), 2);
+    hfg.add(HybridGaussianFactor(
+        modes.back(),
+        {std::make_shared<JacobianFactor>(X(0), I_1x1, Vector1(0.0)),
+         std::make_shared<JacobianFactor>(
+             X(0), I_1x1, Vector1(static_cast<double>(1 << i)))}));
+  }
+  hfg.add(JacobianFactor(X(0), I_1x1, X(1), -I_1x1, Vector1(0.0)));
+
+  const auto [conditional, factor] = hfg.eliminate(Ordering{X(0)});
+  const auto hybridConditional = conditional->asHybrid();
+  const auto hybridFactor =
+      std::dynamic_pointer_cast<HybridGaussianFactor>(factor);
+  CHECK(hybridConditional && hybridFactor);
+
+  for (const DiscreteValues &assignment :
+       DiscreteValues::CartesianProduct(modes)) {
+    const auto [expectedConditional, expectedFactor] =
+        EliminatePreferCholesky(hfg.choose(assignment), Ordering{X(0)});
+    const auto actualConditional = hybridConditional->choose(assignment);
+    EXPECT(assert_equal(*expectedConditional, *actualConditional));
+    // GaussianConditional::equals ignores d, which is what differs here.
+    EXPECT(assert_equal(Vector(expectedConditional->d()),
+                        Vector(actualConditional->d())));
+    EXPECT(assert_equal(*expectedFactor, *(*hybridFactor)(assignment).first));
+  }
 }
 
 /* ************************************************************************* */

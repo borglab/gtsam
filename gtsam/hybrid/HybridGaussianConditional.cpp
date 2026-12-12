@@ -270,8 +270,8 @@ KeyVector HybridGaussianConditional::continuousParents() const {
 /* ************************************************************************* */
 bool HybridGaussianConditional::allFrontalsGiven(
     const VectorValues &given) const {
-  for (auto &&kv : given) {
-    if (given.find(kv.first) == given.end()) {
+  for (Key frontal : frontals()) {
+    if (!given.exists(frontal)) {
       return false;
     }
   }

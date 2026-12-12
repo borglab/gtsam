@@ -367,6 +367,28 @@ namespace gtsam {
     template <typename Func, typename X>
     X fold(Func f, X x0) const;
 
+    /**
+     * @brief Build a tree with the same structure whose leaves are
+     * func(leaf), calling func on several leaves in parallel when GTSAM is
+     * built with TBB.
+     *
+     * Use this when func is expensive.
+     * Small trees are converted sequentially, since threads would cost more
+     * than they save there. If func throws, the exception thrown is the one
+     * from the first leaf in depth-first order, as in a sequential conversion.
+     *
+     * @param func Thread-safe function from a leaf value to the new leaf
+     * value, whose result type must be default-constructible.
+     * @param minLeaves Fewest leaves for which to use threads.
+     * @param grainSize Number of leaves each thread takes at a time.
+     *
+     * Example:
+     *   auto doubled = tree.parallelMap([](int y) { return 2 * y; });
+     */
+    template <typename Func>
+    auto parallelMap(Func&& func, size_t minLeaves = 64,
+                     size_t grainSize = 16) const;
+
     /** Retrieve all unique labels as a set. */
     std::set<L> labels() const;
 
@@ -393,10 +415,16 @@ namespace gtsam {
       return DecisionTree(newRoot);
     }
 
-    /** Choose multiple values. */
+    /** Choose multiple values, ignoring labels the tree does not contain. */
     DecisionTree restrict(const Assignment<L>& assignment) const {
+      // labels() needs a root, and an empty assignment changes nothing.
+      if (!root_ || assignment.empty()) return *this;
+      // Each choose call rebuilds the tree, so skip labels it would not find.
       NodePtr newRoot = root_;
-      for (const auto& [l, v] : assignment) newRoot = newRoot->choose(l, v);
+      for (const L& label : labels()) {
+        auto it = assignment.find(label);
+        if (it != assignment.end()) newRoot = newRoot->choose(label, it->second);
+      }
       return DecisionTree(newRoot);
     }
 
