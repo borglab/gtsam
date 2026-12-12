@@ -244,6 +244,7 @@ namespace gtsam {
      */
     static NodePtr MergeBranches(const std::shared_ptr<Choice>& f) {
       // Same order as in Unique: allSame_ is meaningless with one branch.
+      assert(f->nrChoices() > 0);
       if (f->nrChoices() == 1 || f->allSame_) return f->branches_[0];
       return f;
     }
