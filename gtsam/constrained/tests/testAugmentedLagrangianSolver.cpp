@@ -336,18 +336,18 @@ TEST(AugmentedLagrangianSolver, SeededOriginalKkt) {
   std::mt19937 generator(4271);
   std::normal_distribution<double> random;
   for (size_t trial = 0; trial < 8; ++trial) {
-    Matrix L(5, 5);
-    Vector target(5);
+    Matrix5 L;
+    Vector5 target;
     for (DenseIndex i = 0; i < L.size(); ++i)
       L.data()[i] = .2 * random(generator);
     for (double& value : target) value = random(generator);
-    Matrix H = Matrix::Identity(5, 5) + L.transpose() * L;
+    const Matrix5 H = Matrix5::Identity() + L.transpose() * L;
     GaussianFactorGraph costs, inequalities;
     costs.emplace_shared<HessianFactor>(0, H, H * target, 0);
-    Matrix A(10, 5);
-    A.topRows(5) = Matrix::Identity(5, 5);
-    A.bottomRows(5) = -Matrix::Identity(5, 5);
-    inequalities.emplace_shared<JacobianFactor>(0, A, Vector::Constant(10, .5));
+    Eigen::Matrix<double, 10, 5> A;
+    A.topRows<5>() = Matrix5::Identity();
+    A.bottomRows<5>() = -Matrix5::Identity();
+    inequalities.emplace_shared<JacobianFactor>(0, A, Vector10::Constant(.5));
     auto p = analytic_qp::Params();
     p->maxIterations = 60;
     const auto result = AugmentedLagrangianSolver(costs, {}, inequalities, p)
@@ -360,12 +360,12 @@ TEST(AugmentedLagrangianSolver, SeededOriginalKkt) {
           JacobianFactor(0, A.row(row), Vector1(.5))));
     const Vector reference = qp.optimize().at<Vector>(0);
     EXPECT(assert_equal(reference, result.values.at(0), 1e-6));
-    Vector lambda(10);
+    Vector10 lambda;
     for (size_t row = 0; row < 10; ++row) lambda(row) = result.lambdaIneq[row];
-    const Vector gradient =
+    const Vector5 gradient =
         H * (result.values.at(0) - target) + A.transpose() * lambda;
     EXPECT(gradient.lpNorm<Eigen::Infinity>() < 1e-7);
-    EXPECT((A * result.values.at(0) - Vector::Constant(10, .5)).maxCoeff() <
+    EXPECT((A * result.values.at(0) - Vector10::Constant(.5)).maxCoeff() <
            1e-7);
   }
 }

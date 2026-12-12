@@ -83,9 +83,15 @@ KeyVector freeDualFrontalKeys(const JacobianFactor& joint,
     frontalMatrix.col(column) =
         joint.getA(joint.find(key)) / (scale > 0.0 ? scale : 1.0);
   }
-  Eigen::ColPivHouseholderQR<Matrix> qr(frontalMatrix);
   const double threshold = 64.0 * std::numeric_limits<double>::epsilon() *
                            std::max(frontalMatrix.rows(), frontalMatrix.cols());
+  // Prescribe a threshold before computing: when MKL backs Eigen, its LAPACKE
+  // path reads the prescribed threshold during the factorization even if none
+  // was set. The factorization itself does not depend on the threshold.
+  Eigen::ColPivHouseholderQR<Matrix> qr(frontalMatrix.rows(),
+                                        frontalMatrix.cols());
+  qr.setThreshold(threshold);
+  qr.compute(frontalMatrix);
   // Eigen's threshold is relative to the largest pivot; ours is relative to
   // the original columns after normalization, including at a nearly zero root.
   qr.setThreshold(qr.maxPivot() > 0.0 ? threshold / qr.maxPivot() : 1.0);

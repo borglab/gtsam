@@ -162,7 +162,7 @@ Values InitializePose3::computeOrientationsGradient(
     for (const auto& key_R : inverseRot) {
       const Key& key = key_R.first;
       const Rot3& Ri = key_R.second;
-      Vector gradKey = Z_3x1;
+      Vector3 gradKey = Z_3x1;
       // collect the gradient for each edge incident on key
       for (const size_t& factorId : adjEdgesMap.at(key)) {
         const Rot3& Rij = factorId2RotMap.at(factorId);
