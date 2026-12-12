@@ -18,6 +18,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -74,6 +75,9 @@ struct RunOptions {
       Eigen::Vector3d::Constant(0.1);  // initial accel bias stddev
 
   unsigned seed = 42;  // RNG seed for noise (vary it for Monte Carlo)
+  // --aiding-noise isolated keeps the IMU and bias walk identical to an
+  // unaided run. Each aiding sensor draws by sample index, not by timestamp.
+  bool isolate_aiding_noise = false;
 
   int log_decim = 1;  // log every Nth step (1 = every step)
 
@@ -172,6 +176,12 @@ inline RunOptions parseRunOptions(int argc, char* argv[],
       opts.init_accel_bias_sigma = parseVector3(value());
     } else if (arg == "--seed") {
       opts.seed = static_cast<unsigned>(std::stoul(value()));
+    } else if (arg == "--aiding-noise") {
+      const std::string mode = value();
+      if (mode != "shared" && mode != "isolated") {
+        throw std::runtime_error("--aiding-noise requires 'shared' or 'isolated'");
+      }
+      opts.isolate_aiding_noise = mode == "isolated";
     } else if (arg == "--log-decim") {
       opts.log_decim = std::max(1, std::stoi(value()));
     } else if (arg == "--pos-rate") {
@@ -366,8 +376,10 @@ struct ImuMeasurement {
 /// Corrupts the scenario's true signals into sensor readings and random-walks
 /// the true IMU biases. Owns the draw order (gyro, accel, then aiding noise,
 /// then the bias walk) so a given seed produces the same sensor stream for
-/// every filter. The RNG is borrowed, not owned: the caller draws the initial
-/// perturbation from it first.
+/// every filter. By default all draws use the caller's RNG after the initial
+/// perturbation. For paired experiments (e.g. DVL vs DVL plus depth), pass
+/// --aiding-noise isolated to both runs with the same --seed. Position, DVL
+/// and depth then each use their own stream, leaving IMU and bias draws alone.
 class ImuSimulator {
  public:
   ImuSimulator(const RunOptions& opts, std::mt19937& rng,
@@ -379,7 +391,13 @@ class ImuSimulator {
         gyro_sd_(opts.gyro_noise_sigma / std::sqrt(opts.dt)),
         accel_sd_(opts.accel_noise_sigma / std::sqrt(opts.dt)),
         gyro_rw_step_(opts.gyro_bias_rw * std::sqrt(opts.dt)),
-        accel_rw_step_(opts.accel_bias_rw * std::sqrt(opts.dt)) {}
+        accel_rw_step_(opts.accel_bias_rw * std::sqrt(opts.dt)) {
+    if (opts.isolate_aiding_noise) {
+      position_.emplace(opts.seed, 1);
+      dvl_.emplace(opts.seed, 2);
+      depth_.emplace(opts.seed, 3);
+    }
+  }
 
   /// IMU reading at time t: truth + current true bias + white noise.
   ImuMeasurement sample(const gtsam::ScenarioRunner& runner, double t) {
@@ -392,14 +410,14 @@ class ImuSimulator {
   /// GNSS-style position measurement in the world frame.
   PositionMeasurement samplePosition(const gtsam::NavState& gt,
                                      const Eigen::Vector3d& sigma) {
-    return {gt.position() + draw(sigma), diagonal(sigma)};
+    return {gt.position() + draw(sigma, position_), diagonal(sigma)};
   }
 
   /// DVL measurement of the body-frame velocity, h(xi) = R^T v.
   DvlMeasurement sampleDvl(const gtsam::NavState& gt,
                            const Eigen::Vector3d& sigma) {
     const Eigen::Vector3d body_vel = gt.attitude().unrotate(gt.velocity());
-    return {body_vel + draw(sigma), diagonal(sigma)};
+    return {body_vel + draw(sigma, dvl_), diagonal(sigma)};
   }
 
   /// Pressure-sensor measurement of the world-frame z position -- depth below
@@ -408,7 +426,8 @@ class ImuSimulator {
   DepthMeasurement sampleDepth(const gtsam::NavState& gt, double sigma) {
     Eigen::Matrix<double, 1, 1> covariance;
     covariance(0, 0) = sigma * sigma;
-    return {gt.position().z() + sigma * normal_(rng_), covariance};
+    const double noise = depth_ ? depth_->normal(depth_->rng) : normal_(rng_);
+    return {gt.position().z() + sigma * noise, covariance};
   }
 
   /// Advance the true biases by one random-walk step (no-op at zero rate).
@@ -425,9 +444,29 @@ class ImuSimulator {
   const Eigen::Vector3d& accelBias() const { return accel_bias_; }
 
  private:
+  // A normal distribution can cache a second sample, so isolating only the
+  // engine would still couple sensors across calls.
+  struct Stream {
+    std::mt19937 rng;
+    std::normal_distribution<double> normal;
+
+    Stream(unsigned seed, unsigned channel) {
+      std::seed_seq sequence{seed, channel};
+      rng.seed(sequence);
+    }
+  };
+  std::optional<Stream> position_, dvl_, depth_;
+
   Eigen::Vector3d draw(const Eigen::Vector3d& sd) {
-    return Eigen::Vector3d(sd.x() * normal_(rng_), sd.y() * normal_(rng_),
-                           sd.z() * normal_(rng_));
+    return draw(sd, rng_, normal_);
+  }
+  Eigen::Vector3d draw(const Eigen::Vector3d& sd, std::optional<Stream>& s) {
+    return s ? draw(sd, s->rng, s->normal) : draw(sd);
+  }
+  static Eigen::Vector3d draw(const Eigen::Vector3d& sd, std::mt19937& rng,
+                              std::normal_distribution<double>& normal) {
+    return Eigen::Vector3d(sd.x() * normal(rng), sd.y() * normal(rng),
+                           sd.z() * normal(rng));
   }
   static Eigen::Matrix3d diagonal(const Eigen::Vector3d& sigma) {
     return sigma.array().square().matrix().asDiagonal();
