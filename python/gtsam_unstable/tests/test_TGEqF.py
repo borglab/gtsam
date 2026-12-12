@@ -122,27 +122,61 @@ class TestTGEqF(GtsamTestCase):
             self.assertLess(filt.errorCovariance()[Z_INDEX, Z_INDEX],
                             self.Sigma0[Z_INDEX, Z_INDEX])
 
-    def test_repeated_retrieval(self):
-        """const& accessors are views that track and keep alive the filter."""
+    def test_state_is_snapshot(self):
+        """state() returns a copy, independent of the filter."""
         state = self.filter.state()
+        moved = self.xi_ref.retract(np.full(18, 0.1))
+        state.T = moved.T
+        state.b = moved.b
+
+        # Modifying the returned state leaves the filter unchanged.
+        np.testing.assert_allclose(
+            self.xi_ref.localCoordinates(self.filter.state()), np.zeros(18),
+            atol=1e-12)
+        np.testing.assert_allclose(self.filter.errorCovariance(), self.Sigma0)
+
+        # Updating the filter leaves an earlier snapshot unchanged.
+        before = self.filter.state()
+        self.filter.updatePosition(np.array([1.0, 0.0, 0.0]), np.eye(3))
+        self.assertGreater(self.filter.position()[0], 0.0)
+        np.testing.assert_allclose(before.navigationMatrix(), np.eye(5))
+
+    def test_group_estimate_is_snapshot(self):
+        """groupEstimate() returns a copy, independent of the filter."""
+        group = self.filter.groupEstimate()
+        moved = tgeqf.TGElement.Expmap(np.full(18, 0.1))
+        group.first = moved.first
+        group.second = moved.second
+
+        # Modifying the returned element leaves the filter unchanged.
+        np.testing.assert_allclose(
+            tgeqf.TGElement.Logmap(self.filter.groupEstimate()), np.zeros(18),
+            atol=1e-12)
+
+        # Updating the filter leaves an earlier snapshot unchanged.
+        before = self.filter.groupEstimate()
+        self.filter.updatePosition(np.array([1.0, 0.0, 0.0]), np.eye(3))
+        self.assertFalse(np.allclose(
+            tgeqf.TGElement.Logmap(self.filter.groupEstimate()), np.zeros(18)))
+        np.testing.assert_allclose(tgeqf.TGElement.Logmap(before),
+                                   np.zeros(18), atol=1e-12)
+
+    def test_repeated_retrieval(self):
+        """errorCovariance() is a view that tracks and keeps the filter."""
         covariance = self.filter.errorCovariance()
         snapshot = covariance.copy()
         self.filter.updatePosition(np.array([1.0, 0.0, 0.0]), np.eye(3))
 
-        # The earlier views follow the update; the copy does not.
-        np.testing.assert_allclose(state.navigationMatrix(),
-                                   self.filter.state().navigationMatrix())
+        # The earlier view follows the update; the copy does not.
         np.testing.assert_allclose(covariance, self.filter.errorCovariance())
         self.assertFalse(np.allclose(covariance, snapshot))
-        self.assertGreater(state.navigationMatrix()[0, 4], 0.0)
 
         # Value-returning accessors give the expected shapes.
         self.assertEqual(self.filter.extendedPose().matrix().shape, (5, 5))
         self.assertEqual(self.filter.groupEstimate().second.shape, (9,))
 
-        # The views outlive the Python handle to the filter.
+        # The view outlives the Python handle to the filter.
         del self.filter
-        self.assertEqual(state.navigationMatrix().shape, (5, 5))
         self.assertEqual(covariance.shape, (18, 18))
 
 

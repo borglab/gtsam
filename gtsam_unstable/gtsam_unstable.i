@@ -1056,14 +1056,135 @@ class TGEqF {
   gtsam::Vector9 biases() const;
 
   // Inherited from gtsam::EquivariantFilter<State, TGSymmetry>.
-  const gtsam::tgeqf::State& state() const;
+  // state() and groupEstimate() return copies: State and TGElement have writable
+  // fields, so a reference would let Python change the estimate without updating
+  // its covariance.
+  @pybind_lambda
+  gtsam::tgeqf::State state() const;
   gtsam::tgeqf::TGEqF::CovarianceM covariance() const;
   const gtsam::tgeqf::TGEqF::CovarianceM& errorCovariance() const;
-  const gtsam::tgeqf::TGElement& groupEstimate() const;
+  @pybind_lambda
+  gtsam::tgeqf::TGElement groupEstimate() const;
   gtsam::tgeqf::TGEqF::MatrixM actionDifferential() const;
 };
 
 }  // namespace tgeqf
+
+//*************************************************************************
+// mekf (multiplicative EKF biased INS baseline)
+//*************************************************************************
+#include <gtsam_unstable/navigation/MEKFGeometry.h>
+#include <gtsam_unstable/navigation/MEKF.h>
+namespace mekf {
+
+class MEKFState {
+  MEKFState();
+  MEKFState(const gtsam::Rot3& R, const gtsam::Vector3& v,
+            const gtsam::Vector3& p, const gtsam::Vector3& b_gyro,
+            const gtsam::Vector3& b_accel);
+  gtsam::Rot3 R;
+  gtsam::Vector3 v;
+  gtsam::Vector3 p;
+  gtsam::Vector3 b_gyro;
+  gtsam::Vector3 b_accel;
+  static gtsam::mekf::MEKFState identity();
+};
+
+class ImuInput {
+  ImuInput();
+  gtsam::Vector3 omega;
+  gtsam::Vector3 accel;
+  gtsam::Vector3 g_vec;
+};
+
+gtsam::mekf::MEKFState propagateMean(const gtsam::mekf::MEKFState& X,
+                                     const gtsam::mekf::ImuInput& u,
+                                     double dt);
+gtsam::mekf::MEKFState::Jacobian transitionJacobian(
+    const gtsam::mekf::MEKFState& X, const gtsam::mekf::ImuInput& u,
+    double dt);
+
+class BodyVelocityOutput {
+  static gtsam::Vector3 predict(const gtsam::mekf::MEKFState& X);
+  static gtsam::mekf::BodyVelocityOutput::Jacobian jacobian(
+      const gtsam::mekf::MEKFState& X);
+};
+
+class PositionOutput {
+  static gtsam::Vector3 predict(const gtsam::mekf::MEKFState& X);
+  static gtsam::mekf::PositionOutput::Jacobian jacobian();
+};
+
+class DepthOutput {
+  static double predict(const gtsam::mekf::MEKFState& X);
+  // Python receives this 1x15 row as a 1-D array. Restore the row before
+  // passing it to MEKF.updateWithVector():
+  //   H = mekf.DepthOutput.jacobian().reshape(1, -1)
+  static gtsam::mekf::DepthOutput::Jacobian jacobian();
+};
+
+class ImuNoise {
+  ImuNoise();
+  gtsam::Vector3 gyro;
+  gtsam::Vector3 accel;
+  gtsam::Vector3 gyro_rw;
+  gtsam::Vector3 accel_rw;
+};
+
+class MEKF {
+  MEKF(const gtsam::mekf::MEKFState& X0,
+       const gtsam::mekf::MEKF::Covariance& P0);
+
+  static gtsam::mekf::MEKF::Covariance initialCovariance(
+      const gtsam::mekf::MEKFState& X0,
+      const gtsam::mekf::MEKF::Covariance& Sigma_navigation);
+
+  void propagate(const gtsam::Vector3& omega, const gtsam::Vector3& accel,
+                 const gtsam::Vector3& g_vec,
+                 const gtsam::mekf::MEKF::Covariance& Qc, double dt);
+  void propagate(const gtsam::Vector3& omega, const gtsam::Vector3& accel,
+                 const gtsam::Vector3& g_vec,
+                 const gtsam::mekf::ImuNoise& noise, double dt);
+
+  void updatePosition(const gtsam::Vector3& pi,
+                      const gtsam::mekf::MEKF::Covariance3& R_pos);
+  void updateDvl(const gtsam::Vector3& z_dvl,
+                 const gtsam::mekf::MEKF::Covariance3& R_dvl);
+  void updateDepth(
+      double z_depth, const gtsam::mekf::MEKF::Covariance1& R_depth,
+      double horizontal_variance = gtsam::mekf::MEKF::kDefaultHorizontalVariance);
+  void updateDepthDirect(double z_depth,
+                         const gtsam::mekf::MEKF::Covariance1& R_depth);
+
+  gtsam::mekf::MEKF::TangentVector errorStateVector(
+      const gtsam::mekf::MEKFState& X_true) const;
+
+  gtsam::Rot3 attitude() const;
+  gtsam::Vector3 velocity() const;
+  gtsam::Vector3 position() const;
+  gtsam::Vector3 biasGyro() const;
+  gtsam::Vector3 biasAccel() const;
+
+  static gtsam::mekf::MEKF::Jacobian resetJacobian(
+      const gtsam::mekf::MEKF::TangentVector& eta);
+
+  // Inherited from gtsam::ManifoldEKF<MEKFState>.
+  // state() returns a copy: MEKFState has writable fields, so a reference would
+  // let Python change the estimate without updating its covariance.
+  @pybind_lambda
+  gtsam::mekf::MEKFState state() const;
+  // In Python this is a read-only view that follows the filter. Use
+  // covariance().copy() to save a history.
+  const gtsam::mekf::MEKF::Covariance& covariance() const;
+  size_t dimension() const;
+  void predict(const gtsam::mekf::MEKFState& X_next,
+               const gtsam::mekf::MEKF::Jacobian& F,
+               const gtsam::mekf::MEKF::Covariance& Q);
+  void updateWithVector(const gtsam::Vector& prediction, const gtsam::Matrix& H,
+                        const gtsam::Vector& z, const gtsam::Matrix& R);
+};
+
+}  // namespace mekf
 
 // Dynamics models and factors for the point-mass and unicycle examples.
 #include <gtsam_unstable/planning/dynamics/models/PointMass.h>
