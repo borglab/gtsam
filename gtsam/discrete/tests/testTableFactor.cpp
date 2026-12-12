@@ -1051,7 +1051,7 @@ TEST(TableDistribution, DefaultConstructor) {
 }
 
 // The deprecated TableDistribution matches a table-backed conditional, and
-// equality holds in both directions.
+// equality holds in both directions; both prune overloads keep its type.
 TEST(TableDistribution, DeprecatedShim) {
   const TableDistribution distribution(A & B, spec);
   EXPECT(tableConditional.equals(distribution));
@@ -1059,6 +1059,8 @@ TEST(TableDistribution, DeprecatedShim) {
   EXPECT(assert_equal(tableConditional.toTableFactor(), distribution.table()));
   EXPECT(assert_equal(distribution.table().argmax(), distribution.argmax()));
   EXPECT(std::dynamic_pointer_cast<TableDistribution>(distribution.prune(2)));
+  EXPECT(std::dynamic_pointer_cast<TableDistribution>(
+      distribution.prune(2, PruneTiePolicy::Ignore)));
 }
 
 // Multiplication must preserve normalization after pruning a table prior.
