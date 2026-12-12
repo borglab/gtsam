@@ -77,20 +77,20 @@ DiscreteValues DiscreteBayesNet::sample(DiscreteValues result,
 // search to find the K-best leaves and then create a single pruned conditional.
 DiscreteBayesNet DiscreteBayesNet::prune(
     size_t maxNrLeaves, const std::optional<double>& marginalThreshold,
-    DiscreteValues* fixedValues) const {
+    DiscreteValues* fixedValues, PruneTiePolicy tiePolicy) const {
   // Multiply into one big conditional. NOTE: possibly quite expensive.
   DiscreteConditional joint = this->joint();
 
-  // Prune the joint. NOTE: again, possibly quite expensive.
-  DiscreteConditional pruned =
-      *std::static_pointer_cast<DiscreteConditional>(joint.prune(maxNrLeaves));
-
-  DiscreteValues deadModesValues;
-  // If we have a dead mode threshold and discrete variables left after pruning,
-  // then we run dead mode removal.
-  if (marginalThreshold && pruned.keys().size() > 0) {
-    DiscreteMarginals marginals(DiscreteFactorGraph{pruned});
-    for (auto dkey : pruned.discreteKeys()) {
+  // Dead mode removal runs on the joint before pruning, so a mode is fixed only
+  // if its marginal in the full distribution is above the threshold. After
+  // pruning, a mode whose other values appear only in dropped assignments has
+  // marginal 1.0, even if those assignments held most of its probability.
+  // Removing the fixed modes first also lets pruning spend all `maxNrLeaves`
+  // assignments on the modes that remain.
+  if (marginalThreshold && joint.keys().size() > 0) {
+    DiscreteValues deadModesValues;
+    DiscreteMarginals marginals(DiscreteFactorGraph{joint});
+    for (auto dkey : joint.discreteKeys()) {
       const Vector probabilities = marginals.marginalProbabilities(dkey);
 
       int index = -1;
@@ -107,7 +107,7 @@ DiscreteBayesNet DiscreteBayesNet::prune(
     }
 
     // Remove the modes (imperative)
-    pruned.removeDiscreteModes(deadModesValues);
+    joint.removeDiscreteModes(deadModesValues);
 
     // Set the fixed values if requested.
     if (fixedValues) {
@@ -121,9 +121,13 @@ DiscreteBayesNet DiscreteBayesNet::prune(
     }
   }
 
-  // Return the resulting DiscreteBayesNet.
+  // Return the resulting DiscreteBayesNet, empty if every mode was fixed.
   DiscreteBayesNet result;
-  if (pruned.keys().size() > 0) result.push_back(pruned);
+  if (joint.keys().empty()) return result;
+
+  // Prune the joint. NOTE: again, possibly quite expensive.
+  result.push_back(std::static_pointer_cast<DiscreteConditional>(
+      joint.prune(maxNrLeaves, tiePolicy)));
   return result;
 }
 

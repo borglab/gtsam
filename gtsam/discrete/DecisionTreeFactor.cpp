@@ -26,6 +26,7 @@
 
 #include <functional>
 #include <limits>
+#include <optional>
 #include <queue>
 #include <utility>
 #include <vector>
@@ -403,6 +404,77 @@ namespace gtsam {
       std::priority_queue<WeightedValue, std::vector<WeightedValue>,
                           std::greater<WeightedValue>>;
 
+  namespace {
+  /**
+   * Return how many assignments of the factor share the leaf at the end of
+   * `path`.
+   *
+   * `path` holds the key values chosen on the way from the root to the leaf.
+   * Any key not on the path can take every value and still reach the same
+   * leaf. For example, with binary keys A, B and C and a path that sets only
+   * A, the leaf holds the value for all 4 combinations of B and C.
+   *
+   * We loop over the factor's keys rather than the tree's keys, because the
+   * tree leaves out any key whose value never changes the result.
+   *
+   * If the count would exceed `cap`, `cap` is returned instead, so that the
+   * multiplication cannot overflow.
+   */
+  size_t nrAssignmentsCovered(const std::map<Key, size_t>& cardinalities,
+                              const Assignment<Key>& path, size_t cap) {
+    size_t nrAssignments = 1;
+    for (auto&& [key, cardinality] : cardinalities) {
+      if (path.count(key) > 0) continue;
+      nrAssignments =
+          nrAssignments > cap / cardinality ? cap : nrAssignments * cardinality;
+    }
+    return nrAssignments;
+  }
+
+  /**
+   * Build a tree over `keys[index:]` that is 1 for the first `count`
+   * assignments and 0 for the rest.
+   *
+   * Assignments are listed like the digits of a counter: `keys[index]` is the
+   * leftmost digit and the last key is the rightmost. For example, with binary
+   * keys A and B and `count` = 3, the tree is 1 for (A, B) = (0, 0), (0, 1)
+   * and (1, 0), and 0 for (1, 1).
+   *
+   * `count` must be smaller than the total number of assignments of these
+   * keys.
+   */
+  AlgebraicDecisionTree<Key> firstAssignments(const DiscreteKeys& keys,
+                                              size_t index, size_t count) {
+    if (count == 0) return AlgebraicDecisionTree<Key>(0.0);
+
+    // nrRest is the number of assignments of the keys after keys[index]. We
+    // stop counting once it exceeds count, since any larger value gives the
+    // same result below.
+    size_t nrRest = 1;
+    for (size_t j = index + 1; j < keys.size(); ++j) {
+      nrRest =
+          nrRest > count / keys[j].second ? count + 1 : nrRest * keys[j].second;
+    }
+
+    // For keys[index], every value below q is kept with all assignments of
+    // the later keys. Value q is kept only with the first `remainder` of
+    // those assignments, and values above q are not kept.
+    const DiscreteKey& key = keys[index];
+    const size_t q = count / nrRest, remainder = count % nrRest;
+    std::vector<double> below(key.second, 0.0);
+    std::fill_n(below.begin(), q, 1.0);
+
+    AlgebraicDecisionTree<Key> indicator({key}, below);
+    if (remainder > 0) {
+      std::vector<double> atQ(key.second, 0.0);
+      atQ[q] = 1.0;
+      indicator = indicator + AlgebraicDecisionTree<Key>({key}, atQ) *
+                                  firstAssignments(keys, index + 1, remainder);
+    }
+    return indicator;
+  }
+  }  // namespace
+
   /* ************************************************************************ */
   double DecisionTreeFactor::computeThreshold(const size_t N) const {
     // With nothing to keep, no value can reach the threshold.
@@ -420,19 +492,8 @@ namespace gtsam {
       // A full min_heap only takes values above its smallest one.
       if (nrMissing == 0 && p <= min_heap.top().first) return p;
 
-      // A leaf covers every assignment of the keys missing from its path.
-      // Iterate over the factor's keys rather than the tree's labels():
-      // merging drops keys the values don't depend on from the tree,
-      // but each leaf still stands for all of their assignments.
-      // Counts beyond N don't change the threshold, so saturate at N before
-      // multiplying to keep the count from overflowing.
-      size_t nrAssignments = 1;
-      for (auto&& [key, cardinality] : cardinalities_) {
-        if (a.count(key) > 0) continue;
-        nrAssignments = nrAssignments > N / cardinality
-                            ? N
-                            : nrAssignments * cardinality;
-      }
+      // Counts beyond N don't change the threshold, so saturate at N.
+      const size_t nrAssignments = nrAssignmentsCovered(cardinalities_, a, N);
 
       min_heap.emplace(p, nrAssignments);
       if (nrAssignments < nrMissing) {
@@ -462,21 +523,101 @@ namespace gtsam {
   }
 
   /* ************************************************************************ */
+  bool DecisionTreeFactor::pruneBreaksTies(size_t maxNrAssignments) const {
+    const size_t N = maxNrAssignments;
+    const double threshold = computeThreshold(N);
+
+    // A threshold of 0 means at most N assignments are positive, and N = 0
+    // gives an infinite threshold that drops everything: no choice either way.
+    if (threshold <= 0.0 || N == 0) return false;
+
+    // At least N assignments are at or above the N-th largest value, and ties
+    // break if more than N are. Each leaf's count saturates at
+    // std::numeric_limits<size_t>::max() rather than at N, so one leaf covering
+    // more than N assignments is caught, and it is compared with the room left
+    // before adding, so the sum cannot overflow.
+    constexpr size_t kNoCap = std::numeric_limits<size_t>::max();
+    size_t nrAtOrAbove = 0;
+    bool exceedsN = false;
+    this->visitWith([&](const Assignment<Key>& path, const double& value) {
+      if (exceedsN || value < threshold) return;
+      const size_t nrAssignments =
+          nrAssignmentsCovered(cardinalities_, path, kNoCap);
+      if (nrAssignments > N - nrAtOrAbove) {
+        exceedsN = true;
+      } else {
+        nrAtOrAbove += nrAssignments;
+      }
+    });
+    return exceedsN;
+  }
+
+  /* ************************************************************************ */
   DiscreteFactor::shared_ptr DecisionTreeFactor::prune(
       size_t maxNrAssignments) const {
-    // Keep every value at or above the N-th largest one. We don't stop after N
-    // kept values: leaves are visited in tree order, not value order, so a cap
-    // would drop larger values that come later. Values tied with the threshold
-    // are all kept, so more than N assignments can survive.
-    const double threshold = computeThreshold(maxNrAssignments);
-    auto thresholdFunc = [threshold](const double& value) {
-      return value < threshold ? 0.0 : value;
-    };
-    DecisionTree<Key, double> thresholded(*this, thresholdFunc);
+    const size_t N = maxNrAssignments;
+    const double threshold = computeThreshold(N);
 
-    // Create pruned decision tree factor and return.
-    return std::make_shared<DecisionTreeFactor>(this->discreteKeys(),
-                                                thresholded);
+    // A threshold of 0 means fewer than N assignments have a positive value,
+    // so there is nothing to prune.
+    if (threshold <= 0.0) return std::make_shared<DecisionTreeFactor>(*this);
+
+    // Every assignment with a value above the threshold is kept. There are
+    // fewer than N of them, because the threshold is the N-th largest value.
+    // The remaining nrTiesToKeep places go to assignments whose value equals
+    // the threshold. Limiting these is what stops a factor whose values are
+    // all equal from being kept in full.
+    constexpr size_t kNoCap = std::numeric_limits<size_t>::max();
+    size_t nrTiesToKeep = N;
+    this->visitWith([&](const Assignment<Key>& path, const double& value) {
+      if (value > threshold)
+        nrTiesToKeep -= nrAssignmentsCovered(cardinalities_, path, kNoCap);
+    });
+
+    // Walk the leaves in tree order and keep leaves equal to the threshold
+    // until nrTiesToKeep places are used. One leaf can hold the value for many
+    // assignments. If such a leaf has more assignments than places left, we
+    // set it to 0 here and add back just enough of its assignments below.
+    std::optional<Assignment<Key>> splitPath;
+    size_t nrSplitKept = 0;
+    AlgebraicDecisionTree<Key> pruned = this->apply(
+        [&](const Assignment<Key>& path, const double& value) -> double {
+          if (value > threshold) return value;
+          if (value < threshold || nrTiesToKeep == 0) return 0.0;
+          const size_t nrAssignments =
+              nrAssignmentsCovered(cardinalities_, path, kNoCap);
+          if (nrAssignments <= nrTiesToKeep) {
+            nrTiesToKeep -= nrAssignments;
+            return value;
+          }
+          splitPath = path;
+          nrSplitKept = nrTiesToKeep;
+          nrTiesToKeep = 0;
+          return 0.0;
+        });
+
+    // Add back nrSplitKept of that leaf's assignments. The leaf's assignments
+    // are those matching splitPath, with any values for the keys not on the
+    // path. We keep the first nrSplitKept of them, listing the missing keys in
+    // increasing key order.
+    if (splitPath) {
+      AlgebraicDecisionTree<Key> split(threshold);
+      DiscreteKeys missingKeys;
+      for (auto&& [key, cardinality] : cardinalities_) {
+        auto it = splitPath->find(key);
+        if (it == splitPath->end()) {
+          missingKeys.emplace_back(key, cardinality);
+          continue;
+        }
+        std::vector<double> oneHot(cardinality, 0.0);
+        oneHot[it->second] = 1.0;
+        split =
+            split * AlgebraicDecisionTree<Key>({{key, cardinality}}, oneHot);
+      }
+      pruned = pruned + split * firstAssignments(missingKeys, 0, nrSplitKept);
+    }
+
+    return std::make_shared<DecisionTreeFactor>(this->discreteKeys(), pruned);
   }
 
 /* ************************************************************************ */

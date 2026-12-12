@@ -14,6 +14,7 @@
  * @brief   Hybrid Bayes Tree, the result of eliminating a
  * HybridJunctionTree
  * @date Mar 11, 2022
+ * @author Varun Agrawal
  * @author  Fan Jiang
  */
 
@@ -117,8 +118,11 @@ class GTSAM_EXPORT HybridBayesTree : public BayesTree<HybridBayesTreeClique> {
    * @brief Prune the underlying Bayes tree.
    *
    * @param maxNumberLeaves The max number of leaf nodes to keep.
+   * @param tiePolicy What to do if pruning has to choose among discrete
+   * assignments with equal probability.
    */
-  void prune(const size_t maxNumberLeaves);
+  void prune(const size_t maxNumberLeaves,
+             PruneTiePolicy tiePolicy = PruneTiePolicy::Warn);
 
   /// @}
 

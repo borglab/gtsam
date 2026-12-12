@@ -35,6 +35,8 @@ string html(
         std::map<gtsam::Key, std::vector<std::string>>());
 
 #include <gtsam/discrete/DiscreteFactor.h>
+enum class PruneTiePolicy { Ignore, Warn, Throw };
+
 virtual class DiscreteFactor : gtsam::Factor {
   bool equals(const gtsam::DiscreteFactor& lf, double tol = 1e-9) const;
   double evaluate(const gtsam::Assignment<gtsam::Key>& values) const;

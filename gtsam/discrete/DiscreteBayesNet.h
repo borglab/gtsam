@@ -126,16 +126,26 @@ class GTSAM_EXPORT DiscreteBayesNet: public BayesNet<DiscreteConditional> {
                           std::mt19937_64* rng = nullptr) const;
 
     /**
-     * @brief Prune the Bayes net
+     * @brief Prune the Bayes net.
+     *
+     * Multiplies the conditionals into one joint and keeps its `maxNrLeaves`
+     * most probable assignments. If `marginalThreshold` is given, any variable
+     * whose marginal in the joint exceeds it for some value is first fixed to
+     * that value and removed. Marginals are taken before pruning, so a
+     * variable is fixed only if it is decided in the full joint, not merely
+     * in the assignments that pruning keeps.
      *
      * @param maxNrLeaves The maximum number of leaves to keep.
      * @param marginalThreshold If given, threshold on marginals to prune variables.
      * @param fixedValues If given, return the fixed values removed.
+     * @param tiePolicy What to do if pruning has to choose among assignments
+     * with equal probability.
      * @return A new DiscreteBayesNet with pruned conditionals.
      */
-    DiscreteBayesNet prune(size_t maxNrLeaves,
-                           const std::optional<double>& marginalThreshold = {},
-                           DiscreteValues* fixedValues = nullptr) const;
+    DiscreteBayesNet prune(
+        size_t maxNrLeaves, const std::optional<double>& marginalThreshold = {},
+        DiscreteValues* fixedValues = nullptr,
+        PruneTiePolicy tiePolicy = PruneTiePolicy::Warn) const;
 
     /**
      * @brief Multiply all conditionals into one big joint conditional

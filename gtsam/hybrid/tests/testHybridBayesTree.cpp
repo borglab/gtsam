@@ -25,6 +25,7 @@
 #include <gtsam/hybrid/HybridGaussianISAM.h>
 #include <gtsam/inference/DotWriter.h>
 
+#include <cmath>
 #include <numeric>
 
 #include "DiscreteFixture.h"
@@ -536,6 +537,99 @@ TEST(HybridBayesTree, Dot) {
 }
 
 /* ************************************************************************* */
+namespace prune_fixture {
+
+/**
+ * Hybrid graph on x0 and binary modes m0, m1: a unit prior on x0, a unit
+ * measurement of x0 whose mean is 2 when m0 = 0 and 0 when m0 = 1, and a joint
+ * discrete factor on (m0, m1) given by `table`. Elimination gives a discrete
+ * root clique on (m0, m1) and a hybrid clique x0 | m0.
+ *
+ * Eliminating x0 weights each mode by exp(-min over x0 of the Gaussian error),
+ * since both modes share one noise model and hence one normalization constant.
+ * For mean mu the error is x0^2 / 2 + (x0 - mu)^2 / 2, minimized at mu / 2 with
+ * value mu^2 / 4, so the weights are exp(-1) for m0 = 0 and 1 for m0 = 1, and
+ * P(m0, m1) is proportional to table(m0, m1) * weight(m0).
+ */
+HybridGaussianFactorGraph GetGraph(const std::string& table) {
+  HybridGaussianFactorGraph graph;
+  const auto model = noiseModel::Isotropic::Sigma(1, 1.0);
+  graph.emplace_shared<JacobianFactor>(X(0), I_1x1, Vector1(0.0), model);
+  std::vector<GaussianFactor::shared_ptr> components{
+      std::make_shared<JacobianFactor>(X(0), I_1x1, Vector1(2.0), model),
+      std::make_shared<JacobianFactor>(X(0), I_1x1, Vector1(0.0), model)};
+  graph.emplace_shared<HybridGaussianFactor>(m0, components);
+  graph.emplace_shared<DecisionTreeFactor>(DiscreteKeys{m0, m1}, table);
+  return graph;
+}
+
+/// Probability the root clique assigns to (m0, m1) = (mode0, mode1).
+double RootProbability(const HybridBayesTree& bayesTree, size_t mode0,
+                       size_t mode1) {
+  DiscreteValues assignment{{M(0), mode0}, {M(1), mode1}};
+  return bayesTree[M(0)]->conditional()->asDiscrete()->evaluate(assignment);
+}
+
+// With table [1 2 3 4], P(m0, m1) is proportional to [e^-1, 2e^-1, 3, 4], so
+// pruning to 2 keeps (1, 0) and (1, 1), renormalizes them to 3/7 and 4/7,
+// removes the m0 = 0 component of x0 | m0, and leaves the MPE (1, 1)
+// unchanged. There are no ties, so Throw passes.
+TEST(HybridBayesTree, PruneKeepsMostProbable) {
+  HybridBayesTree::shared_ptr bayesTree =
+      GetGraph("1 2 3 4").eliminateMultifrontal();
+  EXPECT_LONGS_EQUAL(2, bayesTree->size());
+  EXPECT_LONGS_EQUAL(
+      2, (*bayesTree)[X(0)]->conditional()->asHybrid()->nrComponents());
+  const double weight0 = std::exp(-1.0);
+  const double normalizer = 3.0 * weight0 + 7.0;
+  EXPECT_DOUBLES_EQUAL(weight0 / normalizer,
+                       RootProbability(*bayesTree, 0, 0), 1e-9);
+  EXPECT_DOUBLES_EQUAL(4.0 / normalizer, RootProbability(*bayesTree, 1, 1),
+                       1e-9);
+  const DiscreteValues expectedMPE{{M(0), 1}, {M(1), 1}};
+  EXPECT(assert_equal(expectedMPE, bayesTree->mpe()));
+
+  bayesTree->prune(2, PruneTiePolicy::Throw);
+
+  EXPECT_DOUBLES_EQUAL(0.0, RootProbability(*bayesTree, 0, 0), 1e-9);
+  EXPECT_DOUBLES_EQUAL(0.0, RootProbability(*bayesTree, 0, 1), 1e-9);
+  EXPECT_DOUBLES_EQUAL(3.0 / 7.0, RootProbability(*bayesTree, 1, 0), 1e-9);
+  EXPECT_DOUBLES_EQUAL(4.0 / 7.0, RootProbability(*bayesTree, 1, 1), 1e-9);
+  const auto hybrid = (*bayesTree)[X(0)]->conditional()->asHybrid();
+  EXPECT(hybrid->pruned());
+  EXPECT_LONGS_EQUAL(1, hybrid->nrComponents());
+  EXPECT(!hybrid->choose({{M(0), 0}}));
+  EXPECT(assert_equal(expectedMPE, bayesTree->mpe()));
+}
+
+// With a uniform table, P(m0, m1) is proportional to [e^-1, e^-1, 1, 1], so
+// pruning to 1 has to choose between the equally likely (1, 0) and (1, 1).
+// Throw must raise before modifying the tree; Ignore must keep one of them
+// with probability 1 and remove the m0 = 0 component of x0 | m0.
+TEST(HybridBayesTree, PruneTiePolicy) {
+  const HybridGaussianFactorGraph graph = GetGraph("1 1 1 1");
+  HybridBayesTree::shared_ptr bayesTree = graph.eliminateMultifrontal();
+
+  CHECK_EXCEPTION(bayesTree->prune(1, PruneTiePolicy::Throw),
+                  std::runtime_error);
+  EXPECT(assert_equal(*graph.eliminateMultifrontal(), *bayesTree));
+
+  bayesTree->prune(1, PruneTiePolicy::Ignore);
+  EXPECT_DOUBLES_EQUAL(0.0, RootProbability(*bayesTree, 0, 0), 1e-9);
+  EXPECT_DOUBLES_EQUAL(0.0, RootProbability(*bayesTree, 0, 1), 1e-9);
+  EXPECT_DOUBLES_EQUAL(1.0,
+                       RootProbability(*bayesTree, 1, 0) +
+                           RootProbability(*bayesTree, 1, 1),
+                       1e-9);
+  EXPECT(RootProbability(*bayesTree, 1, 0) == 0.0 ||
+         RootProbability(*bayesTree, 1, 1) == 0.0);
+  EXPECT_LONGS_EQUAL(
+      1, (*bayesTree)[X(0)]->conditional()->asHybrid()->nrComponents());
+}
+
+}  // namespace prune_fixture
+/* ************************************************************************* */
+
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

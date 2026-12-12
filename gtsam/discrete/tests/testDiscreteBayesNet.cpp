@@ -154,6 +154,106 @@ TEST(DiscreteBayesNet, PruneSumToOne) {
 }
 
 /* ************************************************************************* */
+namespace prune_marginals {
+// P(A, B) = (0.1, 0.4, 0.2, 0.3) for (A, B) = (0, 0), (0, 1), (1, 0), (1, 1),
+// so P(B = 1) = 0.7 and P(A = 0) = 0.5.
+DiscreteBayesNet createBayesNet() {
+  const DiscreteKey A(0, 2), B(1, 2);
+  DiscreteBayesNet bayesNet;
+  bayesNet.add(A | B = "1/2 4/3");
+  bayesNet.add(B % "3/7");
+  return bayesNet;
+}
+
+// Check that a mode is not fixed just because pruning keeps one of its
+// values: pruning to 2 keeps only B = 1, but P(B = 1) is 0.7 before pruning.
+TEST(DiscreteBayesNet, PruneFixesOnlyModesDecidedBeforePruning) {
+  DiscreteValues fixedValues;
+  const DiscreteBayesNet pruned = createBayesNet().prune(2, 0.99, &fixedValues);
+
+  EXPECT(fixedValues.empty());
+  LONGS_EQUAL(1, pruned.size());
+  const DiscreteConditional& joint = *pruned.front();
+  EXPECT_LONGS_EQUAL(2, joint.keys().size());
+  EXPECT_DOUBLES_EQUAL(0.0, joint(DiscreteValues{{0, 0}, {1, 0}}), 1e-9);
+  EXPECT_DOUBLES_EQUAL(4.0 / 7.0, joint(DiscreteValues{{0, 0}, {1, 1}}), 1e-9);
+  EXPECT_DOUBLES_EQUAL(3.0 / 7.0, joint(DiscreteValues{{0, 1}, {1, 1}}), 1e-9);
+}
+
+// Check that a mode decided before pruning is fixed and removed, and that the
+// remaining mode is pruned and renormalized given the fixed value.
+TEST(DiscreteBayesNet, PruneFixesDecidedModeBeforePruning) {
+  DiscreteValues fixedValues;
+  const DiscreteBayesNet pruned = createBayesNet().prune(2, 0.65, &fixedValues);
+
+  EXPECT(assert_equal(DiscreteValues{{1, 1}}, fixedValues));
+  LONGS_EQUAL(1, pruned.size());
+  const DiscreteConditional& conditional = *pruned.front();
+  EXPECT(conditional.keys() == KeyVector{0});
+  EXPECT_DOUBLES_EQUAL(4.0 / 7.0, conditional(DiscreteValues{{0, 0}}), 1e-9);
+  EXPECT_DOUBLES_EQUAL(3.0 / 7.0, conditional(DiscreteValues{{0, 1}}), 1e-9);
+}
+
+// Check that fixing a decided mode before pruning frees its pruning slots for
+// the remaining modes. P(A = 0) = 0.993, and (A = 1, B = 0) = 0.005 is larger
+// than (A = 0, B = 3) = 0.003. Pruning the full joint to 4 would keep the
+// former and drop the latter, and fixing A = 0 afterwards would leave only 3
+// assignments. Fixing A = 0 first keeps all 4 values of B.
+TEST(DiscreteBayesNet, PruneKeepsAllSlotsAfterFixingModes) {
+  const DiscreteKey A(0, 2), B(1, 4);
+  DiscreteBayesNet bayesNet;
+  bayesNet.add(B | A = "400/300/290/3 5/1/0.5/0.5");
+  bayesNet.add(A % "993/7");
+
+  DiscreteValues fixedValues;
+  const DiscreteBayesNet pruned = bayesNet.prune(4, 0.99, &fixedValues);
+
+  EXPECT(assert_equal(DiscreteValues{{0, 0}}, fixedValues));
+  LONGS_EQUAL(1, pruned.size());
+  const DiscreteConditional& conditional = *pruned.front();
+  EXPECT(conditional.keys() == KeyVector{1});
+  const double expected[] = {0.400, 0.300, 0.290, 0.003};
+  for (size_t b = 0; b < 4; ++b) {
+    EXPECT_DOUBLES_EQUAL(expected[b] / 0.993,
+                         conditional(DiscreteValues{{1, b}}), 1e-9);
+  }
+}
+
+// Check that the tie policy has no effect when pruning does not break ties:
+// the top 2 values, 0.4 and 0.3, are distinct from the rest.
+TEST(DiscreteBayesNet, PruneWithoutTiesDoesNotThrow) {
+  const DiscreteBayesNet pruned =
+      createBayesNet().prune(2, {}, nullptr, PruneTiePolicy::Throw);
+  LONGS_EQUAL(1, pruned.size());
+}
+
+}  // namespace prune_marginals
+
+/* ************************************************************************* */
+// Check the tie policy on a uniform distribution over 4 assignments, which
+// pruning to 2 can only do by choosing among equally likely assignments.
+TEST(DiscreteBayesNet, PruneTiePolicy) {
+  const DiscreteKey A(0, 2), B(1, 2);
+  DiscreteBayesNet uniform;
+  uniform.add(A % "1/1");
+  uniform.add(B % "1/1");
+
+  CHECK_EXCEPTION(uniform.prune(2, {}, nullptr, PruneTiePolicy::Throw),
+                  std::runtime_error);
+
+  // Ignore and Warn both prune, keeping exactly 2 of the 4 assignments.
+  for (auto policy : {PruneTiePolicy::Ignore, PruneTiePolicy::Warn}) {
+    const DiscreteBayesNet pruned = uniform.prune(2, {}, nullptr, policy);
+    LONGS_EQUAL(1, pruned.size());
+    size_t nrKept = 0;
+    for (const auto& [values, probability] : pruned.front()->enumerate()) {
+      if (probability > 0.0) ++nrKept;
+    }
+    EXPECT_LONGS_EQUAL(2, nrKept);
+  }
+}
+
+/* ************************************************************************* */
 TEST(DiscreteBayesNet, Dot) {
   using namespace asia_example;
   const DiscreteBayesNet fragment = createFragment();

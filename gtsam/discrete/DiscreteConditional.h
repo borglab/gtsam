@@ -406,6 +406,21 @@ class GTSAM_EXPORT DiscreteConditional
       size_t maxNrAssignments) const override;
 
   /**
+   * Prune as above, but first apply `tiePolicy` if pruning has to choose
+   * among assignments with equal probability (see checkPruneTies). This is an
+   * overload rather than a defaulted argument because prune(maxNrAssignments)
+   * overrides the virtual DiscreteFactor::prune, and default arguments on
+   * virtual functions bind to the static type.
+   */
+  [[nodiscard]] DiscreteFactor::shared_ptr prune(
+      size_t maxNrAssignments, PruneTiePolicy tiePolicy) const;
+
+  /// Return true if prune(maxNrAssignments) has to choose among equal values.
+  bool pruneBreaksTies(size_t maxNrAssignments) const override {
+    return factor_->pruneBreaksTies(maxNrAssignments);
+  }
+
+  /**
    * @brief Remove the discrete modes whose assignments are given to us.
    * Only applies to discrete conditionals.
    *
