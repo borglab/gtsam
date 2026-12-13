@@ -3,7 +3,10 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam_unstable/examples/scenario_harness/FilterScenarioRunner.h>
 
-using namespace imu_scenarios;
+using imu_scenarios::ImuSimulator;
+using imu_scenarios::RunOptions;
+using imu_scenarios::navGravity;
+using imu_scenarios::typicalNavigation;
 
 // Adding or reordering aiding draws preserves the other sensors and bias walk.
 TEST(AidingNoise, PairedRuns) {
