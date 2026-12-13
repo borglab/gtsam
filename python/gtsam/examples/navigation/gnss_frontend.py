@@ -17,12 +17,15 @@ from types import SimpleNamespace
 import numpy as np
 import gtsam
 
-import cssrlib.rinex as rn
-import cssrlib.gnss as gn
-from cssrlib.gnss import (rSigRnx, uTYP, sat2prn, uGNSS, ecef2pos, ecef2enu,
-                          Nav, time2gpst, time2doy, epoch2time)
-from cssrlib.gnss import geodist as _geodist
-from cssrlib.rtk import rtkpos
+try:
+    import cssrlib.rinex as rn
+    import cssrlib.gnss as gn
+    from cssrlib.gnss import (rSigRnx, uTYP, sat2prn, uGNSS, ecef2pos, ecef2enu,
+                              Nav, time2gpst, time2doy, epoch2time)
+    from cssrlib.gnss import geodist as _geodist
+    from cssrlib.rtk import rtkpos
+except ImportError:
+    rn = gn = None  # Pure-GTSAM helpers (e.g. _resolve_grouped_sd_lattice) still work.
 
 
 def _P3(v):
@@ -421,14 +424,16 @@ def _resolve_grouped_sd_lattice(x_float, n_float, p_xn, q_n, group_ids,
         try:
             lat = gtsam.Lattice.FromCovariance(Q_dd, gtsam.LatticeReduction.LLL)
             kres = lat.kClosestIntegers(u_hat, 2)
-        except RuntimeError:
-            # Ill-conditioned subset: drop lowest-elevation ambiguity and retry
+        except (ValueError, RuntimeError):
+            # Singular / ill-conditioned subset: drop lowest-elevation ambiguity and retry
             drop = min(active, key=lambda i: elevations[i])
             active.remove(drop)
             continue
 
         d2 = np.asarray(kres.squaredDistances, dtype=float)
-        accepted = (len(d2) == 1) or (d2[0] <= 1e-12) or (d2[1] / d2[0] >= ratio_thresh)
+        accepted = (len(d2) == 1) or (
+            d2[1] > d2[0] and d2[1] >= ratio_thresh * d2[0]
+        )
         if accepted:
             u_fixed = np.asarray(kres.coordinates[0], dtype=float)
             p_xu = p_xn @ D.T

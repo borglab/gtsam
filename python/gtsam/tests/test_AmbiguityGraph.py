@@ -123,6 +123,37 @@ class TestAmbiguityGraph(unittest.TestCase):
         self.assertLess(np.linalg.norm(res_batch.mapState - rover), 0.01)
         self.assertLess(np.linalg.norm(res_isam.mapState - rover), 0.01)
 
+    def test_frontend_par_recovers_from_singular_covariance_and_rejects_ties(self):
+        """PAR catches ValueError on singular Q_dd (drops lowest-el sat) and rejects ties."""
+        from gtsam.examples.navigation.gnss_frontend import _resolve_grouped_sd_lattice
+
+        # 5-satellite regression: Q_n = diag(1, 0, 0, 1, 1), index 0 is highest-el ref,
+        # index 1 is lowest-el. Initial 4-DD Q_dd is singular (rows 0 and 1 identical);
+        # dropping index 1 yields a 3-DD SPD system that fixes cleanly.
+        x_float = np.zeros(3)
+        n_float = np.array([0.0, 2.0, 3.0, 4.0, 5.0])  # exact integers -> d2[0] == 0
+        q_n = np.diag([1.0, 0.0, 0.0, 1.0, 1.0])
+        p_xn = np.zeros((3, 5))
+        group_ids = [("G", 0)] * 5
+        elevations = [1.2, 0.3, 0.6, 0.8, 1.0]  # idx 0 highest (ref), idx 1 lowest
+
+        nb, x_fixed = _resolve_grouped_sd_lattice(
+            x_float, n_float, p_xn, q_n, group_ids, elevations, ratio_thresh=3.0
+        )
+        self.assertEqual(nb, 3)
+        self.assertIsNotNone(x_fixed)
+        self.assertTrue(np.allclose(x_fixed, x_float))
+
+        # Half-integer tie: d2[0] == d2[1] (even with tiny scale 1e-14) must be rejected.
+        n_tie = np.array([0.0, 0.5, 0.5, 0.5])
+        q_tiny = 1e-14 * np.eye(4)
+        nb_tie, x_tie = _resolve_grouped_sd_lattice(
+            x_float, n_tie, np.zeros((3, 4)), q_tiny,
+            [("G", 0)] * 4, [1.2, 0.8, 0.6, 0.4], ratio_thresh=3.0
+        )
+        self.assertEqual(nb_tie, 0)
+        self.assertIsNone(x_tie)
+
 
 if __name__ == "__main__":
     unittest.main()
