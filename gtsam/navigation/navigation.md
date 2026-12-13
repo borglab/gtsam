@@ -47,6 +47,7 @@ The `navigation` module in GTSAM provides specialized tools for inertial navigat
 - **[BarometricFactor](doc/BarometricFactor.ipynb)**: Incorporates barometric altitude measurements.
 - **[PseudorangeFactor](doc/PseudorangeFactor.ipynb)**: Precise GNSS positioning.
 - **[DopplerFactor](doc/DopplerFactor.ipynb)**: GNSS range-rate measurements for velocity and clock-drift estimation.
+- **[SingleDifferenceDopplerFactor](doc/SingleDifferenceDopplerFactor.ipynb)**: Clock-free between-satellite single-difference GNSS Doppler factors.
 
 ### Magnetic Field Integration
 

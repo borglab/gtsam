@@ -319,14 +319,28 @@ class belongs in the same file as its derived classes or in an earlier file.
 
 Notebooks in `*/doc/*.ipynb` and `*/examples/*.ipynb` should use this preamble:
 
-1. Title and introductory Markdown cell.
+1. Title, Colab badge, and introductory Overview Markdown cell.
 2. Copyright Markdown cell tagged `remove-cell`.
-3. Colab badge Markdown cell.
-4. Colab installation code cell tagged `remove-cell`.
-5. Imports and setup code cell.
+3. Colab installation code cell tagged `remove-cell`.
+4. Imports and setup code cell (or combined with the first usage cell in short user guides).
 
 Use the existing `remove-cell` metadata convention so documentation builds and
 Colab behavior stay consistent.
+
+* **User guides (`gtsam/*/doc/*.ipynb`):** Keep user-guide notebooks concise and
+  focused on API concepts, short runnable usage examples, and links to the C++
+  source files (`*.h`, `*.cpp`) and companion example notebooks. Move lengthy
+  visualizations, experiments, and timing benchmarks into
+  `python/gtsam/examples/<module>/`.
+* **Examples (`python/gtsam/examples/*/*.ipynb`):** Put full end-to-end
+  demonstrations, visual walkthroughs, and performance benchmarks here, and
+  ensure new example subdirectories are registered in `myst.yml`.
+* **MyST outputs and metadata hygiene:** Execute notebooks before committing and
+  preserve cell outputs so the MyST documentation site renders them cleanly.
+  Strip volatile cell and notebook metadata (such as execution timestamps,
+  transient widget/editor fields, and unstable cell IDs, while keeping semantic
+  `tags` like `remove-cell` and standard `kernelspec`/`language_info`) to
+  minimize repository diff churn.
 
 Always prefer Plotly for graphs and other notebook visualizations so figures
 are interactive.

@@ -63,9 +63,6 @@ add_custom_target(gtsam_unstable_header DEPENDS "${PROJECT_SOURCE_DIR}/gtsam_uns
 # ignoring the non-concrete types (type aliases)
 set(ignore
     gtsam::Errors
-    "std::vector<double>"
-    "std::vector<gtsam::Vector>"
-    "std::vector<gtsam::AugmentedLagrangianSolverState>"
     gtsam::Point2
     gtsam::Point3
     gtsam::ISAM2ThresholdMapValue
@@ -129,11 +126,13 @@ set(interface_headers
     ${PROJECT_SOURCE_DIR}/gtsam/slam/slam_synchronization.i
     ${PROJECT_SOURCE_DIR}/gtsam/slam/slam_smart_projection.i
     ${PROJECT_SOURCE_DIR}/gtsam/sfm/sfm.i
+    ${PROJECT_SOURCE_DIR}/gtsam/hybrid/hybrid.i
     ${PROJECT_SOURCE_DIR}/gtsam/navigation/navigation.i
     ${PROJECT_SOURCE_DIR}/gtsam/navigation/navigation_geometric.i
+    ${PROJECT_SOURCE_DIR}/gtsam/navigation/navigation_gnss.i
+    ${PROJECT_SOURCE_DIR}/gtsam/navigation/navigation_gnss_ambiguity.i
     ${PROJECT_SOURCE_DIR}/gtsam/planning/planning.i
     ${PROJECT_SOURCE_DIR}/gtsam/basis/basis.i
-    ${PROJECT_SOURCE_DIR}/gtsam/hybrid/hybrid.i
 )
 
 if(GTSAM_USE_MOSEK)

@@ -19,6 +19,7 @@
 #include <gtsam/inference/Symbol.h>
 
 #include <limits.h>
+#include <limits>
 #include <list>
 #include <iostream>
 #include <sstream>
@@ -56,8 +57,10 @@ bool Symbol::equals(const Symbol& expected, double tol) const {
 }
 
 Symbol::operator std::string() const {
-  char buffer[10];
-  snprintf(buffer, 10, "%c%llu", c_, static_cast<unsigned long long>(j_));
+  // Allow a prefix, digits10 + 1 decimal digits, and the null terminator.
+  char buffer[std::numeric_limits<Key>::digits10 + 3];
+  snprintf(buffer, sizeof(buffer), "%c%llu", c_,
+           static_cast<unsigned long long>(j_));
   return std::string(buffer);
 }
 

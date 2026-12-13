@@ -8,7 +8,9 @@
 
 #include <gtsam/base/Testable.h>
 
+#include <cmath>
 #include <limits>
+#include <stdexcept>
 
 namespace gtsam {
 namespace gnss {
@@ -79,13 +81,18 @@ Point3 LeverArm::antennaPosition(const Pose3& pose, PoseFrame* frame) const {
 }
 
 //*****************************************************************************
+Matrix36 LeverArm::antennaPoseJacobian(const PoseFrame& frame) const {
+  // d(antenna)/d(pose tangent) = [-R*[b]_x | R], where R = ecef_R_body.
+  Matrix36 H_ecef;
+  H_ecef.leftCols<3>() = -frame.ecef_R_body * skewSymmetric(b);
+  H_ecef.rightCols<3>() = frame.ecef_R_body;
+  return frame.has_nav ? Matrix36(H_ecef * frame.H_compose) : H_ecef;
+}
+
+//*****************************************************************************
 Matrix16 LeverArm::antennaPoseJacobian(const Matrix13& H_antenna,
                                        const PoseFrame& frame) const {
-  // d(antenna)/d(pose tangent) = [-R*[b]_x | R], where R = ecef_R_body.
-  Matrix16 H_ecef;
-  H_ecef.block<1, 3>(0, 0) = H_antenna * (-frame.ecef_R_body * skewSymmetric(b));
-  H_ecef.block<1, 3>(0, 3) = H_antenna * frame.ecef_R_body;
-  return frame.has_nav ? Matrix16(H_ecef * frame.H_compose) : H_ecef;
+  return H_antenna * antennaPoseJacobian(frame);
 }
 
 //*****************************************************************************
@@ -94,6 +101,57 @@ bool LeverArm::equals(const LeverArm& other, double tol) const {
   if (ecef_T_nav.has_value() != other.ecef_T_nav.has_value()) return false;
   if (ecef_T_nav && !ecef_T_nav->equals(*other.ecef_T_nav, tol)) return false;
   return true;
+}
+
+//*****************************************************************************
+void extractScalarNoiseModel(const SharedNoiseModel& model, double& sigma,
+                             noiseModel::mEstimator::Base::shared_ptr& robust) {
+  robust.reset();
+  if (!model) {
+    sigma = 1.0;
+    return;
+  }
+  SharedNoiseModel inner = model;
+  if (const auto robustModel =
+          std::dynamic_pointer_cast<const noiseModel::Robust>(model)) {
+    robust = robustModel->robust();
+    inner = robustModel->noise();
+  }
+  if (const auto diag =
+          std::dynamic_pointer_cast<const noiseModel::Diagonal>(inner)) {
+    if (diag->dim() != 1) {
+      throw std::invalid_argument(
+          "GNSS scalar constructor requires a 1-D noise model");
+    }
+    sigma = diag->sigma(0);
+    return;
+  }
+  if (const auto gauss =
+          std::dynamic_pointer_cast<const noiseModel::Gaussian>(inner)) {
+    if (gauss->dim() != 1) {
+      throw std::invalid_argument(
+          "GNSS scalar constructor requires a 1-D noise model");
+    }
+    const double r = std::abs(gauss->R()(0, 0));
+    if (!(r > 0.0)) {
+      throw std::invalid_argument(
+          "GNSS scalar constructor requires a positive noise model precision");
+    }
+    sigma = 1.0 / r;
+    return;
+  }
+  throw std::invalid_argument(
+      "GNSS scalar constructor requires a 1-D Gaussian/Diagonal/Robust model");
+}
+
+//*****************************************************************************
+bool robustEquals(const noiseModel::mEstimator::Base::shared_ptr& lhs,
+                  const noiseModel::mEstimator::Base::shared_ptr& rhs,
+                  double tol) {
+  if (!lhs && !rhs) return true;
+  if (!lhs || !rhs) return false;
+  return lhs->reweightScheme() == rhs->reweightScheme() &&
+         lhs->equals(*rhs, tol);
 }
 
 }  // namespace gnss

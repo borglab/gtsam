@@ -17,11 +17,24 @@
 namespace gtsam {
 namespace gnss_test {
 
+/// Compare each entry relative to its scale, with an absolute floor near zero.
+inline bool matricesRelativelyClose(const Matrix& expected,
+                                    const Matrix& actual,
+                                    double relTol = 1e-12) {
+  return expected.rows() == actual.rows() && expected.cols() == actual.cols() &&
+         ((expected - actual).array().abs() <=
+          relTol * expected.array().abs().max(1.0))
+             .all();
+}
+
 /// GPS L1 wavelength (~0.1903 m).
 inline constexpr double kLambdaL1 = 0.190293672798365;
 
 /// Speed of light in vacuum (m/s) -- matches gtsam::gnss::C_LIGHT.
 inline constexpr double kCLight = 299792458.0;
+
+/// GPS L5 wavelength (~0.2548 m), for cross-frequency SD tests.
+inline constexpr double kLambdaL5 = kCLight / 1176450000.0;
 
 /// Build an ECEF-from-ENU transform from a geodetic origin (WGS84).
 inline Pose3 makeEcefTnav(double lat_deg, double lon_deg, double h) {

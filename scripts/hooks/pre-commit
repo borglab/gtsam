@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Runs the repository's Clang-Tidy checks (.clang-tidy, plus the complexity
+# and function-size advisory) on staged C++ changes, mirroring the
+# "Clang-Tidy" CI job. Install with: git config core.hooksPath scripts/hooks
+set -o pipefail
+
+root=$(git rev-parse --show-toplevel)
+build_dir="${GTSAM_CLANG_TIDY_BUILD_DIR:-$root/build-tidy}"
+
+if [[ ! -f "$build_dir/compile_commands.json" ]] || ! command -v clang-tidy-diff.py >/dev/null 2>&1; then
+  echo "pre-commit: no local Clang-Tidy setup found (see DEVELOP.md#opt-in-local-clang-tidy); skipping." >&2
+  exit 0
+fi
+
+diff=$(cd "$root" && git diff --cached --no-ext-diff --no-color --unified=0 \
+  --diff-filter=AMR -- ':(glob)**/*.cpp' \
+  ':(exclude)gtsam/3rdparty' ':(exclude)wrap' ':(exclude)CppUnitLite')
+[[ -z "$diff" ]] && exit 0
+
+echo "$diff" | clang-tidy-diff.py -p1 -path "$build_dir" -j 2 -quiet \
+  -regex '.*\.cpp' -only-check-in-db \
+  -checks='-*,readability-function-cognitive-complexity,google-readability-function-size'
+
+echo "$diff" | clang-tidy-diff.py -p1 -path "$build_dir" -j 2 -quiet \
+  -regex '.*\.cpp' -only-check-in-db -warnings-as-errors '*'

@@ -47,6 +47,7 @@ flowchart TD
     subgraph APP["Application tier"]
         SFM["sfm"] --> SLAM["slam"]
         NAV["navigation"] --> SLAM
+        NAV --> HYB
         SLAM --> SAM["sam"]
     end
     SAM --> CON["constrained"]
@@ -77,7 +78,8 @@ flowchart TD
 | `hybrid` | `discrete`, `geometry`, `nonlinear` |
 | `certifiable`, `sam` | `constrained` |
 | `slam` | `sam` |
-| `sfm`, `navigation` | `slam` |
+| `sfm` | `slam` |
+| `navigation` | `slam`, `hybrid` |
 
 The graph captures GTSAM's intended layering. For example, camera sets use
 inference keys, range factors can construct constrained problems, and navigation
