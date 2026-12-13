@@ -66,6 +66,10 @@ set(ignore
     gtsam::ILQRTracking
     gtsam::DDPTracking)
 
+# The batch API uses nested STL containers with optional vector elements.
+# MATLAB has no proxies for those containers.
+list(APPEND ignore gtsam::BatchedGradients gtsam::BatchGradientContributions)
+
 if (APPLE OR WIN32)
   list(APPEND ignore gtsam::Symbol)
 endif()

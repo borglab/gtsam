@@ -1703,6 +1703,29 @@ TEST(BatchedLM, RejectsDifferentTopologyBeforeOptimization) {
   }
 }
 
+// A missing residual dimension identifies the same slot in any batch member.
+TEST(BatchedLM, RejectsMissingResidualDimension) {
+  const auto prior = std::make_shared<PriorFactor<double>>(kScalar0, 2.0);
+  NonlinearFactorGraph graph;
+  graph.resize(1);
+  graph.push_back(prior);
+  Values initial;
+  initial.insert(kScalar0, 0.0);
+  for (size_t index : {0, 1}) {
+    std::vector<NonlinearFactorGraph> graphs(2, graph);
+    graphs[index][1] = prior->cloneWithNewNoiseModel(nullptr);
+    try {
+      optimizeBatch(graphs, {initial, initial});
+      CHECK(false);
+    } catch (const std::invalid_argument& error) {
+      const std::string expected =
+          "batch[" + std::to_string(index) +
+          "]: factor[1]: cannot determine residual dimension";
+      CHECK(std::string(error.what()).find(expected) != std::string::npos);
+    }
+  }
+}
+
 // Null rows are valid for an inactive factor. An active one must report its
 // batch member and factor slot, including when CPU fallback is enabled.
 TEST(BatchedLM, RejectsActiveNullLinearization) {
