@@ -137,39 +137,62 @@ template <>
 struct traits<NhcFactor> : public Testable<NhcFactor> {};
 
 /**
- * Non-holonomic constraint factor that also estimates the mounting rotation.
+ * Non-holonomic constraint factor that also estimates a 2-DoF mounting pitch
+ * and yaw correction.
  *
- * Uses the same error model as NhcFactor, but the vehicle-to-body rotation bRv
- * is an estimated Rot3 variable. It is typically shared by all factors along a
- * trajectory and anchored by a loose prior, which supports online calibration
- * of an arbitrarily mounted sensor: a misaligned mounting makes forward motion
- * appear as lateral or vertical velocity.
+ * Uses the same error model as NhcFactor, with the vehicle-to-body mounting
+ * rotation parameterized as a fixed reference rotation mountRotation (default
+ * identity) composed with a 2-vector Euler-angle correction
+ *   m = [pitch, yaw]^T [rad]   (m[0] = pitch, m[1] = yaw)
+ * with roll fixed to zero:
+ *   bRv(m) = mountRotation * Rz(yaw) * Ry(pitch)
+ *          = mountRotation * Rot3::Ypr(yaw, pitch, 0.0).
  *
- * Only the pitch and yaw of bRv are observable, scaled by the forward speed.
- * Rotation about the vehicle's forward axis (roll) is never observable from
- * the NHC alone: whenever the constraint holds, the reference-point velocity
- * points along that axis and is unchanged by the rotation. Constrain the roll
- * with a tight prior or another sensor. Mounting pitch and yaw are also
- * correlated with errors in the body attitude, so the attitude must be
- * observable from other measurements.
+ * Choosing mountRotation with IMU preintegration:
+ *   - NhcFactorCalib does not read PreintegrationParams::body_P_sensor;
+ *     angularVelocity and leverArm must always be expressed in the same body
+ *     frame as pose wTb.
+ *   - If pose wTb is already in the vehicle frame (either because IMU
+ *     measurements were rotated before preintegration, or because
+ *     PreintegrationParams::body_P_sensor was set — in which case also pass
+ *     angularVelocity rotated into that body frame and leverArm from that body
+ *     origin), leave mountRotation as the default identity (do not apply the
+ *     rotation twice). The estimated m = [pitch, yaw] then captures only the
+ *     small residual misalignment.
+ *   - If pose wTb stays in the raw IMU frame (e.g. FRD, sideways, or upside
+ *     down), pass the known coarse vehicle-to-IMU rotation bRv as
+ *     mountRotation (note: inverse of body_P_sensor's rotation vRb).
  *
- * The NHC also cannot tell the vehicle's forward axis from its backward axis:
- * a mounting rotated by pi about the vehicle's vertical or lateral axis, which
- * flips the forward axis, gives exactly the same error. Besides the roll
- * ambiguity, the cost therefore has two minima, and the optimizer converges to
- * the one nearest the initial estimate. Initialize bRv within 90 degrees of the
- * true forward axis, or add a measurement of the signed forward speed, such as
- * wheel odometry.
+ * Rotation about the vehicle's forward axis (roll) is unobservable from the
+ * NHC alone: whenever the constraint holds, the reference-point velocity points
+ * along that axis and is unchanged by roll. Keeping the coarse orientation
+ * (including any 90/180-degree roll mounting) in the fixed mountRotation and
+ * estimating only the 2-DoF [pitch, yaw] correction removes the unobservable
+ * roll degree of freedom, avoids gimbal lock around |pitch| = pi/2, preserves
+ * well-defined lateral and vertical vehicle axes (supporting both anisotropic
+ * and isotropic 2-D noise models), and allows standard PriorFactor<Vector2>
+ * and BetweenFactor<Vector2> factors.
+ *
+ * Mounting pitch and yaw are observable scaled by the forward speed (for
+ * |pitch| < pi/2), and are correlated with errors in the body attitude, so the
+ * attitude must be observable from other measurements.
+ *
+ * The NHC still cannot tell the vehicle's forward axis from its backward axis:
+ * flipping the correction to [-pitch, yaw + pi] negates the forward axis and
+ * gives the same squared error. Initialize within 90 degrees of the true
+ * forward axis, or add a measurement of the signed forward speed, such as wheel
+ * odometry.
  *
  * @ingroup navigation
  */
 class GTSAM_EXPORT NhcFactorCalib
-    : public NoiseModelFactorN<Pose3, Vector3, Rot3> {
+    : public NoiseModelFactorN<Pose3, Vector3, Vector2> {
  private:
-  typedef NoiseModelFactorN<Pose3, Vector3, Rot3> Base;
+  typedef NoiseModelFactorN<Pose3, Vector3, Vector2> Base;
 
   Vector3 angularVelocity_;  ///< body-frame angular velocity [rad/s]
   Vector3 leverArm_;         ///< body origin -> vehicle reference point [m]
+  Rot3 mountRotation_;       ///< fixed reference vehicle-to-body rotation
 
  public:
   using Base::evaluateError;
@@ -184,20 +207,39 @@ class GTSAM_EXPORT NhcFactorCalib
   ~NhcFactorCalib() override = default;
 
   /**
-   * Construct an NhcFactorCalib with an estimated mounting rotation.
+   * Construct an NhcFactorCalib with an estimated [pitch, yaw] correction.
    *
-   * @param poseKey          key of the body pose wTb.
-   * @param velocityKey      key of the world-frame velocity.
-   * @param mountRotationKey key of the vehicle-to-body rotation bRv.
-   * @param angularVelocity  bias-corrected body-frame angular velocity [rad/s].
-   * @param leverArm         body origin to vehicle reference point [m], body
-   *                         frame.
-   * @param model            2-D noise model (lateral, vertical) in the vehicle
-   *                         frame.
+   * @param poseKey                    key of the body pose wTb.
+   * @param velocityKey                key of the world-frame velocity.
+   * @param mountPitchYawCorrectionKey key of the Vector2 mounting correction
+   *                                   [pitch, yaw] [rad].
+   * @param angularVelocity            bias-corrected body-frame angular
+   *                                   velocity [rad/s].
+   * @param leverArm                   body origin to vehicle reference point
+   *                                   [m], body frame.
+   * @param model                      2-D noise model (lateral, vertical) in
+   *                                   the vehicle frame.
+   * @param mountRotation              fixed reference vehicle-to-body rotation;
+   *                                   total rotation is
+   *                                   mountRotation * Rz(yaw) * Ry(pitch).
    */
-  NhcFactorCalib(Key poseKey, Key velocityKey, Key mountRotationKey,
+  NhcFactorCalib(Key poseKey, Key velocityKey, Key mountPitchYawCorrectionKey,
                  const Vector3& angularVelocity, const Vector3& leverArm,
-                 const SharedNoiseModel& model);
+                 const SharedNoiseModel& model,
+                 const Rot3& mountRotation = Rot3());
+
+  /// Compose mountRotation with [pitch, yaw] [rad] correction:
+  ///   mountRotation * Rz(yaw) * Ry(pitch).
+  static Rot3 MountRotation(const Vector2& mountPitchYawCorrection,
+                            const Rot3& mountRotation) {
+    return mountRotation.compose(
+        Rot3::Ypr(mountPitchYawCorrection.y(), mountPitchYawCorrection.x(),
+                  0.0));
+  }
+  static Rot3 MountRotation(const Vector2& mountPitchYawCorrection) {
+    return Rot3::Ypr(mountPitchYawCorrection.y(), mountPitchYawCorrection.x(),
+                     0.0);
+  }
 
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
@@ -215,14 +257,17 @@ class GTSAM_EXPORT NhcFactorCalib
 
   /// Return the lateral and vertical velocity of the vehicle reference point.
   Vector evaluateError(const Pose3& pose, const Vector3& velocity,
-                       const Rot3& mountRotation, OptionalMatrixType H_pose,
+                       const Vector2& mountPitchYawCorrection,
+                       OptionalMatrixType H_pose,
                        OptionalMatrixType H_velocity,
-                       OptionalMatrixType H_mountRotation) const override;
+                       OptionalMatrixType H_mountPitchYawCorrection) const override;
 
   /// Body-frame angular velocity [rad/s].
   const Vector3& angularVelocity() const { return angularVelocity_; }
   /// Body origin to vehicle reference point [m].
   const Vector3& leverArm() const { return leverArm_; }
+  /// Fixed reference vehicle-to-body rotation.
+  const Rot3& mountRotation() const { return mountRotation_; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -232,6 +277,7 @@ class GTSAM_EXPORT NhcFactorCalib
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
     ar& BOOST_SERIALIZATION_NVP(angularVelocity_);
     ar& BOOST_SERIALIZATION_NVP(leverArm_);
+    ar& BOOST_SERIALIZATION_NVP(mountRotation_);
   }
 #endif
 };

@@ -18,6 +18,7 @@
 
 #include <gtsam/navigation/NhcFactor.h>
 
+#include <cmath>
 #include <iostream>
 
 namespace gtsam {
@@ -95,13 +96,15 @@ Vector NhcFactor::evaluateError(const Pose3& pose, const Vector3& velocity,
 
 /* ************************************************************************* */
 NhcFactorCalib::NhcFactorCalib(Key poseKey, Key velocityKey,
-                               Key mountRotationKey,
+                               Key mountPitchYawCorrectionKey,
                                const Vector3& angularVelocity,
                                const Vector3& leverArm,
-                               const SharedNoiseModel& model)
-    : Base(model, poseKey, velocityKey, mountRotationKey),
+                               const SharedNoiseModel& model,
+                               const Rot3& mountRotation)
+    : Base(model, poseKey, velocityKey, mountPitchYawCorrectionKey),
       angularVelocity_(angularVelocity),
-      leverArm_(leverArm) {}
+      leverArm_(leverArm),
+      mountRotation_(mountRotation) {}
 
 void NhcFactorCalib::print(const std::string& s,
                            const KeyFormatter& keyFormatter) const {
@@ -110,6 +113,7 @@ void NhcFactorCalib::print(const std::string& s,
             << keyFormatter(key<3>()) << ")\n";
   std::cout << "  angularVelocity: " << angularVelocity_.transpose() << "\n";
   std::cout << "  leverArm:        " << leverArm_.transpose() << "\n";
+  mountRotation_.print("  mountRotation: ");
   if (noiseModel_) noiseModel_->print("  noise model: ");
 }
 
@@ -118,17 +122,63 @@ bool NhcFactorCalib::equals(const NonlinearFactor& expected, double tol) const {
   return other != nullptr && Base::equals(*other, tol) &&
          traits<Vector3>::Equals(angularVelocity_, other->angularVelocity_,
                                  tol) &&
-         traits<Vector3>::Equals(leverArm_, other->leverArm_, tol);
+         traits<Vector3>::Equals(leverArm_, other->leverArm_, tol) &&
+         mountRotation_.equals(other->mountRotation_, tol);
 }
 
-Vector NhcFactorCalib::evaluateError(const Pose3& pose, const Vector3& velocity,
-                                     const Rot3& mountRotation,
-                                     OptionalMatrixType H_pose,
-                                     OptionalMatrixType H_velocity,
-                                     OptionalMatrixType H_mountRotation) const {
-  return lateralVerticalVelocity(pose, velocity, mountRotation,
-                                 angularVelocity_, leverArm_, H_pose,
-                                 H_velocity, H_mountRotation);
+Vector NhcFactorCalib::evaluateError(
+    const Pose3& pose, const Vector3& velocity,
+    const Vector2& mountPitchYawCorrection, OptionalMatrixType H_pose,
+    OptionalMatrixType H_velocity,
+    OptionalMatrixType H_mountPitchYawCorrection) const {
+  const double theta = mountPitchYawCorrection[0];  // pitch [rad]
+  const double psi = mountPitchYawCorrection[1];    // yaw   [rad]
+  const double ct = std::cos(theta);
+  const double st = std::sin(theta);
+  const double cp = std::cos(psi);
+  const double sp = std::sin(psi);
+
+  const Matrix3 bRw = pose.rotation().matrix().transpose();
+  const Vector3 bodyVelocity = bRw * velocity;
+  const Vector3 pointVelocity = bodyVelocity + angularVelocity_.cross(leverArm_);
+
+  // Rotate from body frame into the fixed reference vehicle frame
+  const Matrix3 rRb = mountRotation_.matrix().transpose();
+  const Vector3 refVelocity = rRb * pointVelocity;
+
+  // w = Rz(-psi) * refVelocity
+  const double wx = cp * refVelocity.x() + sp * refVelocity.y();
+  const double wy = -sp * refVelocity.x() + cp * refVelocity.y();
+  const double wz = refVelocity.z();
+
+  // v_vehicle = Ry(-theta) * w
+  const double vvx = ct * wx - st * wz;
+  const double vvy = wy;
+  const double vvz = st * wx + ct * wz;
+
+  if (H_pose || H_velocity) {
+    // Bottom two rows of (mountRotation * Rz(psi) * Ry(theta))^T
+    Matrix23 vRrBottom;
+    vRrBottom << -sp, cp, 0.0, cp * st, sp * st, ct;
+    const Matrix23 vRbBottom = vRrBottom * rRb;
+
+    if (H_pose) {
+      Matrix26 H;
+      H << vRbBottom * skewSymmetric(bodyVelocity), Matrix23::Zero();
+      *H_pose = H;
+    }
+    if (H_velocity) {
+      *H_velocity = vRbBottom * bRw;
+    }
+  }
+
+  if (H_mountPitchYawCorrection) {
+    Matrix22 H;
+    H << 0.0, -wx, vvx, st * vvy;
+    *H_mountPitchYawCorrection = H;
+  }
+
+  return Vector2(vvy, vvz);
 }
 
 }  // namespace gtsam
