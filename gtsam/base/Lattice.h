@@ -11,7 +11,7 @@
 
 /**
  *  @file   Lattice.h
- *  @brief  General lattice basis reduction (LLL, Korkine-Zolotareff) and
+ *  @brief  General lattice basis reduction (LLL, KZ, MLAMBDA) and
  *          Schnorr-Euchner closest-point / K-closest / shortest-vector search.
  *  @date   December 12, 2026
  *
@@ -37,9 +37,10 @@ namespace gtsam {
  * matrix prior to Schnorr-Euchner search (Agrell et al., 2002, Section IV).
  */
 enum class LatticeReduction {
-  None,  ///< No integer basis reduction (W = I).
-  LLL,   ///< Lenstra-Lenstra-Lovasz polynomial-time reduction.
-  KZ     ///< Korkine-Zolotareff exact recursive shortest-vector reduction.
+  None,    ///< No integer basis reduction (W = I).
+  LLL,     ///< Lenstra-Lenstra-Lovasz polynomial-time reduction.
+  KZ,      ///< Korkine-Zolotareff exact recursive shortest-vector reduction.
+  MLAMBDA  ///< Modified LAMBDA with greedy swaps and lazy Gauss steps.
 };
 
 /**
@@ -84,7 +85,7 @@ template <>
 struct traits<KClosestPointsResult> : public Testable<KClosestPointsResult> {};
 
 /**
- * General n-dimensional lattice in R^m (n <= m) with LLL / KZ basis reduction
+ * General n-dimensional lattice in R^m (n <= m) with LLL / KZ / MLAMBDA reduction
  * and Schnorr-Euchner closest-point, K-closest, and shortest-vector search.
  *
  * Following Agrell et al. (2002), the rows of the n x m generator matrix G are
@@ -108,7 +109,7 @@ struct traits<KClosestPointsResult> : public Testable<KClosestPointsResult> {};
  */
 class GTSAM_EXPORT Lattice {
  private:
-  LatticeReduction reduction_ = LatticeReduction::LLL;
+  LatticeReduction reduction_ = LatticeReduction::MLAMBDA;
   Matrix generator_;             ///< Original n x m generator matrix G.
   Matrix reducedGenerator_;      ///< Reduced n x m generator matrix G_2 = W G.
   Matrix unimodularTransform_;   ///< Unimodular n x n integer matrix W.
@@ -116,29 +117,36 @@ class GTSAM_EXPORT Lattice {
   Matrix rotation_;              ///< Orthonormal n x m matrix Q (G_2 = G_3 Q).
   Matrix inverseLowerTriangular_;  ///< Cached n x n inverse H_3 = G_3^{-1}.
 
+  /// Reuse an available inverse generator for MLAMBDA, or pass an empty matrix.
+  Lattice(const Matrix& generator, LatticeReduction reduction,
+          Matrix inverseGenerator);
+
  public:
   /**
    * Construct a Lattice from an n x m generator matrix G (rows = basis
    * vectors, n <= m) and preprocess using the specified reduction strategy.
    *
-   * @param generator n x m real generator matrix with linearly independent rows.
-   * @param reduction Basis reduction strategy (default: LLL).
+   * @param generator n x m real generator matrix with linearly independent
+   * rows.
+   * @param reduction Basis reduction strategy (default: MLAMBDA).
    */
   explicit Lattice(const Matrix& generator,
-                   LatticeReduction reduction = LatticeReduction::LLL);
+                   LatticeReduction reduction = LatticeReduction::MLAMBDA);
 
   /**
    * Construct a Lattice for integer least squares with covariance matrix Q:
    *   min_{u in Z^n} (u - uHat)^T Q^{-1} (u - uHat).
    *
    * Factors Q = R^T R and sets G = R^{-1} so that G G^T = Q^{-1}.
+   * MLAMBDA reduces R directly. For z = Z^T u the row transformation is
+   * W = Z^{-1}, so all queries return coordinates u = W^T z as usual.
    *
    * @param covariance n x n symmetric positive-definite covariance matrix Q.
-   * @param reduction Basis reduction strategy (default: LLL).
+   * @param reduction Basis reduction strategy (default: MLAMBDA).
    */
   static Lattice FromCovariance(
       const Matrix& covariance,
-      LatticeReduction reduction = LatticeReduction::LLL);
+      LatticeReduction reduction = LatticeReduction::MLAMBDA);
 
   /**
    * Construct a Lattice for integer least squares with information (precision)
@@ -148,11 +156,11 @@ class GTSAM_EXPORT Lattice {
    * Factors Lambda = L L^T and sets G = L so that G G^T = Lambda.
    *
    * @param information n x n symmetric positive-definite precision matrix.
-   * @param reduction Basis reduction strategy (default: LLL).
+   * @param reduction Basis reduction strategy (default: MLAMBDA).
    */
   static Lattice FromInformation(
       const Matrix& information,
-      LatticeReduction reduction = LatticeReduction::LLL);
+      LatticeReduction reduction = LatticeReduction::MLAMBDA);
 
   /**
    * Find the lattice point in Lambda(G) closest to x in R^m using the
@@ -262,4 +270,11 @@ class GTSAM_EXPORT Lattice {
 template <>
 struct traits<Lattice> : public Testable<Lattice> {};
 
+namespace internal {
+
+/// Count partial distances evaluated (including pruned nodes) for benchmarking.
+GTSAM_EXPORT size_t latticeSearchNodes(const Lattice& lattice,
+                                       const Vector& uHat, size_t k);
+
+}  // namespace internal
 }  // namespace gtsam

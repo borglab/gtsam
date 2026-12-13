@@ -22,6 +22,32 @@ These helpers are private to the timing targets and do not add public GTSAM
 API. Legacy `gttic_` microbenchmarks continue to use `gtsam/base/timing` and are
 not candidates for migration to this harness.
 
+## Lattice reduction and integer search
+
+`timeLattice` compares one covariance update and one exact K-best query on
+the same synthetic ambiguity problems for each strategy. Build in Release
+mode and run from the build directory.
+
+```bash
+make -j6 timeLattice
+./timing/timeLattice --k 2 --cases 21 --repeats 7 > lattice.csv
+./timing/timeLattice --k 25 --cases 21 --repeats 7 > lattice25.csv
+```
+
+Each CSV row gives medians over timed repetitions for one seed after warmup.
+`reduction_us` covers all of `FromCovariance`, including factorization and
+cache construction even for None. `search_us` measures `kClosestIntegers`
+on the prepared lattice. `total_us` measures both together in each trial.
+For a fixed covariance reused across epochs, compare search time separately.
+`nodes` counts partial distances evaluated by the same decoder in an untimed
+query, including leaves and pruned candidates. The benchmark checks candidate
+coordinates, points, distances and weights against LLL before timing.
+
+The covariance has three randomly oriented position modes and tight phase
+modes, with a condition number of 100,000. Dimensions range from 4 to 32.
+Unreduced search stops at 10 and KZ at 16 to limit enumeration costs.
+Compare matching seeds when measuring the effect of changing reduction.
+
 ## Hybrid Inference Benchmark
 
 `timeHybridInference` constructs a small 2D data-association problem with a
