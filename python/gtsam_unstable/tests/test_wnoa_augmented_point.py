@@ -523,7 +523,7 @@ class TestWnoaFullGp(unittest.TestCase):
         for sdp in (
             gtsam.MosekMonolithicSDP(problem),
             gtsam.MosekChordalSDP(
-                problem, gtsam.ChordalOrderingType.Metis),
+                problem, gtsam.ChordalOrderingType.Colamd),
         ):
             with self.subTest(solver=type(sdp).__name__):
                 self.assertTrue(sdp.solve({"intpntCoTolRelGap": 1e-10}))
