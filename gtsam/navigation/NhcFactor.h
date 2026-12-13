@@ -137,51 +137,24 @@ template <>
 struct traits<NhcFactor> : public Testable<NhcFactor> {};
 
 /**
- * Non-holonomic constraint factor that also estimates a 2-DoF mounting pitch
- * and yaw correction.
+ * Non-holonomic constraint factor that also estimates a 2-DoF mounting
+ * correction.
  *
- * Uses the same error model as NhcFactor, with the vehicle-to-body mounting
- * rotation parameterized as a fixed reference rotation mountRotation (default
- * identity) composed with a 2-vector Euler-angle correction
- *   m = [pitch, yaw]^T [rad]   (m[0] = pitch, m[1] = yaw)
- * with roll fixed to zero:
+ * Uses the same error model as NhcFactor, with the vehicle-to-body rotation
+ * parameterized as a fixed reference rotation mountRotation (default identity)
+ * composed with a 2-vector correction m = [pitch, yaw]^T [rad] (roll fixed to
+ * zero):
  *   bRv(m) = mountRotation * Rz(yaw) * Ry(pitch)
  *          = mountRotation * Rot3::Ypr(yaw, pitch, 0.0).
  *
- * Choosing mountRotation with IMU preintegration:
- *   - NhcFactorCalib does not read PreintegrationParams::body_P_sensor;
- *     angularVelocity and leverArm must always be expressed in the same body
- *     frame as pose wTb.
- *   - If pose wTb is already in the vehicle frame (either because IMU
- *     measurements were rotated before preintegration, or because
- *     PreintegrationParams::body_P_sensor was set — in which case also pass
- *     angularVelocity rotated into that body frame and leverArm from that body
- *     origin), leave mountRotation as the default identity (do not apply the
- *     rotation twice). The estimated m = [pitch, yaw] then captures only the
- *     small residual misalignment.
- *   - If pose wTb stays in the raw IMU frame (e.g. FRD, sideways, or upside
- *     down), pass the known coarse vehicle-to-IMU rotation bRv as
- *     mountRotation (note: inverse of body_P_sensor's rotation vRb).
+ * Roll about the vehicle's forward axis is unobservable from NHC alone. Keeping
+ * any coarse orientation (e.g. 90/180-deg mounting) in mountRotation and
+ * estimating only [pitch, yaw] removes that gauge freedom while preserving
+ * lateral/vertical axes (supporting anisotropic noise) and standard
+ * PriorFactor<Vector2> / BetweenFactor<Vector2>.
  *
- * Rotation about the vehicle's forward axis (roll) is unobservable from the
- * NHC alone: whenever the constraint holds, the reference-point velocity points
- * along that axis and is unchanged by roll. Keeping the coarse orientation
- * (including any 90/180-degree roll mounting) in the fixed mountRotation and
- * estimating only the 2-DoF [pitch, yaw] correction removes the unobservable
- * roll degree of freedom, avoids gimbal lock around |pitch| = pi/2, preserves
- * well-defined lateral and vertical vehicle axes (supporting both anisotropic
- * and isotropic 2-D noise models), and allows standard PriorFactor<Vector2>
- * and BetweenFactor<Vector2> factors.
- *
- * Mounting pitch and yaw are observable scaled by the forward speed (for
- * |pitch| < pi/2), and are correlated with errors in the body attitude, so the
- * attitude must be observable from other measurements.
- *
- * The NHC still cannot tell the vehicle's forward axis from its backward axis:
- * flipping the correction to [-pitch, yaw + pi] negates the forward axis and
- * gives the same squared error. Initialize within 90 degrees of the true
- * forward axis, or add a measurement of the signed forward speed, such as wheel
- * odometry.
+ * As with any NHC, flipping to [-pitch, yaw + pi] negates the forward axis with
+ * identical squared error; initialize within 90 degrees of the true direction.
  *
  * @ingroup navigation
  */
