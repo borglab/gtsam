@@ -213,6 +213,8 @@ class GTSAM_EXPORT RiemannianStaircaseOptimizer {
     std::vector<Vector> lambdaEq;
     double stationarity = 0.0;
     double penalty = 0.0;
+    double cost = 0.0;
+    double violation = 0.0;  ///< Maximum absolute whitened constraint residual.
   };
 
   /// Construct from a QCQP-representable factor graph and an initial
@@ -235,9 +237,8 @@ class GTSAM_EXPORT RiemannianStaircaseOptimizer {
       const QcqpProblem& qcqp, const Values& Y0,
       AugmentedLagrangianParams::shared_ptr almParams);
 
-  /// Build Q = sum_k H_k, the data Hessian assembled from each QpCost
-  /// factor's `hessianFactor()`. Each H_k is laid out in K-Kronecker form;
-  /// the natural rowDim_i x rowDim_j block is its top-left corner.
+  /// Assemble Q directly from row-space coefficients. For an explicitly
+  /// expanded Hessian, use the first copy of each repeated block.
   ///
   /// Q does not depend on the staircase rank: `layout` is indexed by row
   /// dimension, and lifting only adds columns. `dataMatrix()` caches it.
@@ -385,6 +386,7 @@ struct GTSAM_EXPORT RiemannianStaircaseResult {
   std::optional<RiemannianStaircaseOptimizer::RoundedSolution> rounded;
 
   size_t finalRank = 0;
+  /// True only when the primal and stationarity tolerances and PSD test pass.
   bool certified = false;
   double minEigenvalue = 0.0;
   /// Per-level diagnostics recorded during the staircase climb.

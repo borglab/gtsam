@@ -1173,6 +1173,66 @@ TEST(RiemannianStaircase, InnerSolveReportsFinalPenalty) {
   EXPECT(inner.penalty >= almParams->bclInitialPenalty);
 }
 
+// At Y=0 both the objective gradient and recovered multipliers vanish.
+// Q is PSD, but no block satisfies its unit-norm constraints.
+TEST(RiemannianStaircase, RejectsInfeasibleStationaryPoint) {
+  Values zero;
+  for (size_t i = 0; i < kNumPoses; ++i)
+    zero.insert(Symbol('x', i), Matrix(Matrix::Zero(2, 2)));
+  RiemannianStaircaseParams params;
+  params.pMax = 2;
+  params.almParams->maxIterations = 1;
+  const auto result =
+      RiemannianStaircaseOptimizer(RingGraph(kNumPoses, kDelta), zero, params)
+          .optimize();
+  EXPECT(!result.certified);
+  EXPECT(!result.hasRoundedSolution());
+}
+
+// A loose PSD threshold cannot compensate for a failed local solve.
+TEST(RiemannianStaircase, RejectsFeasibleNonstationaryPoint) {
+  RiemannianStaircaseParams params;
+  params.pMax = 2;
+  params.eta = 10.0;
+  params.almParams->lmParams.maxIterations = 0;
+  const auto result = RiemannianStaircaseOptimizer(
+                          RingGraph(kNumPoses, kDelta),
+                          RingQcqpValuesD2(kNumPoses, kDelta, 0.2), params)
+                          .optimize();
+  EXPECT(!result.certified);
+  EXPECT(!result.hasRoundedSolution());
+}
+
+// Certificates and least-squares recovery must see the same symmetric part.
+TEST(RiemannianStaircase, SymmetrizesConstraintInCertificate) {
+  Values values;
+  values.insert(0, Matrix(Matrix::Identity(2, 2)));
+  QcqpProblem problem;
+  problem.addConstraint(
+      QuadraticConstraint::Equal(0, Matrix{{0.0, 3.0}, {-1.0, 0.0}}, 0.0, 4.0));
+  const auto S = RiemannianStaircaseOptimizer::buildCertificate(
+      problem, RiemannianStaircaseOptimizer::Layout::From(values),
+      {Vector1(2.0)});
+  EXPECT(assert_equal(Matrix{{0.0, 1.0}, {1.0, 0.0}}, Matrix(S)));
+}
+
+// The Gram certificate has no term for an affine part of a quadratic.
+TEST(RiemannianStaircase, RejectsAffineCertificateTerms) {
+  Values values;
+  values.insert(0, Matrix{{1.0}});
+  const auto layout = RiemannianStaircaseOptimizer::Layout::From(values);
+  QcqpProblem problem;
+  problem.addConstraint(
+      QuadraticConstraint::Equal(0, Matrix{{1.0}}, Vector1(1.0), 0.0));
+  CHECK_EXCEPTION(RiemannianStaircaseOptimizer::buildMultiplierMatrix(
+                      problem, layout, {Vector1(1.0)}),
+                  std::runtime_error);
+  problem.addCost(QpCost(HessianFactor(0, Matrix{{1.0}}, Vector1(1.0), 0.0)));
+  CHECK_EXCEPTION(
+      RiemannianStaircaseOptimizer::buildDataMatrix(problem, layout),
+      std::runtime_error);
+}
+
 // A null almParams means "use the defaults" to runLocalSolver, so it must mean
 // the same to the staircase. It used to be dereferenced unchecked on the lift
 // path, which crashed as soon as a level failed to certify.
