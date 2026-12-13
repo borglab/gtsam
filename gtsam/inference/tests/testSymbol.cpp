@@ -44,6 +44,13 @@ TEST(Symbol, Formatting) {
 }
 
 /* ************************************************************************* */
+// The full 56-bit index must survive formatting.
+TEST(Symbol, LargeIndexFormatting) {
+  const Symbol symbol('n', (Key{1} << 56) - 1);
+  EXPECT("n72057594037927935" == DefaultKeyFormatter(symbol.key()));
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);
