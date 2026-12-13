@@ -243,6 +243,9 @@ class PreintegratedImuMeasurements {
   void integrateMeasurement(
       const gtsam::Vector3& measuredAcc,
       const gtsam::Vector3& measuredOmega, double deltaT);
+  void integrateMeasurements(gtsam::ConstMatrixView measuredAccs,
+                             gtsam::ConstMatrixView measuredOmegas,
+                             gtsam::ConstMatrixView dts);
   void resetIntegration();
   void resetIntegrationAndSetBias(const gtsam::imuBias::ConstantBias& biasHat);
 
@@ -291,6 +294,9 @@ class PreintegratedImuMeasurementsT {
   void integrateMeasurement(
       const gtsam::Vector3& measuredAcc,
       const gtsam::Vector3& measuredOmega, double dt);
+  void integrateMeasurements(gtsam::ConstMatrixView measuredAccs,
+                             gtsam::ConstMatrixView measuredOmegas,
+                             gtsam::ConstMatrixView dts);
   void resetIntegration();
   void resetIntegrationAndSetBias(const gtsam::imuBias::ConstantBias& biasHat);
 
@@ -521,6 +527,9 @@ class PreintegratedCombinedMeasurements {
   void integrateMeasurement(
       const gtsam::Vector3& measuredAcc,
       const gtsam::Vector3& measuredOmega, double deltaT);
+  void integrateMeasurements(gtsam::ConstMatrixView measuredAccs,
+                             gtsam::ConstMatrixView measuredOmegas,
+                             gtsam::ConstMatrixView dts);
   void resetIntegration();
   void resetIntegrationAndSetBias(const gtsam::imuBias::ConstantBias& biasHat);
 
@@ -565,6 +574,9 @@ class PreintegratedCombinedMeasurementsT {
   void integrateMeasurement(
       const gtsam::Vector3& measuredAcc,
       const gtsam::Vector3& measuredOmega, double dt);
+  void integrateMeasurements(gtsam::ConstMatrixView measuredAccs,
+                             gtsam::ConstMatrixView measuredOmegas,
+                             gtsam::ConstMatrixView dts);
   void resetIntegration();
   void resetIntegrationAndSetBias(
       const gtsam::imuBias::ConstantBias& biasHat);

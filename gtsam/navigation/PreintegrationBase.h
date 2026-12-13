@@ -169,9 +169,19 @@ class GTSAM_EXPORT PreintegrationBase {
   virtual void integrateMeasurement(const Vector3& measuredAcc,
       const Vector3& measuredOmega, const double dt);
 
-  /// Add multiple measurements, in matrix columns
-  void integrateMeasurements(const Matrix& measuredAccs,
-                             const Matrix& measuredOmegas, const Matrix& dts);
+  /**
+   * Integrate a batch of measurements, one per column, with the same result as
+   * calling integrateMeasurement on each column in order: 3 x n accelerometer
+   * measurements, 3 x n gyroscope measurements, and n time steps as a 1 x n or
+   * n x 1 matrix. The batch is checked before anything is integrated: this
+   * throws std::invalid_argument if the shapes do not match, and
+   * std::runtime_error, the type integrateMeasurement throws for dt <= 0, if a
+   * time step is not positive and finite. An empty batch leaves the
+   * measurements unchanged.
+   */
+  void integrateMeasurements(ConstMatrixView measuredAccs,
+                             ConstMatrixView measuredOmegas,
+                             ConstMatrixView dts);
 
   /// Given the estimate of the bias, return a NavState tangent vector
   /// summarizing the preintegrated IMU measurements so far
