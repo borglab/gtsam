@@ -250,7 +250,10 @@ class belongs in the same file as its derived classes or in an earlier file.
   systems. Local Cholesky checks use the diagonal entering each elimination
   step. Batch Gauss-Newton, Dogleg, and Levenberg-Marquardt (LM) also check
   their sequential and multifrontal factors against the original system
-  diagonal, including any applied damping. iSAM2 currently uses local checks.
+  diagonal, including any applied damping. The batch fixed-lag smoother
+  checks its damped system too. iSAM2 checks newly eliminated frontals
+  against original rows unless an orphan boundary and disabled linear
+  factor caching leave only local information.
   Normalization removes diagonal changes of variable units, but pivot sizes
   still depend on elimination order. With widely varying weights, roundoff
   can also make a singular graph pass. Check the Jacobian to diagnose rank.

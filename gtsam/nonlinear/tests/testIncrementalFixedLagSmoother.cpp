@@ -23,6 +23,7 @@
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
+#include <gtsam/linear/linearExceptions.h>
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam/nonlinear/LinearContainerFactor.h>
@@ -1467,6 +1468,30 @@ TEST(IncrementalFixedLagSmoother, ConstrainedCliqueSplitKeepsNoiseModelRows) {
 }  // namespace constrained_clique_split
 /* ************************************************************************* */
 
+// Force the old endpoint to be eliminated before the newer variables.
+// The smoother inherits iSAM2's global check before marginalization.
+TEST(IncrementalFixedLagSmoother, WeakPivotBeforeMarginalization) {
+  NonlinearFactorGraph graph;
+  graph.addPrior(0, 0.0, noiseModel::Unit::Create(1));
+  graph.emplace_shared<BetweenFactor<double>>(
+      0, 1, 0.0, noiseModel::Isotropic::Sigma(1, 1e-6));
+  graph.emplace_shared<BetweenFactor<double>>(1, 2, 0.0,
+                                              noiseModel::Unit::Create(1));
+  Values values;
+  for (Key key : {0, 1, 2}) values.insert(key, 0.0);
+  const FixedLagSmoother::KeyTimestampMap times{{0, 0.0}, {1, 1.0}, {2, 2.0}};
+  IncrementalFixedLagSmoother smoother(1.5);
+  CHECK_EXCEPTION(smoother.update(graph, values, times),
+                  IndeterminateSystemException);
+  ISAM2Params params;
+  params.factorization = ISAM2Params::QR;
+  IncrementalFixedLagSmoother qr(1.5, params);
+  const auto result = qr.update(graph, values, times);
+  EXPECT(result.keysOfDeletedNodes.exists(0));
+  DOUBLES_EQUAL(0.0, qr.calculateEstimate<double>(1), 1e-9);
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

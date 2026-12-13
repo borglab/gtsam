@@ -20,7 +20,7 @@ struct CholeskyCheck {
   // Empirical safeguard shared by Cholesky kernels. The ratio depends on
   // elimination order, and roundoff in singular systems with widely varying
   // weights can exceed this threshold. Passing does not establish full rank.
-  // iSAM2 currently checks pivots locally even when linear factors are cached.
+  // iSAM2 also checks new frontals globally when original rows are available.
   static constexpr double minimumNormalizedPivotSquared = 0x1p-36;
 
   // Local roundoff safeguard for whitened QR pivots |R(i,i)| / sqrt(D(i)).
