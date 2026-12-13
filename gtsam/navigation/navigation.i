@@ -1307,6 +1307,8 @@ virtual class DopplerFactorArm : gtsam::NonlinearFactor {
 
 class SingleDifferenceDopplerMeasurement {
   SingleDifferenceDopplerMeasurement();
+  SingleDifferenceDopplerMeasurement(const gtsam::DopplerMeasurement& target,
+                                     const gtsam::DopplerMeasurement& reference);
   SingleDifferenceDopplerMeasurement(
       double measuredDopplerTarget, double measuredDopplerRef,
       double wavelengthTarget, double wavelengthRef,

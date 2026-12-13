@@ -388,6 +388,14 @@ struct GTSAM_EXPORT SingleDifferenceDopplerMeasurement {
   SingleDifferenceDopplerMeasurement() = default;
 
   /**
+   * Difference two observations from the same epoch (target minus reference).
+   * Reuse the reference across targets. Assuming independent observations,
+   * the pair's standard deviation is hypot(target.sigma, reference.sigma).
+   */
+  SingleDifferenceDopplerMeasurement(const DopplerMeasurement& target,
+                                     const DopplerMeasurement& reference);
+
+  /**
    * Construct a SingleDifferenceDopplerMeasurement for a target/reference pair.
    *
    * @param measuredDopplerTarget   Measured Doppler for target satellite [Hz].
@@ -424,6 +432,11 @@ struct GTSAM_EXPORT SingleDifferenceDopplerMeasurement {
               double tol = 1e-9) const;
 
  private:
+  /// Form the difference with a specified pair standard deviation.
+  SingleDifferenceDopplerMeasurement(const DopplerMeasurement& target,
+                                     const DopplerMeasurement& reference,
+                                     double sigma);
+
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>

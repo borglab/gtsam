@@ -9,7 +9,6 @@ DopplerFactor / DopplerFactorArm python binding unit tests.
 Author: inuex35
 """
 import pickle
-import pickle
 import unittest
 
 import numpy as np
@@ -391,7 +390,17 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         values.insert(0, np.array([0.3, -0.1, 0.05]))
         self.assertGreater(factor.error(values), 0.0)
 
-
+    def test_precomputed_pair(self):
+        """Independent satellite sigmas combine in quadrature."""
+        target = gtsam.DopplerMeasurement(
+            -1500.0, LAMBDA, SAT_POS_TARGET, SAT_VEL_TARGET, RECEIVER_POS,
+            1.2e-9, 0.03)
+        reference = gtsam.DopplerMeasurement(
+            -1400.0, LAMBDA, SAT_POS_REF, SAT_VEL_REF, RECEIVER_POS,
+            0.8e-9, 0.04)
+        pair = gtsam.SingleDifferenceDopplerMeasurement(target, reference)
+        self.assertTrue(gtsam.SingleDifferenceDopplerFactor(0, [pair]).equals(
+            self._factor(), 1e-12))
 
     def test_batched_matches_multiple_scalar_factors_with_huber(self):
         """Batched SingleDifferenceDopplerFactor matches scalar factors."""

@@ -752,6 +752,25 @@ TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
   EXPECT_DOUBLES_EQUAL(expectedSD, sdError(0), 1e-9);
 }
 
+// Reusing the reference preserves the geometry and combines independent noise.
+TEST(SingleDifferenceDopplerMeasurement, SharedReference) {
+  const SingleDiffTestFixture f;
+  const DopplerMeasurement reference(kDopplerRef, kLambdaL1, f.kSatPosRef,
+                                     f.kSatVelRef, f.kReceiverPos,
+                                     kSatClkDriftRef, 0.04);
+  for (double wavelength : {kLambdaL1, kLambdaL5}) {
+    const DopplerMeasurement target(kDopplerTarget, wavelength, f.kSatPosTarget,
+                                    f.kSatVelTarget, f.kReceiverPos,
+                                    kSatClkDriftTarget, 0.03);
+    const SingleDifferenceDopplerMeasurement pair(target, reference);
+    const SingleDifferenceDopplerMeasurement expected(
+        kDopplerTarget, kDopplerRef, wavelength, kLambdaL1, f.kSatPosTarget,
+        f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef, f.kReceiverPos,
+        kSatClkDriftTarget, kSatClkDriftRef, 0.05);
+    EXPECT(assert_equal(expected, pair, 1e-12));
+  }
+}
+
 // Verifies SingleDifferenceDopplerFactorArm reduces to plain with zero omega.
 TEST(SingleDifferenceDopplerFactorArm, ReducesWithoutRotation) {
   const SingleDiffTestFixture f;

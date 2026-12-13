@@ -23,4 +23,10 @@ rateArm = gtsam.DopplerFactorArm(0, 1, 2, 3, origin, origin, 1, rates, huber);
 assert(rateFactor.size() == 3 && rateFactor.dim() == 1);
 assert(rateFactor.evaluateError(origin, 0, 0) == 1);
 assert(rateArm.evaluateError(gtsam.Pose3(), origin, 0, 0) == 1);
+
+reference = gtsam.DopplerMeasurement(1, 0.5, satellite, origin, origin);
+pairs = std.vectorSingleDifferenceDopplerMeasurement;
+pairs.push_back(gtsam.SingleDifferenceDopplerMeasurement(rates.at(0), reference));
+sd = gtsam.SingleDifferenceDopplerFactor(key, pairs);
+assert(sd.evaluateError(origin) == 0.5);
 end

@@ -20,6 +20,7 @@
 #include <gtsam/linear/JacobianFactor.h>
 
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
 
@@ -480,26 +481,37 @@ GaussianFactor::shared_ptr linearizeSingleDifferenceDoppler(
 // SingleDifferenceDopplerMeasurement
 //***************************************************************************
 SingleDifferenceDopplerMeasurement::SingleDifferenceDopplerMeasurement(
+    const DopplerMeasurement& target, const DopplerMeasurement& reference)
+    : SingleDifferenceDopplerMeasurement(
+          target, reference, std::hypot(target.sigma, reference.sigma)) {}
+
+SingleDifferenceDopplerMeasurement::SingleDifferenceDopplerMeasurement(
     const double measuredDopplerTarget, const double measuredDopplerRef,
     const double wavelengthTarget, const double wavelengthRef,
     const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
     const Point3& satellitePosRef, const Point3& satelliteVelRef,
     const Point3& receiverPosition, const double satelliteClkDriftTarget,
     const double satelliteClkDriftRef, const double sigma)
-    : sigma(sigma) {
+    : SingleDifferenceDopplerMeasurement(
+          DopplerMeasurement(measuredDopplerTarget, wavelengthTarget,
+                             satellitePosTarget, satelliteVelTarget,
+                             receiverPosition, satelliteClkDriftTarget),
+          DopplerMeasurement(measuredDopplerRef, wavelengthRef, satellitePosRef,
+                             satelliteVelRef, receiverPosition,
+                             satelliteClkDriftRef),
+          sigma) {}
+
+SingleDifferenceDopplerMeasurement::SingleDifferenceDopplerMeasurement(
+    const DopplerMeasurement& target, const DopplerMeasurement& reference,
+    double sigma)
+    : offset((target.satelliteRate - target.measRangeRate) -
+             (reference.satelliteRate - reference.measRangeRate)),
+      velocityGradient(target.velocityGradient - reference.velocityGradient),
+      sigma(sigma) {
   if (!(sigma > 0.0)) {
     throw std::invalid_argument(
         "SingleDifferenceDopplerMeasurement: sigma must be positive");
   }
-  const DopplerMeasurement target(measuredDopplerTarget, wavelengthTarget,
-                                  satellitePosTarget, satelliteVelTarget,
-                                  receiverPosition, satelliteClkDriftTarget);
-  const DopplerMeasurement ref(measuredDopplerRef, wavelengthRef,
-                               satellitePosRef, satelliteVelRef,
-                               receiverPosition, satelliteClkDriftRef);
-  offset = (target.satelliteRate - target.measRangeRate) -
-           (ref.satelliteRate - ref.measRangeRate);
-  velocityGradient = target.velocityGradient - ref.velocityGradient;
 }
 
 void SingleDifferenceDopplerMeasurement::print(const std::string& s) const {
