@@ -11,7 +11,8 @@
 
 /**
  *  @file   HeadingFactor.h
- *  @brief  Unary factor for a heading measurement of a body-frame direction
+ *  @brief  Factors for a heading measurement of a body-frame direction, with
+ *          an optional estimated heading offset
  *  @date   October 2026
  **/
 #pragma once
@@ -30,43 +31,18 @@
 namespace gtsam {
 
 /**
- * Unary factor for a heading measurement, e.g., from a magnetic compass or a
- * dual-antenna GNSS receiver.
- *
- * The heading of a body-frame direction b is the angle of its horizontal
- * projection in the navigation frame, measured from a reference direction r
- * about an axis a by the right-hand rule:
- *
- *   heading(R) = atan2((a x r) . (R b), r . (R b))
- *
- * where R rotates body-frame directions into the navigation frame. The
- * defaults describe a compass heading in a north-east-down (NED) frame: b is
- * the body x-axis, r = (1, 0, 0) is north, and a = (0, 0, 1) points down, so
- * the heading increases clockwise from north as seen from above. In an
- * east-north-up (ENU) frame, the same compass heading uses r = (0, 1, 0) and
- * a = (0, 0, -1).
- *
- * The error is the predicted minus the measured heading, wrapped to
- * [-pi, pi]. It constrains only the azimuth of R b: rotating the body about b,
- * or tilting b within its vertical plane, leaves the error unchanged, so the
- * factor informs a single rotational degree of freedom at any attitude. The
- * heading is undefined when R b is parallel to a; the Jacobian is zero there.
+ * Measurement model shared by HeadingFactor and HeadingFactorCalib: a measured
+ * heading and the directions that define it, together with the predicted
+ * heading and its Jacobians. See HeadingFactor for the definition.
  *
  * @tparam VALUE `Rot3`, or a value type with a
  * `rotation(OptionalJacobian<3, dim>)` method, such as `Pose3` or `NavState`.
- *
- * @ingroup navigation
+ * @tparam CALIBRATION Types of further variables, such as an estimated offset.
  */
-template <class VALUE>
-class HeadingFactor : public NoiseModelFactorN<VALUE> {
+template <class VALUE, class... CALIBRATION>
+class HeadingFactorBase : public NoiseModelFactorN<VALUE, CALIBRATION...> {
  public:
-  typedef HeadingFactor<VALUE> This;
-  typedef NoiseModelFactorN<VALUE> Base;
-
-  using Base::evaluateError;
-
-  /// shorthand for a smart pointer to a factor
-  typedef std::shared_ptr<This> shared_ptr;
+  typedef NoiseModelFactorN<VALUE, CALIBRATION...> Base;
 
  protected:
   double measured_ = 0.0;  ///< Measured heading in radians.
@@ -74,25 +50,18 @@ class HeadingFactor : public NoiseModelFactorN<VALUE> {
   Unit3 nReference_;       ///< Navigation-frame direction of zero heading.
   Unit3 nAxis_;            ///< Navigation-frame axis of positive heading.
 
- public:
   /// Default constructor, only for serialization.
-  HeadingFactor() = default;
+  HeadingFactorBase() = default;
 
   /**
-   * Constructor.
-   * @param key Key of the variable whose rotation is constrained.
-   * @param measured Measured heading in radians.
-   * @param model One-dimensional noise model.
-   * @param bDirection Body-frame direction whose heading is measured.
-   * @param nReference Navigation-frame direction of zero heading.
-   * @param nAxis Navigation-frame axis of positive heading rotation, which
-   * must be perpendicular to `nReference`.
+   * Constructor, which throws std::invalid_argument if `nReference` is not
+   * perpendicular to `nAxis`.
    */
-  HeadingFactor(Key key, double measured, const SharedNoiseModel& model,
-                const Unit3& bDirection = Unit3(1, 0, 0),
-                const Unit3& nReference = Unit3(1, 0, 0),
-                const Unit3& nAxis = Unit3(0, 0, 1))
-      : Base(model, key),
+  template <class... KEYS>
+  HeadingFactorBase(const SharedNoiseModel& model, double measured,
+                    const Unit3& bDirection, const Unit3& nReference,
+                    const Unit3& nAxis, KEYS... keys)
+      : Base(model, keys...),
         measured_(measured),
         bDirection_(bDirection),
         nReference_(nReference),
@@ -103,7 +72,54 @@ class HeadingFactor : public NoiseModelFactorN<VALUE> {
     }
   }
 
-  ~HeadingFactor() override = default;
+  /// Heading of the rotation of `value`, with its Jacobian with respect to it.
+  double headingOfValue(const VALUE& value, OptionalMatrixType H) const {
+    if constexpr (std::is_same_v<VALUE, Rot3>) {
+      return heading(value, H);
+    } else if (H) {
+      constexpr int dimension = traits<VALUE>::dimension;
+      std::conditional_t<dimension == Eigen::Dynamic, Matrix,
+                         Eigen::Matrix<double, 3, dimension>>
+          D_rotation_value;
+      const Rot3& nRb = value.rotation(D_rotation_value);
+      Matrix13 D_heading_rotation;
+      const double predicted = heading(nRb, D_heading_rotation);
+      *H = D_heading_rotation * D_rotation_value;
+      return predicted;
+    } else {
+      return heading(value.rotation());
+    }
+  }
+
+  /// Wrapped error, predicted minus measured, in [-pi, pi].
+  Vector1 wrappedError(double predicted) const {
+    return Vector1(std::remainder(predicted - measured_, 2.0 * M_PI));
+  }
+
+  /// Print the measurement and the directions that define it.
+  void printMeasurement() const {
+    std::cout << "  measured heading: " << measured_ << "\n";
+    std::cout << "  direction in body frame: "
+              << bDirection_.point3().transpose() << "\n";
+    std::cout << "  reference direction in nav frame: "
+              << nReference_.point3().transpose() << "\n";
+    std::cout << "  heading axis in nav frame: "
+              << nAxis_.point3().transpose() << "\n";
+    if (this->noiseModel_) this->noiseModel_->print("  noise model: ");
+  }
+
+  /// Equality up to a tolerance; headings that differ by 2 pi are equal.
+  bool equalsMeasurement(const HeadingFactorBase& other, double tol) const {
+    return Base::equals(other, tol) &&
+           std::abs(std::remainder(measured_ - other.measured_, 2.0 * M_PI)) <=
+               tol &&
+           bDirection_.equals(other.bDirection_, tol) &&
+           nReference_.equals(other.nReference_, tol) &&
+           nAxis_.equals(other.nAxis_, tol);
+  }
+
+ public:
+  ~HeadingFactorBase() override = default;
 
   /// Measured heading in radians.
   double measured() const { return measured_; }
@@ -144,6 +160,90 @@ class HeadingFactor : public NoiseModelFactorN<VALUE> {
     return std::atan2(alongQuarterTurn, alongReference);
   }
 
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  /// Serialization function
+  friend class boost::serialization::access;
+  template <class ARCHIVE>
+  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+    ar& boost::serialization::make_nvp(
+        "NoiseModelFactorN", boost::serialization::base_object<Base>(*this));
+    ar& BOOST_SERIALIZATION_NVP(measured_);
+    ar& BOOST_SERIALIZATION_NVP(bDirection_);
+    ar& BOOST_SERIALIZATION_NVP(nReference_);
+    ar& BOOST_SERIALIZATION_NVP(nAxis_);
+  }
+#endif
+};
+
+/**
+ * Unary factor for a heading measurement, e.g., from a magnetic compass after
+ * tilt compensation and declination correction, or from a dual-antenna GNSS
+ * receiver when only the heading of its baseline is used.
+ *
+ * The heading of a body-frame direction b is the angle of its horizontal
+ * projection in the navigation frame, measured from a reference direction r
+ * about an axis a by the right-hand rule:
+ *
+ *   heading(R) = atan2((a x r) . (R b), r . (R b))
+ *
+ * where R rotates body-frame directions into the navigation frame. The
+ * defaults describe a compass heading in a north-east-down (NED) frame: b is
+ * the body x-axis, r = (1, 0, 0) is north, and a = (0, 0, 1) points down, so
+ * the heading increases clockwise from north as seen from above. In an
+ * east-north-up (ENU) frame, the same compass heading uses r = (0, 1, 0) and
+ * a = (0, 0, -1).
+ *
+ * The error is the predicted minus the measured heading, wrapped to
+ * [-pi, pi]. It constrains only the azimuth of R b: rotating the body about b,
+ * or tilting b within its vertical plane, leaves the error unchanged, so the
+ * factor informs a single rotational degree of freedom at any attitude. The
+ * heading is undefined when R b is parallel to a; the Jacobian is zero there.
+ *
+ * Among the factors that constrain a rotation, HeadingFactor informs one
+ * degree of freedom, AttitudeFactor two, and PriorFactor<Rot3> all three. For
+ * the same body direction, the heading is the azimuth part of the direction
+ * that AttitudeFactor constrains; the elevation part, such as the tilt of a
+ * dual-antenna GNSS baseline, has no factor of its own. To estimate a
+ * constant or slowly varying heading offset, use HeadingFactorCalib.
+ *
+ * @tparam VALUE `Rot3`, or a value type with a
+ * `rotation(OptionalJacobian<3, dim>)` method, such as `Pose3` or `NavState`.
+ *
+ * @ingroup navigation
+ */
+template <class VALUE>
+class HeadingFactor : public HeadingFactorBase<VALUE> {
+ public:
+  typedef HeadingFactor<VALUE> This;
+  typedef HeadingFactorBase<VALUE> Base;
+
+  using Base::evaluateError;
+
+  /// shorthand for a smart pointer to a factor
+  typedef std::shared_ptr<This> shared_ptr;
+
+  /// Default constructor, only for serialization.
+  HeadingFactor() = default;
+
+  /**
+   * Constructor.
+   * @param key Key of the variable whose rotation is constrained.
+   * @param measured Measured heading in radians.
+   * @param model One-dimensional noise model.
+   * @param bDirection Body-frame direction whose heading is measured.
+   * @param nReference Navigation-frame direction of zero heading.
+   * @param nAxis Navigation-frame axis of positive heading rotation, which
+   * must be perpendicular to `nReference`.
+   */
+  HeadingFactor(Key key, double measured, const SharedNoiseModel& model,
+                const Unit3& bDirection = Unit3(1, 0, 0),
+                const Unit3& nReference = Unit3(1, 0, 0),
+                const Unit3& nAxis = Unit3(0, 0, 1))
+      : Base(model, measured, bDirection, nReference, nAxis, key) {}
+
+  ~HeadingFactor() override = default;
+
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -156,47 +256,20 @@ class HeadingFactor : public NoiseModelFactorN<VALUE> {
       const KeyFormatter& keyFormatter = DefaultKeyFormatter) const override {
     std::cout << (s.empty() ? "" : s + " ") << "HeadingFactor on "
               << keyFormatter(this->key()) << "\n";
-    std::cout << "  measured heading: " << measured_ << "\n";
-    std::cout << "  direction in body frame: "
-              << bDirection_.point3().transpose() << "\n";
-    std::cout << "  reference direction in nav frame: "
-              << nReference_.point3().transpose() << "\n";
-    std::cout << "  heading axis in nav frame: "
-              << nAxis_.point3().transpose() << "\n";
-    if (this->noiseModel_) this->noiseModel_->print("  noise model: ");
+    this->printMeasurement();
   }
 
   /// Equality up to a tolerance; headings that differ by 2 pi are equal.
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override {
     const This* other = dynamic_cast<const This*>(&expected);
-    return other != nullptr && Base::equals(*other, tol) &&
-           std::abs(std::remainder(measured_ - other->measured_, 2.0 * M_PI)) <=
-               tol &&
-           bDirection_.equals(other->bDirection_, tol) &&
-           nReference_.equals(other->nReference_, tol) &&
-           nAxis_.equals(other->nAxis_, tol);
+    return other != nullptr && this->equalsMeasurement(*other, tol);
   }
 
   /// Wrapped heading error, predicted minus measured.
   Vector evaluateError(const VALUE& value,
                        OptionalMatrixType H) const override {
-    double predicted;
-    if constexpr (std::is_same_v<VALUE, Rot3>) {
-      predicted = heading(value, H);
-    } else if (H) {
-      constexpr int dimension = traits<VALUE>::dimension;
-      std::conditional_t<dimension == Eigen::Dynamic, Matrix,
-                         Eigen::Matrix<double, 3, dimension>>
-          D_rotation_value;
-      const Rot3& nRb = value.rotation(D_rotation_value);
-      Matrix13 D_heading_rotation;
-      predicted = heading(nRb, D_heading_rotation);
-      *H = D_heading_rotation * D_rotation_value;
-    } else {
-      predicted = heading(value.rotation());
-    }
-    return Vector1(std::remainder(predicted - measured_, 2.0 * M_PI));
+    return this->wrappedError(this->headingOfValue(value, H));
   }
 
  private:
@@ -206,16 +279,126 @@ class HeadingFactor : public NoiseModelFactorN<VALUE> {
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     ar& boost::serialization::make_nvp(
-        "NoiseModelFactor1", boost::serialization::base_object<Base>(*this));
-    ar& BOOST_SERIALIZATION_NVP(measured_);
-    ar& BOOST_SERIALIZATION_NVP(bDirection_);
-    ar& BOOST_SERIALIZATION_NVP(nReference_);
-    ar& BOOST_SERIALIZATION_NVP(nAxis_);
+        "HeadingFactorBase", boost::serialization::base_object<Base>(*this));
+  }
+#endif
+};
+
+/**
+ * Heading factor that also estimates a heading offset: the angle that the
+ * sensor adds to the true heading, a scalar (double) variable usually shared
+ * by all measurements of one sensor. The predicted measurement is the heading
+ * of HeadingFactor plus the offset:
+ *
+ *   error = wrap(heading(R) + offset - measured)
+ *
+ * The offset models a residual declination error of a magnetic compass, i.e.,
+ * what the declination model misses, such as local anomalies, exactly at any
+ * attitude. It models a misalignment of the sensor about the body's vertical
+ * axis, such as the yaw of a compass mounting or of a dual-antenna baseline,
+ * exactly only when the body is level: a misalignment delta of the body
+ * x-axis shifts its heading by about delta * cos(roll) / cos(pitch), so a
+ * single offset fits only while the tilt stays moderate. A known misalignment
+ * is modeled exactly at any attitude by passing the sensor's own axis as
+ * bDirection. A heading constrains a single angle, so the factor estimates one
+ * offset rather than a full mounting rotation. Heading-dependent compass
+ * deviation, from hard- and soft-iron effects, is not an offset and is not
+ * modeled.
+ *
+ * The offset is observable only from absolute heading information, such as a
+ * dual-antenna GNSS heading, or GNSS positions or velocities while the vehicle
+ * turns or accelerates; anchor it with a prior. Relative measurements such as
+ * odometry and loop closures cannot tell the offset from a rotation of the
+ * whole trajectory about the vertical. Because declination anomalies vary with
+ * location, an offset that should vary slowly along a long trajectory can be
+ * split into several offset variables linked by BetweenFactor<double>.
+ *
+ * @tparam VALUE As for HeadingFactor.
+ *
+ * @ingroup navigation
+ */
+template <class VALUE>
+class HeadingFactorCalib : public HeadingFactorBase<VALUE, double> {
+ public:
+  typedef HeadingFactorCalib<VALUE> This;
+  typedef HeadingFactorBase<VALUE, double> Base;
+
+  using Base::evaluateError;
+
+  /// shorthand for a smart pointer to a factor
+  typedef std::shared_ptr<This> shared_ptr;
+
+  /// Default constructor, only for serialization.
+  HeadingFactorCalib() = default;
+
+  /**
+   * Constructor.
+   * @param key Key of the variable whose rotation is constrained.
+   * @param offsetKey Key of the heading offset (double), in radians.
+   * @param measured Measured heading in radians.
+   * @param model One-dimensional noise model.
+   * @param bDirection Body-frame direction whose heading is measured.
+   * @param nReference Navigation-frame direction of zero heading.
+   * @param nAxis Navigation-frame axis of positive heading rotation, which
+   * must be perpendicular to `nReference`.
+   */
+  HeadingFactorCalib(Key key, Key offsetKey, double measured,
+                     const SharedNoiseModel& model,
+                     const Unit3& bDirection = Unit3(1, 0, 0),
+                     const Unit3& nReference = Unit3(1, 0, 0),
+                     const Unit3& nAxis = Unit3(0, 0, 1))
+      : Base(model, measured, bDirection, nReference, nAxis, key, offsetKey) {}
+
+  ~HeadingFactorCalib() override = default;
+
+  /// @return a deep copy of this factor
+  gtsam::NonlinearFactor::shared_ptr clone() const override {
+    return std::static_pointer_cast<gtsam::NonlinearFactor>(
+        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  }
+
+  /// print
+  void print(
+      const std::string& s = "",
+      const KeyFormatter& keyFormatter = DefaultKeyFormatter) const override {
+    std::cout << (s.empty() ? "" : s + " ") << "HeadingFactorCalib on "
+              << keyFormatter(this->template key<1>()) << " with offset "
+              << keyFormatter(this->template key<2>()) << "\n";
+    this->printMeasurement();
+  }
+
+  /// Equality up to a tolerance; headings that differ by 2 pi are equal.
+  bool equals(const NonlinearFactor& expected,
+              double tol = 1e-9) const override {
+    const This* other = dynamic_cast<const This*>(&expected);
+    return other != nullptr && this->equalsMeasurement(*other, tol);
+  }
+
+  /// Wrapped error of the heading plus the offset, minus the measurement.
+  Vector evaluateError(const VALUE& value, const double& offset,
+                       OptionalMatrixType H_value,
+                       OptionalMatrixType H_offset) const override {
+    if (H_offset) *H_offset = I_1x1;
+    return this->wrappedError(this->headingOfValue(value, H_value) + offset);
+  }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  /// Serialization function
+  friend class boost::serialization::access;
+  template <class ARCHIVE>
+  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+    ar& boost::serialization::make_nvp(
+        "HeadingFactorBase", boost::serialization::base_object<Base>(*this));
   }
 #endif
 };
 
 template <class VALUE>
 struct traits<HeadingFactor<VALUE>> : public Testable<HeadingFactor<VALUE>> {};
+
+template <class VALUE>
+struct traits<HeadingFactorCalib<VALUE>>
+    : public Testable<HeadingFactorCalib<VALUE>> {};
 
 }  // namespace gtsam

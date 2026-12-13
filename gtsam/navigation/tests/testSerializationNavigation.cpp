@@ -483,6 +483,19 @@ TEST(HeadingFactorPose3, Serialization) {
 }
 
 /* ************************************************************************* */
+// A heading factor that estimates an offset keeps both keys, the measurement,
+// and the directions through a round-trip.
+TEST(HeadingFactorCalibPose3, Serialization) {
+  SharedNoiseModel model = noiseModel::Isotropic::Sigma(1, 0.1);
+  HeadingFactorCalib<Pose3> factor(0, 1, 0.4, model, Unit3(0, 1, 0),
+                                   Unit3(0, 1, 0), Unit3(0, 0, -1));
+
+  EXPECT(serializationTestHelpers::equalsObj(factor));
+  EXPECT(serializationTestHelpers::equalsXML(factor));
+  EXPECT(serializationTestHelpers::equalsBinary(factor));
+}
+
+/* ************************************************************************* */
 // GPS lever-arm factors: verify the measurement (nT_) and lever arm (bL_)
 // survive an obj/XML/binary serialization round-trip.
 TEST(GPSFactorArm, Serialization) {

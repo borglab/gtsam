@@ -797,6 +797,32 @@ virtual class HeadingFactor : gtsam::NoiseModelFactor {
   void serialize() const;
 };
 
+template<VALUE = {gtsam::Rot3, gtsam::Pose3, gtsam::NavState, gtsam::Gal3,
+                  gtsam::Se23, gtsam::ExtendedPose3d}>
+virtual class HeadingFactorCalib : gtsam::NoiseModelFactor {
+  HeadingFactorCalib(gtsam::Key key, gtsam::Key offsetKey, double measured,
+                     const gtsam::noiseModel::Base* model,
+                     const gtsam::Unit3& bDirection,
+                     const gtsam::Unit3& nReference,
+                     const gtsam::Unit3& nAxis);
+  HeadingFactorCalib(gtsam::Key key, gtsam::Key offsetKey, double measured,
+                     const gtsam::noiseModel::Base* model,
+                     const gtsam::Unit3& bDirection);
+  HeadingFactorCalib(gtsam::Key key, gtsam::Key offsetKey, double measured,
+                     const gtsam::noiseModel::Base* model);
+  HeadingFactorCalib();
+  double measured() const;
+  const gtsam::Unit3& bDirection() const;
+  const gtsam::Unit3& nReference() const;
+  const gtsam::Unit3& nAxis() const;
+  double heading(const gtsam::Rot3& nRb,
+                 gtsam::OptionalJacobian<1, 3> H = nullptr) const;
+  gtsam::Vector evaluateError(const VALUE& value, const double& offset) const;
+
+  // enable serialization functionality
+  void serialize() const;
+};
+
 #include <gtsam/navigation/BarometricFactor.h>
 virtual class BarometricFactor : gtsam::NoiseModelFactor {
   BarometricFactor();
