@@ -16,6 +16,21 @@
  *          symmetric cut-space gauge factor, and Lattice-backed MAP and hybrid
  *          integer ambiguity resolution.
  *  @date   December 12, 2026
+ *
+ *  References:
+ *  - P. J. G. Teunissen, "The least-squares ambiguity decorrelation
+ *    adjustment: a method for fast GPS integer ambiguity estimation,"
+ *    Journal of Geodesy, 70(1-2):65-82, 1995. (LAMBDA / integer least squares)
+ *  - E. Agrell, T. Eriksson, A. Vardy, and K. Zeger, "Closest Point Search in
+ *    Lattices," IEEE Trans. Information Theory, 48(8):2201-2214, 2002.
+ *    (LLL/KZ reduction and Schnorr-Euchner search used by gtsam::Lattice)
+ *  - P. J. G. Teunissen, "Theory of integer equivariant estimation with
+ *    application to GNSS," Journal of Geodesy, 77(7-8):402-410, 2003.
+ *    (Best Integer Equivariant estimation via resolveHybrid / bieState)
+ *  - D. Odijk, B. Zhang, A. Khodabandeh, R. Odolinski, and P. J. G. Teunissen,
+ *    "On the estimability of parameters in undifferenced, uncombined GNSS
+ *    network and PPP-RTK user models by means of S-system theory," Journal of
+ *    Geodesy, 90(1):15-44, 2016. (Undifferenced ambiguity gauge structure)
  **/
 #pragma once
 
@@ -177,9 +192,9 @@ struct GTSAM_EXPORT GnssHybridAmbiguityResult {
   Vector squaredDistances;   ///< (K) squared Mahalanobis distances per mode.
 
   /**
-   * Compute the truncated Best Integer Equivariant (BIE) estimate on demand as
-   * the weighted mean of the conditional mode means stacked in `targetKeys`
-   * order.
+   * Compute the truncated Best Integer Equivariant (BIE) estimate
+   * (Teunissen, 2003) on demand as the weighted mean of the conditional mode
+   * means stacked in `targetKeys` order.
    */
   Vector bieState() const;
 };
