@@ -49,6 +49,9 @@ testFixedLagSmootherRetention
 display 'Starting: testRotatingImuCovariance'
 testRotatingImuCovariance
 
+display 'Starting: testImuBatchIntegration'
+testImuBatchIntegration
+
 %% SLAM
 display 'Starting: testPriorFactor'
 testPriorFactor

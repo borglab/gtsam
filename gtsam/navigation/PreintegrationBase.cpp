@@ -117,16 +117,16 @@ void PreintegrationBase::integrateMeasurement(const Vector3& measuredAcc,
 }
 
 //------------------------------------------------------------------------------
-void PreintegrationBase::integrateMeasurements(const Matrix& measuredAccs,
-                                               const Matrix& measuredOmegas,
-                                               const Matrix& dts) {
+void PreintegrationBase::integrateMeasurements(ConstMatrixView measuredAccs,
+                                               ConstMatrixView measuredOmegas,
+                                               ConstMatrixView dts) {
   // Validate the whole batch first, so that a failed check integrates nothing.
   const Eigen::Index count = measuredAccs.cols();
   const bool timeStepsAreVector = dts.rows() == 1 || dts.cols() == 1;
   if (measuredAccs.rows() != 3 || measuredOmegas.rows() != 3 ||
       measuredOmegas.cols() != count || !timeStepsAreVector ||
       dts.size() != count) {
-    const auto shape = [](const Matrix& matrix) {
+    const auto shape = [](const ConstMatrixView& matrix) {
       return std::to_string(matrix.rows()) + " x " +
              std::to_string(matrix.cols());
     };
@@ -136,14 +136,17 @@ void PreintegrationBase::integrateMeasurements(const Matrix& measuredAccs,
         shape(measuredAccs) + ", " + shape(measuredOmegas) + ", and " +
         shape(dts));
   }
-  // Same exception type as integrateMeasurement; NaN is rejected as well.
-  if (!(dts.array() > 0.0).all()) {
+  // Same exception type as integrateMeasurement for dt <= 0; NaN and infinite
+  // time steps are rejected as well.
+  if (!dts.allFinite() || !(dts.array() > 0.0).all()) {
     throw std::runtime_error(
         "PreintegrationBase::integrateMeasurements: time steps must be "
-        "positive");
+        "positive and finite");
   }
+  // A dynamically strided view has no linear indexing, so use two indices.
   for (Eigen::Index j = 0; j < count; ++j) {
-    integrateMeasurement(measuredAccs.col(j), measuredOmegas.col(j), dts(j));
+    const double dt = dts.rows() == 1 ? dts(0, j) : dts(j, 0);
+    integrateMeasurement(measuredAccs.col(j), measuredOmegas.col(j), dt);
   }
 }
 

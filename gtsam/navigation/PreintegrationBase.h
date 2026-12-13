@@ -175,11 +175,13 @@ class GTSAM_EXPORT PreintegrationBase {
    * measurements, 3 x n gyroscope measurements, and n time steps as a 1 x n or
    * n x 1 matrix. The batch is checked before anything is integrated: this
    * throws std::invalid_argument if the shapes do not match, and
-   * std::runtime_error, like integrateMeasurement, if a time step is not
-   * positive. An empty batch leaves the measurements unchanged.
+   * std::runtime_error, the type integrateMeasurement throws for dt <= 0, if a
+   * time step is not positive and finite. An empty batch leaves the
+   * measurements unchanged.
    */
-  void integrateMeasurements(const Matrix& measuredAccs,
-                             const Matrix& measuredOmegas, const Matrix& dts);
+  void integrateMeasurements(ConstMatrixView measuredAccs,
+                             ConstMatrixView measuredOmegas,
+                             ConstMatrixView dts);
 
   /// Given the estimate of the bias, return a NavState tangent vector
   /// summarizing the preintegrated IMU measurements so far
