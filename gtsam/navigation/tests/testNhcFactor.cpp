@@ -39,7 +39,6 @@ const SharedNoiseModel kModel = noiseModel::Diagonal::Sigmas(Vector2(0.05, 0.05)
 const Pose3 kPose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3(1, 2, 3));
 const Vector3 kVelocity(2.0, 0.3, -0.1);
 const Rot3 kMountRotation = Rot3::RzRyRx(0.02, -0.01, 0.03);
-const Vector2 kMountAngles(-0.01, 0.03);  // [pitch, yaw]
 
 // Pure forward motion of the body has zero error at any speed.
 TEST(NhcFactor, ZeroErrorForForwardMotion) {
@@ -70,12 +69,13 @@ TEST(NhcFactor, Jacobians) {
 // Analytic Jacobians of NhcFactorCalib match numerical derivatives (both
 // default identity and non-trivial reference mountRotation).
 TEST(NhcFactorCalib, Jacobians) {
+  const Vector2 mountAngles(-0.01, 0.03);  // [pitch, yaw]
   const NhcFactorCalib factor(X(0), V(0), M(0), kAngularVelocity, kLeverArm,
                               kModel);
   Values values;
   values.insert(X(0), kPose);
   values.insert(V(0), kVelocity);
-  values.insert(M(0), kMountAngles);
+  values.insert(M(0), mountAngles);
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
 
   const Rot3 rolledBase = Rot3::Rx(M_PI / 2.0) * Rot3::RzRyRx(0.05, -0.04, 0.03);
@@ -87,14 +87,15 @@ TEST(NhcFactorCalib, Jacobians) {
 // NhcFactor with a fixed mounting rotation gives the same error as
 // NhcFactorCalib evaluated at the corresponding [pitch, yaw] correction.
 TEST(NhcFactor, MatchesCalibAtFixedMounting) {
+  const Vector2 mountAngles(-0.01, 0.03);  // [pitch, yaw]
   const Rot3 baseMount = Rot3::Rx(M_PI / 2.0);
-  const Rot3 totalMount = NhcFactorCalib::MountRotation(kMountAngles, baseMount);
+  const Rot3 totalMount = NhcFactorCalib::MountRotation(mountAngles, baseMount);
   const NhcFactor fixedFactor(X(0), V(0), kAngularVelocity, kLeverArm, kModel,
                               totalMount);
   const NhcFactorCalib calibFactor(X(0), V(0), M(0), kAngularVelocity,
                                    kLeverArm, kModel, baseMount);
   EXPECT(assert_equal(fixedFactor.evaluateError(kPose, kVelocity),
-                      calibFactor.evaluateError(kPose, kVelocity, kMountAngles),
+                      calibFactor.evaluateError(kPose, kVelocity, mountAngles),
                       1e-12));
 }
 
