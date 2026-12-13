@@ -20,6 +20,7 @@
 #include <gtsam/linear/JacobianFactor.h>
 
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
 
@@ -427,5 +428,355 @@ const Point3& DopplerFactorArm::lineOfSight() const {
   }
   return measurements_.front().los;
 }
+
+namespace {
+
+Vector evaluateSingleDifferenceResiduals(
+    const Vector3& antennaVelEcef,
+    const std::vector<SingleDifferenceDopplerMeasurement>& measurements,
+    OptionalMatrixType H_velEcef) {
+  const auto numMeas = static_cast<Eigen::Index>(measurements.size());
+  Vector errors(numMeas);
+  if (H_velEcef) H_velEcef->resize(numMeas, 3);
+  for (Eigen::Index i = 0; i < numMeas; ++i) {
+    const auto& meas = measurements[static_cast<size_t>(i)];
+    errors(i) = meas.residual(antennaVelEcef);
+    if (H_velEcef) H_velEcef->row(i) = meas.velocityGradient.transpose();
+  }
+  return errors;
+}
+
+GaussianFactor::shared_ptr linearizeSingleDifferenceDoppler(
+    const KeyVector& keys,
+    const std::vector<SingleDifferenceDopplerMeasurement>& measurements,
+    const noiseModel::mEstimator::Base::shared_ptr& robust,
+    const Vector3& antennaVelocity, const Matrix3* Hrot = nullptr,
+    const Matrix3* Rvel = nullptr) {
+  const auto n = static_cast<Eigen::Index>(measurements.size());
+  VerticalBlockMatrix Ab = Hrot
+                               ? VerticalBlockMatrix(std::array{6, 3}, n, true)
+                               : VerticalBlockMatrix(std::array{3}, n, true);
+  const int velocityBlock = Hrot ? 1 : 0;
+  auto velocity = Ab(velocityBlock);
+  auto b = Ab(velocityBlock + 1);
+  if (Hrot) Ab(0).rightCols<3>().setZero();
+  for (Eigen::Index i = 0; i < n; ++i) {
+    const auto& meas = measurements[static_cast<size_t>(i)];
+    const double residual = meas.residual(antennaVelocity);
+    const double scale = gnss::whitenRow(residual, meas.sigma, robust, b(i, 0));
+    const Matrix13 row = scale * meas.velocityGradient.transpose();
+    if (Hrot) Ab(0).row(i).head<3>() = row * (*Hrot);
+    if (Rvel) {
+      velocity.row(i) = row * (*Rvel);
+    } else {
+      velocity.row(i) = row;
+    }
+  }
+  return std::make_shared<JacobianFactor>(keys, std::move(Ab), nullptr);
+}
+
+}  // namespace
+
+//***************************************************************************
+// SingleDifferenceDopplerMeasurement
+//***************************************************************************
+SingleDifferenceDopplerMeasurement::SingleDifferenceDopplerMeasurement(
+    const DopplerMeasurement& target, const DopplerMeasurement& reference)
+    : SingleDifferenceDopplerMeasurement(
+          target, reference, std::hypot(target.sigma, reference.sigma)) {}
+
+SingleDifferenceDopplerMeasurement::SingleDifferenceDopplerMeasurement(
+    const double measuredDopplerTarget, const double measuredDopplerRef,
+    const double wavelengthTarget, const double wavelengthRef,
+    const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
+    const Point3& satellitePosRef, const Point3& satelliteVelRef,
+    const Point3& receiverPosition, const double satelliteClkDriftTarget,
+    const double satelliteClkDriftRef, const double sigma)
+    : SingleDifferenceDopplerMeasurement(
+          DopplerMeasurement(measuredDopplerTarget, wavelengthTarget,
+                             satellitePosTarget, satelliteVelTarget,
+                             receiverPosition, satelliteClkDriftTarget),
+          DopplerMeasurement(measuredDopplerRef, wavelengthRef, satellitePosRef,
+                             satelliteVelRef, receiverPosition,
+                             satelliteClkDriftRef),
+          sigma) {}
+
+SingleDifferenceDopplerMeasurement::SingleDifferenceDopplerMeasurement(
+    const DopplerMeasurement& target, const DopplerMeasurement& reference,
+    double sigma)
+    : offset((target.satelliteRate - target.measRangeRate) -
+             (reference.satelliteRate - reference.measRangeRate)),
+      velocityGradient(target.velocityGradient - reference.velocityGradient),
+      sigma(sigma) {
+  if (!(sigma > 0.0)) {
+    throw std::invalid_argument(
+        "SingleDifferenceDopplerMeasurement: sigma must be positive");
+  }
+}
+
+void SingleDifferenceDopplerMeasurement::print(const std::string& s) const {
+  if (!s.empty()) std::cout << s << '\n';
+  gtsam::print(offset, "  offset (m/s): ");
+  gtsam::print(Vector(velocityGradient), "  velocity gradient (ECEF): ");
+  gtsam::print(sigma, "  sigma (m/s): ");
+}
+
+bool SingleDifferenceDopplerMeasurement::equals(
+    const SingleDifferenceDopplerMeasurement& other, double tol) const {
+  return traits<double>::Equals(offset, other.offset, tol) &&
+         traits<Vector3>::Equals(velocityGradient, other.velocityGradient,
+                                 tol) &&
+         traits<double>::Equals(sigma, other.sigma, tol);
+}
+
+//***************************************************************************
+// SingleDifferenceDopplerFactor
+//***************************************************************************
+SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
+    const Key velocityKey,
+    std::vector<SingleDifferenceDopplerMeasurement> measurements,
+    const noiseModel::mEstimator::Base::shared_ptr& robust)
+    : Base(KeyVector{velocityKey}),
+      measurements_(std::move(measurements)),
+      robust_(robust) {}
+
+SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
+    const Key velocityKey, const double measuredDopplerTarget,
+    const double measuredDopplerRef, const double wavelengthTarget,
+    const double wavelengthRef, const Point3& satellitePosTarget,
+    const Point3& satelliteVelTarget, const Point3& satellitePosRef,
+    const Point3& satelliteVelRef, const Point3& receiverPosition,
+    const double satelliteClkDriftTarget, const double satelliteClkDriftRef,
+    const SharedNoiseModel& model)
+    : SingleDifferenceDopplerFactor(velocityKey) {
+  double sigma = 1.0;
+  gnss::extractScalarNoiseModel(model, sigma, robust_);
+  measurements_.emplace_back(
+      measuredDopplerTarget, measuredDopplerRef, wavelengthTarget,
+      wavelengthRef, satellitePosTarget, satelliteVelTarget, satellitePosRef,
+      satelliteVelRef, receiverPosition, satelliteClkDriftTarget,
+      satelliteClkDriftRef, sigma);
+}
+
+void SingleDifferenceDopplerFactor::add(
+    const SingleDifferenceDopplerMeasurement& measurement) {
+  measurements_.push_back(measurement);
+}
+
+void SingleDifferenceDopplerFactor::print(
+    const std::string& s, const KeyFormatter& keyFormatter) const {
+  Base::print(s, keyFormatter);
+  std::cout << "  measurements: " << measurements_.size() << '\n';
+  for (const auto& meas : measurements_) {
+    meas.print();
+  }
+  if (robust_) robust_->print("  robust: ");
+}
+
+bool SingleDifferenceDopplerFactor::equals(const NonlinearFactor& expected,
+                                           double tol) const {
+  const This* e = dynamic_cast<const This*>(&expected);
+  return e != nullptr && Base::equals(*e, tol) &&
+         gnss::measurementsEqual(measurements_, e->measurements_, tol) &&
+         gnss::robustEquals(robust_, e->robust_, tol);
+}
+
+Vector SingleDifferenceDopplerFactor::evaluateError(
+    const Vector3& velocity, OptionalMatrixType Hvelocity) const {
+  return evaluateSingleDifferenceResiduals(velocity, measurements_, Hvelocity);
+}
+
+double SingleDifferenceDopplerFactor::error(const Values& values) const {
+  if (measurements_.empty()) return 0.0;
+  const auto& vAnt = values.at<Vector3>(keys_[0]);
+  return gnss::batchedError(measurements_, robust_, [&](const auto& meas) {
+    return meas.residual(vAnt);
+  });
+}
+
+GaussianFactor::shared_ptr SingleDifferenceDopplerFactor::linearize(
+    const Values& values) const {
+  if (measurements_.empty()) {
+    return std::make_shared<JacobianFactor>();
+  }
+  const auto& vAnt = values.at<Vector3>(keys_[0]);
+  return linearizeSingleDifferenceDoppler(keys_, measurements_, robust_, vAnt);
+}
+
+double SingleDifferenceDopplerFactor::offset() const {
+  if (measurements_.empty()) {
+    throw std::out_of_range("SingleDifferenceDopplerFactor has no measurements");
+  }
+  return measurements_.front().offset;
+}
+
+const Point3& SingleDifferenceDopplerFactor::velocityCoefficient() const {
+  if (measurements_.empty()) {
+    throw std::out_of_range("SingleDifferenceDopplerFactor has no measurements");
+  }
+  return measurements_.front().velocityGradient;
+}
+
+//***************************************************************************
+// SingleDifferenceDopplerFactorArm
+//***************************************************************************
+SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
+    const Key poseKey, const Key velocityKey, const Point3& leverArm,
+    const Point3& angularVelocity,
+    std::vector<SingleDifferenceDopplerMeasurement> measurements,
+    const noiseModel::mEstimator::Base::shared_ptr& robust)
+    : Base(KeyVector{poseKey, velocityKey}),
+      arm_(leverArm),
+      leverVel_(angularVelocity.cross(leverArm)),
+      measurements_(std::move(measurements)),
+      robust_(robust) {}
+
+SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
+    const Key poseKey, const Key velocityKey, const Point3& leverArm,
+    const Pose3& ecef_T_nav, const Point3& angularVelocity,
+    std::vector<SingleDifferenceDopplerMeasurement> measurements,
+    const noiseModel::mEstimator::Base::shared_ptr& robust)
+    : Base(KeyVector{poseKey, velocityKey}),
+      arm_(leverArm, ecef_T_nav),
+      leverVel_(angularVelocity.cross(leverArm)),
+      measurements_(std::move(measurements)),
+      robust_(robust) {}
+
+SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
+    const Key poseKey, const Key velocityKey,
+    const double measuredDopplerTarget, const double measuredDopplerRef,
+    const double wavelengthTarget, const double wavelengthRef,
+    const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
+    const Point3& satellitePosRef, const Point3& satelliteVelRef,
+    const Point3& receiverPosition, const Point3& leverArm,
+    const Point3& angularVelocity, const double satelliteClkDriftTarget,
+    const double satelliteClkDriftRef, const SharedNoiseModel& model)
+    : SingleDifferenceDopplerFactorArm(poseKey, velocityKey, leverArm,
+                                       angularVelocity) {
+  double sigma = 1.0;
+  gnss::extractScalarNoiseModel(model, sigma, robust_);
+  measurements_.emplace_back(
+      measuredDopplerTarget, measuredDopplerRef, wavelengthTarget,
+      wavelengthRef, satellitePosTarget, satelliteVelTarget, satellitePosRef,
+      satelliteVelRef, receiverPosition, satelliteClkDriftTarget,
+      satelliteClkDriftRef, sigma);
+}
+
+SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
+    const Key poseKey, const Key velocityKey,
+    const double measuredDopplerTarget, const double measuredDopplerRef,
+    const double wavelengthTarget, const double wavelengthRef,
+    const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
+    const Point3& satellitePosRef, const Point3& satelliteVelRef,
+    const Point3& receiverPosition, const Point3& leverArm,
+    const Pose3& ecef_T_nav, const Point3& angularVelocity,
+    const double satelliteClkDriftTarget, const double satelliteClkDriftRef,
+    const SharedNoiseModel& model)
+    : SingleDifferenceDopplerFactorArm(poseKey, velocityKey, leverArm,
+                                       ecef_T_nav, angularVelocity) {
+  double sigma = 1.0;
+  gnss::extractScalarNoiseModel(model, sigma, robust_);
+  measurements_.emplace_back(
+      measuredDopplerTarget, measuredDopplerRef, wavelengthTarget,
+      wavelengthRef, satellitePosTarget, satelliteVelTarget, satellitePosRef,
+      satelliteVelRef, receiverPosition, satelliteClkDriftTarget,
+      satelliteClkDriftRef, sigma);
+}
+
+void SingleDifferenceDopplerFactorArm::add(
+    const SingleDifferenceDopplerMeasurement& measurement) {
+  measurements_.push_back(measurement);
+}
+
+void SingleDifferenceDopplerFactorArm::print(
+    const std::string& s, const KeyFormatter& keyFormatter) const {
+  Base::print(s, keyFormatter);
+  gtsam::print(Vector(arm_.b), "lever arm (body m): ");
+  gtsam::print(Vector(leverVel_), "lever velocity omega x b (m/s): ");
+  if (arm_.ecef_T_nav) arm_.ecef_T_nav->print("ecef_T_nav: ");
+  std::cout << "  measurements: " << measurements_.size() << '\n';
+  for (const auto& meas : measurements_) {
+    meas.print();
+  }
+  if (robust_) robust_->print("  robust: ");
+}
+
+bool SingleDifferenceDopplerFactorArm::equals(const NonlinearFactor& expected,
+                                              double tol) const {
+  const This* e = dynamic_cast<const This*>(&expected);
+  return e != nullptr && Base::equals(*e, tol) && arm_.equals(e->arm_, tol) &&
+         traits<Point3>::Equals(leverVel_, e->leverVel_, tol) &&
+         gnss::measurementsEqual(measurements_, e->measurements_, tol) &&
+         gnss::robustEquals(robust_, e->robust_, tol);
+}
+
+Vector SingleDifferenceDopplerFactorArm::evaluateError(
+    const Pose3& pose, const Vector3& velocity, OptionalMatrixType Hpose,
+    OptionalMatrixType Hvelocity) const {
+  Matrix3 Hrot, Rvel;
+  const Vector3 vAnt = computeAntennaVelocityEcef(
+      arm_, leverVel_, pose, velocity, Hpose ? &Hrot : nullptr,
+      Hvelocity ? &Rvel : nullptr);
+
+  Matrix H_ant;
+  const bool needAntJac = (Hpose != nullptr) || (Hvelocity != nullptr);
+  const Vector errors = evaluateSingleDifferenceResiduals(
+      vAnt, measurements_, needAntJac ? &H_ant : nullptr);
+
+  if (Hpose) {
+    Hpose->resize(H_ant.rows(), 6);
+    Hpose->leftCols<3>().noalias() = H_ant * Hrot;
+    Hpose->rightCols<3>().setZero();
+  }
+  if (Hvelocity) {
+    if (arm_.ecef_T_nav) {
+      Hvelocity->noalias() = H_ant * Rvel;
+    } else {
+      *Hvelocity = std::move(H_ant);
+    }
+  }
+  return errors;
+}
+
+double SingleDifferenceDopplerFactorArm::error(const Values& values) const {
+  if (measurements_.empty()) return 0.0;
+  const Vector3 vAnt = computeAntennaVelocityEcef(
+      arm_, leverVel_, values.at<Pose3>(keys_[0]),
+      values.at<Vector3>(keys_[1]));
+  return gnss::batchedError(measurements_, robust_, [&](const auto& meas) {
+    return meas.residual(vAnt);
+  });
+}
+
+GaussianFactor::shared_ptr SingleDifferenceDopplerFactorArm::linearize(
+    const Values& values) const {
+  if (measurements_.empty()) {
+    return std::make_shared<JacobianFactor>();
+  }
+  Matrix3 Hrot, Rvel;
+  const Vector3 vAnt = computeAntennaVelocityEcef(
+      arm_, leverVel_, values.at<Pose3>(keys_[0]), values.at<Vector3>(keys_[1]),
+      &Hrot, &Rvel);
+  return linearizeSingleDifferenceDoppler(keys_, measurements_, robust_, vAnt,
+                                          &Hrot,
+                                          arm_.ecef_T_nav ? &Rvel : nullptr);
+}
+
+double SingleDifferenceDopplerFactorArm::offset() const {
+  if (measurements_.empty()) {
+    throw std::out_of_range(
+        "SingleDifferenceDopplerFactorArm has no measurements");
+  }
+  return measurements_.front().offset;
+}
+
+const Point3& SingleDifferenceDopplerFactorArm::velocityCoefficient() const {
+  if (measurements_.empty()) {
+    throw std::out_of_range(
+        "SingleDifferenceDopplerFactorArm has no measurements");
+  }
+  return measurements_.front().velocityGradient;
+}
+
 
 }  // namespace gtsam

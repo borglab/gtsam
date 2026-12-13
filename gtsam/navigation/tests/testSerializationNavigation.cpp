@@ -737,6 +737,34 @@ TEST(DopplerFactor, BatchedSerialization) {
 }
 
 /* ************************************************************************* */
+// Round-trips batched SingleDifferenceDopplerFactor and
+// SingleDifferenceDopplerFactorArm with Huber.
+TEST(SingleDifferenceDopplerFactor, BatchedSerialization) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
+  const Point3 rcvPos(-3.9e6, 3.3e6, 3.7e6);
+  const Point3 satRefPos(-5.8e6, -2.2e7, -1.2e7);
+  const Point3 satRefVel(-1300.0, 2500.0, 900.0);
+  SingleDifferenceDopplerFactor f(0, {}, huber);
+  f.add({-1200.0, -1400.0, 0.19029367, 0.19029367, Point3(-1.5e7, 2.0e7, 1.0e7),
+         Point3(-1200.0, 2400.0, 800.0), satRefPos, satRefVel, rcvPos, 1.2e-9,
+         0.8e-9, 0.05});
+  f.add({850.0, -1400.0, 0.25482805, 0.19029367, Point3(-2.1e7, 1.1e7, 1.4e7),
+         Point3(1800.0, -900.0, 1500.0), satRefPos, satRefVel, rcvPos, -0.8e-9,
+         0.8e-9, 0.08});
+  EXPECT(equalsObj(f));
+  EXPECT(equalsXML(f));
+  EXPECT(equalsBinary(f));
+
+  const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
+  SingleDifferenceDopplerFactorArm fArm(0, 1, Point3(0.2, -0.1, 0.5), ecef_T_nav,
+                                        Point3(0.05, -0.02, 0.1),
+                                        f.measurements(), huber);
+  EXPECT(equalsObj(fArm));
+  EXPECT(equalsXML(fArm));
+  EXPECT(equalsBinary(fArm));
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);
