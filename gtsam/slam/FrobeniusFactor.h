@@ -379,7 +379,8 @@ class FrobeniusBetweenFactorNL
  */
 template <class T>
 class FrobeniusBetweenFactor : public FrobeniusBetweenFactorNL<T>,
-                               public RedundantQcqpProvider {
+                               public RedundantQcqpProvider,
+                               public RankIndependentQcqpProvider {
   inline constexpr static auto N = T::LieAlgebra::RowsAtCompileTime;
   inline constexpr static auto Dim = N * N;
   using Base = FrobeniusBetweenFactorNL<T>;

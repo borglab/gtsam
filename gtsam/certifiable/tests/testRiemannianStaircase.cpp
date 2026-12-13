@@ -25,12 +25,13 @@
 #include <gtsam/geometry/Rot2.h>
 #include <gtsam/geometry/Rot3.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/sam/QuadraticRangeFactor.h>
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/slam/FastSync.h>
 #include <gtsam/slam/FrobeniusFactor.h>
+#include <gtsam/slam/RelativeTranslationFactor.h>
 
 #include <Eigen/Eigenvalues>
-
 #include <array>
 #include <cmath>
 #include <limits>
@@ -145,6 +146,57 @@ TEST(RiemannianStaircase, ReusesCachedPMinQcqp) {
                      result.nlpTimePerLevel[i] + result.verifyTimePerLevel[i];
   }
   EXPECT(result.totalTime >= accountedTime);
+}
+
+// Compare a rotation graph and a range-aided pose graph at two higher ranks.
+// Nonzero extra columns exercise the entire expanded Gaussian representation.
+TEST(RiemannianStaircase, SharedRankViewsMatchFreshLowering) {
+  using Staircase = RiemannianStaircaseOptimizer;
+  for (bool rangeAided : {false, true}) {
+    auto graph = RingFixture::RingGraph(3, 0.4);
+    auto initial = RingFixture::RingQcqpValuesD2(3, 0.4, 0.1);
+    if (rangeAided) {
+      graph.emplace_shared<RelativeTranslationFactor<2>>(
+          Symbol('x', 0), 7, 8, Vector2{2.0, 1.0}, 0.7);
+      graph.emplace_shared<QuadraticRangeFactor<2>>(7, 8, 9, 2.2, 0.8);
+      initial.insert(7, Matrix{{0.2, 0.3}});
+      initial.insert(8, Matrix{{1.5, 0.9}});
+      insertQcqpValue<Rot2, 2>(9, Rot2(), &initial);
+    }
+    const QcqpProblem base(graph, 2);
+    EXPECT(base.isRankIndependent());
+    CHECK_EXCEPTION(base.withColumnDimension(1), std::invalid_argument);
+    const auto layout = Staircase::Layout::From(initial);
+    const auto Q = Staircase::buildDataMatrix(base, layout);
+    for (int rank : {3, 5}) {
+      const auto view = base.withColumnDimension(rank);
+      const QcqpProblem fresh(graph, rank);
+      const Matrix Y = Matrix::Random(layout.totalDim, rank);
+      const Values values = layout.unstack(Y);
+      EXPECT_LONGS_EQUAL(fresh.costs().size(), view->costs().size());
+      for (size_t i = 0; i < fresh.costs().size(); ++i) {
+        const auto& original = dynamic_cast<const QpCost&>(*base.costs()[i]);
+        const auto& cost = dynamic_cast<const QpCost&>(*view->costs()[i]);
+        EXPECT(original.rowSpace() && original.rowSpace() == cost.rowSpace());
+        EXPECT(cost.linearize(values)->equals(
+            *fresh.costs()[i]->linearize(values)));
+      }
+      EXPECT_DOUBLES_EQUAL(0.5 * Y.cwiseProduct(Q * Y).sum(),
+                           view->costs().error(values), 1e-10);
+      EXPECT_LONGS_EQUAL(fresh.eConstraints().size(),
+                         view->eConstraints().size());
+      std::vector<Vector> lambda;
+      for (size_t i = 0; i < fresh.eConstraints().size(); ++i) {
+        EXPECT(view->eConstraints()[i] == base.eConstraints()[i]);
+        lambda.emplace_back(Vector1(0.1 * (i + 1)));
+      }
+      EXPECT(assert_equal(fresh.eConstraints().violationVector(values),
+                          view->eConstraints().violationVector(values)));
+      EXPECT(assert_equal(
+          Matrix(Staircase::buildCertificate(fresh, layout, lambda)),
+          Matrix(Staircase::buildCertificate(*view, layout, lambda, Q))));
+    }
+  }
 }
 
 }  // namespace CachedQcqpFixture

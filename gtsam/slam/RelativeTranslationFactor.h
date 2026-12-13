@@ -47,7 +47,8 @@ class RelativeTranslationFactor
     : public NoiseModelFactorN<
           typename std::conditional<d == 2, Rot2, Rot3>::type,
           Eigen::Matrix<double, d, 1>, Eigen::Matrix<double, d, 1>>,
-      public RedundantQcqpProvider {
+      public RedundantQcqpProvider,
+      public RankIndependentQcqpProvider {
   static_assert(d == 2 || d == 3,
                 "RelativeTranslationFactor supports d = 2 or 3.");
 
