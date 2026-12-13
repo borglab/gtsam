@@ -369,9 +369,11 @@ namespace gtsam {
 
     // Noise lives in the residual R*x + S*y - d. Solve R*delta = noise
     // to obtain the perturbation of the conditional mean.
-    Vector delta = model_ ? Sampler::sampleDiagonal(model_->sigmasRef(), rng)
-                          : Sampler::sampleDiagonal(Vector::Ones(rows()), rng);
-    R().triangularView<Eigen::Upper>().solveInPlace(delta);
+    const auto triangular = R().triangularView<Eigen::Upper>();
+    Vector delta =
+        model_ ? Sampler::sampleDiagonal(model_->sigmasRef(), rng)
+               : Sampler::sampleDiagonal(Vector::Ones(triangular.rows()), rng);
+    triangular.solveInPlace(delta);
     solution[firstFrontalKey()] += delta;
     return solution;
   }
