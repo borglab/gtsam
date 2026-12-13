@@ -663,6 +663,24 @@ TEST(WnoaAugmentedPointQcqp, RejectsUnsupportedConfigurations) {
       std::runtime_error);
 }
 
+// Regression test for numerical cancellation in QCQP motion cost evaluation.
+// A constant-velocity trajectory with large positions and a small time step
+// should yield a nonnegative cost close to zero.
+TEST(WnoaAugmentedPointQcqp, MotionCostAvoidsCancellation) {
+  const double dt = 0.001;
+  const Vector3 p0(10000.0, 0.0, 0.0), v(1.0, 0.0, 0.0);
+  const Values values = knotValues(p0, v, p0 + dt * v, v);
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<WnoaQcqpMotionFactor<Point>>(
+      fixtureLeft().pose, fixtureLeft().velocity, fixtureRight().pose,
+      fixtureRight().velocity, dt, Vector3::Constant(0.1));
+  const QcqpProblem problem(graph);
+
+  const double cost = problem.costs().error(lift(values));
+  EXPECT(cost >= 0.0);
+  EXPECT_DOUBLES_EQUAL(graph.error(values), cost, 1e-12);
+}
+
 }  // namespace qcqp_fixture
 /* ************************************************************************* */
 namespace full_gp_fixture {

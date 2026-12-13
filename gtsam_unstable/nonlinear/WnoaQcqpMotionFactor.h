@@ -84,22 +84,23 @@ class WnoaQcqpMotionFactor : public WnoaMotionFactor<Pose> {
   ~WnoaQcqpMotionFactor() override {}
 
   /**
-   * Append this factor's exact D=1 QCQP cost.
-   *
-   * For vector-space poses the residual is linear in the state:
-   * [p2 - p1 - dt*v1; v2 - v1]. With lifted pose vectors X1 and X2 whose
-   * Euclidean coordinates start at row s, it equals B*[X1; v1; X2; v2] with
-   * B = [[-S, -dt*I, S, 0], [0, -I, 0, I]] and S = [0 I 0] selecting rows
-   * s..s+N-1. The whitened cost is 0.5*||W*B*X||^2 and needs no constraints
-   * beyond those of the keys' own lifts. The Hessian's final constant slot
-   * has zero coefficient.
-   *
-   * Only vector-space poses with QCQP traits (for example AugmentedPoint)
-   * are supported.
-   *
-   * @throws std::invalid_argument for columnDimension other than 1.
-   * @throws std::runtime_error for unsupported pose types.
-   */
+  * Append this factor's exact D=1 QCQP cost.
+  *
+  * For vector-space poses the residual is linear in the state:
+  * [p2 - p1 - dt*v1; v2 - v1]. With lifted pose vectors X1 and X2 whose
+  * Euclidean coordinates start at row s, it equals B*[X1; v1; X2; v2] with
+  * B = [[-S, -dt*I, S, 0], [0, -I, 0, I]] and S = [0 I 0] selecting rows
+  * s..s+N-1. The whitened cost is 0.5*||W*B*X||^2 and needs no constraints
+  * beyond those of the keys' own lifts. We retain the whitened Jacobian
+  * rather than form the normal equations to avoid numerical cancellation
+  * during cost evaluation. The right-hand side of the JacobianFactor is zero.
+  *
+  * Only vector-space poses with QCQP traits (for example AugmentedPoint)
+  * are supported.
+  *
+  * @throws std::invalid_argument for columnDimension other than 1.
+  * @throws std::runtime_error for unsupported pose types.
+  */
   void qcqpFactors(NonlinearFactorGraph& costs,
                    NonlinearEqualityConstraints& constraints,
                    QcqpVariableConstraints& variableConstraints,

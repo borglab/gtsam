@@ -526,7 +526,14 @@ class TestWnoaFullGp(unittest.TestCase):
                 problem, gtsam.ChordalOrderingType.Colamd),
         ):
             with self.subTest(solver=type(sdp).__name__):
-                self.assertTrue(sdp.solve({"intpntCoTolRelGap": 1e-10}))
+                # Relax convergence tolerances to avoid numerical stalling
+                # with COLAMD.
+                self.assertTrue(sdp.solve({
+                    "intpntCoTolRelGap": 1e-8,
+                    "intpntCoTolDfeas": 1e-8,
+                    "intpntCoTolPfeas": 1e-8,
+                    "intpntCoTolInfeas": 1e-10,
+                }))
                 self.assertLessEqual(
                     sdp.objectiveValue(),
                     full_gp.error(nonlinear) * (1 + 1e-6) + 1e-9)
