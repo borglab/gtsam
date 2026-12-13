@@ -178,6 +178,13 @@ class TestAmbiguityGraph(unittest.TestCase):
         self.assertAlmostEqual(float(res_overlap.targetState[0]), 0.12, places=12)
         self.assertAlmostEqual(float(res_overlap.targetCovariance[0, 0]), 0.8, places=12)
 
+        # Full cycle targets succeed in resolve() (PSD covariance) but are rejected in resolveHybrid().
+        res_full_cycle = amb_graph.resolve(graph, est, gtsam.KeyVector([k_n1, k_n0]))
+        self.assertTrue(np.allclose(res_full_cycle.targetState, [0.12, 0.12], atol=1e-12))
+        self.assertTrue(np.allclose(res_full_cycle.targetCovariance, 0.8 * np.ones((2, 2)), atol=1e-12))
+        with self.assertRaises(ValueError):
+            amb_graph.resolveHybrid(graph, est, gtsam.KeyVector([k_n1, k_n0]), 3)
+
         # Unsorted high-valued keys + nontrivial hybrid mixture (u_hat = 0.1, var = 5.0)
         hyb = amb_graph.resolveHybrid(graph, est, gtsam.KeyVector([k_n1, k_hi, k_lo]), 5)
         del amb_graph, graph, est

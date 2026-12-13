@@ -52,11 +52,14 @@ namespace gtsam {
  * Linear zero-sum gauge prior on a set of scalar ambiguity keys.
  *
  * Enforces sum_{k in keys} N_k = target (default 0) with a 1-D noise model.
- * Applying one such unit-weight factor per independent row of the bipartite
- * receiver-satellite incidence matrix B fixes all (R + S - 1) cut-space
- * ambiguity gauge modes with perfect conditioning and strictly zero bias on
- * every observable integer cycle (since D B^T = 0), without choosing a pivot
- * satellite.
+ * Applying one such factor per independent row of the bipartite
+ * receiver-satellite incidence matrix B pins all (R + S - 1) cut-space
+ * ambiguity gauge modes without choosing a pivot satellite. Because the cut
+ * and cycle spaces are orthogonal (D B^T = 0), whenever the observable
+ * measurement model depends only on integer cycle combinations (i.e., is
+ * invariant to cut-space gauge shifts), these priors leave every observable
+ * integer cycle unbiased (note that the incidence rows B are orthogonal to D
+ * but not orthonormal).
  *
  * @ingroup navigation
  */
@@ -296,6 +299,12 @@ class GTSAM_EXPORT AmbiguityGraph {
    * Opt-in K-mode hybrid continuous-discrete ambiguity resolution from a
    * converged batch float `NonlinearFactorGraph`.
    *
+   * Rejects `targetKeys` whose ambiguity edges contain any cycle within a
+   * frequency band with `std::invalid_argument`, because fixing the cycle
+   * imposes an exact linear constraint that makes the conditional covariance
+   * singular (omit at least one edge per cycle, or use `resolve()` which
+   * supports positive-semidefinite conditional covariances).
+   *
    * @param graph Converged float NonlinearFactorGraph (including gauge priors).
    * @param floatValues Converged float Values.
    * @param targetKeys Continuous target keys in desired output order.
@@ -310,6 +319,12 @@ class GTSAM_EXPORT AmbiguityGraph {
   /**
    * Opt-in K-mode hybrid continuous-discrete ambiguity resolution from an
    * incremental `ISAM2` float estimate.
+   *
+   * Rejects `targetKeys` whose ambiguity edges contain any cycle within a
+   * frequency band with `std::invalid_argument`, because fixing the cycle
+   * imposes an exact linear constraint that makes the conditional covariance
+   * singular (omit at least one edge per cycle, or use `resolve()` which
+   * supports positive-semidefinite conditional covariances).
    *
    * @param isam Converged float ISAM2 instance (including gauge priors).
    * @param floatValues Converged float Values (e.g. `isam.calculateEstimate()`).

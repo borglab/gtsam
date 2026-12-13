@@ -59,6 +59,19 @@ void validateEdges(const std::vector<AmbiguityEdge>& edges) {
   }
 }
 
+/// Build the bipartite receiver-satellite adjacency list for a subset of edges.
+AdjacencyList buildBandAdjacency(const std::vector<AmbiguityEdge>& edges,
+                                 const std::vector<size_t>& bandEdgeIndices) {
+  AdjacencyList adj;
+  for (const size_t edgeIdx : bandEdgeIndices) {
+    const size_t u = 2 * edges[edgeIdx].receiverIndex;
+    const size_t v = 2 * edges[edgeIdx].satelliteIndex + 1;
+    adj[u].emplace_back(v, edgeIdx);
+    adj[v].emplace_back(u, edgeIdx);
+  }
+  return adj;
+}
+
 /// Build a BFS spanning forest and independent cut-space rows for one band.
 SpanningForest buildSpanningForest(const AdjacencyList& adj,
                                    Eigen::Index numTotalEdges) {
@@ -375,27 +388,42 @@ GnssAmbiguityResult solveMapFromPrepared(const PreparedConditioning& prep,
   return result;
 }
 
-/// Build the opt-in HybridBayesNet posterior P(x, m | Z) = P(x | m, Z) P(m | Z)
-/// factoring the shared conditional covariance once.
-GnssHybridAmbiguityResult solveHybridFromPrepared(
-    const PreparedConditioning& prep, const Values& floatValues,
-    const KeyVector& targetKeys, const std::vector<AmbiguityEdge>& edges,
-    size_t kBest) {
-  if (kBest == 0) {
-    throw std::invalid_argument(
-        "AmbiguityGraph::resolveHybrid: kBest must be at least 1");
+/// Reject hybrid target sets whose ambiguity edges contain any cycle within a
+/// frequency band (including parallel edges and cycles formed by combinations
+/// of fundamental basis rows), since fixing the cycle imposes an exact linear
+/// constraint that makes the conditional covariance singular.
+void validateHybridTargetsAcyclic(const std::vector<AmbiguityEdge>& edges,
+                                  const KeyVector& targetKeys) {
+  const std::set<Key> targetSet(targetKeys.begin(), targetKeys.end());
+  std::map<size_t, std::vector<size_t>> targetBandEdges;
+  for (size_t i = 0; i < edges.size(); ++i) {
+    if (targetSet.count(edges[i].key)) {
+      targetBandEdges[edges[i].frequencyIndex].push_back(i);
+    }
   }
 
-  const KClosestPointsResult kres =
-      prep.lattice.kClosestIntegers(prep.uHat, kBest);
-  const size_t K = kres.size();
-  const DiscreteKey modeKey =
-      makeCollisionFreeModeKey(floatValues, targetKeys, edges, K);
+  const auto numEdges = static_cast<Eigen::Index>(edges.size());
+  for (const auto& [freqIdx, bandEdgeIndices] : targetBandEdges) {
+    if (bandEdgeIndices.size() < 2) continue;
+    const AdjacencyList adj = buildBandAdjacency(edges, bandEdgeIndices);
+    const SpanningForest forest = buildSpanningForest(adj, numEdges);
+    if (bandEdgeIndices.size() > forest.treeEdges.size()) {
+      throw std::invalid_argument(
+          "AmbiguityGraph::resolveHybrid: targetKeys contain all ambiguity "
+          "edges of a cycle within frequency band " +
+          std::to_string(freqIdx) +
+          ", making the conditional covariance singular; omit at least one "
+          "edge per cycle or use resolve() for a positive-semidefinite "
+          "covariance");
+    }
+  }
+}
 
-  // Factor shared conditional covariance ONCE into upper-triangular R with
-  // R^T * R = Sigma_{x|u}^{-1}.
-  const Eigen::Index dimX = prep.xHat.size();
-  const Eigen::LLT<Matrix> lltCov(prep.condCov);
+/// Factor the shared conditional covariance once into upper-triangular R with
+/// R^T * R = Sigma_{x|u}^{-1}.
+Matrix computeSharedSquareRootInformation(const Matrix& condCov) {
+  const Eigen::Index dimX = condCov.rows();
+  const Eigen::LLT<Matrix> lltCov(condCov);
   if (lltCov.info() != Eigen::Success) {
     throw std::runtime_error(
         "AmbiguityGraph::resolveHybrid: conditional covariance is not positive "
@@ -409,15 +437,25 @@ GnssHybridAmbiguityResult solveHybridFromPrepared(
         "AmbiguityGraph::resolveHybrid: conditional information is not "
         "positive definite");
   }
-  const Matrix R = lltInfo.matrixU();
+  return lltInfo.matrixU();
+}
 
-  // Compute row/column offsets for each target key in requested order.
+/// Construct P(x, m | Z) = P(x | m, Z) P(m | Z) as a HybridBayesNet using the
+/// precomputed shared upper-triangular square-root information R, preserving
+/// target order, joint cross-covariances, and the mode-to-candidate mapping.
+HybridBayesNet buildHybridPosterior(const PreparedConditioning& prep,
+                                    const Matrix& R,
+                                    const KClosestPointsResult& kres,
+                                    const KeyVector& targetKeys,
+                                    const DiscreteKey& modeKey) {
+  const size_t K = kres.size();
+  const Eigen::Index dimX = prep.xHat.size();
+
   std::vector<Eigen::Index> offsets(targetKeys.size(), 0);
   for (size_t i = 1; i < targetKeys.size(); ++i) {
     offsets[i] = offsets[i - 1] + prep.targetDims[i - 1];
   }
 
-  // Precompute R * meanMode for every mode m = 0..K-1.
   Matrix dAll(dimX, static_cast<Eigen::Index>(K));
   for (size_t m = 0; m < K; ++m) {
     const Vector uMode =
@@ -427,10 +465,7 @@ GnssHybridAmbiguityResult solveHybridFromPrepared(
   }
 
   // Emit one single-frontal HybridGaussianConditional per target key from the
-  // upper-triangular blocks of R:
-  //   P(x_i | x_{i+1}, ..., x_{p-1}, m, Z)
-  // This preserves all joint cross-covariances while supporting sample() as
-  // well as mpe(), choose(), optimize(), and discreteMarginal().
+  // upper-triangular blocks of R: P(x_i | x_{i+1}, ..., x_{p-1}, m, Z).
   HybridBayesNet posterior;
   for (size_t i = 0; i < targetKeys.size(); ++i) {
     const Eigen::Index rowOff = offsets[i];
@@ -460,6 +495,22 @@ GnssHybridAmbiguityResult solveHybridFromPrepared(
   }
   posterior.push_back(
       std::make_shared<DiscreteDistribution>(modeKey, weightsVec));
+  return posterior;
+}
+
+/// Build the opt-in HybridBayesNet posterior P(x, m | Z) = P(x | m, Z) P(m | Z)
+/// factoring the shared conditional covariance once.
+GnssHybridAmbiguityResult solveHybridFromPrepared(
+    const PreparedConditioning& prep, const Values& floatValues,
+    const KeyVector& targetKeys, const std::vector<AmbiguityEdge>& edges,
+    size_t kBest) {
+  const KClosestPointsResult kres =
+      prep.lattice.kClosestIntegers(prep.uHat, kBest);
+  const DiscreteKey modeKey =
+      makeCollisionFreeModeKey(floatValues, targetKeys, edges, kres.size());
+  const Matrix R = computeSharedSquareRootInformation(prep.condCov);
+  HybridBayesNet posterior =
+      buildHybridPosterior(prep, R, kres, targetKeys, modeKey);
 
   return GnssHybridAmbiguityResult{std::move(posterior), modeKey, targetKeys,
                                    kres.coordinates, kres.squaredDistances};
@@ -575,13 +626,7 @@ AmbiguityGraph::AmbiguityGraph(const std::vector<AmbiguityEdge>& edges)
   std::vector<Vector> cutRows;
 
   for (const auto& [freqIdx, bandEdgeIndices] : freqGroups) {
-    AdjacencyList adj;
-    for (const size_t edgeIdx : bandEdgeIndices) {
-      const size_t u = 2 * edges_[edgeIdx].receiverIndex;
-      const size_t v = 2 * edges_[edgeIdx].satelliteIndex + 1;
-      adj[u].emplace_back(v, edgeIdx);
-      adj[v].emplace_back(u, edgeIdx);
-    }
+    const AdjacencyList adj = buildBandAdjacency(edges_, bandEdgeIndices);
 
     SpanningForest forest = buildSpanningForest(adj, numEdges);
     treeEdgeIndices_.insert(treeEdgeIndices_.end(),
@@ -654,7 +699,12 @@ GnssHybridAmbiguityResult AmbiguityGraph::resolveHybrid(
     const NonlinearFactorGraph& graph, const Values& floatValues,
     const KeyVector& targetKeys, size_t kBest,
     LatticeReduction reduction) const {
+  if (kBest == 0) {
+    throw std::invalid_argument(
+        "AmbiguityGraph::resolveHybrid: kBest must be at least 1");
+  }
   const KeyVector uniqueKeys = buildUniqueQueryKeys(edges_, targetKeys);
+  validateHybridTargetsAcyclic(edges_, targetKeys);
   const Marginals marginals(graph, floatValues);
   const JointMarginal jm = marginals.jointMarginalCovariance(uniqueKeys);
   const PreparedConditioning prep = prepareConditioning(
@@ -665,7 +715,12 @@ GnssHybridAmbiguityResult AmbiguityGraph::resolveHybrid(
 GnssHybridAmbiguityResult AmbiguityGraph::resolveHybrid(
     const ISAM2& isam, const Values& floatValues, const KeyVector& targetKeys,
     size_t kBest, LatticeReduction reduction) const {
+  if (kBest == 0) {
+    throw std::invalid_argument(
+        "AmbiguityGraph::resolveHybrid: kBest must be at least 1");
+  }
   const KeyVector uniqueKeys = buildUniqueQueryKeys(edges_, targetKeys);
+  validateHybridTargetsAcyclic(edges_, targetKeys);
   const JointMarginal jm = isam.jointMarginalCovariance(uniqueKeys);
   const PreparedConditioning prep = prepareConditioning(
       edges_, cycleBasis_, floatValues, targetKeys, jm, reduction);

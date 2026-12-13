@@ -36,6 +36,7 @@
 #include <gtsam/slam/PriorFactor.h>
 
 #include <cmath>
+#include <random>
 #include <stdexcept>
 #include <vector>
 
@@ -525,6 +526,176 @@ TEST(AmbiguityGraph, HybridMixtureBieSingleModeAndCorrelatedTargets) {
   const HybridValues singleSample = hybSingle.posterior.sample();
   EXPECT(singleSample.continuous().exists(X(2)));
   EXPECT(singleSample.continuous().exists(X(1)));
+
+  // Fixed-seed Monte Carlo regression for PR #2998 GaussianConditional::sample:
+  // verify sampled mean and full 3x3 covariance (including cross-covariance
+  // between X(2) and X(1)) match resolve().targetState and targetCovariance.
+  std::mt19937_64 rng(42);
+  const size_t numSamples = 20000;
+  Matrix samples(3, static_cast<Eigen::Index>(numSamples));
+  for (size_t s = 0; s < numSamples; ++s) {
+    const HybridValues draw = hybSingle.posterior.sample(&rng);
+    samples.block<2, 1>(0, static_cast<Eigen::Index>(s)) =
+        draw.continuous().at(X(2));
+    samples(2, static_cast<Eigen::Index>(s)) = draw.continuous().at(X(1))(0);
+  }
+  const Vector sampleMean = samples.rowwise().mean();
+  const Matrix centered = samples.colwise() - sampleMean;
+  const Matrix sampleCov =
+      (centered * centered.transpose()) / static_cast<double>(numSamples - 1);
+  EXPECT(assert_equal(mapBatch.targetState, sampleMean, 1e-2));
+  EXPECT(assert_equal(mapBatch.targetCovariance, sampleCov, 1e-2));
+  EXPECT(std::abs(sampleCov(0, 2)) > 1e-3);
+}
+
+/* ************************************************************************* */
+// Verifies resolveHybrid() structurally rejects targets whose ambiguity edges
+// contain a cycle within a frequency band (full 2-cycle, 4-cycle formed by
+// combining fundamental rows) while resolve() preserves PSD covariance and
+// resolveHybrid() accepts partial overlap and distinct-frequency targets.
+TEST(AmbiguityGraph, RejectsSingularCycleHybridTargetsAcrossOverloads) {
+  // 1) Parallel 2-cycle with prior stds (1, 2) and (2, 3):
+  //    resolve() returns exact PSD covariance (0.8 and 36/13);
+  //    resolveHybrid() rejects full cycle {N(1), N(0)} with invalid_argument,
+  //    while partial overlap {N(1)} succeeds on both batch and ISAM2.
+  const std::vector<AmbiguityEdge> parallelEdges = {
+      AmbiguityEdge(0, 0, 0, N(0)),
+      AmbiguityEdge(0, 0, 0, N(1)),
+  };
+  const AmbiguityGraph parallelGraph(parallelEdges);
+
+  for (const auto& [sigma0, sigma1, expectedVar] :
+       std::vector<std::tuple<double, double, double>>{
+           {1.0, 2.0, 0.8}, {2.0, 3.0, 36.0 / 13.0}}) {
+    NonlinearFactorGraph graph;
+    Values init;
+    init.insert(N(0), 0.1);
+    init.insert(N(1), 0.2);
+    graph.emplace_shared<PriorFactor<double>>(
+        N(0), 0.1, noiseModel::Isotropic::Sigma(1, sigma0));
+    graph.emplace_shared<PriorFactor<double>>(
+        N(1), 0.2, noiseModel::Isotropic::Sigma(1, sigma1));
+
+    const Values batchEst = GaussNewtonOptimizer(graph, init).optimize();
+    ISAM2Params params;
+    params.factorization = ISAM2Params::QR;
+    ISAM2 isam(params);
+    isam.update(graph, init);
+    const Values isamEst = isam.calculateEstimate();
+
+    const KeyVector fullCycle = {N(1), N(0)};
+    const GnssAmbiguityResult mapBatch =
+        parallelGraph.resolve(graph, batchEst, fullCycle);
+    const GnssAmbiguityResult mapIsam =
+        parallelGraph.resolve(isam, isamEst, fullCycle);
+    EXPECT(assert_equal(expectedVar * Matrix22::Ones(),
+                        mapBatch.targetCovariance, 1e-12));
+    EXPECT(assert_equal(expectedVar * Matrix22::Ones(),
+                        mapIsam.targetCovariance, 1e-12));
+
+    CHECK_EXCEPTION(parallelGraph.resolveHybrid(graph, batchEst, fullCycle, 3),
+                    std::invalid_argument);
+    CHECK_EXCEPTION(parallelGraph.resolveHybrid(isam, isamEst, fullCycle, 3),
+                    std::invalid_argument);
+
+    // Partial overlap (single edge of the 2-cycle) must still succeed.
+    const KeyVector partial = {N(1)};
+    const GnssHybridAmbiguityResult hybBatch =
+        parallelGraph.resolveHybrid(graph, batchEst, partial, 3);
+    const GnssHybridAmbiguityResult hybIsam =
+        parallelGraph.resolveHybrid(isam, isamEst, partial, 3);
+    DOUBLES_EQUAL(mapBatch.targetState(0),
+                  hybBatch.posterior.optimize().continuous().at(N(1))(0),
+                  1e-10);
+    DOUBLES_EQUAL(mapIsam.targetState(0),
+                  hybIsam.posterior.optimize().continuous().at(N(1))(0),
+                  1e-10);
+  }
+
+  // 2) Cycle outside the chosen fundamental rows: K_{2,3} (2 receivers, 3 sats).
+  //    BFS spanning tree roots at r=0, s=0, so the 2 fundamental rows each
+  //    involve s=0. The 4 edges on {s=1, s=2} form a 4-cycle equal to the
+  //    difference of the two fundamental rows (not a single fundamental row).
+  std::vector<AmbiguityEdge> k23Edges;
+  for (size_t r = 0; r < 2; ++r) {
+    for (size_t s = 0; s < 3; ++s) {
+      k23Edges.emplace_back(r, s, 0, N(10 * r + s));
+    }
+  }
+  const AmbiguityGraph k23Graph(k23Edges);
+  LONGS_EQUAL(2, k23Graph.cycleBasis().rows());
+
+  NonlinearFactorGraph k23Fg;
+  Values k23Init;
+  for (size_t i = 0; i < k23Edges.size(); ++i) {
+    const double mean = 0.05 * static_cast<double>(i);
+    k23Init.insert(k23Edges[i].key, mean);
+    k23Fg.emplace_shared<PriorFactor<double>>(
+        k23Edges[i].key, mean,
+        noiseModel::Isotropic::Sigma(1, 0.5 + 0.1 * static_cast<double>(i)));
+  }
+  const Values k23BatchEst = GaussNewtonOptimizer(k23Fg, k23Init).optimize();
+  ISAM2Params k23Params;
+  k23Params.factorization = ISAM2Params::QR;
+  ISAM2 k23Isam(k23Params);
+  k23Isam.update(k23Fg, k23Init);
+  const Values k23IsamEst = k23Isam.calculateEstimate();
+
+  const KeyVector nonFundamentalCycle = {N(1), N(2), N(11), N(12)};
+  // resolve() succeeds and yields a rank-3 PSD covariance (zero along cycle).
+  const GnssAmbiguityResult k23Map =
+      k23Graph.resolve(k23Fg, k23BatchEst, nonFundamentalCycle);
+  Vector4 cycleVec;
+  cycleVec << 1.0, -1.0, -1.0, 1.0;
+  DOUBLES_EQUAL(0.0, cycleVec.transpose() * k23Map.targetCovariance * cycleVec,
+                1e-12);
+
+  CHECK_EXCEPTION(
+      k23Graph.resolveHybrid(k23Fg, k23BatchEst, nonFundamentalCycle, 3),
+      std::invalid_argument);
+  CHECK_EXCEPTION(
+      k23Graph.resolveHybrid(k23Isam, k23IsamEst, nonFundamentalCycle, 3),
+      std::invalid_argument);
+
+  // Omitting one edge of that 4-cycle yields an acyclic 3-edge subset -> valid.
+  const KeyVector acyclicSubset = {N(1), N(2), N(11)};
+  const GnssHybridAmbiguityResult k23HybBatch =
+      k23Graph.resolveHybrid(k23Fg, k23BatchEst, acyclicSubset, 3);
+  const GnssHybridAmbiguityResult k23HybIsam =
+      k23Graph.resolveHybrid(k23Isam, k23IsamEst, acyclicSubset, 3);
+  EXPECT(assert_equal(k23HybBatch.bieState(), k23HybIsam.bieState(), 1e-9));
+
+  // 3) Distinct frequencies: parallel (r=0, s=0) edges on f=0 and f=1.
+  //    Selecting one edge from f=0 and one from f=1 forms no cycle within any
+  //    frequency band and must succeed on both batch and ISAM2.
+  const std::vector<AmbiguityEdge> dualFreqEdges = {
+      AmbiguityEdge(0, 0, 0, N(200)),
+      AmbiguityEdge(0, 0, 0, N(201)),
+      AmbiguityEdge(0, 0, 1, N(210)),
+      AmbiguityEdge(0, 0, 1, N(211)),
+  };
+  const AmbiguityGraph dualFreqGraph(dualFreqEdges);
+  NonlinearFactorGraph dfFg;
+  Values dfInit;
+  for (size_t i = 0; i < dualFreqEdges.size(); ++i) {
+    dfInit.insert(dualFreqEdges[i].key, 0.1 * static_cast<double>(i));
+    dfFg.emplace_shared<PriorFactor<double>>(
+        dualFreqEdges[i].key, 0.1 * static_cast<double>(i),
+        noiseModel::Isotropic::Sigma(1, 1.0 + 0.5 * static_cast<double>(i)));
+  }
+  const Values dfBatchEst = GaussNewtonOptimizer(dfFg, dfInit).optimize();
+  ISAM2Params dfParams;
+  dfParams.factorization = ISAM2Params::QR;
+  ISAM2 dfIsam(dfParams);
+  dfIsam.update(dfFg, dfInit);
+  const Values dfIsamEst = dfIsam.calculateEstimate();
+
+  const KeyVector crossFreqTargets = {N(201), N(211)};
+  const GnssHybridAmbiguityResult dfHybBatch =
+      dualFreqGraph.resolveHybrid(dfFg, dfBatchEst, crossFreqTargets, 4);
+  const GnssHybridAmbiguityResult dfHybIsam =
+      dualFreqGraph.resolveHybrid(dfIsam, dfIsamEst, crossFreqTargets, 4);
+  EXPECT(assert_equal(dfHybBatch.bieState(), dfHybIsam.bieState(), 1e-9));
 }
 
 /* ************************************************************************* */
