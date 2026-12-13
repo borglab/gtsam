@@ -12,6 +12,8 @@
 /**
  * @file CertifiableLocalizationExample.cpp
  * @brief Compare local and certifiable solutions to landmark localization.
+ * Syntax: ./CertifiableLocalizationExample [input.g2o]. The input defaults to
+ * known_landmark_localization_20.g2o.
  * @author Avinash Subramanian
  * @author Frederike Dümbgen
  * @author Frank Dellaert
@@ -90,9 +92,11 @@ bool solveAndReportSdp(const std::string& name, SdpProblem& sdp,
 }  // namespace
 #endif
 
-int main() {
-  const auto problem = loadCertifiableLocalization(
-      findExampleDataFile("known_landmark_localization_20.g2o"));
+int main(int argc, char* argv[]) {
+  const std::string filename =
+      argc > 1 ? std::string(argv[1])
+               : findExampleDataFile("known_landmark_localization_20.g2o");
+  const auto problem = loadCertifiableLocalization(filename);
 
   GaussNewtonParams parameters;
   parameters.setMaxIterations(100);
