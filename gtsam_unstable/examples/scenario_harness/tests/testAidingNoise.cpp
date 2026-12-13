@@ -1,9 +1,11 @@
-/** @file Test paired sensor experiments in the shared scenario harness. */
+/// @file testAidingNoise.cpp
+/// Paired sensor experiments in the shared scenario harness.
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam_unstable/examples/scenario_harness/FilterScenarioRunner.h>
 
 using namespace imu_scenarios;
 
+// Adding or reordering aiding draws preserves the other sensors and bias walk.
 TEST(AidingNoise, PairedRuns) {
   RunOptions opts;
   opts.isolate_aiding_noise = true;
