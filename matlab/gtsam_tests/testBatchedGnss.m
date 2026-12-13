@@ -16,6 +16,28 @@ clear ranges
 assert(isequal(rangeFactor.evaluateError(origin, 0), [1; -2]));
 assert(isequal(rangeArm.evaluateError(gtsam.Pose3(), 0), [1; -2]));
 
+% Reference and targets share a base station but have distinct uncertainties.
+ref = gtsam.SingleDifferencePseudorangeMeasurement(10, 10, satellite, satellite, 0.5);
+targets = std.vectorSingleDifferencePseudorangeMeasurement;
+targets.push_back(gtsam.SingleDifferencePseudorangeMeasurement(11, 10, satellite, satellite));
+targets.push_back(gtsam.SingleDifferencePseudorangeMeasurement(8, 10, satellite, satellite, 2));
+assert(targets.at(0).equals(targets.at(0), 1e-9));
+dd = gtsam.DoubleDifferencePseudorangeFactor(key, origin, ref, targets);
+arm = gtsam.DoubleDifferencePseudorangeFactorArm(key, origin, origin, ref, targets, huber);
+local = gtsam.DoubleDifferencePseudorangeFactorArm(key, origin, origin, gtsam.Pose3(), ref);
+local.add(targets.at(0));
+local.add(targets.at(1));
+clear targets ref
+assert(dd.keys().front() == key && dd.dim() == 2 && dd.size() == 1);
+assert(isequal(dd.evaluateError(origin), [1; -2]));
+assert(isequal(arm.evaluateError(gtsam.Pose3()), [1; -2]));
+assert(isequal(local.evaluateError(gtsam.Pose3()), [1; -2]));
+values = gtsam.Values;
+values.insert(key, origin);
+residual = [1; -2];
+covariance = [1.25 0.25; 0.25 4.25];
+assert(abs(dd.error(values) - 0.5 * residual' * (covariance \ residual)) < 1e-12);
+
 rates = std.vectorDopplerMeasurement;
 rates.push_back(gtsam.DopplerMeasurement(2, 0.5, satellite, origin, origin));
 rateFactor = gtsam.DopplerFactor(1, 2, 3, 1, rates);

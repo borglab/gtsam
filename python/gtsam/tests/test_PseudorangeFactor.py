@@ -17,6 +17,60 @@ from gtsam.utils.test_case import GtsamTestCase
 
 
 class TestPseudorangeFactor(GtsamTestCase):
+    def test_batched_double_difference(self):
+        origin = np.zeros(3)
+        sat = np.array([0., 0., 10.])
+        key = gtsam.symbol("x", 2**40 + 1)
+        measurement = gtsam.SingleDifferencePseudorangeMeasurement
+        ref = measurement(10, 10, sat, sat, sigma=0.5)
+        targets = [measurement(11, 10, sat, sat), measurement(8, 10, sat, sat, 2)]
+        batch = gtsam.DoubleDifferencePseudorangeFactor(key, origin, ref, targets)
+        built = gtsam.DoubleDifferencePseudorangeFactor(key, origin, ref)
+        arm = gtsam.DoubleDifferencePseudorangeFactorArm(
+            key, origin, origin, ref, targets)
+        local = gtsam.DoubleDifferencePseudorangeFactorArm(
+            key, origin, origin, gtsam.Pose3(), ref)
+        for target in targets:
+            built.add(target)
+            local.add(target)
+        del targets, ref
+        self.assertTrue(batch.equals(built, 1e-12))
+        self.assertEqual(batch.keys()[0], key)
+        self.assertEqual((batch.size(), batch.dim()), (1, 2))
+        residual = np.array([1., -2.])
+        np.testing.assert_allclose(batch.evaluateError(origin), residual)
+        np.testing.assert_allclose(arm.evaluateError(gtsam.Pose3()), residual)
+        np.testing.assert_allclose(local.evaluateError(gtsam.Pose3()), residual)
+
+        values = gtsam.Values()
+        values.insert(key, origin)
+        covariance = np.diag([1., 4.]) + 0.25
+        expected = 0.5 * residual @ np.linalg.solve(covariance, residual)
+        self.assertAlmostEqual(batch.error(values), expected)
+        with self.assertRaises(ValueError):
+            built.add(measurement(8, 10, sat, sat, 0))
+        self.assertEqual(built.dim(), 2)
+
+    def test_independent_double_difference(self):
+        origin = np.zeros(3)
+        sat = np.array([0., 0., 10.])
+        measurement = gtsam.SingleDifferencePseudorangeMeasurement
+        ref = measurement(10, 10, sat, sat, 0)
+        estimator = gtsam.noiseModel.mEstimator
+        huber = estimator.Huber.Create(1.345, estimator.Base.ReweightScheme.Scalar)
+        factor = gtsam.DoubleDifferencePseudorangeFactor(0, origin, ref, robust=huber)
+        values = gtsam.Values()
+        values.insert(0, origin)
+        cost = 0.0
+        for observation, sigma in [(11, 2), (40, 1)]:
+            factor.add(measurement(observation, 10, sat, sat, sigma))
+            model = gtsam.noiseModel.Robust.Create(
+                huber, gtsam.noiseModel.Isotropic.Sigma(1, sigma))
+            scalar = gtsam.DoubleDifferencePseudorangeFactor(
+                0, 10, 10, observation, 10, sat, sat, sat, sat, origin, model)
+            cost += scalar.error(values)
+        self.assertAlmostEqual(factor.error(values), cost)
+
     def test_singularity(self):
         pos = np.zeros(3)
         values = gtsam.Values()

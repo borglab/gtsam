@@ -282,7 +282,26 @@ virtual class DifferentialPseudorangeFactorArm : gtsam::NoiseModelFactor {
   void serialize() const;
 };
 
+class SingleDifferencePseudorangeMeasurement {
+  SingleDifferencePseudorangeMeasurement();
+  SingleDifferencePseudorangeMeasurement(
+      double prRov, double prBase, const gtsam::Point3& satRov,
+      const gtsam::Point3& satBase, double sigma = 1.0);
+  void print(string s = "") const;
+  bool equals(const gtsam::SingleDifferencePseudorangeMeasurement& other,
+              double tol = 1e-9) const;
+  void serialize() const;
+};
+
 virtual class DoubleDifferencePseudorangeFactor : gtsam::NoiseModelFactor {
+  DoubleDifferencePseudorangeFactor(
+      gtsam::Key positionKey, const gtsam::Point3& basePos,
+      const gtsam::SingleDifferencePseudorangeMeasurement& reference,
+      std::vector<gtsam::SingleDifferencePseudorangeMeasurement> targets =
+          std::vector<gtsam::SingleDifferencePseudorangeMeasurement>(),
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+
+  void add(const gtsam::SingleDifferencePseudorangeMeasurement& target);
   DoubleDifferencePseudorangeFactor(gtsam::Key positionKey,
                       double prRovRef, double prBaseRef,
                       double prRovTarget, double prBaseTarget,
@@ -295,6 +314,22 @@ virtual class DoubleDifferencePseudorangeFactor : gtsam::NoiseModelFactor {
 };
 
 virtual class DoubleDifferencePseudorangeFactorArm : gtsam::NoiseModelFactor {
+  DoubleDifferencePseudorangeFactorArm(
+      gtsam::Key poseKey, const gtsam::Point3& basePos, const gtsam::Point3& leverArm,
+      const gtsam::SingleDifferencePseudorangeMeasurement& reference,
+      std::vector<gtsam::SingleDifferencePseudorangeMeasurement> targets =
+          std::vector<gtsam::SingleDifferencePseudorangeMeasurement>(),
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+
+  DoubleDifferencePseudorangeFactorArm(
+      gtsam::Key poseKey, const gtsam::Point3& basePos,
+      const gtsam::Point3& leverArm, const gtsam::Pose3& ecef_T_nav,
+      const gtsam::SingleDifferencePseudorangeMeasurement& reference,
+      std::vector<gtsam::SingleDifferencePseudorangeMeasurement> targets =
+          std::vector<gtsam::SingleDifferencePseudorangeMeasurement>(),
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+
+  void add(const gtsam::SingleDifferencePseudorangeMeasurement& target);
   DoubleDifferencePseudorangeFactorArm(gtsam::Key poseKey,
                          double prRovRef, double prBaseRef,
                          double prRovTarget, double prBaseTarget,
