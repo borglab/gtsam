@@ -808,24 +808,19 @@ void writeBenchmarkActionJson(const vector<DatasetBenchmark>& benchmarks,
           {prefix + initializer + "/solve", "s", summary->solve.mean});
       metrics.push_back(
           {prefix + initializer + "/total", "s", summary->total.mean});
-      if (summary->qcqpBuild) {
-        metrics.push_back({prefix + initializer + "/qcqp_build", "s",
-                           summary->qcqpBuild->mean});
-        metrics.push_back({prefix + initializer + "/qcqp_compile", "s",
-                           summary->qcqpCompile->mean});
-        metrics.push_back({prefix + initializer + "/qcqp_lift", "s",
-                           summary->qcqpLift->mean});
-        metrics.push_back(
-            {prefix + initializer + "/rounding", "s", summary->rounding->mean});
-      }
-      if (summary->localSolve) {
-        metrics.push_back({prefix + initializer + "/local_solve", "s",
-                           summary->localSolve->mean});
-      }
-      if (summary->certificate) {
-        metrics.push_back({prefix + initializer + "/certificate", "s",
-                           summary->certificate->mean});
-      }
+      const auto addPhase =
+          [&](const string& name,
+              const optional<gtsam::timing::TimingSummary>& phase) {
+            if (phase)
+              metrics.push_back(
+                  {prefix + initializer + "/" + name, "s", phase->mean});
+          };
+      addPhase("qcqp_build", summary->qcqpBuild);
+      addPhase("qcqp_compile", summary->qcqpCompile);
+      addPhase("qcqp_lift", summary->qcqpLift);
+      addPhase("rounding", summary->rounding);
+      addPhase("local_solve", summary->localSolve);
+      addPhase("certificate", summary->certificate);
       metrics.push_back({prefix + initializer + "/rank_reached", "rank",
                          static_cast<double>(summary->maximumRank)});
       metrics.push_back(
@@ -944,8 +939,8 @@ void printSummary(const Options& options,
     for (const string& method : options.methods) {
       if (!isBmMethod(method)) continue;
       const auto summary = summarizeMethod(benchmark.results, method);
-      if (!summary || !summary->qcqpBuild || !summary->localSolve ||
-          !summary->certificate) {
+      if (!summary || !summary->qcqpCompile || !summary->qcqpLift ||
+          !summary->localSolve || !summary->certificate || !summary->rounding) {
         continue;
       }
       if (!printedBreakdownHeader) {

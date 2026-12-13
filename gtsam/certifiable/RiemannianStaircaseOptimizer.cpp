@@ -153,7 +153,7 @@ Matrix RiemannianStaircaseOptimizer::Layout::stack(const Values& values) const {
     const auto* matrix = dynamic_cast<const GenericValue<Matrix>*>(&value);
     if (!matrix) continue;
     const Matrix& X = matrix->value();
-    if (Y.rows() == 0) Y.resize(totalDim, X.cols());
+    if (Y.rows() == 0) Y.resize(static_cast<DenseIndex>(totalDim), X.cols());
     if (Y.cols() != X.cols())
       throw std::invalid_argument("Layout::stack: inconsistent column count.");
     const auto it = slices.find(key);
@@ -161,7 +161,7 @@ Matrix RiemannianStaircaseOptimizer::Layout::stack(const Values& values) const {
     const auto& slice = it->second;
     if (static_cast<size_t>(X.rows()) != slice.rowDim)
       throw std::invalid_argument("Layout::stack: row count mismatch for key.");
-    Y.middleRows(slice.offset, slice.rowDim) = X;
+    Y.middleRows(static_cast<DenseIndex>(slice.offset), X.rows()) = X;
     ++count;
   }
   if (count != slices.size())
@@ -284,19 +284,22 @@ Eigen::SparseMatrix<double> RiemannianStaircaseOptimizer::buildDataMatrix(
           "buildDataMatrix: affine terms require a homogeneous lift.");
     const auto& info = rows ? *rows : cost->hessianFactor().info();
     const auto& keys = cost->keys();
-    for (size_t i = 0; i < keys.size(); ++i) {
+    const auto count = static_cast<DenseIndex>(keys.size());
+    for (DenseIndex i = 0; i < count; ++i) {
       const auto& left = layout.sliceOf(keys[i]);
       if (rows && static_cast<size_t>(info.getDim(i)) != left.rowDim)
         throw std::invalid_argument("buildDataMatrix: row dimension mismatch.");
-      for (size_t j = i; j < keys.size(); ++j) {
+      for (DenseIndex j = i; j < count; ++j) {
         const auto& right = layout.sliceOf(keys[j]);
         const auto block = info.blockView(i, j);
         if (static_cast<size_t>(block.rows()) < left.rowDim ||
             static_cast<size_t>(block.cols()) < right.rowDim)
           throw std::invalid_argument("buildDataMatrix: block too small.");
         // SymmetricBlockMatrix stores only its upper triangle.
-        for (size_t r = 0; r < left.rowDim; ++r) {
-          for (size_t c = i == j ? r : 0; c < right.rowDim; ++c) {
+        const auto rowCount = static_cast<DenseIndex>(left.rowDim);
+        const auto colCount = static_cast<DenseIndex>(right.rowDim);
+        for (DenseIndex r = 0; r < rowCount; ++r) {
+          for (DenseIndex c = i == j ? r : 0; c < colCount; ++c) {
             const double v = block(r, c);
             if (v == 0.0) continue;
             triplets.emplace_back(left.offset + r, right.offset + c, v);
@@ -361,8 +364,8 @@ Eigen::SparseMatrix<double> RiemannianStaircaseOptimizer::buildMultiplierMatrix(
           "buildMultiplierMatrix: constraint A size does not match key "
           "rowDim.");
     }
-    for (size_t r = 0; r < rd; ++r) {
-      for (size_t c = 0; c < rd; ++c) {
+    for (DenseIndex r = 0; r < A.rows(); ++r) {
+      for (DenseIndex c = 0; c < A.cols(); ++c) {
         // Only sym(A) contributes to trace(Y' A Y).
         const double v = lambdaM * (0.5 * A(r, c) + 0.5 * A(c, r));
         if (v == 0.0) continue;

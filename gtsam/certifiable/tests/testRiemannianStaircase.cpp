@@ -202,7 +202,8 @@ TEST(RiemannianStaircase, SharedRankViewsMatchFreshLowering) {
     for (int rank : {3, 5}) {
       const auto view = base.withColumnDimension(rank);
       const QcqpProblem fresh(graph, rank);
-      const Matrix Y = Matrix::Random(layout.totalDim, rank);
+      const Matrix Y =
+          Matrix::Random(static_cast<DenseIndex>(layout.totalDim), rank);
       const Values values = layout.unstack(Y);
       EXPECT_LONGS_EQUAL(fresh.costs().size(), view->costs().size());
       for (size_t i = 0; i < fresh.costs().size(); ++i) {
@@ -219,7 +220,7 @@ TEST(RiemannianStaircase, SharedRankViewsMatchFreshLowering) {
       std::vector<Vector> lambda;
       for (size_t i = 0; i < fresh.eConstraints().size(); ++i) {
         EXPECT(view->eConstraints()[i] == base.eConstraints()[i]);
-        lambda.emplace_back(Vector1(0.1 * (i + 1)));
+        lambda.emplace_back(Vector1(0.1 * static_cast<double>(i + 1)));
       }
       EXPECT(assert_equal(fresh.eConstraints().violationVector(values),
                           view->eConstraints().violationVector(values)));

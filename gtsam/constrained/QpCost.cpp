@@ -18,6 +18,7 @@
 #include <gtsam/base/GenericValue.h>
 #include <gtsam/constrained/QpCost.h>
 
+#include <limits>
 #include <mutex>
 #include <stdexcept>
 #include <vector>
@@ -115,13 +116,21 @@ const HessianFactor& QpCost::hessianFactor() const {
   if (!rowSpace_) return *hessianFactor_;
   std::call_once(expansion_->once, [&] {
     const auto& Q = *rowSpace_;
-    const DenseIndex columns = expansion_->columns;
+    // Leave room for the augmented column of the expanded Hessian.
+    constexpr auto maxIndex = std::numeric_limits<DenseIndex>::max();
+    if (expansion_->columns > static_cast<size_t>(maxIndex) ||
+        (Q.rows() &&
+         expansion_->columns > static_cast<size_t>((maxIndex - 1) / Q.rows())))
+      throw std::invalid_argument(
+          "QpCost: expanded dimension exceeds DenseIndex.");
+    const auto columns = static_cast<DenseIndex>(expansion_->columns);
     std::vector<DenseIndex> dims(size());
-    for (size_t i = 0; i < size(); ++i) dims[i] = Q.getDim(i) * columns;
+    for (DenseIndex i = 0; i < Q.nBlocks(); ++i)
+      dims[i] = Q.getDim(i) * columns;
     SymmetricBlockMatrix info(dims, true);
     info.setAllZero();
-    for (size_t i = 0; i < size(); ++i) {
-      for (size_t j = i; j < size(); ++j) {
+    for (DenseIndex i = 0; i < Q.nBlocks(); ++i) {
+      for (DenseIndex j = i; j < Q.nBlocks(); ++j) {
         const Matrix block = Q.block(i, j);
         auto expanded = i == j ? info.diagonalBlock(i).nestedExpression()
                                : info.aboveDiagonalRange(i, i + 1, j, j + 1);

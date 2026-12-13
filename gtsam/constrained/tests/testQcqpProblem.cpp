@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -121,6 +122,16 @@ TEST(QpCost, RowSpaceMatrixErrorD3) {
 
   EXPECT_DOUBLES_EQUAL(DirectTraceCost(blockQ, X0, X1), factor.error(values),
                        1e-12);
+}
+
+// Expansion must reject dimensions that overflow before allocating a Hessian.
+TEST(QpCost, RejectsOversizedExpansion) {
+  const SymmetricBlockMatrix Q(std::vector<DenseIndex>{2},
+                               Matrix::Identity(2, 2));
+  const auto limit =
+      static_cast<size_t>(std::numeric_limits<DenseIndex>::max());
+  const QpCost cost(KeyVector{x0}, Q, limit / 2 + 1);
+  CHECK_EXCEPTION(cost.hessianFactor(), std::invalid_argument);
 }
 
 // Verifies matrix-valued QCQP costs linearize to an exact Hessian factor.
