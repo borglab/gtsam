@@ -384,13 +384,26 @@ def save_doppler_data(data, path):
 # Integer ambiguity resolution (native C++ gtsam.Lattice) on a GTSAM float
 # --------------------------------------------------------------------------- #
 def _resolve_grouped_sd_lattice(x_float, n_float, p_xn, q_n, group_ids,
-                                elevations, ratio_thresh=3.0):
-    """Resolve grouped single-difference ambiguities using C++ gtsam.Lattice.
+                                elevations, ratio_thresh=None):
+    """Resolve grouped between-satellite differences using C++ gtsam.Lattice.
 
-    Forms between-satellite double differences within each `(constellation, f)`
-    group, runs `gtsam.Lattice.FromCovariance(Q_dd).kClosestIntegers(u_hat, 2)`
-    with the classic ratio test, and falls back via Partial Ambiguity Resolution
-    (dropping the lowest-elevation satellite) if the ratio test is not met.
+    Forms between-satellite differences within each ``(constellation, f)``
+    group (double differences for RTK between-receiver ambiguities; grouped
+    single differences for undifferenced PPP ambiguities) and solves the
+    integer least-squares problem natively via ``gtsam.Lattice``.
+
+    By default (``ratio_thresh=None``), uses the fast single-candidate MAP
+    search (``closestInteger``) and returns the MAP fix directly (dropping
+    the lowest-elevation ambiguity only if the difference covariance is
+    singular). When ``ratio_thresh`` is set (e.g. ``3.0``), runs
+    ``kClosestIntegers(u_hat, 2)`` and requires ``d2[1] > d2[0]`` and
+    ``d2[1] >= ratio_thresh * d2[0]``, falling back via Partial Ambiguity
+    Resolution (dropping the lowest-elevation ambiguity) until accepted or
+    fewer than 3 differences remain.
+
+    Returns ``(n_diff, x_fixed)`` where ``n_diff`` is the number of resolved
+    grouped between-satellite differences and ``x_fixed`` is the conditional
+    target estimate (or ``(0, None)`` if no subset succeeds).
     """
     active = list(range(len(n_float)))
     while len(active) >= 4:
@@ -399,7 +412,7 @@ def _resolve_grouped_sd_lattice(x_float, n_float, p_xn, q_n, group_ids,
         for idx in active:
             by_group.setdefault(group_ids[idx], []).append(idx)
 
-        dd_rows = []
+        diff_rows = []
         for g_idxs in by_group.values():
             if len(g_idxs) < 2:
                 continue
@@ -411,34 +424,39 @@ def _resolve_grouped_sd_lattice(x_float, n_float, p_xn, q_n, group_ids,
                 row = np.zeros(len(n_float))
                 row[i] = 1.0
                 row[ref] = -1.0
-                dd_rows.append(row)
+                diff_rows.append(row)
 
-        if len(dd_rows) < 3:
+        if len(diff_rows) < 3:
             return 0, None
 
-        D = np.vstack(dd_rows)
+        D = np.vstack(diff_rows)
         u_hat = D @ n_float
-        Q_dd = D @ q_n @ D.T
-        Q_dd = 0.5 * (Q_dd + Q_dd.T)
+        Q_diff = D @ q_n @ D.T
+        Q_diff = 0.5 * (Q_diff + Q_diff.T)
 
         try:
-            lat = gtsam.Lattice.FromCovariance(Q_dd, gtsam.LatticeReduction.LLL)
-            kres = lat.kClosestIntegers(u_hat, 2)
+            lat = gtsam.Lattice.FromCovariance(Q_diff, gtsam.LatticeReduction.LLL)
+            if ratio_thresh is None:
+                best = lat.closestInteger(u_hat)
+                u_fixed = np.asarray(best.coordinates, dtype=float)
+                accepted = True
+            else:
+                kres = lat.kClosestIntegers(u_hat, 2)
+                d2 = np.asarray(kres.squaredDistances, dtype=float)
+                accepted = (len(d2) == 1) or (
+                    d2[1] > d2[0] and d2[1] >= ratio_thresh * d2[0]
+                )
+                u_fixed = np.asarray(kres.coordinates[0], dtype=float)
         except (ValueError, RuntimeError):
             # Singular / ill-conditioned subset: drop lowest-elevation ambiguity and retry
             drop = min(active, key=lambda i: elevations[i])
             active.remove(drop)
             continue
 
-        d2 = np.asarray(kres.squaredDistances, dtype=float)
-        accepted = (len(d2) == 1) or (
-            d2[1] > d2[0] and d2[1] >= ratio_thresh * d2[0]
-        )
         if accepted:
-            u_fixed = np.asarray(kres.coordinates[0], dtype=float)
             p_xu = p_xn @ D.T
-            x_fixed = x_float + p_xu @ np.linalg.solve(Q_dd, u_fixed - u_hat)
-            return len(dd_rows), x_fixed
+            x_fixed = x_float + p_xu @ np.linalg.solve(Q_diff, u_fixed - u_hat)
+            return len(diff_rows), x_fixed
 
         # Partial Ambiguity Resolution: drop lowest-elevation ambiguity
         drop = min(active, key=lambda i: elevations[i])
@@ -450,18 +468,21 @@ def _resolve_grouped_sd_lattice(x_float, n_float, p_xn, q_n, group_ids,
 def resolve_integer_ambiguities(engine, isam, res, x_key, amb_key, sats, el,
                                 seen_am, nf, syss,
                                 conv_sigma=None, elmaskar_deg=15.0,
-                                ratio_thresh=3.0):
+                                ratio_thresh=None):
     """Fix integer ambiguities natively in GTSAM via `gtsam.Lattice` (no external LAMBDA).
 
     Extracts the float ambiguities and joint covariance from ISAM2, forms
     per-constellation/per-frequency between-satellite differences, and solves
     the integer least-squares problem with C++ `gtsam.Lattice` (LLL reduction +
-    Schnorr-Euchner K-best search) and the ratio test (with elevation-based
-    Partial Ambiguity Resolution fallback).
+    Schnorr-Euchner search). Returns the MAP fix by default
+    (``ratio_thresh=None``); pass a numeric ``ratio_thresh`` (e.g. ``3.0``) to
+    enable opt-in ratio validation with elevation-based Partial Ambiguity
+    Resolution fallback.
     ``engine`` is kept in the signature for API compatibility and is not called.
 
-    Returns ``(nb, fixed_xyz)`` -- number of fixed DD ambiguities and the fixed
-    ECEF position, or ``(0, None)`` if AR was skipped / not accepted.
+    Returns ``(n_diff, fixed_xyz)`` -- number of fixed grouped between-satellite
+    differences and the fixed ECEF position, or ``(0, None)`` if AR was skipped
+    or rejected under an explicit ``ratio_thresh``.
     """
     del engine  # No external LAMBDA solver needed; solved natively via gtsam.Lattice.
     x_float = np.array(res.atPoint3(x_key), dtype=float)

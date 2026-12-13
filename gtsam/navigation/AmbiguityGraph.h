@@ -13,18 +13,21 @@
  *  @file   AmbiguityGraph.h
  *  @author Frank Dellaert
  *  @brief  Bipartite receiver-satellite carrier-phase ambiguity multigraph,
- *          symmetric cut-space gauge factor, and Lattice-backed hybrid integer
- *          ambiguity resolution.
+ *          symmetric cut-space gauge factor, and Lattice-backed MAP and hybrid
+ *          integer ambiguity resolution.
  *  @date   December 12, 2026
  **/
 #pragma once
 
 #include <gtsam/base/Lattice.h>
+#include <gtsam/discrete/DiscreteKey.h>
+#include <gtsam/hybrid/HybridBayesNet.h>
 #include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
 #include <cstddef>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -113,8 +116,8 @@ struct traits<AmbiguityCutSpaceFactor>
  *
  * A cycle slip on `(receiverIndex, satelliteIndex, frequencyIndex)` is
  * represented by adding a second `AmbiguityEdge` with the same
- * `(receiverIndex, satelliteIndex, frequencyIndex)` and a new `key`, forming
- * a parallel edge (exact integer 2-cycle).
+ * `(receiverIndex, satelliteIndex, frequencyIndex)` and a distinct `key`,
+ * forming a parallel edge (exact integer 2-cycle).
  *
  * @ingroup navigation
  */
@@ -134,23 +137,51 @@ struct GTSAM_EXPORT AmbiguityEdge {
 };
 
 /**
- * Result of hybrid continuous-discrete GNSS ambiguity resolution via
- * `gtsam::Lattice` (Schnorr-Euchner K-best search + Gaussian mixture).
+ * Lightweight MAP result returned by `AmbiguityGraph::resolve(...)`.
+ *
+ * Always returns the best integer cycle vector and its conditional Gaussian
+ * estimate regardless of ratio; callers decide whether to accept the fix.
+ * When `computeSecondBest` is true, `secondSquaredDistance` holds the
+ * runner-up squared Mahalanobis distance for ratio validation without building
+ * a hybrid mixture; otherwise it is NaN.
+ *
+ * @ingroup navigation
+ */
+struct GTSAM_EXPORT GnssAmbiguityResult {
+  Vector integerCycles;     ///< Best integer cycle vector u_0 in Z^n.
+  Vector targetState;       ///< Conditional MAP state stacked in targetKeys order.
+  Matrix targetCovariance;  ///< Conditional covariance Sigma_{x|u} (d x d).
+  double squaredDistance = 0.0;  ///< Best squared Mahalanobis distance d_0^2.
+  double secondSquaredDistance =
+      std::numeric_limits<double>::quiet_NaN();  ///< Runner-up d_1^2 (or NaN).
+};
+
+/**
+ * Opt-in hybrid continuous-discrete posterior returned by
+ * `AmbiguityGraph::resolveHybrid(...)`.
+ *
+ * Represents the truncated joint posterior `P(x, m | Z) = P(x | m, Z) P(m | Z)`
+ * as a `HybridBayesNet` with one collision-free K-valued discrete mode key
+ * `modeKey` and a `HybridGaussianConditional` over the actual `targetKeys`
+ * preserving all joint cross-covariances. Mode value `m` in `0..K-1` maps
+ * directly to row `m` of `integerCandidates` and entry `m` of
+ * `squaredDistances` (sorted by increasing squared distance, so `m = 0` is MAP).
  *
  * @ingroup navigation
  */
 struct GTSAM_EXPORT GnssHybridAmbiguityResult {
-  Matrix cycleBasis;             ///< D (n x m) integer cycle basis.
-  Vector floatCycleAmbiguities;  ///< u_hat = D * N_hat (n).
-  Matrix cycleCovariance;        ///< Q_dd = D * Q_N * D^T (n x n).
-  Matrix unimodularTransform;    ///< Lattice unimodular reduction matrix W.
-  KClosestPointsResult lattice;  ///< K closest integer cycles & weights.
-  Vector floatState;             ///< Stacked float target state x_hat (d).
-  Matrix floatStateCovariance;   ///< Float covariance Sigma_xx (d x d).
-  Matrix modeStates;             ///< (K x d) conditional means x_hat^(k).
-  Matrix conditionalCovariance;  ///< Shared conditional covariance Sigma_{x|u}.
-  Vector mapState;               ///< Mode 0 (MAP) target state (d).
-  Vector bieState;               ///< Best Integer Equivariant (BIE) mean (d).
+  HybridBayesNet posterior;  ///< Joint P(x, m | Z) = P(x | m, Z) P(m | Z).
+  DiscreteKey modeKey;       ///< Discoverable K-valued discrete mode key m.
+  KeyVector targetKeys;      ///< Continuous target keys in requested order.
+  Matrix integerCandidates;  ///< (K x n) row m is the integer vector for mode m.
+  Vector squaredDistances;   ///< (K) squared Mahalanobis distances per mode.
+
+  /**
+   * Compute the truncated Best Integer Equivariant (BIE) estimate on demand as
+   * the weighted mean of the conditional mode means stacked in `targetKeys`
+   * order.
+   */
+  Vector bieState() const;
 };
 
 /**
@@ -162,9 +193,10 @@ struct GTSAM_EXPORT GnssHybridAmbiguityResult {
  * partial satellite visibility, and parallel cycle-slip edges without choosing
  * a pivot satellite.
  *
- * Provides symmetric cut-space gauge factors (`cutSpaceFactors()`) and
- * single-pass `Marginals` + `gtsam::Lattice` hybrid integer resolution
- * (`resolve()`).
+ * Provides symmetric cut-space gauge factors (`cutSpaceFactors()`), fast
+ * MAP-by-default resolution (`resolve()`), and opt-in K-mode hybrid posterior
+ * construction (`resolveHybrid()`), each supporting both batch
+ * `NonlinearFactorGraph` and incremental `ISAM2` float estimates.
  *
  * @ingroup navigation
  */
@@ -180,6 +212,9 @@ class GTSAM_EXPORT AmbiguityGraph {
 
   /**
    * Construct an AmbiguityGraph from an ordered list of ambiguity edges.
+   *
+   * Rejects duplicate edge keys with `std::invalid_argument` while preserving
+   * parallel cycle-slip edges that have distinct keys.
    *
    * @param edges Ordered list of ambiguity edges (length m).
    */
@@ -209,45 +244,68 @@ class GTSAM_EXPORT AmbiguityGraph {
   NonlinearFactorGraph cutSpaceFactors(double sigma = 1.0) const;
 
   /**
-   * Resolve integer carrier-phase ambiguities from a converged float GNSS
-   * factor graph using `Marginals` + `gtsam::Lattice`.
+   * Resolve the MAP integer cycle vector and conditional target state from a
+   * converged batch float `NonlinearFactorGraph`.
    *
-   * Extracts the exact joint marginal over `[targetKeys..., ambiguityKeys...]`,
-   * projects ambiguities onto `cycleBasis()`, enumerates the `kBest` closest
-   * integer cycle vectors via `Lattice::FromCovariance`, and computes the
-   * exact K-mode conditional Gaussian mixture (including MAP and BIE
-   * estimates) over `targetKeys`.
+   * Searches for a single best candidate on the default fast path
+   * (`computeSecondBest = false`), or two candidates when `computeSecondBest`
+   * is true so callers can run ratio validation without building a mixture.
    *
    * @param graph Converged float NonlinearFactorGraph (including gauge priors).
    * @param floatValues Converged float Values.
-   * @param targetKeys Continuous target keys (e.g. rover Point3 keys).
-   * @param kBest Number of integer modes K to enumerate (default 25).
+   * @param targetKeys Continuous target keys in desired output order.
+   * @param computeSecondBest If true, also compute runner-up squared distance.
    * @param reduction Lattice basis reduction method (default LLL).
    */
-  GnssHybridAmbiguityResult resolve(
+  GnssAmbiguityResult resolve(
+      const NonlinearFactorGraph& graph, const Values& floatValues,
+      const KeyVector& targetKeys, bool computeSecondBest = false,
+      LatticeReduction reduction = LatticeReduction::LLL) const;
+
+  /**
+   * Resolve the MAP integer cycle vector and conditional target state from an
+   * incremental `ISAM2` float estimate.
+   *
+   * @param isam Converged float ISAM2 instance (including gauge priors).
+   * @param floatValues Converged float Values (e.g. `isam.calculateEstimate()`).
+   * @param targetKeys Continuous target keys in desired output order.
+   * @param computeSecondBest If true, also compute runner-up squared distance.
+   * @param reduction Lattice basis reduction method (default LLL).
+   */
+  GnssAmbiguityResult resolve(
+      const ISAM2& isam, const Values& floatValues, const KeyVector& targetKeys,
+      bool computeSecondBest = false,
+      LatticeReduction reduction = LatticeReduction::LLL) const;
+
+  /**
+   * Opt-in K-mode hybrid continuous-discrete ambiguity resolution from a
+   * converged batch float `NonlinearFactorGraph`.
+   *
+   * @param graph Converged float NonlinearFactorGraph (including gauge priors).
+   * @param floatValues Converged float Values.
+   * @param targetKeys Continuous target keys in desired output order.
+   * @param kBest Number of integer modes K to retain (default 25).
+   * @param reduction Lattice basis reduction method (default LLL).
+   */
+  GnssHybridAmbiguityResult resolveHybrid(
       const NonlinearFactorGraph& graph, const Values& floatValues,
       const KeyVector& targetKeys, size_t kBest = 25,
       LatticeReduction reduction = LatticeReduction::LLL) const;
 
   /**
-   * Resolve integer carrier-phase ambiguities from an incremental `ISAM2`
-   * float estimate using `ISAM2::jointMarginalCovariance` + `gtsam::Lattice`.
+   * Opt-in K-mode hybrid continuous-discrete ambiguity resolution from an
+   * incremental `ISAM2` float estimate.
    *
    * @param isam Converged float ISAM2 instance (including gauge priors).
    * @param floatValues Converged float Values (e.g. `isam.calculateEstimate()`).
-   * @param targetKeys Continuous target keys (e.g. rover Point3 keys).
-   * @param kBest Number of integer modes K to enumerate (default 25).
+   * @param targetKeys Continuous target keys in desired output order.
+   * @param kBest Number of integer modes K to retain (default 25).
    * @param reduction Lattice basis reduction method (default LLL).
    */
-  GnssHybridAmbiguityResult resolve(
+  GnssHybridAmbiguityResult resolveHybrid(
       const ISAM2& isam, const Values& floatValues, const KeyVector& targetKeys,
       size_t kBest = 25,
       LatticeReduction reduction = LatticeReduction::LLL) const;
-
- private:
-  GnssHybridAmbiguityResult resolveFromJointCovariance(
-      const Values& floatValues, const KeyVector& targetKeys,
-      const Matrix& jointCov, size_t kBest, LatticeReduction reduction) const;
 };
 
 }  // namespace gtsam

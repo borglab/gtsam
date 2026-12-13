@@ -3,6 +3,8 @@
 Author: Frank Dellaert
 """
 
+import gc
+import math
 import unittest
 import numpy as np
 import gtsam
@@ -10,7 +12,7 @@ from gtsam.symbol_shorthand import N, X
 
 
 class TestAmbiguityGraph(unittest.TestCase):
-    """Tests for AmbiguityGraph, AmbiguityCutSpaceFactor, and ISAM2 resolution."""
+    """Tests for AmbiguityGraph, AmbiguityCutSpaceFactor, and MAP/hybrid resolution."""
 
     def test_bipartite_orthogonality_and_cycle_slip(self):
         """D @ B.T == 0 on multi-rover, dual-frequency graph with a cycle slip."""
@@ -31,8 +33,8 @@ class TestAmbiguityGraph(unittest.TestCase):
         self.assertTrue(np.allclose(D @ B.T, 0.0, atol=1e-12))
         self.assertEqual(amb_graph.cutSpaceFactors(1.0).size(), B.shape[0])
 
-    def test_batch_and_isam2_dd_resolution(self):
-        """AmbiguityGraph.resolve() fixes exact DD integers for both batch and ISAM2."""
+    def test_batch_and_isam2_dd_resolution_map_and_hybrid(self):
+        """MAP resolve() and opt-in resolveHybrid() fix exact DD integers for batch and ISAM2."""
         S, T = 7, 3
         lam_l1 = 299792458.0 / 1575.42e6
         base = np.array([1112000.0, -4840000.0, 3980000.0])
@@ -110,35 +112,138 @@ class TestAmbiguityGraph(unittest.TestCase):
         isam_est = isam.calculateEstimate()
 
         target_keys = gtsam.KeyVector([X(1)])
-        res_batch = amb_graph.resolve(batch_graph, batch_est, target_keys, 20)
-        res_isam = amb_graph.resolve(isam, isam_est, target_keys, 20)
+        res_batch = amb_graph.resolve(batch_graph, batch_est, target_keys)
+        res_isam = amb_graph.resolve(isam, isam_est, target_keys)
 
         true_edge_n = np.zeros(len(edges))
         for s in range(S):
             true_edge_n[2 * s + 1] = true_n[s]
         true_cycles = np.asarray(amb_graph.cycleBasis(), dtype=float) @ true_edge_n
 
-        self.assertTrue(np.allclose(res_batch.lattice.coordinates[0], true_cycles, atol=1e-9))
-        self.assertTrue(np.allclose(res_isam.lattice.coordinates[0], true_cycles, atol=1e-9))
-        self.assertLess(np.linalg.norm(res_batch.mapState - rover), 0.01)
-        self.assertLess(np.linalg.norm(res_isam.mapState - rover), 0.01)
+        self.assertTrue(math.isnan(res_batch.secondSquaredDistance))
+        self.assertTrue(math.isnan(res_isam.secondSquaredDistance))
+        self.assertTrue(np.allclose(res_batch.integerCycles, true_cycles, atol=1e-9))
+        self.assertTrue(np.allclose(res_isam.integerCycles, true_cycles, atol=1e-9))
+        self.assertLess(np.linalg.norm(res_batch.targetState - rover), 0.01)
+        self.assertLess(np.linalg.norm(res_isam.targetState - rover), 0.01)
 
-    def test_frontend_par_recovers_from_singular_covariance_and_rejects_ties(self):
-        """PAR catches ValueError on singular Q_dd (drops lowest-el sat) and rejects ties."""
+        # Opt-in runner-up squared distance and hybrid posterior
+        res_batch2 = amb_graph.resolve(
+            batch_graph, batch_est, target_keys, True, gtsam.LatticeReduction.KZ
+        )
+        self.assertTrue(math.isfinite(res_batch2.secondSquaredDistance))
+        self.assertGreater(res_batch2.secondSquaredDistance, res_batch2.squaredDistance)
+
+        hyb = amb_graph.resolveHybrid(batch_graph, batch_est, target_keys, 20)
+        self.assertTrue(np.allclose(hyb.integerCandidates[0], true_cycles, atol=1e-9))
+        self.assertEqual(hyb.posterior.mpe()[hyb.modeKey[0]], 0)
+        self.assertTrue(np.allclose(hyb.posterior.optimize().continuous().at(X(1)), res_batch.targetState, atol=1e-9))
+        self.assertTrue(np.allclose(hyb.bieState(), res_batch.targetState, atol=1e-6))
+
+    def test_overlapping_unsorted_high_keys_and_hybrid_mixture_lifetime(self):
+        """Tests Defect #1 overlap, high-valued keys, nontrivial hybrid mixture, and lifetimes."""
+        k_n0 = gtsam.symbol('n', (1 << 40) + 1)
+        k_n1 = gtsam.symbol('n', (1 << 40) + 2)
+        k_hi = gtsam.symbol('x', (1 << 40) + 9)
+        k_lo = X(2)
+
+        with self.assertRaises(ValueError):
+            gtsam.AmbiguityGraph([
+                gtsam.AmbiguityEdge(0, 0, 0, k_n0),
+                gtsam.AmbiguityEdge(0, 1, 0, k_n0),
+            ])
+
+        amb_graph = gtsam.AmbiguityGraph([
+            gtsam.AmbiguityEdge(0, 0, 0, k_n0),
+            gtsam.AmbiguityEdge(0, 0, 0, k_n1),
+        ])
+
+        graph = gtsam.NonlinearFactorGraph()
+        init = gtsam.Values()
+        init.insert(k_n0, 0.1)
+        init.insert(k_n1, 0.2)
+        init.insert(k_hi, np.array([3.0, -1.0]))
+        init.insert(k_lo, 5.0)
+        graph.add(gtsam.PriorFactorDouble(k_n0, 0.1, gtsam.noiseModel.Isotropic.Sigma(1, 1.0)))
+        graph.add(gtsam.PriorFactorDouble(k_n1, 0.2, gtsam.noiseModel.Isotropic.Sigma(1, 2.0)))
+        graph.add(gtsam.PriorFactorVector(k_hi, np.array([3.0, -1.0]), gtsam.noiseModel.Isotropic.Sigma(2, 0.5)))
+        graph.add(gtsam.PriorFactorDouble(k_lo, 5.0, gtsam.noiseModel.Isotropic.Sigma(1, 0.25)))
+
+        est = gtsam.GaussNewtonOptimizer(graph, init).optimize()
+
+        with self.assertRaises(ValueError):
+            amb_graph.resolve(graph, est, gtsam.KeyVector([k_n1, k_n1]))
+
+        res_overlap = amb_graph.resolve(graph, est, gtsam.KeyVector([k_n1]))
+        self.assertAlmostEqual(float(res_overlap.targetState[0]), 0.12, places=12)
+        self.assertAlmostEqual(float(res_overlap.targetCovariance[0, 0]), 0.8, places=12)
+
+        # Unsorted high-valued keys + nontrivial hybrid mixture (u_hat = 0.1, var = 5.0)
+        hyb = amb_graph.resolveHybrid(graph, est, gtsam.KeyVector([k_n1, k_hi, k_lo]), 5)
+        del amb_graph, graph, est
+        gc.collect()
+
+        mpe = hyb.posterior.mpe()
+        self.assertEqual(mpe[hyb.modeKey[0]], 0)
+        chosen = hyb.posterior.choose(mpe)
+        self.assertAlmostEqual(float(chosen.optimize().at(k_n1)[0]), 0.12, places=10)
+        opt_cont = hyb.posterior.optimize().continuous()
+        self.assertTrue(np.allclose(opt_cont.at(k_hi), [3.0, -1.0], atol=1e-10))
+        self.assertAlmostEqual(float(opt_cont.at(k_lo)[0]), 5.0, places=10)
+        disc_marg = hyb.posterior.discreteMarginal()
+        probs = []
+        for m in range(5):
+            dv = gtsam.DiscreteValues()
+            dv[hyb.modeKey[0]] = m
+            probs.append(disc_marg.evaluate(dv))
+        self.assertAlmostEqual(sum(probs), 1.0, places=10)
+        sample = hyb.posterior.sample()
+        self.assertTrue(sample.continuous().exists(k_hi))
+        self.assertTrue(sample.continuous().exists(k_lo))
+        # BIE differs from MAP because var(u) = 5.0 spreads mass over multiple integers.
+        self.assertGreater(abs(float(hyb.bieState()[0]) - 0.12), 1e-2)
+
+    def test_frontend_map_default_vs_opt_in_ratio_and_par(self):
+        """Distinguishes MAP default from opt-in ratio validation, PAR singularity recovery, and ties."""
         from gtsam.examples.navigation.gnss_frontend import _resolve_grouped_sd_lattice
 
-        # 5-satellite regression: Q_n = diag(1, 0, 0, 1, 1), index 0 is highest-el ref,
-        # index 1 is lowest-el. Initial 4-DD Q_dd is singular (rows 0 and 1 identical);
-        # dropping index 1 yields a 3-DD SPD system that fixes cleanly.
         x_float = np.zeros(3)
-        n_float = np.array([0.0, 2.0, 3.0, 4.0, 5.0])  # exact integers -> d2[0] == 0
+        p_xn = np.array([[1.0, 0.0, 0.0, 0.0],
+                         [0.0, 1.0, 0.0, 0.0],
+                         [0.0, 0.0, 1.0, 0.0]])
+        group_ids = [("G", 0)] * 4
+        elevations = [1.2, 0.8, 0.6, 0.4]
+
+        # Low-ratio case: u_hat = [0.42, 0.42, 0.42] with identity covariance.
+        # MAP (ratio_thresh=None) returns the full 3-difference fix, whereas
+        # opt-in ratio_thresh=3.0 rejects it.
+        n_low_ratio = np.array([0.0, 0.42, 0.42, 0.42])
+        q_eye = np.eye(4)
+        nb_map, x_map = _resolve_grouped_sd_lattice(
+            x_float, n_low_ratio, p_xn, q_eye, group_ids, elevations
+        )
+        self.assertEqual(nb_map, 3)
+        self.assertIsNotNone(x_map)
+
+        nb_val, x_val = _resolve_grouped_sd_lattice(
+            x_float, n_low_ratio, p_xn, q_eye, group_ids, elevations,
+            ratio_thresh=3.0,
+        )
+        self.assertEqual(nb_val, 0)
+        self.assertIsNone(x_val)
+
+        # 5-satellite regression: Q_n = diag(1, 0, 0, 1, 1), index 0 is highest-el ref,
+        # index 1 is lowest-el. Initial 4-diff Q_diff is singular; dropping index 1
+        # yields a 3-diff SPD system that fixes cleanly under both MAP and ratio_thresh=3.0.
+        n_float = np.array([0.0, 2.0, 3.0, 4.0, 5.0])
         q_n = np.diag([1.0, 0.0, 0.0, 1.0, 1.0])
-        p_xn = np.zeros((3, 5))
-        group_ids = [("G", 0)] * 5
-        elevations = [1.2, 0.3, 0.6, 0.8, 1.0]  # idx 0 highest (ref), idx 1 lowest
+        p_xn5 = np.zeros((3, 5))
+        group_ids5 = [("G", 0)] * 5
+        elevations5 = [1.2, 0.3, 0.6, 0.8, 1.0]
 
         nb, x_fixed = _resolve_grouped_sd_lattice(
-            x_float, n_float, p_xn, q_n, group_ids, elevations, ratio_thresh=3.0
+            x_float, n_float, p_xn5, q_n, group_ids5, elevations5,
+            ratio_thresh=3.0,
         )
         self.assertEqual(nb, 3)
         self.assertIsNotNone(x_fixed)
@@ -149,7 +254,7 @@ class TestAmbiguityGraph(unittest.TestCase):
         q_tiny = 1e-14 * np.eye(4)
         nb_tie, x_tie = _resolve_grouped_sd_lattice(
             x_float, n_tie, np.zeros((3, 4)), q_tiny,
-            [("G", 0)] * 4, [1.2, 0.8, 0.6, 0.4], ratio_thresh=3.0
+            group_ids, elevations, ratio_thresh=3.0,
         )
         self.assertEqual(nb_tie, 0)
         self.assertIsNone(x_tie)

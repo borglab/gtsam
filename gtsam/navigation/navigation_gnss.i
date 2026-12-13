@@ -30,7 +30,7 @@ virtual class GPSFactor : gtsam::NoiseModelFactor{
 
 virtual class GPSFactorArm : gtsam::NoiseModelFactor{
   GPSFactorArm(gtsam::Key key, const gtsam::Point3& gpsIn,
-            const gtsam::Point3& leverArm, 
+            const gtsam::Point3& leverArm,
             const gtsam::noiseModel::Base* model);
 
   // Testable
@@ -74,7 +74,7 @@ virtual class GPSFactor2 : gtsam::NoiseModelFactor {
 
 virtual class GPSFactor2Arm : gtsam::NoiseModelFactor{
   GPSFactor2Arm(gtsam::Key key, const gtsam::Point3& gpsIn,
-            const gtsam::Point3& leverArm, 
+            const gtsam::Point3& leverArm,
             const gtsam::noiseModel::Base* model);
 
   // Testable
@@ -579,37 +579,13 @@ class AmbiguityEdge {
   gtsam::Key key;
 };
 
-class GnssHybridAmbiguityResult {
-  GnssHybridAmbiguityResult();
-  gtsam::Matrix cycleBasis;
-  gtsam::Vector floatCycleAmbiguities;
-  gtsam::Matrix cycleCovariance;
-  gtsam::Matrix unimodularTransform;
-  gtsam::KClosestPointsResult lattice;
-  gtsam::Vector floatState;
-  gtsam::Matrix floatStateCovariance;
-  gtsam::Matrix modeStates;
-  gtsam::Matrix conditionalCovariance;
-  gtsam::Vector mapState;
-  gtsam::Vector bieState;
-};
-
-class AmbiguityGraph {
-  AmbiguityGraph();
-  AmbiguityGraph(const std::vector<gtsam::AmbiguityEdge>& edges);
-  const std::vector<gtsam::AmbiguityEdge>& edges() const;
-  const gtsam::Matrix& cycleBasis() const;
-  const gtsam::Matrix& cutBasis() const;
-  const std::vector<size_t>& treeEdgeIndices() const;
-  gtsam::NonlinearFactorGraph cutSpaceFactors(double sigma = 1.0) const;
-  gtsam::GnssHybridAmbiguityResult resolve(
-      const gtsam::NonlinearFactorGraph& graph, const gtsam::Values& floatValues,
-      const gtsam::KeyVector& targetKeys, size_t kBest = 25,
-      gtsam::LatticeReduction reduction = gtsam::LatticeReduction::LLL) const;
-  gtsam::GnssHybridAmbiguityResult resolve(
-      const gtsam::ISAM2& isam, const gtsam::Values& floatValues,
-      const gtsam::KeyVector& targetKeys, size_t kBest = 25,
-      gtsam::LatticeReduction reduction = gtsam::LatticeReduction::LLL) const;
+class GnssAmbiguityResult {
+  GnssAmbiguityResult();
+  gtsam::Vector integerCycles;
+  gtsam::Vector targetState;
+  gtsam::Matrix targetCovariance;
+  double squaredDistance;
+  double secondSquaredDistance;
 };
 
 }  // namespace gtsam

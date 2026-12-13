@@ -99,6 +99,7 @@ set(interface_files
     ${GTSAM_SOURCE_DIR}/matlab/custom.i
     ${GTSAM_SOURCE_DIR}/matlab/containers.i
     ${GTSAM_SOURCE_DIR}/matlab/wnoa.i
+    ${GTSAM_SOURCE_DIR}/matlab/ambiguity_graph.i
 )
 if(GTSAM_USE_MOSEK)
   list(APPEND interface_files
