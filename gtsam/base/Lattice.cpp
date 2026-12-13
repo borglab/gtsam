@@ -408,9 +408,11 @@ void integerGauss(Matrix& H, MatrixInt& W, Eigen::Index i, Eigen::Index j) {
     throw std::overflow_error("Lattice: MLAMBDA coefficient out of range");
   }
   const int64_t q = std::llround(ratio);
+  // A product beyond twice the limit cannot be cancelled by W(i,k).
+  // Divide first to keep the check exact and avoid overflowing the product.
+  const int64_t maxFactor = (2 * limit) / std::abs(q);
   for (Eigen::Index k = 0; k < W.cols(); ++k) {
-    // A product beyond twice the limit cannot be cancelled by W(i,k).
-    if (std::abs(static_cast<double>(q) * W(j, k)) > 2 * limit) {
+    if (std::abs(W(j, k)) > maxFactor) {
       throw std::overflow_error("Lattice: MLAMBDA transform out of range");
     }
     W(i, k) += q * W(j, k);

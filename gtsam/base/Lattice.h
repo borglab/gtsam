@@ -15,10 +15,32 @@
  *          Schnorr-Euchner closest-point / K-closest / shortest-vector search.
  *  @date   December 12, 2026
  *
- *  Implements the algorithms of:
- *  E. Agrell, T. Eriksson, A. Vardy, and K. Zeger, "Closest Point Search in
- *  Lattices," IEEE Trans. Information Theory, vol. 48, no. 8, pp. 2201-2214,
- *  Aug. 2002.
+ *  The row-generator convention and closest-point decoder follow
+ *  E. Agrell, T. Eriksson, A. Vardy and K. Zeger, "Closest Point Search in
+ *  Lattices," IEEE Trans. Information Theory 48, 2201-2214 (2002).
+ *  https://doi.org/10.1109/TIT.2002.800499
+ *
+ *  MLAMBDA and integer ambiguity resolution
+ *  - X.-W. Chang, X. Yang and T. Zhou, "MLAMBDA: a modified LAMBDA method for
+ *    integer least-squares estimation," J. Geodesy 79, 552-565 (2005).
+ *    Algorithms 3.1 and 3.2. https://doi.org/10.1007/s00190-005-0004-x
+ *  - M. Al Borno, X.-W. Chang and X. H. Xie, "On 'decorrelation' in solving
+ *    integer least-squares problems for ambiguity determination," Survey
+ *    Review 46, 37-49 (2014). Algorithm 3 motivates the column updates.
+ *    https://doi.org/10.1179/1752270612Y.0000000029
+ *  - P. J. G. Teunissen, "The least-squares ambiguity decorrelation
+ *    adjustment: a method for fast GPS integer ambiguity estimation,"
+ *    J. Geodesy 70, 65-82 (1995). https://doi.org/10.1007/BF00863419
+ *
+ *  Enumeration and basis reduction
+ *  - C. P. Schnorr and M. Euchner, "Lattice basis reduction: Improved
+ *    practical algorithms and solving subset sum problems," Mathematical
+ *    Programming 66, 181-199 (1994). https://doi.org/10.1007/BF01581144
+ *  - A. K. Lenstra, H. W. Lenstra Jr. and L. Lovász, "Factoring polynomials
+ *    with rational coefficients," Math. Ann. 261, 515-534 (1982).
+ *    https://doi.org/10.1007/BF01457454
+ *  - A. Korkine and G. Zolotareff, "Sur les formes quadratiques,"
+ *    Math. Ann. 6, 366-389 (1873). https://doi.org/10.1007/BF01442795
  **/
 #pragma once
 
