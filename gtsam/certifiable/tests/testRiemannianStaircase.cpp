@@ -102,8 +102,7 @@ class CountingFrobeniusBetweenFactor : public FrobeniusBetweenFactor<Rot2> {
   std::shared_ptr<size_t> buildCount_;
 };
 
-// The constructor's pMin QCQP is reused, and each subsequently visited rank
-// lowers every source factor exactly once.
+// Every matrix rank shares one lowering, including the saddle merit graph.
 TEST(RiemannianStaircase, ReusesCachedPMinQcqp) {
   constexpr size_t kNumPoses = 5;
   constexpr double kDelta = 2.0 * kPi / static_cast<double>(kNumPoses);
@@ -120,6 +119,7 @@ TEST(RiemannianStaircase, ReusesCachedPMinQcqp) {
   params.pMin = 2;
   params.pMax = 3;
   params.eta = -1.0;
+  params.useSaddleLineSearch = true;
   params.almParams = RingFixture::DefaultAlmParams();
   const Values initial = RingFixture::RingQcqpValuesD2(kNumPoses, kDelta, 0.01);
 
@@ -128,7 +128,7 @@ TEST(RiemannianStaircase, ReusesCachedPMinQcqp) {
   const auto result = optimizer.optimize();
 
   EXPECT_LONGS_EQUAL(2, result.ranksVisited.size());
-  EXPECT_LONGS_EQUAL(kNumPoses * result.ranksVisited.size(), *buildCount);
+  EXPECT_LONGS_EQUAL(kNumPoses, *buildCount);
   EXPECT_LONGS_EQUAL(result.ranksVisited.size(),
                      result.qcqpBuildTimePerLevel.size());
   EXPECT_LONGS_EQUAL(result.ranksVisited.size(), result.nlpTimePerLevel.size());
@@ -146,6 +146,37 @@ TEST(RiemannianStaircase, ReusesCachedPMinQcqp) {
                      result.nlpTimePerLevel[i] + result.verifyTimePerLevel[i];
   }
   EXPECT(result.totalTime >= accountedTime);
+}
+
+class RankLimitedFactor : public FrobeniusBetweenFactor<Rot2> {
+ public:
+  using FrobeniusBetweenFactor<Rot2>::FrobeniusBetweenFactor;
+
+  bool isRankIndependent() const override { return false; }
+
+  void qcqpFactors(NonlinearFactorGraph& costs,
+                   NonlinearEqualityConstraints& constraints,
+                   QcqpVariableConstraints& variableConstraints,
+                   size_t columnDimension) const override {
+    if (columnDimension > 2) throw std::invalid_argument("Unsupported rank");
+    FrobeniusBetweenFactor<Rot2>::qcqpFactors(
+        costs, constraints, variableConstraints, columnDimension);
+  }
+};
+
+// A rank-dependent provider must still see a request for the higher rank.
+TEST(RiemannianStaircase, PreservesRankSpecificErrors) {
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<RankLimitedFactor>(Symbol('x', 0), Symbol('x', 1),
+                                          Rot2(), noiseModel::Unit::Create(1));
+  RiemannianStaircaseParams params;
+  params.pMax = 3;
+  params.eta = -1.0;
+  params.verificationMethod =
+      RiemannianStaircaseParams::VerificationMethod::DenseEigen;
+  const RiemannianStaircaseOptimizer optimizer(
+      graph, RingFixture::RingQcqpValuesD2(2, 0.0, 0.0), params);
+  CHECK_EXCEPTION(optimizer.optimize(), std::invalid_argument);
 }
 
 // Compare a rotation graph and a range-aided pose graph at two higher ranks.
@@ -197,6 +228,28 @@ TEST(RiemannianStaircase, SharedRankViewsMatchFreshLowering) {
           Matrix(Staircase::buildCertificate(*view, layout, lambda, Q))));
     }
   }
+}
+
+// Three half turns on orthogonal axes sum to -I. A proper 3D rotation
+// cannot reach the reflected optimum continuously without a lift.
+TEST(RiemannianStaircase, EscapesReflectionAtRankFour) {
+  NonlinearFactorGraph graph;
+  const auto noise = noiseModel::Isotropic::Sigma(3, 1.0);
+  for (const auto& rotation : {Rot3::Rx(kPi), Rot3::Ry(kPi), Rot3::Rz(kPi)})
+    graph.emplace_shared<FrobeniusBetweenFactor<Rot3>>(0, 1, rotation, noise);
+  Values initial;
+  insertQcqpValue<Rot3, 3>(0, Rot3(), &initial);
+  insertQcqpValue<Rot3, 3>(1, Rot3::Rx(kPi), &initial);
+  RiemannianStaircaseParams params;
+  params.pMin = 3;
+  params.pMax = 4;
+  params.almParams = RingFixture::DefaultAlmParams();
+  const auto result =
+      RiemannianStaircaseOptimizer(graph, initial, params).optimize();
+  EXPECT(result.certified);
+  EXPECT_LONGS_EQUAL(4, result.finalRank);
+  EXPECT_DOUBLES_EQUAL(8.0, result.costPerLevel.front(), 1e-5);
+  EXPECT_DOUBLES_EQUAL(6.0, result.costPerLevel.back(), 1e-4);
 }
 
 }  // namespace CachedQcqpFixture
