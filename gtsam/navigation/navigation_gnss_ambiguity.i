@@ -28,6 +28,7 @@ class GnssHybridAmbiguityResult {
 class AmbiguityGraph {
   AmbiguityGraph();
   AmbiguityGraph(const std::vector<gtsam::AmbiguityEdge>& edges);
+  void print(string s = "") const;
   const std::vector<gtsam::AmbiguityEdge>& edges() const;
   const gtsam::Matrix& cycleBasis() const;
   const gtsam::Matrix& cutBasis() const;

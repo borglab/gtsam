@@ -152,6 +152,9 @@ struct GTSAM_EXPORT AmbiguityEdge {
         satelliteIndex(satelliteIndex),
         frequencyIndex(frequencyIndex),
         key(key) {}
+
+  /// Print the ambiguity key and its receiver, satellite, and frequency indices.
+  void print(const std::string& s = "") const;
 };
 
 /**
@@ -172,6 +175,9 @@ struct GTSAM_EXPORT GnssAmbiguityResult {
   double squaredDistance = 0.0;  ///< Best squared Mahalanobis distance d_0^2.
   double secondSquaredDistance =
       std::numeric_limits<double>::quiet_NaN();  ///< Runner-up d_1^2 (or NaN).
+
+  /// Print the MAP integer cycles, target state, and available distances.
+  void print(const std::string& s = "") const;
 };
 
 /**
@@ -237,6 +243,9 @@ class GTSAM_EXPORT AmbiguityGraph {
    * @param edges Ordered list of ambiguity edges (length m).
    */
   explicit AmbiguityGraph(const std::vector<AmbiguityEdge>& edges);
+
+  /// Print the edge count and dimensions of the cycle and cut spaces.
+  void print(const std::string& s = "") const;
 
   /// Ordered list of ambiguity edges (length m).
   const std::vector<AmbiguityEdge>& edges() const { return edges_; }

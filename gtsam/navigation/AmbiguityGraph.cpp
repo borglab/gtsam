@@ -567,8 +567,26 @@ Vector AmbiguityCutSpaceFactor::unwhitenedError(
 }
 
 /* ************************************************************************* */
-// GnssHybridAmbiguityResult
+// Ambiguity edges and resolution results
 /* ************************************************************************* */
+void AmbiguityEdge::print(const std::string& s) const {
+  std::cout << (s.empty() ? "" : s + " ") << "AmbiguityEdge("
+            << DefaultKeyFormatter(key) << ", receiver=" << receiverIndex
+            << ", satellite=" << satelliteIndex << ", frequency="
+            << frequencyIndex << ")\n";
+}
+
+void GnssAmbiguityResult::print(const std::string& s) const {
+  std::cout << (s.empty() ? "" : s + " ") << "GnssAmbiguityResult(\n"
+            << "  integerCycles: " << integerCycles.transpose() << "\n"
+            << "  targetState: " << targetState.transpose() << "\n"
+            << "  squaredDistance: " << squaredDistance << "\n";
+  if (std::isfinite(secondSquaredDistance)) {
+    std::cout << "  secondSquaredDistance: " << secondSquaredDistance << "\n";
+  }
+  std::cout << ")\n";
+}
+
 Vector GnssHybridAmbiguityResult::bieState() const {
   const size_t K = modeKey.second;
   if (K == 0 || targetKeys.empty()) {
@@ -651,6 +669,12 @@ AmbiguityGraph::AmbiguityGraph(const std::vector<AmbiguityEdge>& edges)
   for (size_t i = 0; i < cutRows.size(); ++i) {
     cutBasis_.row(static_cast<Eigen::Index>(i)) = cutRows[i];
   }
+}
+
+void AmbiguityGraph::print(const std::string& s) const {
+  std::cout << (s.empty() ? "" : s + " ") << "AmbiguityGraph(edges="
+            << edges_.size() << ", cycles=" << cycleBasis_.rows()
+            << ", cuts=" << cutBasis_.rows() << ")\n";
 }
 
 NonlinearFactorGraph AmbiguityGraph::cutSpaceFactors(double sigma) const {

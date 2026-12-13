@@ -577,6 +577,7 @@ class AmbiguityEdge {
   size_t satelliteIndex;
   size_t frequencyIndex;
   gtsam::Key key;
+  void print(string s = "") const;
 };
 
 class GnssAmbiguityResult {
@@ -586,6 +587,7 @@ class GnssAmbiguityResult {
   gtsam::Matrix targetCovariance;
   double squaredDistance;
   double secondSquaredDistance;
+  void print(string s = "") const;
 };
 
 }  // namespace gtsam

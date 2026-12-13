@@ -12,6 +12,14 @@ assert(edges.size() == 2);
 ambGraph = gtsam.AmbiguityGraph(edges);
 clear edges  % Verify AmbiguityGraph owns its edges independently.
 
+% MATLAB displays an unsuppressed expression through the wrapped print method.
+edge = ambGraph.edges().at(0);
+assert(edge.key == kN0);
+edgeText = evalc('disp(edge)');
+assert(contains(edgeText, 'AmbiguityEdge'));
+assert(contains(edgeText, sprintf('n%u', 2^40 + 1)));
+assert(contains(evalc('disp(ambGraph)'), 'AmbiguityGraph'));
+
 D = ambGraph.cycleBasis();
 B = ambGraph.cutBasis();
 assert(isequal(size(D), [1, 2]));
@@ -45,6 +53,7 @@ targetKeys.push_back(kN1);
 % Default reduction in both batch and ISAM2 overloads.
 resBatch = ambGraph.resolve(graph, batchEst, targetKeys);
 resIsam = ambGraph.resolve(isam, isamEst, targetKeys);
+assert(contains(evalc('disp(resBatch)'), 'GnssAmbiguityResult'));
 assert(abs(resBatch.integerCycles(1) - 0.0) < 1e-12);
 assert(abs(resBatch.targetState(1) - 0.12) < 1e-12);
 assert(abs(resBatch.targetCovariance(1, 1) - 0.8) < 1e-12);
