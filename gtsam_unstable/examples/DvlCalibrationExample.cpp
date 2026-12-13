@@ -3,11 +3,13 @@
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam_unstable/examples/scenario_harness/DvlCalibration.h>
 #include <gtsam_unstable/examples/scenario_harness/IMUScenarios.h>
+#include <gtsam_unstable/navigation/DvlCalibrationFactor.h>
 
 #include <iostream>
 #include <random>
 
 namespace {
+using gtsam::DvlCalibrationFactor;
 using gtsam::Key;
 using gtsam::LevenbergMarquardtOptimizer;
 using gtsam::NonlinearFactorGraph;
@@ -18,7 +20,6 @@ using gtsam::Scenario;
 using gtsam::Values;
 using gtsam::Vector3;
 using gtsam::Vector6;
-using imu_scenarios::DvlCalibrationFactor;
 using imu_scenarios::mountExcitation;
 
 constexpr Key kMount = 0;

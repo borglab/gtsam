@@ -6,6 +6,10 @@ TGEqFScenarioExample, TFGInEKFScenarioExample, MEKFScenarioExample: biased inert
 
 ### DvlCalibrationExample
 
+The example uses the reusable `gtsam::DvlCalibrationFactor` from
+`<gtsam_unstable/navigation/DvlCalibrationFactor.h>`. Link against `gtsam_unstable`
+to use it without the scenario harness.
+
 Can a trajectory identify the pose of a bottom-track Doppler velocity log
 (DVL) relative to the IMU? Build with `GTSAM_BUILD_UNSTABLE=ON` and run:
 

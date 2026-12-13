@@ -2,50 +2,13 @@
 /// Local identifiability of a bottom-track DVL mount given body twists.
 #pragma once
 
-#include <gtsam/geometry/Pose3.h>
-#include <gtsam/nonlinear/NoiseModelFactorN.h>
-#include <gtsam/nonlinear/NonlinearFactor.h>
+#include <gtsam/base/Matrix.h>
 
 #include <Eigen/SVD>
 #include <limits>
 #include <stdexcept>
 
 namespace imu_scenarios {
-
-/// Fit body_T_dvl from synchronized, independently known IMU-frame motion.
-/// The DVL reports bottom-relative velocity in sensor axes, in m/s.
-class DvlCalibrationFactor
-    : public gtsam::NoiseModelFactorT<gtsam::Vector3, gtsam::Pose3> {
-  using Base = gtsam::NoiseModelFactorT<gtsam::Vector3, gtsam::Pose3>;
-  gtsam::Vector3 velocity_, omega_, measured_;
-
- public:
-  using Base::evaluateError;
-
-  /// Body velocity at the IMU origin (m/s) and angular rate (rad/s).
-  DvlCalibrationFactor(gtsam::Key key, const gtsam::Vector3& velocity,
-                       const gtsam::Vector3& omega,
-                       const gtsam::Vector3& measured,
-                       const gtsam::SharedNoiseModel& model)
-      : Base(model, key),
-        velocity_(velocity),
-        omega_(omega),
-        measured_(measured) {}
-
-  /// Pose3 uses right perturbations, so both Jacobian blocks use sensor axes.
-  gtsam::Vector3 evaluateError(const gtsam::Pose3& mount,
-                               gtsam::OptionalMatrixType H) const override {
-    const auto& rotation = mount.rotation();
-    const gtsam::Vector3 predicted =
-        rotation.unrotate(velocity_ + omega_.cross(mount.translation()));
-    if (H) {
-      H->resize(3, 6);
-      H->leftCols<3>() = gtsam::skewSymmetric(predicted);
-      H->rightCols<3>() = gtsam::skewSymmetric(rotation.unrotate(omega_));
-    }
-    return predicted - measured_;
-  }
-};
 
 /// Local diagnostics for a whitened, single-mount graph without priors.
 struct MountExcitation {
