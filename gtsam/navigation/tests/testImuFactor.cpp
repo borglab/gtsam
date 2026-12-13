@@ -35,6 +35,7 @@
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/nonlinear/factorTesting.h>
 
+#include <cmath>
 #include <list>
 
 #include "imuFactorTesting.h"
@@ -477,6 +478,60 @@ TEST_PIM(ImuFactor, MultipleMeasurements) {
   actual.integrateMeasurements(acc,gyro,dts);
 
   EXPECT(assert_equal(expected, actual));
+}
+
+/* ************************************************************************* */
+// Time steps may also be given as a column, and an empty batch does nothing.
+TEST_PIM(ImuFactor, MultipleMeasurementsAcceptColumnTimeStepsAndEmptyBatch) {
+  using namespace common;
+
+  Matrix32 acc, gyro;
+  acc << measuredAcc, measuredAcc;
+  gyro << measuredOmega, measuredOmega;
+  PIM expected(testing::Params(), kZeroBiasHat);
+  expected.integrateMeasurements(acc, gyro, Matrix12{{deltaT, deltaT}});
+  PIM actual(testing::Params(), kZeroBiasHat);
+  actual.integrateMeasurements(acc, gyro, Matrix21{{deltaT}, {deltaT}});
+  EXPECT(assert_equal(expected, actual));
+
+  actual.integrateMeasurements(Matrix(3, 0), Matrix(3, 0), Matrix(1, 0));
+  EXPECT(assert_equal(expected, actual));
+}
+
+/* ************************************************************************* */
+// Malformed batches throw before integrating any of their columns: wrong
+// shapes with std::invalid_argument, and non-positive time steps with
+// std::runtime_error, like integrateMeasurement.
+TEST_PIM(ImuFactor, MultipleMeasurementsRejectInvalidBatches) {
+  using namespace common;
+
+  Matrix32 acc, gyro;
+  acc << measuredAcc, measuredAcc;
+  gyro << measuredOmega, measuredOmega;
+  const Matrix12 dts{{deltaT, deltaT}};
+  PIM pim(testing::Params(), kZeroBiasHat);
+
+  // Each call violates exactly one requirement.
+  CHECK_EXCEPTION(pim.integrateMeasurements(acc, gyro, Matrix12{{deltaT, 0.0}}),
+                  std::runtime_error);
+  CHECK_EXCEPTION(
+      pim.integrateMeasurements(acc, gyro, Matrix12{{deltaT, std::nan("")}}),
+      std::runtime_error);
+  CHECK_EXCEPTION(
+      pim.integrateMeasurements(acc, gyro, Matrix22::Constant(deltaT)),
+      std::invalid_argument);
+  CHECK_EXCEPTION(
+      pim.integrateMeasurements(acc, gyro, Matrix13::Constant(deltaT)),
+      std::invalid_argument);
+  CHECK_EXCEPTION(pim.integrateMeasurements(Matrix42::Zero(), gyro, dts),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(pim.integrateMeasurements(acc, Matrix42::Zero(), dts),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(pim.integrateMeasurements(Matrix3::Zero(), gyro, dts),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(pim.integrateMeasurements(acc, Matrix3::Zero(), dts),
+                  std::invalid_argument);
+  EXPECT_DOUBLES_EQUAL(0.0, pim.deltaTij(), 0.0);
 }
 
 /* ************************************************************************* */
