@@ -61,6 +61,7 @@ std::vector<Point3> makeConstellation(size_t numSats, double epochShift = 0.0) {
 }  // namespace
 
 /* ************************************************************************* */
+// Verifies AmbiguityCutSpaceFactor residual, Jacobians, clone, and equals.
 TEST(AmbiguityGraph, CutSpaceFactorResidualAndJacobians) {
   const KeyVector keys = {N(0), N(1), N(2), N(3)};
   const AmbiguityCutSpaceFactor factor(keys, noiseModel::Unit::Create(1), 2.5);
@@ -83,6 +84,8 @@ TEST(AmbiguityGraph, CutSpaceFactorResidualAndJacobians) {
 }
 
 /* ************************************************************************* */
+// Verifies D * B^T == 0 and exact cycle/cut ranks for multi-rover, dual-freq,
+// and cycle-slip parallel-edge multigraphs.
 TEST(AmbiguityGraph, MultiRoverDualFreqAndCycleSlipOrthogonality) {
   // R = 3 receivers, S = 5 satellites, F = 2 frequencies, plus 1 cycle slip.
   const size_t R = 3;
@@ -116,6 +119,8 @@ TEST(AmbiguityGraph, MultiRoverDualFreqAndCycleSlipOrthogonality) {
 }
 
 /* ************************************************************************* */
+// Verifies AmbiguityGraph::resolve() recovers exact DD integers and millimeter
+// rover position for both batch NonlinearFactorGraph and incremental ISAM2.
 TEST(AmbiguityGraph, BatchAndIsam2ResolveDoubleDifferenceRtk) {
   // 2 receivers (base + rover), S = 7 satellites, T = 3 epochs using the
   // existing DoubleDifferencePseudorangeFactor + DoubleDifferenceCarrierPhaseFactor.
@@ -174,8 +179,10 @@ TEST(AmbiguityGraph, BatchAndIsam2ResolveDoubleDifferenceRtk) {
     for (size_t s = 1; s < S; ++s) {
       const double rhoBaseS = gnss::geodist(sats[s], basePos, e);
       const double rhoRoverS = gnss::geodist(sats[s], roverPos, e);
-      const double noiseC = 0.15 * std::sin(2.1 * s + 3.1 * t);
-      const double noiseP = 0.0015 * std::cos(1.7 * s + 2.3 * t);
+      const double ds = static_cast<double>(s);
+      const double dt = static_cast<double>(t);
+      const double noiseC = 0.15 * std::sin(2.1 * ds + 3.1 * dt);
+      const double noiseP = 0.0015 * std::cos(1.7 * ds + 2.3 * dt);
 
       const auto fPr = std::make_shared<DoubleDifferencePseudorangeFactor>(
           X(1), rhoRover0, rhoBase0, rhoRoverS + noiseC, rhoBaseS, sats[0],
