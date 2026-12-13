@@ -11,7 +11,7 @@
 
 /**
  *  @file   Lattice.cpp
- *  @brief  Implementation of Lattice (Schnorr-Euchner DECODE, LLL, KZ).
+ *  @brief  Implementation of Lattice (Schnorr-Euchner DECODE, LLL, KZ, MLAMBDA).
  *  @date   December 12, 2026
  **/
 
@@ -75,7 +75,8 @@ void lowerTriangularQR(const Matrix& G2, Matrix* G3, Matrix* Q) {
  * Input: n x n lower-triangular H with positive diagonal, x in R^n.
  * Output: (u_hat, bestdist) where u_hat in Z^n minimizes ||x - H^{-T} u||^2.
  */
-std::pair<Vector, double> decodeSingle(const Matrix& H, const Vector& x3) {
+std::pair<Vector, double> decodeSingle(const Matrix& H, const Vector& x3,
+                                       size_t* nodes = nullptr) {
   const Eigen::Index n = H.rows();
   double bestdist = std::numeric_limits<double>::infinity();
   Eigen::Index k = n - 1;
@@ -94,7 +95,9 @@ std::pair<Vector, double> decodeSingle(const Matrix& H, const Vector& x3) {
   double y = (e(k, k) - u(k)) * lengths(k);
   step(k) = sgnStar(y);
 
+  size_t visited = 0;
   for (;;) {
+    ++visited;
     const double newdist = dist(k) + y * y;
     if (newdist < bestdist) {
       if (k != 0) {
@@ -110,6 +113,7 @@ std::pair<Vector, double> decodeSingle(const Matrix& H, const Vector& x3) {
         uBest = u;
         bestdist = newdist;
         if (n == 1) {
+          if (nodes) *nodes = visited;
           return {uBest, bestdist};
         }
         ++k;
@@ -120,6 +124,7 @@ std::pair<Vector, double> decodeSingle(const Matrix& H, const Vector& x3) {
     } else {
       // Case C: prune and move up
       if (k == n - 1) {
+        if (nodes) *nodes = visited;
         return {uBest, bestdist};
       }
       ++k;
@@ -141,10 +146,11 @@ struct Candidates {
  * than jumping immediately to k == 1 so adjacent points on the same 1-D line
  * are never missed.
  */
-Candidates decodeKBest(const Matrix& H, const Vector& x3, size_t kBest) {
+Candidates decodeKBest(const Matrix& H, const Vector& x3, size_t kBest,
+                       size_t* nodes = nullptr) {
   const Eigen::Index n = H.rows();
   if (kBest == 1) {
-    auto [uBest, distSq] = decodeSingle(H, x3);
+    auto [uBest, distSq] = decodeSingle(H, x3, nodes);
     return {uBest, Vector::Constant(1, distSq)};
   }
 
@@ -173,7 +179,9 @@ Candidates decodeKBest(const Matrix& H, const Vector& x3, size_t kBest) {
   double y = (e(k, k) - u(k)) * lengths(k);
   step(k) = sgnStar(y);
 
+  size_t visited = 0;
   for (;;) {
+    ++visited;
     const double newdist = dist(k) + y * y;
     if (newdist < bestdist) {
       if (k != 0) {
@@ -212,6 +220,7 @@ Candidates decodeKBest(const Matrix& H, const Vector& x3, size_t kBest) {
           result.coordinates.col(i) = candidates.col(best[i].slot);
           result.distances(i) = best[i].distance;
         }
+        if (nodes) *nodes = visited;
         return result;
       }
       ++k;
@@ -347,6 +356,136 @@ void reduceLLL(Matrix* G2, MatrixInt* W, double delta = 0.99) {
     }
     k = std::max<Eigen::Index>(p, 1);
   }
+}
+
+/**
+ * Square-root version of Chang, Yang & Zhou (2005), Algorithm 3.1.
+ * Maintain H W G = rotation, so the transformed covariance is H^T H.
+ * The remaining column norms squared are the diagonal of the Schur
+ * complement. Pivot the minimum to the last position and eliminate above
+ * it by a Householder reflection, without forming the covariance.
+ */
+void pivotCovarianceRoot(Matrix& H, MatrixInt& W, Matrix& rotation) {
+  const Eigen::Index n = H.rows();
+  Vector workspace(rotation.cols());
+  for (Eigen::Index k = n - 1; k >= 0; --k) {
+    Eigen::Index pivot;
+    H.topLeftCorner(k + 1, k + 1).colwise().squaredNorm().minCoeff(&pivot);
+    H.col(k).swap(H.col(pivot));
+    W.row(k).swap(W.row(pivot));
+
+    // Eigen's Householder puts the nonzero entry first. Reverse the rows
+    // of the active block so it lands on the diagonal instead.
+    auto column = H.col(k).head(k + 1).reverse();
+    double tau, diagonal;
+    column.makeHouseholderInPlace(tau, diagonal);
+    if (!std::isfinite(diagonal) || diagonal == 0.0) {
+      throw std::invalid_argument("Lattice: invalid MLAMBDA pivot");
+    }
+    if (tau != 0.0) {
+      H.topLeftCorner(k + 1, k).colwise().reverse().applyHouseholderOnTheLeft(
+          column.tail(k), tau, workspace.data());
+      rotation.topRows(k + 1).colwise().reverse().applyHouseholderOnTheLeft(
+          column.tail(k), tau, workspace.data());
+    }
+    H.col(k).head(k).setZero();
+    H(k, k) = diagonal;
+    if (diagonal < 0.0) {
+      H.row(k).head(k + 1) *= -1.0;
+      rotation.row(k) *= -1.0;
+    }
+  }
+}
+
+/// H = sqrt(D) L. A Gauss step H <- H Z requires W <- Z^{-1} W.
+void integerGauss(Matrix& H, MatrixInt& W, Eigen::Index i, Eigen::Index j) {
+  const double ratio = H(i, j) / H(i, i);
+  if (std::abs(ratio) <= 0.5) return;
+  // Lazy updates can produce large intermediate coefficients. Keep W exact
+  // both in int64_t arithmetic and when exposed as a double matrix.
+  constexpr int64_t limit = int64_t{1} << 53;
+  if (!std::isfinite(ratio) || std::abs(ratio) > limit) {
+    throw std::overflow_error("Lattice: MLAMBDA coefficient out of range");
+  }
+  const int64_t q = std::llround(ratio);
+  // A product beyond twice the limit cannot be cancelled by W(i,k).
+  // Divide first to keep the check exact and avoid overflowing the product.
+  const int64_t maxFactor = (2 * limit) / std::abs(q);
+  for (Eigen::Index k = 0; k < W.cols(); ++k) {
+    if (std::abs(W(j, k)) > maxFactor) {
+      throw std::overflow_error("Lattice: MLAMBDA transform out of range");
+    }
+    W(i, k) += q * W(j, k);
+    if (std::abs(W(i, k)) > limit) {
+      throw std::overflow_error("Lattice: MLAMBDA transform out of range");
+    }
+  }
+  const Eigen::Index length = H.rows() - i;
+  H.col(j).tail(length) -= static_cast<double>(q) * H.col(i).tail(length);
+}
+
+/// Swap adjacent coordinates and restore triangular form with one reflection.
+void permuteMLambda(Matrix& H, MatrixInt& W, Matrix& rotation, Eigen::Index j) {
+  const Eigen::Index i = j + 1;
+  const double a = H(j, j), b = H(i, j);
+  const double r = std::hypot(a, b);
+  H.col(j).swap(H.col(i));
+  W.row(j).swap(W.row(i));
+  // Map the new column [a, b] at i to [0, r], keeping H(j,j) positive.
+  const Eigen::JacobiRotation<double> givens(b / r, -a / r);
+  H.leftCols(i).applyOnTheLeft(j, i, givens);
+  H.row(j).head(i) *= -1.0;
+  H(j, i) = 0.0;
+  H(i, i) = r;
+  rotation.applyOnTheLeft(j, i, givens);
+  rotation.row(j) *= -1.0;
+}
+
+/**
+ * MLAMBDA greedy permutations and lazy integer Gauss transformations
+ * (Chang, Yang & Zhou, Algorithm 3.2). Only three adjacent swap scores
+ * can change after a permutation. Defer all other Gauss steps to the end.
+ */
+void reduceMLambda(Matrix& H, MatrixInt& W, Matrix& rotation) {
+  pivotCovarianceRoot(H, W, rotation);
+  const Eigen::Index n = H.rows();
+  if (n == 1) return;
+  // Al Borno, Chang & Xie (2014), Algorithm 3: when an adjacent
+  // Gauss step is actually needed, finish its column to prevent growth
+  // below the subdiagonal. Other columns wait until swaps are over.
+  const auto reduceColumn = [&](Eigen::Index j) {
+    for (Eigen::Index i = j + 1; i < n; ++i) {
+      integerGauss(H, W, i, j);
+    }
+  };
+  Vector scores(n - 1);
+  Eigen::Index first = 0, last = n - 2;
+  for (;;) {
+    for (Eigen::Index j = first; j <= last; ++j) {
+      const Eigen::Index i = j + 1;
+      scores(j) = 1.0;
+      if (H(j, j) < H(i, i)) {
+        // Evaluate the Gauss step without touching H or W. The ratio
+        // new d_i / old d_i is d_j / d_i + reduced L(i,j)^2.
+        const double scale = H(j, j) / H(i, i);
+        const double entry = H(i, j) / H(i, i);
+        const double reduced = entry - std::round(entry);
+        scores(j) = scale * scale + reduced * reduced;
+      }
+    }
+    Eigen::Index best;
+    // Avoid cycling on a swap whose gain is just roundoff.
+    constexpr double threshold =
+        1.0 - 8 * std::numeric_limits<double>::epsilon();
+    if (scores.minCoeff(&best) >= threshold) break;
+    if (std::abs(H(best + 1, best)) > 0.5 * H(best + 1, best + 1)) {
+      reduceColumn(best);
+    }
+    permuteMLambda(H, W, rotation, best);
+    first = std::max<Eigen::Index>(0, best - 1);
+    last = std::min(n - 2, best + 1);
+  }
+  for (Eigen::Index j = 0; j < n - 1; ++j) reduceColumn(j);
 }
 
 /**
@@ -509,6 +648,10 @@ bool KClosestPointsResult::equals(const KClosestPointsResult& other,
 // Lattice
 /* ************************************************************************* */
 Lattice::Lattice(const Matrix& generator, LatticeReduction reduction)
+    : Lattice(generator, reduction, Matrix()) {}
+
+Lattice::Lattice(const Matrix& generator, LatticeReduction reduction,
+                 Matrix inverseGenerator)
     : reduction_(reduction), generator_(generator) {
   const Eigen::Index n = generator_.rows();
   const Eigen::Index m = generator_.cols();
@@ -517,8 +660,27 @@ Lattice::Lattice(const Matrix& generator, LatticeReduction reduction)
         "Lattice: generator matrix must be n x m with 1 <= n <= m");
   }
 
-  reducedGenerator_ = generator_;
   MatrixInt W = MatrixInt::Identity(n, n);
+  if (reduction == LatticeReduction::MLAMBDA) {
+    if (inverseGenerator.size() == 0) {
+      lowerTriangularQR(generator_, &lowerTriangular_, &rotation_);
+      inverseLowerTriangular_ =
+          lowerTriangular_.triangularView<Eigen::Lower>().solve(
+              Matrix::Identity(n, n));
+    } else {
+      inverseLowerTriangular_ = std::move(inverseGenerator);
+      rotation_ = Matrix::Identity(n, n);
+    }
+    reduceMLambda(inverseLowerTriangular_, W, rotation_);
+    unimodularTransform_ = W.cast<double>();
+    reducedGenerator_.noalias() = unimodularTransform_ * generator_;
+    lowerTriangular_ =
+        inverseLowerTriangular_.triangularView<Eigen::Lower>().solve(
+            Matrix::Identity(n, n));
+    return;
+  }
+
+  reducedGenerator_ = generator_;
 
   if (reduction_ == LatticeReduction::LLL) {
     reduceLLL(&reducedGenerator_, &W, 0.99);
@@ -549,8 +711,11 @@ Lattice Lattice::FromCovariance(const Matrix& covariance,
   }
   // Q = L * L^T = R^T * R with R = L^T upper-triangular.
   // G = R^{-1} satisfies G * G^T = R^{-1} * R^{-T} = Q^{-1}.
-  const Matrix R = llt.matrixU();
+  Matrix R = llt.matrixU();
   const Matrix G = R.triangularView<Eigen::Upper>().solve(Matrix::Identity(n, n));
+  if (reduction == LatticeReduction::MLAMBDA) {
+    return Lattice(G, reduction, std::move(R));
+  }
   return Lattice(G, reduction);
 }
 
@@ -570,7 +735,23 @@ Lattice Lattice::FromInformation(const Matrix& information,
   }
   // Lambda = L * L^T => G = L satisfies G * G^T = Lambda.
   const Matrix G = llt.matrixL();
+  if (reduction == LatticeReduction::MLAMBDA) {
+    return Lattice(G, reduction, llt.matrixL().solve(Matrix::Identity(n, n)));
+  }
   return Lattice(G, reduction);
+}
+
+size_t internal::latticeSearchNodes(const Lattice& lattice, const Vector& uHat,
+                                    size_t k) {
+  if (k == 0 || uHat.size() != lattice.generator().rows() ||
+      !uHat.allFinite()) {
+    throw std::invalid_argument("Lattice: invalid benchmark query");
+  }
+  const Vector x = lattice.generator().transpose() * uHat;
+  size_t nodes = 0;
+  decodeKBest(lattice.inverseLowerTriangular(), lattice.rotation() * x, k,
+              &nodes);
+  return nodes;
 }
 
 LatticePoint Lattice::closestPoint(const Vector& x) const {
@@ -694,10 +875,20 @@ bool Lattice::isKzReduced(double tol) const {
 }
 
 void Lattice::print(const std::string& s) const {
-  const char* redName = (reduction_ == LatticeReduction::None)
-                            ? "None"
-                            : (reduction_ == LatticeReduction::LLL ? "LLL"
-                                                                   : "KZ");
+  const char* redName = "None";
+  switch (reduction_) {
+    case LatticeReduction::None:
+      break;
+    case LatticeReduction::LLL:
+      redName = "LLL";
+      break;
+    case LatticeReduction::KZ:
+      redName = "KZ";
+      break;
+    case LatticeReduction::MLAMBDA:
+      redName = "MLAMBDA";
+      break;
+  }
   std::cout << (s.empty() ? "" : s + " ") << "Lattice(n=" << dimension()
             << ", m=" << ambientDimension() << ", reduction=" << redName
             << ")\n";

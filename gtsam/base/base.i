@@ -111,7 +111,7 @@ virtual class GenericValue : gtsam::Value {
 };
 
 #include <gtsam/base/Lattice.h>
-enum class LatticeReduction { None, LLL, KZ };
+enum class LatticeReduction { None, LLL, KZ, MLAMBDA };
 
 class LatticePoint {
   LatticePoint();
@@ -136,13 +136,13 @@ class KClosestPointsResult {
 
 class Lattice {
   Lattice(const gtsam::Matrix& generator,
-          gtsam::LatticeReduction reduction = gtsam::LatticeReduction::LLL);
+          gtsam::LatticeReduction reduction = gtsam::LatticeReduction::MLAMBDA);
   static gtsam::Lattice FromCovariance(
       const gtsam::Matrix& covariance,
-      gtsam::LatticeReduction reduction = gtsam::LatticeReduction::LLL);
+      gtsam::LatticeReduction reduction = gtsam::LatticeReduction::MLAMBDA);
   static gtsam::Lattice FromInformation(
       const gtsam::Matrix& information,
-      gtsam::LatticeReduction reduction = gtsam::LatticeReduction::LLL);
+      gtsam::LatticeReduction reduction = gtsam::LatticeReduction::MLAMBDA);
 
   gtsam::LatticePoint closestPoint(const gtsam::Vector& x) const;
   gtsam::KClosestPointsResult kClosestPoints(const gtsam::Vector& x,

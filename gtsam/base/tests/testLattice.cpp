@@ -11,12 +11,13 @@
 
 /**
  *  @file   testLattice.cpp
- *  @brief  Unit tests for gtsam::Lattice (Schnorr-Euchner DECODE, LLL, KZ).
+ *  @brief  Unit tests for gtsam::Lattice (Schnorr-Euchner DECODE, LLL, KZ, MLAMBDA).
  *  @date   December 12, 2026
  **/
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Lattice.h>
+#include <gtsam/base/tests/LatticeScenarios.h>
 
 #include <algorithm>
 #include <cmath>
@@ -31,6 +32,10 @@ using namespace gtsam;
 /* ************************************************************************* */
 namespace lattice_fixture {
 
+constexpr LatticeReduction reductions[] = {
+    LatticeReduction::None, LatticeReduction::LLL, LatticeReduction::KZ,
+    LatticeReduction::MLAMBDA};
+
 Matrix randomGenerator(Eigen::Index n, Eigen::Index m, uint64_t seed) {
   std::mt19937_64 rng(seed);
   std::normal_distribution<double> dist(0.0, 1.0);
@@ -43,10 +48,21 @@ Matrix randomGenerator(Eigen::Index n, Eigen::Index m, uint64_t seed) {
   return G;
 }
 
-// Dependent rows must fail before a zero pivot can stall LLL.
+// All three construction paths default to MLAMBDA and keep LLL available.
+TEST(Lattice, DefaultReduction) {
+  const Matrix2 matrix{{4.0, 1.0}, {1.0, 2.0}};
+  EXPECT(Lattice(matrix).reduction() == LatticeReduction::MLAMBDA);
+  EXPECT(Lattice::FromCovariance(matrix).reduction() ==
+         LatticeReduction::MLAMBDA);
+  EXPECT(Lattice::FromInformation(matrix).reduction() ==
+         LatticeReduction::MLAMBDA);
+  EXPECT(Lattice(matrix, LatticeReduction::LLL).reduction() ==
+         LatticeReduction::LLL);
+}
+
+// Dependent rows must fail before a zero pivot can stall reduction.
 TEST(Lattice, RejectDependentRows) {
-  for (const auto reduction : {LatticeReduction::None, LatticeReduction::LLL,
-                               LatticeReduction::KZ}) {
+  for (const auto reduction : reductions) {
     CHECK_EXCEPTION(Lattice(Matrix2::Ones(), reduction), std::invalid_argument);
     CHECK_EXCEPTION(Lattice(Matrix2::Zero(), reduction), std::invalid_argument);
   }
@@ -93,12 +109,11 @@ TEST(Lattice, OrthogonalResidualWeights) {
 }
 
 // Verifies unimodularity, QR factorization identities, and reduction predicates
-// for None, LLL, and KZ on both square and rectangular (n < m) lattices.
+// for all strategies on both square and rectangular (n < m) lattices.
 TEST(Lattice, BasisReductionIdentities) {
   for (const auto& dims : std::vector<std::pair<int, int>>{{4, 4}, {5, 7}, {8, 8}}) {
     const Matrix G = randomGenerator(dims.first, dims.second, 100 + dims.first);
-    for (const LatticeReduction red :
-         {LatticeReduction::None, LatticeReduction::LLL, LatticeReduction::KZ}) {
+    for (const LatticeReduction red : reductions) {
       const Lattice lat(G, red);
       const Matrix& W = lat.unimodularTransform();
       const Matrix& G2 = lat.reducedGenerator();
@@ -133,7 +148,7 @@ TEST(Lattice, BasisReductionIdentities) {
 }
 
 // Verifies closestPoint and kClosestPoints against brute-force enumeration on
-// a sheared 3D lattice, and checks exact agreement across None, LLL, and KZ.
+// a sheared 3D lattice, and checks exact agreement across all strategies.
 TEST(Lattice, ClosestAndKClosestVsBruteForce) {
   Matrix G(3, 3);
   G << 1.0, 0.0, 0.0,
@@ -161,8 +176,7 @@ TEST(Lattice, ClosestAndKClosestVsBruteForce) {
             [](const auto& a, const auto& b) { return a.first < b.first; });
 
   const size_t K = 12;
-  for (const LatticeReduction red :
-       {LatticeReduction::None, LatticeReduction::LLL, LatticeReduction::KZ}) {
+  for (const LatticeReduction red : reductions) {
     const Lattice lat(G, red);
     const LatticePoint best = lat.closestPoint(x);
     EXPECT_DOUBLES_EQUAL(bf[0].first, best.squaredDistance, 1e-10);
@@ -173,6 +187,8 @@ TEST(Lattice, ClosestAndKClosestVsBruteForce) {
     EXPECT_DOUBLES_EQUAL(1.0, kres.weights.sum(), 1e-12);
     for (size_t i = 0; i < K; ++i) {
       EXPECT_DOUBLES_EQUAL(bf[i].first, kres.squaredDistances(i), 1e-10);
+      EXPECT(equal_with_abs_tol(bf[i].second,
+                                kres.coordinates.row(i).transpose(), 1e-12));
     }
   }
 }
@@ -220,6 +236,8 @@ TEST(Lattice, OneDimensionalAndRectangular) {
   const Lattice latKz(Grect, LatticeReduction::KZ);
   const auto kLll = latLll.kClosestPoints(x5, 8);
   const auto kKz = latKz.kClosestPoints(x5, 8);
+  const Lattice mlambda(Grect, LatticeReduction::MLAMBDA);
+  EXPECT(kLll.equals(mlambda.kClosestPoints(x5, 8), 1e-10));
   EXPECT(equal_with_abs_tol(kLll.squaredDistances, kKz.squaredDistances, 1e-10));
 }
 
@@ -263,6 +281,9 @@ TEST(Lattice, FromCovarianceAndInformationILS) {
   const auto r1 = latCovLll.kClosestIntegers(uHat, 10);
   const auto r2 = latCovKz.kClosestIntegers(uHat, 10);
   const auto r3 = latInfoKz.kClosestIntegers(uHat, 10);
+  const auto mlambda =
+      Lattice::FromInformation(Lambda, LatticeReduction::MLAMBDA);
+  EXPECT(r3.equals(mlambda.kClosestIntegers(uHat, 10), 1e-9));
 
   EXPECT(equal_with_abs_tol(r1.squaredDistances, r2.squaredDistances, 1e-9));
   EXPECT(equal_with_abs_tol(r2.squaredDistances, r3.squaredDistances, 1e-9));
@@ -274,6 +295,78 @@ TEST(Lattice, FromCovarianceAndInformationILS) {
     const double expectedSq = du.transpose() * Lambda * du;
     EXPECT_DOUBLES_EQUAL(expectedSq, r2.squaredDistances(i), 1e-9);
   }
+}
+
+// A direct L^T D L reference gives pivot order (3,0,2,1). Swaps at 0 and
+// 2 have ratios 0.865 and 0.210. Greedy selection swaps at 2, 1, 0, then 1.
+TEST(Lattice, MLambdaGreedyReduction) {
+  const Matrix4 covariance{{147, 26, -20, 122},
+                           {26, 138, 157, -44},
+                           {-20, 157, 205, -81},
+                           {122, -44, -81, 188}};
+  const Matrix4 expectedW{
+      {0, 1, 1, -1}, {1, 1, 1, 1}, {-1, -1, -1, 0}, {-2, 0, 1, -1}};
+  const auto lattice =
+      Lattice::FromCovariance(covariance, LatticeReduction::MLAMBDA);
+  EXPECT(lattice.unimodularTransform().isApprox(expectedW, 0.0));
+  const Matrix& H = lattice.inverseLowerTriangular();
+  const Matrix4 originalRoot = H * expectedW;
+  EXPECT(covariance.isApprox(originalRoot.transpose() * originalRoot, 1e-12));
+  EXPECT(lattice.reducedGenerator().isApprox(
+      lattice.lowerTriangular() * lattice.rotation(), 1e-12));
+  // The final lazy pass bounds every entry of the unit lower factor L.
+  for (Eigen::Index i = 1; i < H.rows(); ++i) {
+    EXPECT(H.row(i).head(i).cwiseAbs().maxCoeff() <= 0.5 * H(i, i) + 1e-12);
+  }
+}
+
+// Reject an integer shear outside the exact range of the public transform.
+TEST(Lattice, MLambdaTransformOverflow) {
+  const Matrix2 covariance{{2e34, 1e17}, {1e17, 1.0}};
+  CHECK_EXCEPTION(
+      Lattice::FromCovariance(covariance, LatticeReduction::MLAMBDA),
+      std::overflow_error);
+}
+
+// A sharp variance contrast tests coordinate recovery and repeated searches.
+TEST(Lattice, CorrelatedAmbiguities) {
+  for (const auto n : {6, 10, 16}) {
+    const auto [covariance, estimate] =
+        lattice_scenarios::gnssLike(n, 41 + n, 1e6);
+    const auto baseline =
+        Lattice::FromCovariance(covariance, LatticeReduction::LLL);
+    const auto expected = baseline.kClosestIntegers(estimate, 5);
+    const auto shortest = baseline.shortestVector();
+    for (const auto reduction : reductions) {
+      if (reduction == LatticeReduction::None && n > 6) continue;
+      const auto lattice = Lattice::FromCovariance(covariance, reduction);
+      const auto result = lattice.kClosestIntegers(estimate, 5);
+      EXPECT(expected.equals(result, 1e-8));
+      EXPECT(lattice.closestInteger(estimate).coordinates.isApprox(
+          expected.coordinates.row(0).transpose(), 0.0));
+      EXPECT_DOUBLES_EQUAL(shortest.squaredDistance,
+                           lattice.shortestVector().squaredDistance, 1e-8);
+      const Matrix& W = lattice.unimodularTransform();
+      EXPECT_DOUBLES_EQUAL(1.0, std::abs(W.determinant()), 1e-8);
+      const Matrix root = lattice.inverseLowerTriangular() * W;
+      EXPECT(covariance.isApprox(root.transpose() * root, 1e-9));
+      EXPECT(lattice.reducedGenerator().isApprox(
+          lattice.lowerTriangular() * lattice.rotation(), 1e-9));
+    }
+  }
+}
+
+// A single ambiguity still has a valid pivot and no swap candidates.
+TEST(Lattice, MLambdaSingleAmbiguity) {
+  const auto lattice = Lattice::FromCovariance(4.0 * Matrix1::Identity(),
+                                               LatticeReduction::MLAMBDA);
+  const Vector1 estimate{-1.2};
+  const auto result = lattice.kClosestIntegers(estimate, 2);
+  // K=1 stops at the leaf. K=2 tries two candidates and prunes the third.
+  EXPECT_LONGS_EQUAL(1, internal::latticeSearchNodes(lattice, estimate, 1));
+  EXPECT_LONGS_EQUAL(3, internal::latticeSearchNodes(lattice, estimate, 2));
+  EXPECT_DOUBLES_EQUAL(-1.0, result.coordinates(0, 0), 0.0);
+  EXPECT_DOUBLES_EQUAL(0.16, result.squaredDistances(1), 1e-12);
 }
 
 }  // namespace lattice_fixture
