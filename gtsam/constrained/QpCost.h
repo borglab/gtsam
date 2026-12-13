@@ -79,11 +79,17 @@ class GTSAM_EXPORT QpCost : public NonlinearFactor {
   /// Return the original Gaussian representation of the affine quadratic.
   const GaussianFactor& gaussianFactor() const {
     if (jacobianFactor_) return *jacobianFactor_;
-    return *hessianFactor_;
+    return hessianFactor();
   }
 
-  /// Return the stored Hessian factor.
-  const HessianFactor& hessianFactor() const { return *hessianFactor_; }
+  /// Return the Hessian, expanding row-space coefficients on first request.
+  const HessianFactor& hessianFactor() const;
+
+  /// Original row-space coefficients, or null for an affine Gaussian cost.
+  const SymmetricBlockMatrix* rowSpace() const { return rowSpace_.get(); }
+
+  /// Share the row-space coefficients with a new fixed-column cost.
+  shared_ptr withColumnDimension(size_t columnDim) const;
 
   /** Print the factor for debugging. */
   void print(const std::string& s = "", const KeyFormatter& formatter =
@@ -107,6 +113,9 @@ class GTSAM_EXPORT QpCost : public NonlinearFactor {
   }
 
  private:
+  struct Expansion;
+  std::shared_ptr<const SymmetricBlockMatrix> rowSpace_;
+  std::shared_ptr<Expansion> expansion_;
   HessianFactor::shared_ptr hessianFactor_;
   JacobianFactor::shared_ptr jacobianFactor_;
 };

@@ -30,7 +30,7 @@ double SenseSign(QuadraticConstraint::Sense sense) {
 }
 
 /* ************************************************************************* */
-Matrix VectorOrMatrixAsMatrix(const Values& values, Key key) {
+Eigen::Ref<const Matrix> VectorOrMatrixAsMatrix(const Values& values, Key key) {
   const Value& value = values.at(key);
   if (const auto* vectorValue =
           dynamic_cast<const GenericValue<Vector>*>(&value)) {
@@ -48,7 +48,7 @@ Matrix VectorOrMatrixAsMatrix(const Values& values, Key key) {
 /* ************************************************************************* */
 Vector ConstraintError(const QuadraticConstraint& constraint,
                        const Values& values, OptionalMatrixVecType H) {
-  const Matrix X = VectorOrMatrixAsMatrix(values, constraint.key());
+  const auto X = VectorOrMatrixAsMatrix(values, constraint.key());
   if (X.rows() != constraint.A().rows()) {
     throw std::invalid_argument(
         "QuadraticConstraint: value dimension does not match A.");
@@ -60,15 +60,21 @@ Vector ConstraintError(const QuadraticConstraint& constraint,
         "QuadraticConstraint: a linear term requires a one-column value.");
   }
 
-  const Matrix AX = constraint.A() * X;
   const double sign = SenseSign(constraint.sense());
+  // The gradient uses sym(A). Reuse its product with X for the trace,
+  // without forming the p-by-p matrix X' A X at rank p.
+  double value;
   if (H) {
-    Matrix gradient = sign * (constraint.A() + constraint.A().transpose()) * X;
-    if (linear) gradient += 2.0 * sign * constraint.a();
-    const Eigen::Map<const Vector> vectorized(gradient.data(), gradient.size());
-    (*H)[0] = vectorized.transpose();
+    Matrix& row = (*H)[0];
+    row.resize(1, X.size());
+    Eigen::Map<Matrix> gradient(row.data(), X.rows(), X.cols());
+    gradient.noalias() = (constraint.A() + constraint.A().transpose()) * X;
+    value = 0.5 * X.cwiseProduct(gradient).sum() - constraint.b();
+    if (linear) gradient.col(0) += 2.0 * constraint.a();
+    gradient *= sign;
+  } else {
+    value = X.cwiseProduct(constraint.A() * X).sum() - constraint.b();
   }
-  double value = (X.transpose() * AX).trace() - constraint.b();
   if (linear) value += 2.0 * constraint.a().dot(X.col(0));
   return Vector1(sign * value);
 }
