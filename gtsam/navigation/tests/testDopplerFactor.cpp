@@ -606,7 +606,434 @@ TEST(TestDopplerFactor, EmptyAndValidation) {
 }  // namespace batched_doppler
 /* ************************************************************************* */
 
-// *************************************************************************
+/* ************************************************************************* */
+namespace single_difference_doppler {
+
+const double kDopplerTarget = -1500.0;
+const double kDopplerRef = -1400.0;
+const double kSatClkDriftTarget = 1.2e-9;
+const double kSatClkDriftRef = 0.8e-9;
+
+struct Geometry {
+  double offset;
+  Point3 velCoeff;
+};
+
+struct SingleDiffTestFixture {
+  const Point3 kSatPosTarget = dd::kSatTargetRov;
+  const Point3 kSatPosRef = dd::kSatRefRov;
+  const Point3 kSatVelTarget{-1200.0, 2400.0, 800.0};
+  const Point3 kSatVelRef{-1300.0, 2500.0, 900.0};
+  const Point3 kReceiverPos = dd::kTruePos;
+  const Point3 kVelocity{0.3, -0.1, 0.05};
+  const Point3 kAngularVelocity{0.01, -0.02, 0.05};
+  const Point3 kLeverArm{0.5, 0.1, -0.3};
+  const SharedNoiseModel kModel = noiseModel::Isotropic::Sigma(1, 0.05);
+
+  Geometry expectedGeometry() const {
+    Point3 eTarget, eRef;
+    gnss::geodist(kSatPosTarget, kReceiverPos, eTarget);
+    gnss::geodist(kSatPosRef, kReceiverPos, eRef);
+
+    const double k = gnss::OMGE / gnss::C_LIGHT;
+    const double sagnacTarget =
+        k * (kSatVelTarget.x() * kReceiverPos.y() -
+             kSatVelTarget.y() * kReceiverPos.x());
+    const double sagnacRef =
+        k * (kSatVelRef.x() * kReceiverPos.y() -
+             kSatVelRef.y() * kReceiverPos.x());
+    const Point3 velSagnacTarget(-k * kSatPosTarget.y(), k * kSatPosTarget.x(),
+                                 0);
+    const Point3 velSagnacRef(-k * kSatPosRef.y(), k * kSatPosRef.x(), 0);
+
+    const double measDiff =
+        -kLambdaL1 * kDopplerTarget + kLambdaL1 * kDopplerRef;
+    Geometry g;
+    g.offset = eTarget.dot(kSatVelTarget) - eRef.dot(kSatVelRef) +
+               sagnacTarget - sagnacRef -
+               gnss::C_LIGHT * (kSatClkDriftTarget - kSatClkDriftRef) -
+               measDiff;
+    g.velCoeff = (velSagnacTarget - velSagnacRef) - (eTarget - eRef);
+    return g;
+  }
+};
+
+struct SyntheticSdPair {
+  double dopplerTarget;
+  double dopplerRef;
+  double wavelengthTarget;
+  double wavelengthRef;
+  Point3 satPosTarget;
+  Point3 satVelTarget;
+  Point3 satPosRef;
+  Point3 satVelRef;
+  double satClkDriftTarget;
+  double satClkDriftRef;
+  double sigma;
+};
+
+std::vector<SyntheticSdPair> sampleSingleDiffPairs(
+    const Point3& rcvPos, const Vector3& trueVelEcef,
+    double outlierRangeRate = 0.0) {
+  const auto raw =
+      batched_doppler::sampleDopplerData(rcvPos, trueVelEcef, 3.0e-9, 0.0);
+  std::vector<SyntheticSdPair> pairs;
+  const auto& ref = raw.front();
+  for (size_t i = 1; i < raw.size(); ++i) {
+    const auto& t = raw[i];
+    const double extra = (i == 1) ? outlierRangeRate : 0.0;
+    const double wavelengthT = (i % 2 == 0) ? kLambdaL5 : kLambdaL1;
+    const double dopplerT =
+        (t.measDoppler * kLambdaL1 - extra) / wavelengthT;
+    pairs.push_back({dopplerT, ref.measDoppler, wavelengthT, kLambdaL1,
+                     t.satPos, t.satVel, ref.satPos, ref.satVel, t.satClkDrift,
+                     ref.satClkDrift, std::hypot(t.sigma, ref.sigma)});
+  }
+  return pairs;
+}
+
+// Verifies the scalar SingleDifferenceDopplerFactor model and Jacobian.
+TEST(SingleDifferenceDopplerFactor, Model) {
+  const SingleDiffTestFixture f;
+  const auto factor = SingleDifferenceDopplerFactor(
+      Key(0), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
+      f.kSatPosTarget, f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef,
+      f.kReceiverPos, kSatClkDriftTarget, kSatClkDriftRef, f.kModel);
+
+  const Geometry g = f.expectedGeometry();
+  const double expected = g.offset + g.velCoeff.dot(f.kVelocity);
+  Matrix Hvel;
+  const Vector err = factor.evaluateError(f.kVelocity, &Hvel);
+  EXPECT_DOUBLES_EQUAL(expected, err(0), 1e-6);
+
+  const Matrix Hnum = numericalDerivative11<Vector, Vector3>(
+      [&](const Vector3& v) { return factor.evaluateError(v); }, f.kVelocity,
+      1e-5);
+  EXPECT(assert_equal(Hnum, Hvel, 1e-5));
+
+  EXPECT_DOUBLES_EQUAL(g.offset, factor.offset(), 1e-9);
+  EXPECT(assert_equal(Vector(g.velCoeff), Vector(factor.velocityCoefficient()),
+                      1e-9));
+}
+
+// Verifies SingleDifferenceDopplerFactor equals target minus reference
+// DopplerFactor across different wavelengths (L1 vs L5).
+TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
+  const SingleDiffTestFixture f;
+  const double measDopplerTarget = -1500.0;
+  const double measDopplerRef = -1400.0;
+  const double satClkDriftTarget = 1.2e-9;
+  const double satClkDriftRef = 0.8e-9;
+  const double dt = 1.0;
+  const double biasPrev = 1.0e-6;
+  const double biasCurr = biasPrev + 4.5e-9 * dt;
+  const Vector3 velocity(0.3, -0.1, 0.05);
+
+  const auto targetFactor = DopplerFactor(
+      Key(0), Key(1), Key(2), measDopplerTarget, kLambdaL1, f.kSatPosTarget,
+      f.kSatVelTarget, f.kReceiverPos, dt, satClkDriftTarget);
+  const auto refFactor = DopplerFactor(
+      Key(0), Key(1), Key(2), measDopplerRef, kLambdaL5, f.kSatPosRef,
+      f.kSatVelRef, f.kReceiverPos, dt, satClkDriftRef);
+
+  const Vector targetError =
+      targetFactor.evaluateError(velocity, biasPrev, biasCurr);
+  const Vector refError =
+      refFactor.evaluateError(velocity, biasPrev, biasCurr);
+  const double expectedSD = targetError(0) - refError(0);
+
+  const SharedNoiseModel model = noiseModel::Isotropic::Sigma(1, 0.05);
+  const SingleDifferenceDopplerFactor sdFactor(
+      Key(0), measDopplerTarget, measDopplerRef, kLambdaL1, kLambdaL5,
+      f.kSatPosTarget, f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef,
+      f.kReceiverPos, satClkDriftTarget, satClkDriftRef, model);
+
+  const Vector sdError = sdFactor.evaluateError(velocity);
+  EXPECT_DOUBLES_EQUAL(expectedSD, sdError(0), 1e-9);
+}
+
+// Reusing the reference preserves the geometry and combines independent noise.
+TEST(SingleDifferenceDopplerMeasurement, SharedReference) {
+  const SingleDiffTestFixture f;
+  const DopplerMeasurement reference(kDopplerRef, kLambdaL1, f.kSatPosRef,
+                                     f.kSatVelRef, f.kReceiverPos,
+                                     kSatClkDriftRef, 0.04);
+  for (double wavelength : {kLambdaL1, kLambdaL5}) {
+    const DopplerMeasurement target(kDopplerTarget, wavelength, f.kSatPosTarget,
+                                    f.kSatVelTarget, f.kReceiverPos,
+                                    kSatClkDriftTarget, 0.03);
+    const SingleDifferenceDopplerMeasurement pair(target, reference);
+    const SingleDifferenceDopplerMeasurement expected(
+        kDopplerTarget, kDopplerRef, wavelength, kLambdaL1, f.kSatPosTarget,
+        f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef, f.kReceiverPos,
+        kSatClkDriftTarget, kSatClkDriftRef, 0.05);
+    EXPECT(assert_equal(expected, pair, 1e-12));
+  }
+}
+
+// Verifies SingleDifferenceDopplerFactorArm reduces to plain with zero omega.
+TEST(SingleDifferenceDopplerFactorArm, ReducesWithoutRotation) {
+  const SingleDiffTestFixture f;
+  const auto arm = SingleDifferenceDopplerFactorArm(
+      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
+      f.kSatPosTarget, f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef,
+      f.kReceiverPos, f.kLeverArm, Point3(0, 0, 0), 0.0, 0.0, f.kModel);
+
+  const auto plain = SingleDifferenceDopplerFactor(
+      Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
+      f.kSatPosTarget, f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef,
+      f.kReceiverPos, 0.0, 0.0, f.kModel);
+
+  const Pose3 pose;
+  EXPECT_DOUBLES_EQUAL(plain.evaluateError(f.kVelocity)(0),
+                       arm.evaluateError(pose, f.kVelocity)(0), 1e-9);
+}
+
+// Verifies SingleDifferenceDopplerFactorArm model and Jacobians in ECEF frame.
+TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansEcef) {
+  const SingleDiffTestFixture f;
+  const Pose3 pose(Rot3::Ypr(0.1, -0.2, 0.3), Point3(1, 2, 3));
+  const auto factor = SingleDifferenceDopplerFactorArm(
+      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
+      f.kSatPosTarget, f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef,
+      f.kReceiverPos, f.kLeverArm, f.kAngularVelocity, kSatClkDriftTarget,
+      kSatClkDriftRef, f.kModel);
+
+  const Geometry g = f.expectedGeometry();
+  const Point3 leverVel = f.kAngularVelocity.cross(f.kLeverArm);
+  const Point3 leverVelEcef = pose.rotation().rotate(leverVel);
+  const Vector3 vAntenna = f.kVelocity + Vector3(leverVelEcef);
+  const double expected = g.offset + g.velCoeff.dot(vAntenna);
+  Matrix Hpose, Hvel;
+  const Vector err = factor.evaluateError(pose, f.kVelocity, &Hpose, &Hvel);
+  EXPECT_DOUBLES_EQUAL(expected, err(0), 1e-6);
+
+  const Matrix HposeNum = numericalDerivative21<Vector, Pose3, Vector3>(
+      [&](const Pose3& p, const Vector3& v) {
+        return factor.evaluateError(p, v);
+      },
+      pose, f.kVelocity, 1e-5);
+  const Matrix HvelNum = numericalDerivative22<Vector, Pose3, Vector3>(
+      [&](const Pose3& p, const Vector3& v) {
+        return factor.evaluateError(p, v);
+      },
+      pose, f.kVelocity, 1e-5);
+  EXPECT(assert_equal(HposeNum, Hpose, 1e-5));
+  EXPECT(assert_equal(HvelNum, Hvel, 1e-5));
+}
+
+// Verifies SingleDifferenceDopplerFactorArm model and Jacobians in nav frame.
+TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansNav) {
+  const SingleDiffTestFixture f;
+  const Pose3 ecefTnav = tokyo::ecefTnav();
+  const Pose3 pose(Rot3::Ypr(0.1, -0.2, 0.3), Point3(1, 2, 3));
+  const auto factor = SingleDifferenceDopplerFactorArm(
+      Key(1), Key(2), kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1,
+      f.kSatPosTarget, f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef,
+      f.kReceiverPos, f.kLeverArm, ecefTnav, f.kAngularVelocity,
+      kSatClkDriftTarget, kSatClkDriftRef, f.kModel);
+
+  const Geometry g = f.expectedGeometry();
+  const Point3 leverVel = f.kAngularVelocity.cross(f.kLeverArm);
+  const Point3 leverVelNav = pose.rotation().rotate(leverVel);
+  const Point3 leverVelEcef = ecefTnav.rotation().rotate(leverVelNav);
+  const Vector3 vAntenna =
+      ecefTnav.rotation().matrix() * f.kVelocity + Vector3(leverVelEcef);
+  const double expected = g.offset + g.velCoeff.dot(vAntenna);
+  Matrix Hpose, Hvel;
+  const Vector err = factor.evaluateError(pose, f.kVelocity, &Hpose, &Hvel);
+  EXPECT_DOUBLES_EQUAL(expected, err(0), 1e-6);
+
+  const Matrix HposeNum = numericalDerivative21<Vector, Pose3, Vector3>(
+      [&](const Pose3& p, const Vector3& v) {
+        return factor.evaluateError(p, v);
+      },
+      pose, f.kVelocity, 1e-5);
+  const Matrix HvelNum = numericalDerivative22<Vector, Pose3, Vector3>(
+      [&](const Pose3& p, const Vector3& v) {
+        return factor.evaluateError(p, v);
+      },
+      pose, f.kVelocity, 1e-5);
+  EXPECT(assert_equal(HposeNum, Hpose, 1e-5));
+  EXPECT(assert_equal(HvelNum, Hvel, 1e-5));
+}
+
+// Verifies batched SingleDifferenceDopplerFactor matches multiple scalar
+// factors in error, Hessian/gradient, and LM optimization with Huber loss.
+TEST(SingleDifferenceDopplerFactor, BatchedEquivalenceWithHuber) {
+  const Point3 rcvPos = sample::kReceiverPos;
+  const Vector3 trueVel(4.5, -2.1, 1.2);
+  const auto pairs = sampleSingleDiffPairs(rcvPos, trueVel, 20.0);
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+
+  NonlinearFactorGraph individualGraph;
+  SingleDifferenceDopplerFactor batchedAdd(Key(0), {}, huber);
+  std::vector<SingleDifferenceDopplerMeasurement> measurements;
+  measurements.reserve(pairs.size());
+  for (const auto& p : pairs) {
+    const auto model = noiseModel::Robust::Create(
+        huber, noiseModel::Diagonal::Sigmas(Vector1(p.sigma)));
+    individualGraph.emplace_shared<SingleDifferenceDopplerFactor>(
+        Key(0), p.dopplerTarget, p.dopplerRef, p.wavelengthTarget,
+        p.wavelengthRef, p.satPosTarget, p.satVelTarget, p.satPosRef,
+        p.satVelRef, rcvPos, p.satClkDriftTarget, p.satClkDriftRef, model);
+    const SingleDifferenceDopplerMeasurement meas(
+        p.dopplerTarget, p.dopplerRef, p.wavelengthTarget, p.wavelengthRef,
+        p.satPosTarget, p.satVelTarget, p.satPosRef, p.satVelRef, rcvPos,
+        p.satClkDriftTarget, p.satClkDriftRef, p.sigma);
+    batchedAdd.add(meas);
+    measurements.push_back(meas);
+  }
+  const SingleDifferenceDopplerFactor batchedVec(Key(0), measurements, huber);
+  EXPECT(batchedAdd.equals(batchedVec, 1e-12));
+  EXPECT_LONGS_EQUAL(static_cast<long>(pairs.size()),
+                     static_cast<long>(batchedVec.dim()));
+
+  Values initial;
+  initial.insert(Key(0), Vector3(trueVel + Vector3(1.0, -0.8, 0.5)));
+
+  NonlinearFactorGraph batchedGraph;
+  batchedGraph.add(batchedVec);
+
+  EXPECT_DOUBLES_EQUAL(individualGraph.error(initial),
+                       batchedGraph.error(initial), 1e-10);
+  const auto [H_indiv, g_indiv] = individualGraph.linearize(initial)->hessian();
+  const auto [H_batch, g_batch] = batchedGraph.linearize(initial)->hessian();
+  EXPECT(matricesRelativelyClose(H_indiv, H_batch));
+  EXPECT(matricesRelativelyClose(g_indiv, g_batch));
+
+  const Values solIndiv =
+      LevenbergMarquardtOptimizer(individualGraph, initial).optimize();
+  const Values solBatch =
+      LevenbergMarquardtOptimizer(batchedGraph, initial).optimize();
+  EXPECT(assert_equal(solIndiv.at<Vector3>(Key(0)),
+                      solBatch.at<Vector3>(Key(0)), 1e-6));
+}
+
+// Verifies batched SingleDifferenceDopplerFactorArm matches multiple scalar
+// factors in both ECEF and local nav frames with Huber loss.
+TEST(SingleDifferenceDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
+  const Point3 rcvPos = sample::kReceiverPos;
+  const Point3 leverArm(0.3, -0.2, 0.6);
+  const Point3 omega(0.05, -0.04, 0.12);
+  const Pose3 ecef_T_nav = tokyo::ecefTnav();
+  const Pose3 navPose(Rot3::RzRyRx(0.15, -0.08, 0.5), Point3(0.0, 0.0, 0.0));
+  const Pose3 ecefPose = ecef_T_nav * navPose;
+  const Vector3 navVel(8.0, -2.5, 0.4);
+  const Vector3 ecefVel = ecef_T_nav.rotation().matrix() * navVel;
+  const Vector3 antVelEcef =
+      ecefVel + Vector3(ecefPose.rotation().rotate(omega.cross(leverArm)));
+  const auto pairs = sampleSingleDiffPairs(rcvPos, antVelEcef, 15.0);
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
+
+  std::vector<SingleDifferenceDopplerMeasurement> measurements;
+  measurements.reserve(pairs.size());
+  for (const auto& p : pairs) {
+    measurements.emplace_back(p.dopplerTarget, p.dopplerRef, p.wavelengthTarget,
+                              p.wavelengthRef, p.satPosTarget, p.satVelTarget,
+                              p.satPosRef, p.satVelRef, rcvPos,
+                              p.satClkDriftTarget, p.satClkDriftRef, p.sigma);
+  }
+
+  // ECEF frame.
+  SingleDifferenceDopplerFactorArm batchedEcef(Key(0), Key(1), leverArm, omega,
+                                               measurements, huber);
+  NonlinearFactorGraph indivEcef;
+  for (const auto& p : pairs) {
+    const auto model = noiseModel::Robust::Create(
+        huber, noiseModel::Diagonal::Sigmas(Vector1(p.sigma)));
+    indivEcef.emplace_shared<SingleDifferenceDopplerFactorArm>(
+        Key(0), Key(1), p.dopplerTarget, p.dopplerRef, p.wavelengthTarget,
+        p.wavelengthRef, p.satPosTarget, p.satVelTarget, p.satPosRef,
+        p.satVelRef, rcvPos, leverArm, omega, p.satClkDriftTarget,
+        p.satClkDriftRef, model);
+  }
+  Values valEcef;
+  valEcef.insert(Key(0), ecefPose * Pose3(Rot3::RzRyRx(0.03, -0.02, 0.04),
+                                          Point3(0, 0, 0)));
+  valEcef.insert(Key(1), Vector3(ecefVel + Vector3(0.5, -0.4, 0.2)));
+
+  EXPECT_DOUBLES_EQUAL(indivEcef.error(valEcef), batchedEcef.error(valEcef),
+                       1e-10);
+  NonlinearFactorGraph batchEcefGraph;
+  batchEcefGraph.add(batchedEcef);
+  const auto [H_ie, g_ie] = indivEcef.linearize(valEcef)->hessian();
+  const auto [H_be, g_be] = batchEcefGraph.linearize(valEcef)->hessian();
+  EXPECT(matricesRelativelyClose(H_ie, H_be));
+  EXPECT(matricesRelativelyClose(g_ie, g_be));
+
+  // Local nav frame with ecef_T_nav.
+  SingleDifferenceDopplerFactorArm batchedNav(
+      Key(0), Key(1), leverArm, ecef_T_nav, omega, measurements, huber);
+  NonlinearFactorGraph indivNav;
+  for (const auto& p : pairs) {
+    const auto model = noiseModel::Robust::Create(
+        huber, noiseModel::Diagonal::Sigmas(Vector1(p.sigma)));
+    indivNav.emplace_shared<SingleDifferenceDopplerFactorArm>(
+        Key(0), Key(1), p.dopplerTarget, p.dopplerRef, p.wavelengthTarget,
+        p.wavelengthRef, p.satPosTarget, p.satVelTarget, p.satPosRef,
+        p.satVelRef, rcvPos, leverArm, ecef_T_nav, omega, p.satClkDriftTarget,
+        p.satClkDriftRef, model);
+  }
+  Values valNav;
+  valNav.insert(Key(0), navPose * Pose3(Rot3::RzRyRx(0.03, -0.02, 0.04),
+                                        Point3(0, 0, 0)));
+  valNav.insert(Key(1), Vector3(navVel + Vector3(0.5, -0.4, 0.2)));
+
+  EXPECT_DOUBLES_EQUAL(indivNav.error(valNav), batchedNav.error(valNav), 1e-10);
+  NonlinearFactorGraph batchNavGraph;
+  batchNavGraph.add(batchedNav);
+  const auto [H_in, g_in] = indivNav.linearize(valNav)->hessian();
+  const auto [H_bn, g_bn] = batchNavGraph.linearize(valNav)->hessian();
+  EXPECT(matricesRelativelyClose(H_in, H_bn));
+  EXPECT(matricesRelativelyClose(g_in, g_bn));
+}
+
+// Verifies packed Jacobian blocks match evaluateError Jacobians for nav arm.
+TEST(SingleDifferenceDopplerFactorArm, WhitenedNavigationJacobian) {
+  const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3::Zero());
+  const Vector3 velocity(1.0, 2.0, -1.0);
+  const Values values{{0, genericValue(pose)}, {1, genericValue(velocity)}};
+  SingleDifferenceDopplerFactorArm factor(0, 1, Point3(1, 0, 0),
+                                          tokyo::ecefTnav(), Point3(0, 0, 0.5));
+  for (const auto& p : sampleSingleDiffPairs(sample::kReceiverPos, velocity)) {
+    factor.add({p.dopplerTarget, p.dopplerRef, p.wavelengthTarget,
+                p.wavelengthRef, p.satPosTarget, p.satVelTarget, p.satPosRef,
+                p.satVelRef, sample::kReceiverPos, p.satClkDriftTarget,
+                p.satClkDriftRef, p.sigma});
+  }
+  Matrix Hpose, Hvel;
+  const Vector errors = factor.evaluateError(pose, velocity, &Hpose, &Hvel);
+  Matrix expected(errors.size(), 10);
+  expected << Hpose, Hvel, -errors;
+  for (Eigen::Index i = 0; i < expected.rows(); ++i) {
+    expected.row(i) /= factor.measurements()[static_cast<size_t>(i)].sigma;
+  }
+  EXPECT(matricesRelativelyClose(
+      expected, factor.linearize(values)->augmentedJacobian()));
+}
+
+// Verifies empty batched SD Doppler factor behavior and invalid sigma check.
+TEST(SingleDifferenceDopplerFactor, EmptyAndValidation) {
+  SingleDifferenceDopplerFactor empty(Key(0));
+  Values values;
+  values.insert(Key(0), Vector3(0.0, 0.0, 0.0));
+  EXPECT_LONGS_EQUAL(0, static_cast<long>(empty.dim()));
+  EXPECT_DOUBLES_EQUAL(0.0, empty.error(values), 1e-12);
+  CHECK(empty.linearize(values) != nullptr);
+  THROWS_EXCEPTION(empty.offset());
+  THROWS_EXCEPTION(empty.velocityCoefficient());
+
+  const SingleDiffTestFixture f;
+  THROWS_EXCEPTION(SingleDifferenceDopplerMeasurement(
+      kDopplerTarget, kDopplerRef, kLambdaL1, kLambdaL1, f.kSatPosTarget,
+      f.kSatVelTarget, f.kSatPosRef, f.kSatVelRef, f.kReceiverPos, 0.0, 0.0,
+      0.0));
+}
+
+}  // namespace single_difference_doppler
+/* ************************************************************************* */
+
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

@@ -1305,6 +1305,104 @@ virtual class DopplerFactorArm : gtsam::NonlinearFactor {
   void serialize() const;
 };
 
+class SingleDifferenceDopplerMeasurement {
+  SingleDifferenceDopplerMeasurement();
+  SingleDifferenceDopplerMeasurement(const gtsam::DopplerMeasurement& target,
+                                     const gtsam::DopplerMeasurement& reference);
+  SingleDifferenceDopplerMeasurement(
+      double measuredDopplerTarget, double measuredDopplerRef,
+      double wavelengthTarget, double wavelengthRef,
+      const gtsam::Point3& satellitePosTarget,
+      const gtsam::Point3& satelliteVelTarget,
+      const gtsam::Point3& satellitePosRef,
+      const gtsam::Point3& satelliteVelRef,
+      const gtsam::Point3& receiverPosition,
+      double satelliteClkDriftTarget = 0.0,
+      double satelliteClkDriftRef = 0.0, double sigma = 1.0);
+  void print(string s = "") const;
+  bool equals(const gtsam::SingleDifferenceDopplerMeasurement& other,
+              double tol = 1e-9) const;
+  void serialize() const;
+};
+
+virtual class SingleDifferenceDopplerFactor : gtsam::NonlinearFactor {
+  SingleDifferenceDopplerFactor(
+      gtsam::Key velocityKey,
+      std::vector<gtsam::SingleDifferenceDopplerMeasurement> measurements =
+          std::vector<gtsam::SingleDifferenceDopplerMeasurement>(),
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  SingleDifferenceDopplerFactor(
+      gtsam::Key velocityKey, double measuredDopplerTarget,
+      double measuredDopplerRef, double wavelengthTarget,
+      double wavelengthRef,
+      const gtsam::Point3& satellitePosTarget,
+      const gtsam::Point3& satelliteVelTarget,
+      const gtsam::Point3& satellitePosRef,
+      const gtsam::Point3& satelliteVelRef,
+      const gtsam::Point3& receiverPosition,
+      double satelliteClkDriftTarget, double satelliteClkDriftRef,
+      const gtsam::noiseModel::Base* model);
+
+  void add(const gtsam::SingleDifferenceDopplerMeasurement& measurement);
+
+  gtsam::Vector evaluateError(
+      const gtsam::Vector3& velocity,
+      gtsam::OptionalMatrixType Hvelocity = nullptr) const;
+  double offset() const;
+  const gtsam::Point3& velocityCoefficient() const;
+  void serialize() const;
+};
+
+virtual class SingleDifferenceDopplerFactorArm : gtsam::NonlinearFactor {
+  SingleDifferenceDopplerFactorArm(
+      gtsam::Key poseKey, gtsam::Key velocityKey,
+      const gtsam::Point3& leverArm, const gtsam::Point3& angularVelocity,
+      std::vector<gtsam::SingleDifferenceDopplerMeasurement> measurements =
+          std::vector<gtsam::SingleDifferenceDopplerMeasurement>(),
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  SingleDifferenceDopplerFactorArm(
+      gtsam::Key poseKey, gtsam::Key velocityKey,
+      const gtsam::Point3& leverArm, const gtsam::Pose3& ecef_T_nav,
+      const gtsam::Point3& angularVelocity,
+      std::vector<gtsam::SingleDifferenceDopplerMeasurement> measurements =
+          std::vector<gtsam::SingleDifferenceDopplerMeasurement>(),
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  SingleDifferenceDopplerFactorArm(
+      gtsam::Key poseKey, gtsam::Key velocityKey, double measuredDopplerTarget,
+      double measuredDopplerRef, double wavelengthTarget,
+      double wavelengthRef,
+      const gtsam::Point3& satellitePosTarget,
+      const gtsam::Point3& satelliteVelTarget,
+      const gtsam::Point3& satellitePosRef,
+      const gtsam::Point3& satelliteVelRef,
+      const gtsam::Point3& receiverPosition, const gtsam::Point3& leverArm,
+      const gtsam::Point3& angularVelocity, double satelliteClkDriftTarget,
+      double satelliteClkDriftRef, const gtsam::noiseModel::Base* model);
+  SingleDifferenceDopplerFactorArm(
+      gtsam::Key poseKey, gtsam::Key velocityKey, double measuredDopplerTarget,
+      double measuredDopplerRef, double wavelengthTarget,
+      double wavelengthRef,
+      const gtsam::Point3& satellitePosTarget,
+      const gtsam::Point3& satelliteVelTarget,
+      const gtsam::Point3& satellitePosRef,
+      const gtsam::Point3& satelliteVelRef,
+      const gtsam::Point3& receiverPosition, const gtsam::Point3& leverArm,
+      const gtsam::Pose3& ecef_T_nav, const gtsam::Point3& angularVelocity,
+      double satelliteClkDriftTarget, double satelliteClkDriftRef,
+      const gtsam::noiseModel::Base* model);
+
+  void add(const gtsam::SingleDifferenceDopplerMeasurement& measurement);
+
+  gtsam::Vector evaluateError(
+      const gtsam::Pose3& pose, const gtsam::Vector3& velocity,
+      gtsam::OptionalMatrixType Hpose = nullptr,
+      gtsam::OptionalMatrixType Hvelocity = nullptr) const;
+  double offset() const;
+  const gtsam::Point3& velocityCoefficient() const;
+  const gtsam::Point3& leverArm() const;
+  void serialize() const;
+};
+
 #include <gtsam/navigation/BarometricFactor.h>
 virtual class BarometricFactor : gtsam::NoiseModelFactor {
   BarometricFactor();
