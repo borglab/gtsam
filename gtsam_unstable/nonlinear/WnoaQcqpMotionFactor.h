@@ -131,10 +131,10 @@ class WnoaQcqpMotionFactor : public WnoaMotionFactor<Pose> {
       const Matrix whitenedB = this->noiseModel_->Whiten(B);
       const KeyVector keys{this->key1(), this->key2(), this->key3(),
                            this->key4()};
-      costs.push_back(std::make_shared<QpCost>(HessianFactor(
-          keys, SymmetricBlockMatrix(
+      costs.push_back(std::make_shared<QpCost>(JacobianFactor(
+          keys, VerticalBlockMatrix(
                     std::vector<DenseIndex>{poseDim, dim, poseDim, dim, 1},
-                    whitenedB.transpose() * whitenedB))));
+                    whitenedB))));
       variableConstraints.add(this->key1(),
                               traits<Pose>::template QcqpConstraints<1>);
       variableConstraints.add(this->key2(),
