@@ -11,7 +11,7 @@
 
 /**
  * @file    RegularJacobianFactor.h
- * @brief   JacobianFactor class with fixed sized blcoks
+ * @brief   JacobianFactor class with fixed sized blocks
  * @author  Sungtae An
  * @date    Nov 11, 2014
  */

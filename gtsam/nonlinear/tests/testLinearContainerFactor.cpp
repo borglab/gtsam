@@ -335,7 +335,7 @@ TEST(TestLinearContainerFactor, Rekey) {
   key_map[gtsam::Symbol('x', 0)] = gtsam::Symbol('x', 4);
   key_map[gtsam::Symbol('l', 0)] = gtsam::Symbol('l', 4);
 
-  // Rekey (Calls NonlinearFactor::rekey() which should probably be overriden)
+  // Rekey (Calls NonlinearFactor::rekey() which should probably be overridden)
   // This of type boost_ptr<NonlinearFactor>
   auto lcf_factor_rekeyed = lcf_factor.rekey(key_map);
 

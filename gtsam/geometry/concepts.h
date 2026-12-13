@@ -31,7 +31,7 @@ namespace gtsam {
 /**
  * Pose Concept
  * A must contain a translation and a rotation, with
- * each structure accessable directly and a type provided
+ * each structure accessible directly and a type provided
  * for each.
  */
 template<class POSE>

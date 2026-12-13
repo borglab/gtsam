@@ -93,7 +93,7 @@ namespace gtsam { namespace partition {
     else if (partition1 > 0 && partition2 > 0 && partition1 == partition2) { // is a local factor in one of the child cliques
       frontalFactors[partition1 - 1].push_back(factor);
     }
-    else {                                                          // is a joint factor in the child clique (involving varaibles in the current clique)
+    else {                                                          // is a joint factor in the child clique (involving variables in the current clique)
       if (partition1 > 0 && partition2 <= 0) {
         frontalFactors[partition1 - 1].push_back(factor);
         childSeps[partition1 - 1].insert(factor->key2.index);
@@ -110,7 +110,7 @@ namespace gtsam { namespace partition {
    * given a factor graph and its partition {nodeMap}, split the factors between the child cliques ({frontalFactors})
    *  and the current clique ({sepFactors}). Also split the variables between the child cliques ({childFrontals})
    *  and the current clique ({localFrontals}). Those separator variables involved in {frontalFactors} are put into
-   *  the correspoding ordering in {childSeps}.
+   *  the corresponding ordering in {childSeps}.
    */
   // TODO: frontalFactors and localFrontals should be generated in findSeparator
   template <class NLG, class SubNLG, class GenericGraph>

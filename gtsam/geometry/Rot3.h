@@ -318,7 +318,7 @@ class GTSAM_EXPORT Rot3 : public MatrixLieGroup<Rot3, 3, 3> {
       return Rot3();
     }
 
-    /// Syntatic sugar for composing two rotations
+    /// Syntactic sugar for composing two rotations
     Rot3 operator*(const Rot3& R2) const;
 
     /// inverse of a rotation

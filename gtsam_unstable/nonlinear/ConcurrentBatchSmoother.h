@@ -113,7 +113,7 @@ public:
    *
    * @param newFactors The new factors to be added to the smoother
    * @param newTheta Initialization points for new variables to be added to the smoother
-   * You must include here all new variables occuring in newFactors (which were not already
+   * You must include here all new variables occurring in newFactors (which were not already
    * in the smoother).  There must not be any variables here that do not occur in newFactors,
    * and additionally, variables that were already in the system must not be included here.
    */

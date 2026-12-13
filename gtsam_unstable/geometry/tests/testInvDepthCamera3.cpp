@@ -56,7 +56,7 @@ TEST( InvDepthFactor, Project2) {
 TEST( InvDepthFactor, Project3) {
 
   // landmark 1m to the left and 1m up from camera
-  // inv depth landmark xyz at origion
+  // inv depth landmark xyz at origin
   Point3 landmark(1, 1, 2);
   Point2 expected = level_camera.project(landmark);
 
@@ -71,7 +71,7 @@ TEST( InvDepthFactor, Project3) {
 TEST( InvDepthFactor, Project4) {
 
   // landmark 4m to the left and 1m up from camera
-  // inv depth landmark xyz at origion
+  // inv depth landmark xyz at origin
   Point3 landmark(1, 4, 2);
   Point2 expected = level_camera.project(landmark);
 

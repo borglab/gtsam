@@ -49,7 +49,7 @@ constexpr int NSquaredSO(int N) { return (N < 0) ? Eigen::Dynamic : N * N; }
 
 /**
  * Manifold of special orthogonal rotation matrices SO<N>.
- * Template paramater N can be a fixed integer or can be Eigen::Dynamic
+ * Template parameter N can be a fixed integer or can be Eigen::Dynamic
  */
 template <int N>
 class SO : public MatrixLieGroup<SO<N>, internal::DimensionSO(N), N> {
@@ -240,7 +240,7 @@ class SO : public MatrixLieGroup<SO<N>, internal::DimensionSO(N), N> {
   struct ChartAtOrigin {
     /**
      * Retract uses Cayley map. See note about xi element order in Hat.
-     * Deafault implementation has no Jacobian implemented
+     * Default implementation has no Jacobian implemented
      */
     static SO Retract(const TangentVector& xi);
 

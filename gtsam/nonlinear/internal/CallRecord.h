@@ -27,7 +27,7 @@ namespace internal {
 
 /**
  * ConvertToDynamicIf converts to a dense matrix with dynamic rows iff
- * ConvertToDynamicRows (colums stay as they are) otherwise
+ * ConvertToDynamicRows (columns stay as they are) otherwise
  * it just passes dense Eigen matrices through.
  */
 template<bool ConvertToDynamicRows>

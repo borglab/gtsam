@@ -51,7 +51,7 @@ class HybridValues;
  * A discrete probabilistic factor optimized for sparsity.
  * Uses sparse_table_ to store only the nonzero probabilities.
  * Computes the assigned value for the key using the ordering which the
- * nonzero probabilties are stored in. (lazy cartesian product)
+ * nonzero probabilities are stored in. (lazy cartesian product)
  *
  * @ingroup discrete
  */

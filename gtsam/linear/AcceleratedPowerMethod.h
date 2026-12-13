@@ -56,7 +56,7 @@ class AcceleratedPowerMethod : public PowerMethod<Operator> {
 
  public:
   /**
-   * Constructor from aim matrix A (given as Matrix or Sparse), optional intial
+   * Constructor from aim matrix A (given as Matrix or Sparse), optional initial
    * vector as ritzVector
    */
   explicit AcceleratedPowerMethod(

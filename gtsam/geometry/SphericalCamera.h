@@ -35,7 +35,7 @@ namespace gtsam {
 /**
  * Empty calibration. Only needed to play well with other cameras
  * (e.g., when templating functions wrt cameras), since other cameras
- * have constuctors in the form ‘camera(pose,calibration)’
+ * have constructors in the form ‘camera(pose,calibration)’
  * @ingroup geometry
  * \nosubgrouping
  */

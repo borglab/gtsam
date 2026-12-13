@@ -132,7 +132,7 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
    *
    * @param newFactors The new factors to be added to the system
    * @param newTheta Initialization points for new variables to be added to the
-   * system. You must include here all new variables occuring in newFactors
+   * system. You must include here all new variables occurring in newFactors
    * (which were not already in the system).  There must not be any variables
    * here that do not occur in newFactors, and additionally, variables that were
    * already in the system must not be included here.
@@ -169,7 +169,7 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
    *
    * @param newFactors The new factors to be added to the system
    * @param newTheta Initialization points for new variables to be added to the
-   * system. You must include here all new variables occuring in newFactors
+   * system. You must include here all new variables occurring in newFactors
    * (which were not already in the system).  There must not be any variables
    * here that do not occur in newFactors, and additionally, variables that were
    * already in the system must not be included here.

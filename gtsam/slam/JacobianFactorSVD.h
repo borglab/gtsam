@@ -52,7 +52,7 @@ public:
   }
 
   /**
-   * @brief Construct a new JacobianFactorSVD object, createing a reduced-rank
+   * @brief Construct a new JacobianFactorSVD object, creating a reduced-rank
    * Jacobian factor on the CameraSet.
    *
    * @param keys keys associated with F blocks.

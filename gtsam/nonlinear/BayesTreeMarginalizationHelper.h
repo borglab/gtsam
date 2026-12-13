@@ -111,7 +111,7 @@ public:
       if (additionalCliques.count(clique)) {
         // The clique has already been visited. This can happen when an
         // ancestor of the current clique also contain some marginalizable
-        // varaibles and it's processed beore the current.
+        // variables and it's processed beore the current.
         continue;
       }
 

@@ -35,7 +35,7 @@ using Vector10 =
 using Matrix10 = Gal3::Jacobian;  // (10 x 10 Jacobian)
 
 using Vector20 = Eigen::Matrix<double, 20, 1>;   // 20 vectors
-using Matrix20 = Eigen::Matrix<double, 20, 20>;  // 20 x 20 matricies
+using Matrix20 = Eigen::Matrix<double, 20, 20>;  // 20 x 20 matrices
 // 10 galilean frame, 10 biases
 
 // GNSS jacobians (GNSS) - position, 3 rows 10 columns eq.40
@@ -43,7 +43,7 @@ using Matrix3x10 = Eigen::Matrix<double, 3, 10>;
 using Matrix3x20 = Eigen::Matrix<double, 3, 20>;
 // Eq.26 G = Gal(3) ⋉ gal(3) (A, a)
 using Group =
-    TangentLieGroup<Gal3>;  // A  Gal 3 , galilean transormation, a Vector 10
+    TangentLieGroup<Gal3>;  // A  Gal 3 , galilean transformation, a Vector 10
 
 /// State manifold M = Gal(3) × ℝ¹⁰, ξ = (F, b) (eq. 24).
 /// F is the cross-body Galilean frame (time component = delay δ) and b holds

@@ -1235,7 +1235,7 @@ namespace gtsam {
       throw std::runtime_error(
           "DecisionTree::apply(binary op) undefined for empty trees.");
     }
-    // apply the operaton on the root of both diagrams
+    // apply the operation on the root of both diagrams
     NodePtr h = root_->apply_f_op_g(*g.root_, op);
     // create a new class with the resulting root "h"
     DecisionTree result(h);

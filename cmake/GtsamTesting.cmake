@@ -214,7 +214,7 @@ macro(gtsamAddTestsGlob_impl groupName globPatterns excludedFiles linkLibraries)
 				return()
 			endif()
 
-			# Default on MSVC and XCode - combine test group into a single exectuable
+			# Default on MSVC and XCode - combine test group into a single executable
 			set(target_name check_${groupName}_program)
 
 			# Add executable

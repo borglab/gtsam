@@ -123,7 +123,7 @@ TEST(triangulation, twoCamerasUsingLOST) {
 }
 
 TEST(triangulation, twoCamerasLOSTvsDLT) {
-  // LOST has been shown to preform better when the point is much closer to one
+  // LOST has been shown to perform better when the point is much closer to one
   // camera compared to another. This unit test checks this configuration.
   const Cal3_S2 identityK;
   const Pose3 pose1;

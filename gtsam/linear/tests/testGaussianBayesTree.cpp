@@ -155,7 +155,7 @@ TEST(GaussianBayesTree, complicatedMarginal) {
             {6, Matrix{{0.4733, 0.1966}, {0.3517, 0.2511}, {0.8308, 0.0}}},
             // NOTE the non-upper-triangular form
             // here since this test was written when we had column permutations
-            // from LDL.  The code still works currently (does not enfore
+            // from LDL.  The code still works currently (does not enforce
             // upper-triangularity in this case) but this test will need to be
             // redone if this stops working in the future
             {7, Matrix{{0.5853}, {0.5497}, {0.9172}}},

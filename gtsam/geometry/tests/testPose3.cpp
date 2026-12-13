@@ -1431,7 +1431,7 @@ TEST(Pose3, Print) {
 
 /* ************************************************************************* */
 TEST(Pose3, ExpmapChainRule) {
-  // Muliply with an arbitrary matrix and exponentiate
+  // Multiply with an arbitrary matrix and exponentiate
   Matrix6 M{{1, 2, 3, 4, 5, 6},  //
             {7, 8, 9, 1, 2, 3},  //
             {4, 5, 6, 7, 8, 9},  //

@@ -30,7 +30,7 @@ double AllDiff::evaluate(const Assignment<Key>& values) const {
   std::set<size_t> taken;  // record values taken by keys
   for (Key dkey : keys_) {
     size_t value = values.at(dkey);      // get the value for that key
-    if (taken.count(value)) return 0.0;  // check if value alreday taken
+    if (taken.count(value)) return 0.0;  // check if value already taken
     taken.insert(value);  // if not, record it as taken and keep checking
   }
   return 1.0;
