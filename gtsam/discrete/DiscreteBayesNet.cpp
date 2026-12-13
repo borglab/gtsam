@@ -81,16 +81,16 @@ DiscreteBayesNet DiscreteBayesNet::prune(
   // Multiply into one big conditional. NOTE: possibly quite expensive.
   DiscreteConditional joint = this->joint();
 
-  // Dead mode removal runs on the joint before pruning, so a mode is fixed only
-  // if its marginal in the full distribution is above the threshold. After
-  // pruning, a mode whose other values appear only in dropped assignments has
-  // marginal 1.0, even if those assignments held most of its probability.
-  // Removing the fixed modes first also lets pruning spend all `maxNrLeaves`
-  // assignments on the modes that remain.
-  if (marginalThreshold && joint.keys().size() > 0) {
-    DiscreteValues deadModesValues;
-    DiscreteMarginals marginals(DiscreteFactorGraph{joint});
-    for (auto dkey : joint.discreteKeys()) {
+  // Prune the joint. NOTE: again, possibly quite expensive.
+  DiscreteConditional pruned = *std::static_pointer_cast<DiscreteConditional>(
+      joint.prune(maxNrLeaves, tiePolicy));
+
+  DiscreteValues deadModesValues;
+  // If we have a dead mode threshold and discrete variables left after pruning,
+  // then we run dead mode removal.
+  if (marginalThreshold && pruned.keys().size() > 0) {
+    DiscreteMarginals marginals(DiscreteFactorGraph{pruned});
+    for (auto dkey : pruned.discreteKeys()) {
       const Vector probabilities = marginals.marginalProbabilities(dkey);
 
       int index = -1;
@@ -107,7 +107,7 @@ DiscreteBayesNet DiscreteBayesNet::prune(
     }
 
     // Remove the modes (imperative)
-    joint.removeDiscreteModes(deadModesValues);
+    pruned.removeDiscreteModes(deadModesValues);
 
     // Set the fixed values if requested.
     if (fixedValues) {
@@ -121,13 +121,9 @@ DiscreteBayesNet DiscreteBayesNet::prune(
     }
   }
 
-  // Return the resulting DiscreteBayesNet, empty if every mode was fixed.
+  // Return the resulting DiscreteBayesNet.
   DiscreteBayesNet result;
-  if (joint.keys().empty()) return result;
-
-  // Prune the joint. NOTE: again, possibly quite expensive.
-  result.push_back(std::static_pointer_cast<DiscreteConditional>(
-      joint.prune(maxNrLeaves, tiePolicy)));
+  if (pruned.keys().size() > 0) result.push_back(pruned);
   return result;
 }
 
