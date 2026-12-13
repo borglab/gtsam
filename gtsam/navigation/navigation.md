@@ -22,6 +22,7 @@ The `navigation` module in GTSAM provides specialized tools for inertial navigat
 - **[PreintegratedRotation](doc/PreintegratedRotation.ipynb)**: Handles gyroscope measurements to track rotation changes.
 - **[AHRSFactor](doc/AHRSFactor.ipynb)**: Attitude and Heading Reference System factor for orientation estimation.
 - **[AttitudeFactor](doc/AttitudeFactor.ipynb)**: Factors for attitude estimation from reference directions.
+- **[HeadingFactor](doc/HeadingFactor.ipynb)**: Heading-only factor for compass or dual-antenna GNSS headings.
 
 ### IMU Preintegration (See also below)
 
