@@ -38,57 +38,68 @@ void validateBatchFactor(size_t slot, const NonlinearFactor* actual,
     throw std::invalid_argument("factor[" + std::to_string(slot) +
                                 "]: " + detail);
   };
-  if ((actual != nullptr) != expected.present)
+  if ((actual != nullptr) != expected.present) {
     mismatch(actual ? "expected empty slot, got a factor"
                     : "expected a factor, got empty slot");
+  }
   if (!actual) return;
   const auto& keys = actual->keys();
-  if (keys.size() != expected.keys)
+  if (keys.size() != expected.keys) {
     mismatch("expected " + std::to_string(expected.keys) + " keys, got " +
              std::to_string(keys.size()));
-  for (size_t k = 0; k < keys.size(); ++k)
-    if (keys[k] != keyAt(k))
+  }
+  for (size_t k = 0; k < keys.size(); ++k) {
+    if (keys[k] != keyAt(k)) {
       mismatch("key[" + std::to_string(k) + "]: expected " +
                DefaultKeyFormatter(keyAt(k)) + ", got " +
                DefaultKeyFormatter(keys[k]));
+    }
+  }
   const size_t rows = batchResidualDimension(*actual, slot);
-  if (rows != expected.rows)
+  if (rows != expected.rows) {
     mismatch("expected " + std::to_string(expected.rows) +
              " residual rows, got " + std::to_string(rows));
-  if (actual->sendable() != expected.sendable)
+  }
+  if (actual->sendable() != expected.sendable) {
     mismatch(expected.sendable
                  ? "expected sendable factor, got caller-thread factor"
                  : "expected caller-thread factor, got sendable factor");
+  }
 }
 
 /// Compare keys and tangent dimensions in a single ordered pass.
 inline void validateBatchValues(const KeyInfo& columns, const Values& values) {
   auto column = columns.begin();
   for (const auto entry : values) {
-    if (column == columns.end())
+    if (column == columns.end()) {
       throw std::invalid_argument("unexpected key " +
                                   DefaultKeyFormatter(entry.key));
-    if (entry.key != column->first)
+    }
+    if (entry.key != column->first) {
       throw std::invalid_argument("expected key " +
                                   DefaultKeyFormatter(column->first) +
                                   ", got " + DefaultKeyFormatter(entry.key));
+    }
     const size_t dim = entry.value.dim();
-    if (dim != column->second.dim)
+    if (dim != column->second.dim) {
       throw std::invalid_argument(
           "key " + DefaultKeyFormatter(entry.key) + ": expected dimension " +
           std::to_string(column->second.dim) + ", got " + std::to_string(dim));
+    }
     ++column;
   }
-  if (column != columns.end())
+  if (column != columns.end()) {
     throw std::invalid_argument("missing key " +
                                 DefaultKeyFormatter(column->first));
+  }
 }
 
 /// Check slot count before indexing a graph with the reference layout.
 inline void validateBatchFactorCount(size_t expected, size_t actual) {
-  if (actual != expected)
+  if (actual != expected) {
     throw std::invalid_argument("expected " + std::to_string(expected) +
                                 " factor slots, got " + std::to_string(actual));
+  }
 }
 
 }  // namespace gtsam::internal

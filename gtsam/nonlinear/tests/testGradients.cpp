@@ -419,8 +419,9 @@ TEST(BatchedGradients, RejectsInvalidReference) {
 TEST(BatchedGradients, IndependentActiveSets) {
   const auto unit = noiseModel::Unit::Create(2);
   NonlinearFactorGraph first, second;
-  for (auto* graph : {&first, &second})
+  for (auto* graph : {&first, &second}) {
     graph->addPrior<Vector>(42, Vector2::Zero(), unit);
+  }
   first.emplace_shared<InactivePrior>(42, Vector(Vector2::Zero()), unit);
   second.addPrior<Vector>(42, Vector2::Zero(), unit);
   Values solution;

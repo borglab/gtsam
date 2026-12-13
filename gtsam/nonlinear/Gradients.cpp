@@ -57,9 +57,10 @@ JacobianFactor::shared_ptr linearizeFactorResidual(
         index, "requires factor residual Jacobians from a NoiseModelFactor");
   std::vector<Matrix> blocks(factor.size());
   const Vector residual = residualFactor->unwhitenedError(solution, blocks);
-  if (declaredRows && static_cast<size_t>(residual.size()) != *declaredRows)
+  if (declaredRows && static_cast<size_t>(residual.size()) != *declaredRows) {
     throw factorError(index,
                       "residual row count differs from the declared dimension");
+  }
   if (blocks.size() != factor.size())
     throw factorError(index, "factor residual Jacobian block count mismatch");
   if (!residual.allFinite())
@@ -349,8 +350,9 @@ std::optional<Vector> Gradients::accumulateNoise(
     if (noiseFactor.noiseModel().get() != &model) continue;
     const Vector residual = noiseFactor.unwhitenedError(*solution_);
     if (residual.size() != cotangent->size() ||
-        residual.size() != precisions.size())
+        residual.size() != precisions.size()) {
       throw factorError(index, "noise gradient residual dimension mismatch");
+    }
     Vector contribution =
         -2.0 * cotangent->array() * residual.array() * precisions.array();
     if (isotropic) contribution = Vector1(contribution.sum());

@@ -26,39 +26,46 @@ std::vector<internal::BatchFactorShape> referenceShape(
     shape.push_back({true, factor->size(), rows, factor->sendable()});
     for (Key key : factor->keys()) {
       const auto entry = columns.find(key);
-      if (entry == columns.end())
+      if (entry == columns.end()) {
         throw std::invalid_argument("factor[" + std::to_string(slot) +
                                     "]: missing key " +
                                     DefaultKeyFormatter(key));
-      if (!entry->second.dim)
+      }
+      if (!entry->second.dim) {
         throw std::invalid_argument("key " + DefaultKeyFormatter(key) +
                                     " has zero tangent dimension");
+      }
       const size_t column = entry->second.index;
-      if (lastSlot[column] == slot)
+      if (lastSlot[column] == slot) {
         throw std::invalid_argument("factor[" + std::to_string(slot) +
                                     "]: repeated key " +
                                     DefaultKeyFormatter(key));
+      }
       lastSlot[column] = slot;
       if (rows) covered[column] = true;
     }
   }
-  for (const auto& [key, entry] : columns)
-    if (!covered[entry.index])
+  for (const auto& [key, entry] : columns) {
+    if (!covered[entry.index]) {
       throw std::invalid_argument("uncovered key " + DefaultKeyFormatter(key));
+    }
+  }
   return shape;
 }
 
 template <typename Input, typename Query>
 auto queryEach(const std::vector<Gradients>& gradients,
                const std::vector<Input>& inputs, Query query) {
-  if (inputs.size() != gradients.size())
+  if (inputs.size() != gradients.size()) {
     throw std::invalid_argument(
         "BatchedGradients requires one input per graph");
+  }
   std::vector<decltype(query(size_t{0}, gradients.front(), inputs.front()))>
       results;
   results.reserve(inputs.size());
-  for (size_t i = 0; i < inputs.size(); ++i)
+  for (size_t i = 0; i < inputs.size(); ++i) {
     results.push_back(query(i, gradients[i], inputs[i]));
+  }
   return results;
 }
 
@@ -67,12 +74,13 @@ void checkParameterDimension(const std::optional<Vector>& contribution,
                              size_t request,
                              std::optional<DenseIndex>& dimension) {
   if (!contribution) return;
-  if (dimension && contribution->size() != *dimension)
+  if (dimension && contribution->size() != *dimension) {
     throw std::invalid_argument(
         "batch[" + std::to_string(batch) + "]: parameter[" +
         std::to_string(request) + "] ('" + tag.name() +
         "'): expected dimension " + std::to_string(*dimension) + ", got " +
         std::to_string(contribution->size()));
+  }
   dimension = contribution->size();
 }
 
@@ -82,9 +90,10 @@ BatchedGradients::BatchedGradients(
     const std::vector<NonlinearFactorGraph>& graphs,
     const std::vector<Values>& solutions,
     Gradients::Factorization factorization) {
-  if (graphs.size() != solutions.size())
+  if (graphs.size() != solutions.size()) {
     throw std::invalid_argument(
         "BatchedGradients requires one solution per graph");
+  }
   if (graphs.empty()) return;
   const auto& reference = graphs.front();
   const KeyInfo columns(solutions.front().dims());
@@ -96,10 +105,11 @@ BatchedGradients::BatchedGradients(
       } else {
         internal::validateBatchValues(columns, solutions[i]);
         internal::validateBatchFactorCount(shape.size(), graphs[i].size());
-        for (size_t slot = 0; slot < shape.size(); ++slot)
+        for (size_t slot = 0; slot < shape.size(); ++slot) {
           internal::validateBatchFactor(
               slot, graphs[i][slot].get(), shape[slot],
               [&](size_t k) { return reference[slot]->keys()[k]; });
+        }
       }
     } catch (const std::invalid_argument& e) {
       throw std::invalid_argument("batch[" + std::to_string(i) +
@@ -180,9 +190,10 @@ std::vector<BatchGradientContributions> BatchedGradients::backward(
           checkParameterDimension(result.parameters.back(), i, tag, j,
                                   dimensions[j]);
         }
-        for (const auto& model : noiseModels)
+        for (const auto& model : noiseModels) {
           result.noise.push_back(g.accumulateNoise(
               residualCotangents, Gradients::diagonalParameter(model)));
+        }
         return result;
       });
 }
