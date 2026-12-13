@@ -107,14 +107,15 @@ TEST(Lattice, BasisReductionIdentities) {
       const Matrix& H3 = lat.inverseLowerTriangular();
 
       // W is exact integer unimodular (|det W| == 1)
-      EXPECT(equal_with_abs_tol(W, W.array().round().matrix(), 1e-12));
+      EXPECT(assert_equal(Matrix(W.array().round().matrix()), W, 1e-12));
       EXPECT_DOUBLES_EQUAL(1.0, std::abs(W.determinant()), 1e-9);
 
       // G_2 == W * G == G_3 * Q, Q * Q^T == I_n, H_3 * G_3 == I_n
-      EXPECT(equal_with_abs_tol(G2, W * G, 1e-9));
-      EXPECT(equal_with_abs_tol(G2, G3 * Q, 1e-9));
-      EXPECT(equal_with_abs_tol(Q * Q.transpose(), Matrix::Identity(dims.first, dims.first), 1e-9));
-      EXPECT(equal_with_abs_tol(H3 * G3, Matrix::Identity(dims.first, dims.first), 1e-9));
+      const Matrix identity = Matrix::Identity(dims.first, dims.first);
+      EXPECT(assert_equal(Matrix(W * G), G2, 1e-9));
+      EXPECT(assert_equal(Matrix(G3 * Q), G2, 1e-9));
+      EXPECT(assert_equal(identity, Matrix(Q * Q.transpose()), 1e-9));
+      EXPECT(assert_equal(identity, Matrix(H3 * G3), 1e-9));
 
       // Diagonal of G_3 is strictly positive
       for (int i = 0; i < dims.first; ++i) {
