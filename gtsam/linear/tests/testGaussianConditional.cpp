@@ -26,6 +26,7 @@
 #include <gtsam/linear/GaussianConditional.h>
 #include <gtsam/linear/GaussianDensity.h>
 #include <gtsam/linear/JacobianFactor.h>
+#include <gtsam/linear/Sampler.h>
 
 #include <iostream>
 #include <sstream>
@@ -464,6 +465,28 @@ TEST(GaussianConditional, Sample) {
   auto actual3 = conditional.sample(given, &rng);
   EXPECT_LONGS_EQUAL(1, actual3.size());
   // regressions don't make sense
+}
+
+/* ************************************************************************* */
+// A sample must reproduce the drawn residual R*x + S*y - d.
+TEST(GaussianConditional, SampleTriangularFrontal) {
+  const Matrix2 frontal{{2.0, 1.0}, {0.0, 4.0}};
+  const Vector2 d{1.0, -2.0}, parent{0.5, 3.0};
+  std::mt19937_64 rng(42), reference(42);
+
+  const GaussianConditional prior(X(0), d, frontal);
+  const Vector2 x = prior.sample(&rng).at(X(0));
+  const Vector noise = Sampler::sampleDiagonal(Vector2::Ones(), &reference);
+  EXPECT(assert_equal(noise, frontal * x - d, 1e-12));
+
+  const Vector2 sigmas{0.5, 2.0};
+  const GaussianConditional conditional(X(0), d, frontal, X(1), I_2x2,
+                                        noiseModel::Diagonal::Sigmas(sigmas));
+  VectorValues given;
+  given.insert(X(1), parent);
+  const Vector2 sample = conditional.sample(given, &rng).at(X(0));
+  const Vector scaledNoise = Sampler::sampleDiagonal(sigmas, &reference);
+  EXPECT(assert_equal(scaledNoise, frontal * sample + parent - d, 1e-12));
 }
 
 /* ************************************************************************* */

@@ -365,18 +365,16 @@ namespace gtsam {
     }
 
     VectorValues solution = solve(parentsValues);
-    Key key = firstFrontalKey();
+    if (!rng) rng = &kRandomNumberGenerator;
 
-    // Check if rng is nullptr, then assign default
-    rng = (rng == nullptr) ? &kRandomNumberGenerator : rng;
-
-    // The vector of sigma values for sampling.
-    // If no model, initialize sigmas to 1, else to model sigmas
-    if (model_) {
-      solution[key] += Sampler::sampleDiagonal(model_->sigmasRef(), rng);
-    } else {
-      solution[key] += Sampler::sampleDiagonal(Vector::Ones(rows()), rng);
-    }
+    // Noise lives in the residual R*x + S*y - d. Solve R*delta = noise
+    // to obtain the perturbation of the conditional mean.
+    const auto triangular = R().triangularView<Eigen::Upper>();
+    Vector delta =
+        model_ ? Sampler::sampleDiagonal(model_->sigmasRef(), rng)
+               : Sampler::sampleDiagonal(Vector::Ones(triangular.rows()), rng);
+    triangular.solveInPlace(delta);
+    solution[firstFrontalKey()] += delta;
     return solution;
   }
 

@@ -17,12 +17,15 @@ from types import SimpleNamespace
 import numpy as np
 import gtsam
 
-import cssrlib.rinex as rn
-import cssrlib.gnss as gn
-from cssrlib.gnss import (rSigRnx, uTYP, sat2prn, uGNSS, ecef2pos, ecef2enu,
-                          Nav, time2gpst, time2doy, epoch2time)
-from cssrlib.gnss import geodist as _geodist
-from cssrlib.rtk import rtkpos
+try:
+    import cssrlib.rinex as rn
+    import cssrlib.gnss as gn
+    from cssrlib.gnss import (rSigRnx, uTYP, sat2prn, uGNSS, ecef2pos, ecef2enu,
+                              Nav, time2gpst, time2doy, epoch2time)
+    from cssrlib.gnss import geodist as _geodist
+    from cssrlib.rtk import rtkpos
+except ImportError:
+    rn = gn = None  # Pure-GTSAM helpers (e.g. _resolve_grouped_sd_lattice) still work.
 
 
 def _P3(v):
@@ -378,35 +381,118 @@ def save_doppler_data(data, path):
 
 
 # --------------------------------------------------------------------------- #
-# Integer ambiguity resolution (LAMBDA) on a GTSAM float estimate
+# Integer ambiguity resolution (native C++ gtsam.Lattice) on a GTSAM float
 # --------------------------------------------------------------------------- #
+def _resolve_grouped_sd_lattice(x_float, n_float, p_xn, q_n, group_ids,
+                                elevations, ratio_thresh=None):
+    """Resolve grouped between-satellite differences using C++ gtsam.Lattice.
+
+    Forms between-satellite differences within each ``(constellation, f)``
+    group (double differences for RTK between-receiver ambiguities; grouped
+    single differences for undifferenced PPP ambiguities) and solves the
+    integer least-squares problem natively via ``gtsam.Lattice``.
+
+    By default (``ratio_thresh=None``), uses the fast single-candidate MAP
+    search (``closestInteger``) and returns the MAP fix directly (dropping
+    the lowest-elevation ambiguity only if the difference covariance is
+    singular). When ``ratio_thresh`` is set (e.g. ``3.0``), runs
+    ``kClosestIntegers(u_hat, 2)`` and requires ``d2[1] > d2[0]`` and
+    ``d2[1] >= ratio_thresh * d2[0]``, falling back via Partial Ambiguity
+    Resolution (dropping the lowest-elevation ambiguity) until accepted or
+    fewer than 3 differences remain.
+
+    Returns ``(n_diff, x_fixed)`` where ``n_diff`` is the number of resolved
+    grouped between-satellite differences and ``x_fixed`` is the conditional
+    target estimate (or ``(0, None)`` if no subset succeeds).
+    """
+    active = list(range(len(n_float)))
+    while len(active) >= 4:
+        # Group active indices by (constellation, freq)
+        by_group = {}
+        for idx in active:
+            by_group.setdefault(group_ids[idx], []).append(idx)
+
+        diff_rows = []
+        for g_idxs in by_group.values():
+            if len(g_idxs) < 2:
+                continue
+            # Use highest-elevation satellite in the group as difference ref
+            ref = max(g_idxs, key=lambda i: elevations[i])
+            for i in g_idxs:
+                if i == ref:
+                    continue
+                row = np.zeros(len(n_float))
+                row[i] = 1.0
+                row[ref] = -1.0
+                diff_rows.append(row)
+
+        if len(diff_rows) < 3:
+            return 0, None
+
+        D = np.vstack(diff_rows)
+        u_hat = D @ n_float
+        Q_diff = D @ q_n @ D.T
+        Q_diff = 0.5 * (Q_diff + Q_diff.T)
+
+        try:
+            lat = gtsam.Lattice.FromCovariance(Q_diff, gtsam.LatticeReduction.LLL)
+            if ratio_thresh is None:
+                best = lat.closestInteger(u_hat)
+                u_fixed = np.asarray(best.coordinates, dtype=float)
+                accepted = True
+            else:
+                kres = lat.kClosestIntegers(u_hat, 2)
+                d2 = np.asarray(kres.squaredDistances, dtype=float)
+                accepted = (len(d2) == 1) or (
+                    d2[1] > d2[0] and d2[1] >= ratio_thresh * d2[0]
+                )
+                u_fixed = np.asarray(kres.coordinates[0], dtype=float)
+        except (ValueError, RuntimeError):
+            # Singular / ill-conditioned subset: drop lowest-elevation ambiguity and retry
+            drop = min(active, key=lambda i: elevations[i])
+            active.remove(drop)
+            continue
+
+        if accepted:
+            p_xu = p_xn @ D.T
+            x_fixed = x_float + p_xu @ np.linalg.solve(Q_diff, u_fixed - u_hat)
+            return len(diff_rows), x_fixed
+
+        # Partial Ambiguity Resolution: drop lowest-elevation ambiguity
+        drop = min(active, key=lambda i: elevations[i])
+        active.remove(drop)
+
+    return 0, None
+
+
 def resolve_integer_ambiguities(engine, isam, res, x_key, amb_key, sats, el,
                                 seen_am, nf, syss,
-                                conv_sigma=None, elmaskar_deg=15.0):
-    """Fix the integer ambiguities with cssrlib's LAMBDA on the ISAM2 float.
+                                conv_sigma=None, elmaskar_deg=15.0,
+                                ratio_thresh=None):
+    """Fix integer ambiguities natively in GTSAM via `gtsam.Lattice` (no external LAMBDA).
 
-    GTSAM only estimates the *float* (continuous, real-valued) ambiguities; the
-    integer fixing is a separate step performed here, outside the factor graph.
-    This routine writes those float ambiguities and their joint covariance into
-    the cssrlib ``nav`` state, then calls ``resamb_lambda`` (the LAMBDA integer
-    search). The full position+ambiguity joint marginal is ill-conditioned, so
-    the covariance is assembled from the ambiguity-only joint (stable) plus
-    pairwise (position, ambiguity) cross terms, with a non-finite guard.
-    ``conv_sigma`` gates the resolution until the position 1-sigma is small
-    enough (PPP); leave ``None`` for RTK.
+    Extracts the float ambiguities and joint covariance from ISAM2, forms
+    per-constellation/per-frequency between-satellite differences, and solves
+    the integer least-squares problem with C++ `gtsam.Lattice` (LLL reduction +
+    Schnorr-Euchner search). Returns the MAP fix by default
+    (``ratio_thresh=None``); pass a numeric ``ratio_thresh`` (e.g. ``3.0``) to
+    enable opt-in ratio validation with elevation-based Partial Ambiguity
+    Resolution fallback.
+    ``engine`` is kept in the signature for API compatibility and is not called.
 
-    Returns ``(nb, fixed_xyz)`` -- number of fixed SD ambiguities and the fixed
-    ECEF position, or ``(0, None)`` if AR was skipped / not accepted.
+    Returns ``(n_diff, fixed_xyz)`` -- number of fixed grouped between-satellite
+    differences and the fixed ECEF position, or ``(0, None)`` if AR was skipped
+    or rejected under an explicit ``ratio_thresh``.
     """
-    nav = engine.nav
-    nav.x[nav.na:] = 0.0
-    nav.P[:, :] = 0.0
-    nav.vsat[:, :] = 0
-    nav.x[0:3] = np.array(res.atPoint3(x_key))
+    del engine  # No external LAMBDA solver needed; solved natively via gtsam.Lattice.
+    x_float = np.array(res.atPoint3(x_key), dtype=float)
+    el_now = {int(s): float(el[i]) for i, s in enumerate(sats)}
+    el_min = np.deg2rad(elmaskar_deg)
 
     amb = [(int(s), f) for s in sats for f in range(nf)
            if sat2prn(int(s))[0] in syss and amb_key(int(s), f) in seen_am
-           and res.exists(amb_key(int(s), f))]
+           and res.exists(amb_key(int(s), f))
+           and el_now.get(int(s), 0.0) >= el_min]
     if len(amb) < 4:
         return 0, None
 
@@ -414,42 +500,33 @@ def resolve_integer_ambiguities(engine, isam, res, x_key, amb_key, sats, el,
     if conv_sigma is not None and np.sqrt(np.trace(p_pos)) > conv_sigma:
         return 0, None
 
-    el_now = {int(s): el[i] for i, s in enumerate(sats)}
-    for (s_, f) in amb:
-        j = engine.IB(s_, f, nav.na)
-        nav.x[j] = res.atDouble(amb_key(s_, f))
-        nav.vsat[s_ - 1, f] = 1
-        if s_ in el_now:
-            nav.el[s_ - 1] = el_now[s_]
+    m = len(amb)
+    n_float = np.array([res.atDouble(amb_key(s_, f)) for (s_, f) in amb], dtype=float)
+    group_ids = [(sat2prn(s_)[0], f) for (s_, f) in amb]
+    elevations = [el_now[s_] for (s_, f) in amb]
 
-    nav.P[0:3, 0:3] = p_pos
     kv = gtsam.KeyVector([amb_key(s_, f) for (s_, f) in amb])
     jm = isam.jointMarginalCovariance(kv)
-    for (s_, f) in amb:
-        j = engine.IB(s_, f, nav.na)
-        nav.P[j, j] = jm.at(amb_key(s_, f), amb_key(s_, f))[0, 0]
-        pxn = isam.jointMarginalCovariance(
-            gtsam.KeyVector([x_key, amb_key(s_, f)])).at(x_key, amb_key(s_, f))[:, 0]
-        nav.P[0:3, j] = pxn
-        nav.P[j, 0:3] = pxn
-    for a in range(len(amb)):
-        s1, f1 = amb[a]; j1 = engine.IB(s1, f1, nav.na)
-        for b in range(a + 1, len(amb)):
-            s2, f2 = amb[b]; j2 = engine.IB(s2, f2, nav.na)
+    q_n = np.zeros((m, m), dtype=float)
+    p_xn = np.zeros((3, m), dtype=float)
+    for a, (s1, f1) in enumerate(amb):
+        q_n[a, a] = jm.at(amb_key(s1, f1), amb_key(s1, f1))[0, 0]
+        p_xn[:, a] = isam.jointMarginalCovariance(
+            gtsam.KeyVector([x_key, amb_key(s1, f1)])
+        ).at(x_key, amb_key(s1, f1))[:, 0]
+        for b in range(a + 1, m):
+            s2, f2 = amb[b]
             c = jm.at(amb_key(s1, f1), amb_key(s2, f2))[0, 0]
-            nav.P[j1, j2] = c
-            nav.P[j2, j1] = c
+            q_n[a, b] = c
+            q_n[b, a] = c
 
-    bad = ~np.isfinite(nav.P)
-    if bad.any():
-        nav.P[bad] = 0.0
-        d = np.where(np.diag(bad))[0]
-        nav.P[d, d] = 1e10
+    if not (np.all(np.isfinite(q_n)) and np.all(np.isfinite(p_xn))):
+        return 0, None
 
-    nav.elmaskar = np.deg2rad(elmaskar_deg)
-    sat_ar = np.array(sorted({s_ for (s_, f) in amb}))
-    nb, _ = engine.resamb_lambda(sat_ar, nav.parmode, nav.par_P0)
-    return nb, (np.array(nav.xa[0:3]) if nb > 0 else None)
+    return _resolve_grouped_sd_lattice(
+        x_float, n_float, p_xn, q_n, group_ids, elevations,
+        ratio_thresh=ratio_thresh,
+    )
 
 
 def enu_error(pos_ref, xyz_ref, xyz):

@@ -93,11 +93,13 @@ set(interface_files
     ${GTSAM_SOURCE_DIR}/gtsam/sfm/sfm.i
     ${GTSAM_SOURCE_DIR}/gtsam/navigation/navigation.i
     ${GTSAM_SOURCE_DIR}/gtsam/navigation/navigation_geometric.i
+    ${GTSAM_SOURCE_DIR}/gtsam/navigation/navigation_gnss.i
     ${GTSAM_SOURCE_DIR}/gtsam/planning/planning.i
     # matlab/custom.i lives outside the main gtsam/ tree, see comment below.
     ${GTSAM_SOURCE_DIR}/matlab/custom.i
     ${GTSAM_SOURCE_DIR}/matlab/containers.i
     ${GTSAM_SOURCE_DIR}/matlab/wnoa.i
+    ${GTSAM_SOURCE_DIR}/matlab/ambiguity_graph.i
 )
 if(GTSAM_USE_MOSEK)
   list(APPEND interface_files

@@ -35,7 +35,6 @@
 #include <CppUnitLite/TestHarness.h>
 
 #include <memory>
-#include <numeric>
 
 using namespace std;
 using namespace gtsam;
@@ -592,44 +591,29 @@ TEST(HybridBayesNet, Sampling) {
   // Set up sampling
   std::mt19937_64 gen(11);
 
-  // Initialize containers for computing the mean values.
-  vector<double> discrete_samples;
-  VectorValues average_continuous;
-
-  size_t num_samples = 1000;
-  for (size_t i = 0; i < num_samples; i++) {
-    // Sample
-    HybridValues sample = bn->sample(&gen);
-
-    discrete_samples.push_back(sample.discrete().at(M(0)));
-
-    if (i == 0) {
-      average_continuous.insert(sample.continuous());
-    } else {
-      average_continuous += sample.continuous();
-    }
+  // Undo the linearization offsets and remove the sampled motion. The two
+  // states then share the prior noise, and the second adds unit motion noise.
+  constexpr size_t numSamples = 10000;
+  double modeSum = 0.0;
+  Vector2 sum = Vector2::Zero();
+  Matrix2 secondMoment = Matrix2::Zero();
+  for (size_t i = 0; i < numSamples; ++i) {
+    const HybridValues sample = bn->sample(&gen);
+    const double motion = static_cast<double>(sample.discrete().at(M(0)));
+    const Vector2 states{z0 + sample.continuous().at(X(0))(0),
+                         z1 + sample.continuous().at(X(1))(0) - motion};
+    modeSum += motion;
+    sum += states;
+    secondMoment += states * states.transpose();
   }
 
-  EXPECT_LONGS_EQUAL(2, average_continuous.size());
-  EXPECT_LONGS_EQUAL(num_samples, discrete_samples.size());
-
-  // regression for specific RNG seed
-  double discrete_sum =
-      std::accumulate(discrete_samples.begin(), discrete_samples.end(),
-                      decltype(discrete_samples)::value_type(0));
-  EXPECT_DOUBLES_EQUAL(0.519, discrete_sum / num_samples, 1e-9);
-
-  VectorValues expected;
-  // regression for specific RNG seed
-#if __APPLE__ || _WIN32
-  expected.insert({X(0), Vector1(0.0252479903896)});
-  expected.insert({X(1), Vector1(-0.513637101911)});
-#elif __linux__
-  expected.insert({X(0), Vector1(0.0165089744897)});
-  expected.insert({X(1), Vector1(-0.454323399979)});
-#endif
-
-  EXPECT(assert_equal(expected, average_continuous.scale(1.0 / num_samples)));
+  const Vector2 mean = sum / numSamples;
+  const Matrix2 covariance =
+      secondMoment / numSamples - mean * mean.transpose();
+  const Matrix2 expectedCovariance{{1.0, 1.0}, {1.0, 2.0}};
+  EXPECT_DOUBLES_EQUAL(0.5, modeSum / numSamples, 0.03);
+  EXPECT(mean.cwiseAbs().maxCoeff() < 0.08);
+  EXPECT(assert_equal(expectedCovariance, covariance, 0.15));
 }
 
 /* ****************************************************************************/
