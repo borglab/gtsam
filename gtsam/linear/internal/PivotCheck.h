@@ -12,21 +12,25 @@
 #include <gtsam/linear/VectorValues.h>
 #include <gtsam/linear/linearExceptions.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 
 namespace gtsam::internal {
 
 /**
- * Compute the Hessian diagonal of the unconstrained rows of a factor graph.
+ * Accumulate unconstrained rows starting at the given factor slot.
  * Hard-constrained rows (sigma == 0) have no information scale and are skipped
  * row-wise so mixed-constraint factors still contribute their unconstrained
  * rows.
  */
-inline VectorValues unconstrainedHessianDiagonal(
-    const GaussianFactorGraph& eliminated) {
-  VectorValues originalDiagonal;
-  for (const auto& factor : eliminated) {
+inline void addUnconstrainedDiagonal(const GaussianFactorGraph& graph,
+                                     size_t first,
+                                     VectorValues& originalDiagonal) {
+  for (size_t index = first; index < graph.size(); ++index) {
+    const auto& factor = graph[index];
     if (!factor) continue;
     const auto jacobian = std::dynamic_pointer_cast<JacobianFactor>(factor);
     if (!jacobian || !jacobian->isConstrained()) {
@@ -62,17 +66,45 @@ inline VectorValues unconstrainedHessianDiagonal(
       }
     }
   }
+}
+
+/// Compute the diagonal using only finite-noise rows.
+inline VectorValues unconstrainedHessianDiagonal(
+    const GaussianFactorGraph& graph) {
+  VectorValues originalDiagonal;
+  addUnconstrainedDiagonal(graph, 0, originalDiagonal);
   return originalDiagonal;
 }
+
+/**
+ * Reuse the undamped diagonal across LM trials. Default damping appends
+ * priors to the same linear factors. A custom solve (e.g., Schur reduction)
+ * can supply a different graph, which needs its own diagonal.
+ */
+struct PivotReference {
+  const GaussianFactorGraph& linear;
+  const VectorValues& diagonal;
+
+  /// Add only the appended factors when the linearization is unchanged.
+  VectorValues forGraph(const GaussianFactorGraph& graph) const {
+    if (graph.size() < linear.size() ||
+        !std::equal(linear.begin(), linear.end(), graph.begin()))
+      return unconstrainedHessianDiagonal(graph);
+    VectorValues result = diagonal;
+    addUnconstrainedDiagonal(graph, linear.size(), result);
+    return result;
+  }
+};
 
 /**
  * Check a conditional's unconstrained frontal pivots against the original
  * graph's unconstrained Hessian diagonal using the shared overflow-safe
  * CholeskyCheck predicate.
  */
-inline void checkConditionalPivots(const GaussianConditional& conditional,
-                                   const VectorValues& originalDiagonal,
-                                   double tolerance) {
+inline double checkConditionalPivots(const GaussianConditional& conditional,
+                                     const VectorValues& originalDiagonal,
+                                     double tolerance) {
+  double minimum = std::numeric_limits<double>::infinity();
   const SharedDiagonal& model = conditional.get_model();
   const auto R = conditional.R();
   DenseIndex row = 0;
@@ -85,6 +117,8 @@ inline void checkConditionalPivots(const GaussianConditional& conditional,
       continue;
     }
     const Vector& diagonal = entry->second;
+    if (diagonal.size() != dim)
+      throw std::invalid_argument("Pivot reference dimension mismatch");
     for (DenseIndex i = 0; i < diagonal.size(); ++i, ++row) {
       if (model && model->sigma(row) == 0.0) continue;
       const double rawPivot =
@@ -93,8 +127,25 @@ inline void checkConditionalPivots(const GaussianConditional& conditional,
       if (!CholeskyCheck::accept(pivot, diagonal(i), tolerance)) {
         throw IndeterminateSystemException(*frontal);
       }
+      minimum = std::min(minimum, (pivot / diagonal(i)) * pivot);
     }
   }
+  return minimum;
+}
+
+/// Check each clique once, including trees with multiple frontal keys.
+template <class TREE>
+double checkTreePivots(const TREE& tree, const VectorValues& diagonal,
+                       double tolerance) {
+  double minimum = std::numeric_limits<double>::infinity();
+  for (const auto& [key, clique] : tree.nodes()) {
+    if (!clique || !clique->conditional()) continue;
+    const auto& conditional = *clique->conditional();
+    if (key != conditional.firstFrontalKey()) continue;
+    minimum = std::min(
+        minimum, checkConditionalPivots(conditional, diagonal, tolerance));
+  }
+  return minimum;
 }
 
 }  // namespace gtsam::internal

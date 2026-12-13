@@ -22,6 +22,7 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
+#include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/linear/PCGSolver.h>
 #include <gtsam/linear/Preconditioner.h>
@@ -38,6 +39,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <sstream>
 
 using namespace std;
 using namespace gtsam;
@@ -1352,6 +1354,138 @@ TEST(NonlinearOptimizer, ChainWithoutPriorReportsIndeterminateSystem) {
     }
   }
 }
+
+/* ************************************************************************* */
+namespace pivot_regression {
+using symbol_shorthand::B;
+
+// Eliminating b1 first leaves a local diagonal near two at b0. Its original
+// diagonal is 1e12 + 1, so only a global Cholesky check rejects this pivot.
+TEST(NonlinearOptimizer, WeakPivotAcrossCliques) {
+  NonlinearFactorGraph graph;
+  const auto unit = noiseModel::Isotropic::Sigma(1, 1.0);
+  graph.addPrior(B(1), 0.0, unit);
+  graph.emplace_shared<BetweenFactor<double>>(
+      B(1), B(0), 1.0, noiseModel::Isotropic::Sigma(1, 1e-6));
+  graph.emplace_shared<BetweenFactor<double>>(B(0), B(2), 1.0, unit);
+  Values initial;
+  for (Key key : {B(1), B(0), B(2)}) initial.insert(key, 0.0);
+  GaussNewtonParams params;
+  params.setOrdering(Ordering{B(1), B(0), B(2)});
+  for (const auto solver : {"SEQUENTIAL_CHOLESKY", "MULTIFRONTAL_CHOLESKY"}) {
+    params.setLinearSolverType(solver);
+    try {
+      GaussNewtonOptimizer(graph, initial, params).iterate();
+      FAIL("expected a globally weak pivot");
+    } catch (const IndeterminateSystemException& failure) {
+      EXPECT(failure.nearbyVariable() == B(0));
+    }
+  }
+  for (const auto solver : {"SEQUENTIAL_QR", "MULTIFRONTAL_QR"}) {
+    params.setLinearSolverType(solver);
+    GaussNewtonOptimizer optimizer(graph, initial, params);
+    optimizer.iterate();
+    EXPECT(optimizer.error() < 1e-12);
+  }
+}
+
+// A fixed mixed-weight tree has a free gauge until we add the prior.
+// QR provides the control independently of Cholesky roundoff.
+TEST(NonlinearOptimizer, MixedWeightTreeWithAndWithoutPrior) {
+  NonlinearFactorGraph graph;
+  Values initial;
+  initial.insert(0, Pose2());
+  for (size_t i = 1; i <= 5; ++i) {
+    graph.emplace_shared<BetweenFactor<Pose2>>(
+        (i - 1) / 2, i, Pose2(1, 0.1, 0.2),
+        noiseModel::Isotropic::Sigma(3, i % 2 ? 1.0 : 1e-4));
+    initial.insert(i, Pose2(0.1 * i, -0.2, 0.05 * i));
+  }
+  GaussNewtonParams params;
+  for (const auto solver : {"SEQUENTIAL_QR", "MULTIFRONTAL_QR"}) {
+    params.setLinearSolverType(solver);
+    CHECK_EXCEPTION(GaussNewtonOptimizer(graph, initial, params).iterate(),
+                    IndeterminateSystemException);
+  }
+  graph.addPrior(0, Pose2(), noiseModel::Isotropic::Sigma(3, 1.0));
+  for (const auto solver : {"SEQUENTIAL_CHOLESKY", "MULTIFRONTAL_CHOLESKY",
+                            "MULTIFRONTAL_SOLVER", "MULTIFRONTAL_QR"}) {
+    params.setLinearSolverType(solver);
+    GaussNewtonOptimizer optimizer(graph, initial, params);
+    optimizer.iterate();
+    EXPECT(optimizer.error() < graph.error(initial));
+  }
+}
+
+// Count expensive diagonal passes separately from the appended LM priors.
+struct CountingJacobian : JacobianFactor {
+  size_t& count;
+  explicit CountingJacobian(size_t& count)
+      : JacobianFactor(X(0), Matrix11{{2.0}}, Vector1{1.0}), count(count) {}
+  void hessianDiagonalAdd(VectorValues& diagonal) const override {
+    ++count;
+    JacobianFactor::hessianDiagonalAdd(diagonal);
+  }
+};
+
+struct RetryingLM : LevenbergMarquardtOptimizer {
+  using LevenbergMarquardtOptimizer::LevenbergMarquardtOptimizer;
+  mutable size_t passes = 0;
+
+  GaussianFactorGraph::shared_ptr linearize() const override {
+    auto linear = std::make_shared<GaussianFactorGraph>();
+    linear->emplace_shared<CountingJacobian>(passes);
+    return linear;
+  }
+
+  VectorValues solve(const GaussianFactorGraph& graph,
+                     const NonlinearOptimizerParams& params) const override {
+    NonlinearOptimizer::solve(graph, params);
+    throw IndeterminateSystemException(X(0));
+  }
+};
+
+// Forced retries use one diagonal pass per linearization and report the
+// attempted lambda only at the requested verbosity.
+TEST(NonlinearOptimizer, RetryDiagnosticsAndDiagonalReuse) {
+  NonlinearFactorGraph graph;
+  graph.addPrior(X(0), 0.0, noiseModel::Isotropic::Sigma(1, 1.0));
+  Values initial;
+  initial.insert(X(0), 1.0);
+  for (bool diagonal : {false, true}) {
+    for (bool verbose : {false, true}) {
+      LevenbergMarquardtParams params;
+      params.lambdaInitial = 1;
+      params.lambdaUpperBound = 100;
+      params.lambdaFactor = 10;
+      params.useFixedLambdaFactor = true;
+      params.dampingParams.diagonalDamping = diagonal;
+      if (verbose) params.verbosity = NonlinearOptimizerParams::TERMINATION;
+      RetryingLM optimizer(graph, initial, params);
+      std::ostringstream captured;
+      auto* previous = std::cout.rdbuf(captured.rdbuf());
+      optimizer.iterate();
+      std::cout.rdbuf(previous);
+      LONGS_EQUAL(2, optimizer.getInnerIterations());
+      LONGS_EQUAL(1, optimizer.passes);
+      DOUBLES_EQUAL(1.0, optimizer.values().at<double>(X(0)), 0.0);
+      if (verbose) {
+        EXPECT(captured.str().find("indeterminate solve near variable x0") !=
+               std::string::npos);
+        EXPECT(captured.str().find("lambda = 10") != std::string::npos);
+      } else {
+        EXPECT(captured.str().empty());
+      }
+      if (!verbose) {
+        optimizer.iterate();
+        LONGS_EQUAL(2, optimizer.passes);
+      }
+    }
+  }
+}
+
+}  // namespace pivot_regression
+/* ************************************************************************* */
 
 // Well-posed Pose3 graphs at 200 m and 1 km baselines (#2903) converge cleanly
 // with Cholesky and QR without false IndeterminateSystemException or LM stalls.

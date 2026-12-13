@@ -564,7 +564,10 @@ TEST(GaussianBayesTree, CheckPivots) {
   };
 
   // Usable pivot passes both tolerances.
-  makeTree(1e-5).checkPivots(graph, GaussianBayesNet::choleskyPivotTolerance);
+  DOUBLES_EQUAL(1e-10,
+                makeTree(1e-5).checkPivots(
+                    graph, GaussianBayesNet::choleskyPivotTolerance),
+                1e-24);
 
   // Pivot below Cholesky tolerance but above QR tolerance throws only for
   // Cholesky and reports the root variable.

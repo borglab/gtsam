@@ -26,7 +26,6 @@
 #include <gtsam/inference/FactorGraph.h>
 #include <gtsam/global_includes.h>
 
-#include <limits>
 #include <utility>
 namespace gtsam {
 
@@ -144,9 +143,13 @@ namespace gtsam {
      * the Hessian diagonal of the graph's unconstrained factors. Elimination
      * compares each pivot with the diagonal that reaches its own step, which
      * misses a dependency revealed while eliminating an earlier variable.
+     * Return the minimum normalized squared pivot, or infinity if none.
      */
-    void checkPivots(const GaussianFactorGraph& eliminated,
-                     double tolerance) const;
+    double checkPivots(const GaussianFactorGraph& eliminated,
+                       double tolerance) const;
+
+    /// Check against a precomputed diagonal and return the same minimum.
+    double checkPivots(const VectorValues& diagonal, double tolerance) const;
 
     /**
      * Sample using ancestral sampling

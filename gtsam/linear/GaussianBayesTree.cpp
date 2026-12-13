@@ -141,17 +141,15 @@ namespace gtsam {
   }
 
   /* ************************************************************************* */
-  void GaussianBayesTree::checkPivots(const GaussianFactorGraph& eliminated,
-                                      double tolerance) const {
-    const VectorValues originalDiagonal =
-        internal::unconstrainedHessianDiagonal(eliminated);
-    for (const auto& [key, clique] : nodes()) {
-      if (!clique || !clique->conditional()) continue;
-      const auto& conditional = *clique->conditional();
-      if (key != conditional.firstFrontalKey()) continue;
-      internal::checkConditionalPivots(conditional, originalDiagonal,
-                                       tolerance);
-    }
+  double GaussianBayesTree::checkPivots(const GaussianFactorGraph& eliminated,
+                                        double tolerance) const {
+    return checkPivots(internal::unconstrainedHessianDiagonal(eliminated),
+                       tolerance);
+  }
+
+  double GaussianBayesTree::checkPivots(const VectorValues& diagonal,
+                                        double tolerance) const {
+    return internal::checkTreePivots(*this, diagonal, tolerance);
   }
 
   /* ************************************************************************* */

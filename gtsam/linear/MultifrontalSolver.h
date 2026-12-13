@@ -236,10 +236,15 @@ class GTSAM_EXPORT MultifrontalSolver
   /**
    * Throw IndeterminateSystemException if any clique's frontal pivot is
    * negligible relative to the eliminated graph's unconstrained Hessian
-   * diagonal (plus optional identity/diagonal damping lambda).
+   * diagonal plus actual damping. Return the minimum normalized squared
+   * pivot, or infinity if none. The optional lambda argument is retained
+   * for callers that previously supplied it. Each clique records its damping.
    */
-  void checkPivots(const GaussianFactorGraph& eliminated,
-                   double lambda = 0.0) const;
+  double checkPivots(const GaussianFactorGraph& eliminated,
+                     double lambda = 0.0) const;
+
+  /// Check against an undamped reference diagonal cached by the caller.
+  double checkPivots(const VectorValues& originalDiagonal) const;
 
   /**
    * Solve for the update vector.

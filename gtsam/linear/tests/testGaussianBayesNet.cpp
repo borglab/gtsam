@@ -411,8 +411,10 @@ GaussianBayesNet withLastPivot(double pivot) {
 // with a tolerance that depends on how the conditionals were computed.
 TEST(GaussianBayesNet, CheckPivots) {
   const GaussianFactorGraph eliminated = unitPriors();
-  withLastPivot(1e-5).checkPivots(eliminated,
-                                  GaussianBayesNet::choleskyPivotTolerance);
+  DOUBLES_EQUAL(1e-10,
+                withLastPivot(1e-5).checkPivots(
+                    eliminated, GaussianBayesNet::choleskyPivotTolerance),
+                1e-24);
 
   const GaussianBayesNet beyondCholesky = withLastPivot(1e-10);
   beyondCholesky.checkPivots(eliminated, GaussianBayesNet::qrPivotTolerance);

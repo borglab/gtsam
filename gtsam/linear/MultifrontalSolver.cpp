@@ -37,6 +37,7 @@
 #include <cassert>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -768,23 +769,24 @@ void MultifrontalSolver::eliminateInPlace(const GaussianFactorGraph& graph) {
 }
 
 /* ************************************************************************* */
-void MultifrontalSolver::checkPivots(const GaussianFactorGraph& eliminated,
-                                     double lambda) const {
+double MultifrontalSolver::checkPivots(const GaussianFactorGraph& eliminated,
+                                       double /*lambda*/) const {
+  return checkPivots(internal::unconstrainedHessianDiagonal(eliminated));
+}
+
+double MultifrontalSolver::checkPivots(
+    const VectorValues& originalDiagonal) const {
   if (!eliminated_) {
     throw std::runtime_error(
         "MultifrontalSolver::checkPivots: eliminateInPlace() must be called "
         "before checkPivots().");
   }
-  VectorValues originalDiagonal =
-      internal::unconstrainedHessianDiagonal(eliminated);
-  if (lambda > 0.0) {
-    for (auto& [key, diag] : originalDiagonal) {
-      diag.array() += lambda;
-    }
-  }
+  double minimum = std::numeric_limits<double>::infinity();
   for (const auto& clique : cliques_) {
-    if (clique) clique->checkPivots(originalDiagonal);
+    if (clique)
+      minimum = std::min(minimum, clique->checkPivots(originalDiagonal));
   }
+  return minimum;
 }
 
 /* ************************************************************************* */

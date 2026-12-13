@@ -22,6 +22,7 @@
 #include <gtsam/linear/internal/PivotCheck.h>
 
 #include <iterator>
+#include <limits>
 
 using namespace std;
 using namespace gtsam;
@@ -43,16 +44,22 @@ namespace gtsam {
     return optimize(solution);
   }
 
-  void GaussianBayesNet::checkPivots(const GaussianFactorGraph& eliminated,
-                                     double tolerance) const {
-    const VectorValues originalDiagonal =
-        internal::unconstrainedHessianDiagonal(eliminated);
+  double GaussianBayesNet::checkPivots(const GaussianFactorGraph& eliminated,
+                                       double tolerance) const {
+    return checkPivots(internal::unconstrainedHessianDiagonal(eliminated),
+                       tolerance);
+  }
+
+  double GaussianBayesNet::checkPivots(const VectorValues& diagonal,
+                                       double tolerance) const {
+    double minimum = std::numeric_limits<double>::infinity();
     for (const auto& conditional : *this) {
       if (conditional) {
-        internal::checkConditionalPivots(*conditional, originalDiagonal,
-                                         tolerance);
+        minimum = std::min(minimum, internal::checkConditionalPivots(
+                                        *conditional, diagonal, tolerance));
       }
     }
+    return minimum;
   }
 
   VectorValues GaussianBayesNet::optimize(const VectorValues& given) const {

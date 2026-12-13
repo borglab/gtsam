@@ -17,12 +17,10 @@ namespace gtsam::internal {
 
 /** Shared, dimensionless pivot safeguards for Cholesky and QR elimination. */
 struct CholeskyCheck {
-  // Roundoff-level Cholesky safeguard (not a rank or condition-number
-  // estimate). Sits well above the <1e-13 roundoff floor of exactly singular
-  // normal equations while admitting well-posed ill-conditioned graphs such as
-  // #2856/#2903 (200 m - 1 km baselines). Keep shared by every Cholesky kernel.
-  // Note: iSAM2 applies this check locally per clique because it does not
-  // retain the full uneliminated graph.
+  // Empirical safeguard shared by Cholesky kernels. The ratio depends on
+  // elimination order, and roundoff in singular systems with widely varying
+  // weights can exceed this threshold. Passing does not establish full rank.
+  // iSAM2 currently checks pivots locally even when linear factors are cached.
   static constexpr double minimumNormalizedPivotSquared = 0x1p-36;
 
   // Local roundoff safeguard for whitened QR pivots |R(i,i)| / sqrt(D(i)).

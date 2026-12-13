@@ -28,7 +28,7 @@
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/GaussianBayesTree.h>
 #include <gtsam/linear/internal/CholmodSolver.h>
-#include <gtsam/linear/VectorValues.h>
+#include <gtsam/linear/internal/PivotCheck.h>
 #include <gtsam/symbolic/IndexedJunctionTree.h>
 
 
@@ -173,6 +173,11 @@ VectorValues NonlinearOptimizer::solve(const GaussianFactorGraph& gfg,
   // solution of linear solver is an update to the linearization point
   VectorValues delta;
 
+  const auto pivotDiagonal = [&]() {
+    return pivotReference_ ? pivotReference_->forGraph(gfg)
+                           : internal::unconstrainedHessianDiagonal(gfg);
+  };
+
   // Check which solver we are using
   if (params.isMultifrontal()) {
     // Multifrontal QR or Cholesky (decided by params.getEliminationFunction())
@@ -193,7 +198,7 @@ VectorValues NonlinearOptimizer::solve(const GaussianFactorGraph& gfg,
     // Each clique only sees what earlier cliques left behind, so check
     // frontal pivots against the original system as well.
     bayesTree->checkPivots(
-        gfg,
+        pivotDiagonal(),
         params.linearSolverType == NonlinearOptimizerParams::MULTIFRONTAL_QR
             ? GaussianBayesNet::qrPivotTolerance
             : GaussianBayesNet::choleskyPivotTolerance);
@@ -209,7 +214,7 @@ VectorValues NonlinearOptimizer::solve(const GaussianFactorGraph& gfg,
     // Each sequential step only sees what earlier steps left behind, so check
     // the pivots against the original system as well.
     bayesNet->checkPivots(
-        gfg,
+        pivotDiagonal(),
         params.linearSolverType == NonlinearOptimizerParams::SEQUENTIAL_QR
             ? GaussianBayesNet::qrPivotTolerance
             : GaussianBayesNet::choleskyPivotTolerance);
