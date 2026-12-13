@@ -1399,7 +1399,8 @@ TEST(NonlinearOptimizer, MixedWeightTreeWithAndWithoutPrior) {
     graph.emplace_shared<BetweenFactor<Pose2>>(
         (i - 1) / 2, i, Pose2(1, 0.1, 0.2),
         noiseModel::Isotropic::Sigma(3, i % 2 ? 1.0 : 1e-4));
-    initial.insert(i, Pose2(0.1 * i, -0.2, 0.05 * i));
+    const double step = static_cast<double>(i);
+    initial.insert(i, Pose2(0.1 * step, -0.2, 0.05 * step));
   }
   GaussNewtonParams params;
   for (const auto solver : {"SEQUENTIAL_QR", "MULTIFRONTAL_QR"}) {

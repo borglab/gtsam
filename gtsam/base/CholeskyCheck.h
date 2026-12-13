@@ -15,7 +15,7 @@
 
 namespace gtsam::internal {
 
-/** Shared, dimensionless pivot safeguards for Cholesky and QR elimination. */
+/// Shared, dimensionless pivot safeguards for Cholesky and QR elimination.
 struct CholeskyCheck {
   // Empirical safeguard shared by Cholesky kernels. The ratio depends on
   // elimination order, and roundoff in singular systems with widely varying
@@ -31,7 +31,7 @@ struct CholeskyCheck {
   static constexpr double qrMinimumNormalizedPivotSquared =
       qrMinimumNormalizedPivot * qrMinimumNormalizedPivot;
 
-  /** Test a squared pivot against its diagonal at entry to this factorization. */
+  /// Test a squared pivot against its diagonal at entry to this factorization.
   GTSAM_CHOLESKY_HOST_DEVICE static bool acceptSquared(
       double pivotSquared, double referenceDiagonal,
       double tolerance = minimumNormalizedPivotSquared) {
@@ -39,7 +39,7 @@ struct CholeskyCheck {
            pivotSquared >= tolerance * referenceDiagonal;
   }
 
-  /** Test a positive Cholesky diagonal without overflowing when squaring it. */
+  /// Test a positive Cholesky diagonal without overflowing when squaring it.
   GTSAM_CHOLESKY_HOST_DEVICE static bool accept(
       double pivot, double referenceDiagonal,
       double tolerance = minimumNormalizedPivotSquared) {

@@ -1110,16 +1110,17 @@ void MultifrontalClique::addDiagonalDamping(double lambda, double minDiagonal,
   DenseIndex offset = 0;
   for (size_t j = 0; j < numFrontals(); ++j) {
     const DenseIndex dim = static_cast<DenseIndex>(blockDims_.at(j));
+    const DenseIndex index = static_cast<DenseIndex>(j);
     auto increment = diagonalDamping_.segment(offset, dim);
     if (useCompactCholesky()) {
-      const DenseIndex index = static_cast<DenseIndex>(j);
       auto diagonal = RSd_(index).middleRows(offset, dim).diagonal();
       increment = lambda * diagonal.cwiseMax(minDiagonal).cwiseMin(maxDiagonal);
       diagonal += increment;
     } else {
-      increment = lambda *
-                  info_.diagonal(j).cwiseMax(minDiagonal).cwiseMin(maxDiagonal);
-      info_.addToDiagonalBlock(j, increment);
+      increment =
+          lambda *
+          info_.diagonal(index).cwiseMax(minDiagonal).cwiseMin(maxDiagonal);
+      info_.addToDiagonalBlock(index, increment);
     }
     offset += dim;
   }
@@ -1132,15 +1133,15 @@ void MultifrontalClique::addExactDiagonalDamping(
   DenseIndex offset = 0;
   for (size_t j = 0; j < numFrontals(); ++j) {
     const DenseIndex dim = static_cast<DenseIndex>(blockDims_.at(j));
+    const DenseIndex index = static_cast<DenseIndex>(j);
     auto increment = diagonalDamping_.segment(offset, dim);
     increment = lambda * hessianDiagonal.at(orderedKeys_.at(j))
                              .cwiseMax(minDiagonal)
                              .cwiseMin(maxDiagonal);
     if (useCompactCholesky()) {
-      RSd_(static_cast<DenseIndex>(j)).middleRows(offset, dim).diagonal() +=
-          increment;
+      RSd_(index).middleRows(offset, dim).diagonal() += increment;
     } else {
-      info_.addToDiagonalBlock(j, increment);
+      info_.addToDiagonalBlock(index, increment);
     }
     offset += dim;
   }
