@@ -187,7 +187,9 @@ SparseJacobianPlan::SparseJacobianPlan(
     if (isNull) return;
 
     SparseJacobianFactorWritePlan& factorPlan = factors_[index];
-    factorPlan.rowCount = checkedSizeToInt(factor->dim(), "factor row count");
+    factorPlan.rowCount = checkedSizeToInt(
+        gtsam::internal::batchResidualDimension(*factor, index),
+        "factor row count");
     factorPlan.sendable = factor->sendable();
 
     const KeyVector& keys = factor->keys();

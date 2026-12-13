@@ -348,6 +348,9 @@ std::optional<Vector> Gradients::accumulateNoise(
     const auto& noiseFactor = static_cast<const NoiseModelFactor&>(*factor);
     if (noiseFactor.noiseModel().get() != &model) continue;
     const Vector residual = noiseFactor.unwhitenedError(*solution_);
+    if (residual.size() != cotangent->size() ||
+        residual.size() != precisions.size())
+      throw factorError(index, "noise gradient residual dimension mismatch");
     Vector contribution =
         -2.0 * cotangent->array() * residual.array() * precisions.array();
     if (isotropic) contribution = Vector1(contribution.sum());

@@ -581,7 +581,12 @@ TEST(Gradients, UnsupportedNonlinearModels) {
   NonlinearFactorGraph container;
   container.emplace_shared<LinearContainerFactor>(
       JacobianFactor(42, Matrix2::Identity(), Vector2::Zero()));
-  CHECK_EXCEPTION(Gradients(container, nonlinear_fixture::values()), std::invalid_argument);
+  EXPECT_LONGS_EQUAL(2, container[0]->dim());
+  Values solution;
+  solution.insert(42, Vector(Vector2::Zero()));
+  CHECK_EXCEPTION(Gradients(container, solution), std::invalid_argument);
+  CHECK_EXCEPTION(BatchedGradients({container}, {solution}),
+                  std::invalid_argument);
 }
 
 // Invalid orderings, missing Values and nonfinite coefficients fail explicitly.

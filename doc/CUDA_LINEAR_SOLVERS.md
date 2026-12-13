@@ -146,9 +146,10 @@ raises `ValueError` in Python (`std::invalid_argument` in C++) with the input
 index before any Bayes tree is built.
 
 Measurements, noise parameters, and factor activity at the solution may differ.
-Each active factor must return its declared number of residual rows and one\nJacobian block of the correct width per key. Each graph supplies these\nJacobians at its own optimized values. Its
-undamped Gaussian Bayes tree is built on the CPU and queried with the same two
-sparse substitutions as `gtsam.Gradients`.
+Each active factor must return its declared number of residual rows and one
+Jacobian block of the correct width per key. Each graph supplies these
+Jacobians at its own optimized values. Its undamped Gaussian Bayes tree is built
+on the CPU and queried with the same two sparse substitutions as `gtsam.Gradients`.
 
 ```python
 solutions = gtsam.cuda.optimizeBatch(graphs, initials, params).values

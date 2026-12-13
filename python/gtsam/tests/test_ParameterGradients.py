@@ -231,6 +231,41 @@ class TestParameterGradients(unittest.TestCase):
                     np.testing.assert_allclose(result.noise[0], expected)
                     np.testing.assert_allclose(batch.noiseGradient(seeds, model)[i], expected)
 
+    def test_batch_shared_parameter_dimension(self):
+        solution = gtsam.Values()
+        solution.insert(KEY, np.zeros(2))
+        seed = gtsam.VectorValues()
+        seed.insert(KEY, STATE_COTANGENT)
+        graphs = []
+        for size in (None, 2, None, 1):
+            def vjp(this, values, tag, cotangent, size=size):
+                if tag == SCALE and size is not None:
+                    return np.zeros(size)
+                return None
+
+            graph = gtsam.NonlinearFactorGraph()
+            graph.add(vector_factor(vjp))
+            graphs.append(graph)
+
+        # Only the second graph contributes to this prefix of the batch.
+        prefix = gtsam.BatchedGradients(graphs[:3], [solution] * 3)
+        single = prefix.parameterGradient([seed] * 3, SCALE)
+        combined = prefix.backward([seed] * 3, [CALIBRATION, SCALE], [])
+        for results in (single, [item.parameters[1] for item in combined]):
+            self.assertIsNone(results[0])
+            np.testing.assert_array_equal(results[1], np.zeros(2))
+            self.assertIsNone(results[2])
+
+        batch = gtsam.BatchedGradients(graphs, [solution] * 4)
+        with self.assertRaisesRegex(
+            ValueError, r"batch\[3\].*parameter\[0\].*expected dimension 2, got 1"
+        ):
+            batch.parameterGradient([seed] * 4, SCALE)
+        with self.assertRaisesRegex(
+            ValueError, r"batch\[3\].*parameter\[1\].*expected dimension 2, got 1"
+        ):
+            batch.backward([seed] * 4, [CALIBRATION, SCALE], [])
+
     def test_batch_calibration_for_weighted_loss(self):
         calibration = np.array([0.3, -0.2])
         scales = [0.8, 1.1]
@@ -291,12 +326,25 @@ class TestParameterGradients(unittest.TestCase):
         # The default CPU fallback keeps this test usable on CUDA build hosts
         # without an attached GPU. Check device use in the GPU benchmarks.
         result = gtsam.cuda.optimizeBatch(graphs, [initial, initial], params)
-        seed = gtsam.VectorValues()
-        seed.insert(KEY, STATE_COTANGENT)
-        gradients = gtsam.BatchedGradients(graphs, result.values)
-        for i, item in enumerate(gradients.backward([seed, seed], [SCALE], [])):
+
+        def loss_seed(solution):
+            # Gradient of half the squared norm at this graph's solution.
+            seed = gtsam.VectorValues()
+            seed.insert(KEY, solution.atPoint2(KEY))
+            return seed
+
+        solutions = result.values
+        self.assertEqual(len(solutions), len(reference))
+        for actual, expected in zip(solutions, reference):
+            np.testing.assert_allclose(
+                actual.atPoint2(KEY), expected.atPoint2(KEY), atol=1e-7
+            )
+        gradients = gtsam.BatchedGradients(graphs, solutions)
+        seeds = [loss_seed(solution) for solution in solutions]
+        for i, item in enumerate(gradients.backward(seeds, [SCALE], [])):
             expected = gtsam.Gradients(graphs[i], reference[i])
-            np.testing.assert_allclose(item.parameters[0], expected.parameterGradient(seed, SCALE))
+            expected_gradient = expected.parameterGradient(loss_seed(reference[i]), SCALE)
+            np.testing.assert_allclose(item.parameters[0], expected_gradient, atol=1e-7)
 
     def test_callback_and_tag_lifetimes(self):
         tag = gtsam.ParameterTag("temporary")

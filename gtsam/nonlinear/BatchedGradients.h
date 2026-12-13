@@ -27,7 +27,8 @@ struct BatchGradientContributions {
  * then linearized at its own solution and retains its own undamped Gaussian
  * Bayes tree. Input lifetimes, residual coordinates and the Gauss-Newton
  * differentiation model follow Gradients. Queries run factor callbacks on the
- * caller's thread and return one result per graph.
+ * caller's thread and return one result per graph. Contributions to a requested
+ * parameter tag must have the same dimension in every graph that supplies one.
  */
 class GTSAM_EXPORT BatchedGradients {
  public:
