@@ -8,10 +8,9 @@ import subprocess
 import sys
 
 
-SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh", ".i"}
-
-# Real C++/CUDA source suffixes, excluding .i wrapper-interface files.
-CPP_SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh"}
+HEADER_SUFFIXES = {".h", ".hpp", ".cuh"}
+CPP_SOURCE_SUFFIXES = HEADER_SUFFIXES | {".c", ".cc", ".cpp", ".cxx", ".cu"}
+SOURCE_SUFFIXES = CPP_SOURCE_SUFFIXES | {".i"}
 
 # Existing wrapper registration of an experimental filter.
 UNSTABLE_WRAPPER_INCLUDE = (
@@ -89,8 +88,7 @@ NON_LIBRARY_DIRS = {"doc", "examples", "tests", "timing", "wrap"}
 # Ignoring comments and literals avoids reporting examples in documentation.
 TOKENS = re.compile(
     r'(?P<include>^[ \t]*#[ \t]*include[ \t]*[<"](?P<header>[^>"\n]+)[>"])'
-    r'|//[^\n]*'
-    r'|(?P<block_comment>/\*[\s\S]*?\*/)'
+    r'|(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)'
     r'|R"(?P<delimiter>[^\s()\\]{0,16})\([\s\S]*?\)(?P=delimiter)"'
     r'|"(?:\\[\s\S]|[^"\\])*"'
     r"|(?<!\w)(?:u8|[uUL])?'(?:\\[^\n]|[^'\\\n])*'"
@@ -101,10 +99,15 @@ TOKENS = re.compile(
     re.MULTILINE,
 )
 
-DOC_COMMENT_MESSAGE = "Use /// for a single-line documentation comment instead of /** ... */."
+DOC_COMMENT_MESSAGE = (
+    "Use /// for single-line API documentation and /** ... */ for multiline API documentation."
+)
+ORDINARY_COMMENT_MESSAGE = (
+    "Use // or /* ... */ here. Reserve Doxygen comments for API headers."
+)
 
 TEST_COMMENT_MESSAGE = (
-    "Add a short // comment immediately above TEST() "
+    "Add a short // comment immediately above TEST() or TEST_F() "
     "explaining the behavior being verified."
 )
 
@@ -156,7 +159,7 @@ def compute_local_diff(root, base=None, pathspecs=None):
     """Return a unified diff of C++ changes vs base, or the merge base
     with origin/develop when base is None."""
     base_args = [base] if base else ["--merge-base", "origin/develop"]
-    pathspecs = pathspecs or ["**/*.cpp", "**/*.h", "**/*.hpp"]
+    pathspecs = pathspecs or [f"**/*{suffix}" for suffix in sorted(CPP_SOURCE_SUFFIXES)]
     cmd = [
         "git", "diff", *base_args, "--no-ext-diff", "--no-color", "--unified=0",
         "--diff-filter=AMR", "--", *[f":(glob){spec}" for spec in pathspecs],
@@ -191,11 +194,31 @@ def check_module_include(path, header, module, allowed):
     return None
 
 
+def check_comment(comment, api_header):
+    """Check documentation syntax, leaving ordinary comments and dividers alone."""
+    if not comment.startswith(("///", "//!", "/**", "/*!")):
+        return None
+    if re.fullmatch(r"[/\s*=_~#-]+", comment):
+        return None
+    if not api_header:
+        return ORDINARY_COMMENT_MESSAGE
+    if comment.startswith(("//!", "/*!")) or (
+        comment.startswith("/**") and "\n" not in comment
+    ):
+        return DOC_COMMENT_MESSAGE
+    return None
+
+
 def check_source(path, source, style=False):
     """Yield (line number, diagnostic) for each convention violation.
-    style additionally enables the two comment rules, which have too
-    large a pre-existing backlog to run unconditionally otherwise."""
-    parts = PurePosixPath(path).parts
+    Style checks are opt-in so existing comments can be updated incrementally."""
+    source_path = PurePosixPath(path)
+    parts = source_path.parts
+    check_style = style and source_path.suffix in CPP_SOURCE_SUFFIXES
+    api_header = (
+        source_path.suffix in HEADER_SUFFIXES
+        and not NON_LIBRARY_DIRS.intersection(parts[:-1])
+    )
     stable = path.startswith("gtsam/")
     module = parts[1] if stable and len(parts) >= 3 else None
     check_modules = (
@@ -209,7 +232,7 @@ def check_source(path, source, style=False):
         header = token.group("header")
         identifier = token.group("identifier")
         deprecated_attr = token.group("deprecated_attr")
-        block_comment = token.group("block_comment")
+        comment = token.group("comment")
         test_macro = token.group("test_macro")
         message = None
         if header and stable:
@@ -240,7 +263,7 @@ def check_source(path, source, style=False):
             and path not in DEPRECATED_EXCEPTION_FILES
         ):
             message = "Use IndeterminateSystemException (the supported spelling)."
-        elif deprecated_attr and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES:
+        elif deprecated_attr and source_path.suffix in CPP_SOURCE_SUFFIXES:
             message = (
                 "Use GTSAM's versioned deprecation mechanism instead of a "
                 "standalone [[deprecated]] attribute: wrap the declaration, "
@@ -248,22 +271,14 @@ def check_source(path, source, style=False):
                 "#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43 with a "
                 "/// @deprecated comment naming the replacement."
             )
-        elif (
-            style
-            and block_comment
-            and block_comment.startswith("/**")
-            and "\n" not in block_comment
-            and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES
-        ):
-            message = DOC_COMMENT_MESSAGE
-        elif (
-            style
-            and test_macro
-            and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES
-        ):
+        elif check_style and comment:
+            message = check_comment(comment, api_header)
+        elif check_style and test_macro:
             line_index = source.count("\n", 0, token.start())
             previous_line = lines[line_index - 1].strip() if line_index > 0 else ""
-            if not previous_line.startswith("//"):
+            if not re.match(r"//(?![/!])", previous_line) or not any(
+                char.isalnum() for char in previous_line
+            ):
                 message = TEST_COMMENT_MESSAGE
 
         if message:
@@ -273,9 +288,8 @@ def check_source(path, source, style=False):
 def main(argv=None):
     """Full-repo scan by default; --diff compares against origin/develop
     (or --base <ref>) and limits the core rules to each changed file's
-    full content, not just its added lines. --style opts into the two
-    comment rules, independently of --diff; under --diff, --style's
-    rules are further limited to added lines."""
+    full content, not just its added lines. --style opts into comment
+    checks. Under --diff, check new comment openers and affected tests."""
     argv = sys.argv[1:] if argv is None else argv
     root = Path(__file__).resolve().parents[1]
     diff_mode = "--diff" in argv
@@ -313,7 +327,7 @@ def main(argv=None):
         for line, message in check_source(path, source, style=style):
             if diff_mode:
                 changed = ranges.get(path, [])
-                if message == DOC_COMMENT_MESSAGE:
+                if message in (DOC_COMMENT_MESSAGE, ORDINARY_COMMENT_MESSAGE):
                     if not line_in_ranges(line, changed):
                         continue
                 elif message == TEST_COMMENT_MESSAGE:

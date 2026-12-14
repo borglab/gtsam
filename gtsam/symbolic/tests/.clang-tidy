@@ -1,0 +1,4 @@
+InheritParentConfig: true
+Checks: >-
+  -google-build-using-namespace,
+  -bugprone-throwing-static-initialization

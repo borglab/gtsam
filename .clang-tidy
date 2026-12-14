@@ -35,4 +35,7 @@ Checks: >-
   google-runtime-float,
   google-runtime-int,
   google-runtime-operator
+CheckOptions:
+  google-readability-braces-around-statements.ShortStatementLines: 2
+  bugprone-narrowing-conversions.WarnOnEquivalentBitWidth: false
 ...

@@ -560,16 +560,7 @@ TEST(WnoaAugmentedPoint, RangeOnlyOptimization) {
 /* ************************************************************************* */
 namespace qcqp_fixture {
 
-using wnoa_fixture::Point;
-using wnoa_fixture::fixtureLeft;
-using wnoa_fixture::fixtureP0;
-using wnoa_fixture::fixtureP1;
-using wnoa_fixture::fixturePsd;
-using wnoa_fixture::fixtureRight;
-using wnoa_fixture::fixtureV0;
-using wnoa_fixture::fixtureV1;
-using wnoa_fixture::kDt;
-using wnoa_fixture::knotValues;
+using namespace wnoa_fixture;
 
 // Exact D=1 QCQP vectors of all AugmentedPoint and Vector3 entries.
 Values lift(const Values& typed) {

@@ -47,10 +47,12 @@ class Network {
         dout_(Matrix::Zero(outputs, hidden)),
         db_(Vector::Zero(hidden)),
         dob_(Vector::Zero(outputs)) {
-    for (Eigen::Index j = 0; j < input_.cols(); ++j)
+    for (Eigen::Index j = 0; j < input_.cols(); ++j) {
       input_.col(j) = normal(hidden, rng) / std::sqrt(inputs);
-    for (Eigen::Index j = 0; j < output_.cols(); ++j)
+    }
+    for (Eigen::Index j = 0; j < output_.cols(); ++j) {
       output_.col(j) = 0.05 * normal(outputs, rng) / std::sqrt(hidden);
+    }
   }
 
   Vector predict(const Vector& x) const {
@@ -189,9 +191,10 @@ struct Critic {
 };
 
 void checkVector(const Vector& v, size_t dim) {
-  if (static_cast<size_t>(v.size()) != dim || !v.allFinite())
+  if (static_cast<size_t>(v.size()) != dim || !v.allFinite()) {
     throw std::invalid_argument(
         "PO-MPC input vector has invalid dimension or nonfinite entries");
+  }
 }
 
 double robustScale(std::vector<double> values) {
@@ -269,8 +272,9 @@ struct PolicyOptimizationMPC::Impl {
         auto trajectory = controlTrajectory(batch.controls, i, horizon);
         for (Eigen::Index k = 0; k < horizon; ++k) {
           auto u = trajectory.col(k);
-          if (i < static_cast<Eigen::Index>(policySamples))
+          if (i < static_cast<Eigen::Index>(policySamples)) {
             u = actor.distribution(state).sample(rng);
+          }
           if (std::isfinite(p.actionLimit)) {
             u = u.cwiseMax(-p.actionLimit).cwiseMin(p.actionLimit);
           }
@@ -319,8 +323,9 @@ struct PolicyOptimizationMPC::Impl {
       return result;
     }
     PolicyOptimizationPlan result = search(x, warm, graph);
-    if (p.horizon > 1)
+    if (p.horizon > 1) {
       warm.leftCols(p.horizon - 1) = result.mean.rightCols(p.horizon - 1);
+    }
     warm.rightCols(1).setZero();
     return result;
   }
@@ -360,12 +365,13 @@ struct PolicyOptimizationMPC::Impl {
             p.learnedPrior ? prior.distribution(x) : sample.plan;
         Gaussian nextReference = reference;
         if (!pretrain && !sample.terminal) {
-          if (p.learnedPrior)
+          if (p.learnedPrior) {
             nextReference = prior.distribution(sample.next);
-          else if (hasSuccessor)
+          } else if (hasSuccessor) {
             nextReference = replay[i + 1].plan;
-          else
+          } else {
             nextReference = freshPrior(sample.next, sample.taskCost);
+          }
         }
         const auto distribution = actor.distribution(x);
         const Vector action = distribution.sample(rng)
@@ -452,8 +458,9 @@ struct PolicyOptimizationMPC::Impl {
     targetQ.net.blend(q.net, p.targetMix);
     if (!pretrain) {
       actor.net.update(p.learningRate, examples.size(), p.useAdam);
-      if (p.learnedPrior)
+      if (p.learnedPrior) {
         prior.net.update(p.learningRate, examples.size(), p.useAdam);
+      }
       regularizedQ.net.update(p.learningRate, examples.size(), p.useAdam);
       targetRegularizedQ.net.blend(regularizedQ.net, p.targetMix);
     }
@@ -480,8 +487,9 @@ PolicyOptimizationMPC::PolicyOptimizationMPC(
       !std::isfinite(p.entropyWeight) || !(p.valueLimit > 0) ||
       !std::isfinite(p.valueLimit) || !(p.temperature > 0) ||
       !std::isfinite(p.temperature) || !(p.learningRate > 0) ||
-      !std::isfinite(p.learningRate))
+      !std::isfinite(p.learningRate)) {
     throw std::invalid_argument("Invalid PO-MPC dimensions or hyperparameters");
+  }
   impl_ = std::make_unique<Impl>(static_cast<Eigen::Index>(n),
                                  static_cast<Eigen::Index>(m), p);
 }
@@ -501,8 +509,9 @@ PolicyOptimizationPlan PolicyOptimizationMPC::planFrom(const Vector& state,
                                                        const Matrix& nominal) {
   if (nominal.rows() != static_cast<Eigen::Index>(impl_->m) ||
       nominal.cols() != static_cast<Eigen::Index>(impl_->p.horizon) ||
-      !nominal.allFinite())
+      !nominal.allFinite()) {
     throw std::invalid_argument("Invalid nominal PO-MPC control sequence");
+  }
   checkVector(state, impl_->n);
   impl_->warm = nominal;
   return impl_->plan(state, nullptr);
@@ -519,8 +528,9 @@ PolicyOptimizationPlan PolicyOptimizationMPC::searchFrom(
       !nominal.allFinite() || sampler.dim() != static_cast<size_t>(impl_->m) ||
       !sampler.numSamples() ||
       sampler.numSamples() > maximum / impl_->p.horizon ||
-      policySamples > sampler.numSamples() || !iterations)
+      policySamples > sampler.numSamples() || !iterations) {
     throw std::invalid_argument("Invalid PO-MPC search configuration");
+  }
   return impl_->search(state, nominal, nullptr, GaussianProposal(sampler),
                        policySamples, update, iterations);
 }
@@ -564,9 +574,10 @@ void PolicyOptimizationMPC::observe(const Vector& state,
       plan.mean.cols() != static_cast<Eigen::Index>(self.p.horizon) ||
       plan.stddev.rows() != plan.mean.rows() ||
       plan.stddev.cols() != plan.mean.cols() || !plan.mean.allFinite() ||
-      !plan.stddev.allFinite() || (plan.stddev.array() <= 0.).any())
+      !plan.stddev.allFinite() || (plan.stddev.array() <= 0.).any()) {
     throw std::invalid_argument(
         "Invalid observed reward or planning distribution");
+  }
   self.replay.push_back({state,
                          plan.action,
                          nextState,
@@ -577,16 +588,19 @@ void PolicyOptimizationMPC::observe(const Vector& state,
   if (self.replay.size() > self.p.replayCapacity) self.replay.pop_front();
   ++self.observed;
   if (terminal) reset();
-  if (self.observed == self.p.warmupSteps)
+  if (self.observed == self.p.warmupSteps) {
     for (size_t i = 0; i < self.p.warmupSteps; ++i) self.trainOne(true);
+  }
   if (self.observed > self.p.warmupSteps && self.p.updateInterval &&
-      self.observed % self.p.updateInterval == 0)
+      self.observed % self.p.updateInterval == 0) {
     train(1);
+  }
 }
 
 void PolicyOptimizationMPC::train(size_t updates) {
-  if (updates && impl_->replay.empty())
+  if (updates && impl_->replay.empty()) {
     throw std::logic_error("PO-MPC training requires an observed transition");
+  }
   for (size_t i = 0; i < updates; ++i) impl_->trainOne(false);
 }
 void PolicyOptimizationMPC::reset() {

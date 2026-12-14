@@ -106,9 +106,10 @@ TEST(GPC, TrainAndPlanWithGraph) {
     Values initial;
     initial.insert(X(0), Vector1{x[0]});
     Vector costs(samples.cols() / 2);
-    for (Eigen::Index j = 0; j < costs.size(); ++j)
+    for (Eigen::Index j = 0; j < costs.size(); ++j) {
       costs[j] = cost.error(
           planner.rollout(initial, samples.middleCols(2 * j, 2), dynamics));
+    }
     return costs;
   };
   GPCTrainingParams params;

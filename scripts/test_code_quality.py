@@ -7,6 +7,7 @@ from unittest.mock import ANY, patch
 
 from check_code_quality import (
     DOC_COMMENT_MESSAGE,
+    ORDINARY_COMMENT_MESSAGE,
     TEST_COMMENT_MESSAGE,
     check_source,
     compute_local_diff,
@@ -117,6 +118,69 @@ const char* raw = R"doc(
         self.assertEqual(list(check_source("gtsam/base/Foo.h", "/* not doxygen */\nint x;", style=True)), [])
         self.assertEqual(list(check_source("gtsam/base/Foo.i", "/** does a thing */\nint x;", style=True)), [])
         self.assertEqual(list(check_source("gtsam/base/Foo.h", "/** does a thing */\nint x;")), [])
+        self.assertEqual(
+            list(check_source("gtsam/base/tests/testFoo.cpp", "/*********/\nint x;", style=True)), [])
+
+    def test_api_header_documentation(self):
+        for path in ("gtsam/base/Foo.h", "gtsam_unstable/foo/Bar.hpp", "gtsam/linear/Foo.cuh"):
+            with self.subTest(path=path):
+                source = "/// Short summary.\n/**\n * More detail.\n */\n/** Single line. */"
+                self.assertEqual(
+                    list(check_source(path, source, style=True)), [(5, DOC_COMMENT_MESSAGE)]
+                )
+
+    def test_decorative_dividers_are_allowed_everywhere(self):
+        source = "/*********/\n/* ***** */\n//***********\n////////////\n"
+        for path in (
+            "gtsam/base/Foo.h", "gtsam/base/Foo.cpp", "gtsam/base/tests/testFoo.cpp",
+            "examples/Foo.cpp", "timing/timeFoo.cpp",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(list(check_source(path, source, style=True)), [])
+
+    def test_use_ordinary_comments_outside_api_headers(self):
+        for path in (
+            "gtsam/base/Foo.cpp", "gtsam/base/tests/testFoo.cpp", "tests/fixture.h",
+            "gtsam_unstable/examples/Foo.h", "examples/Foo.cpp", "timing/timeFoo.cpp",
+        ):
+            for comment in (
+                "/// Summary", "/** Summary */", "/**\n * @file Foo.cpp\n */",
+                "//! Summary", "/*! Summary */", "int x; ///< Coordinate",
+            ):
+                with self.subTest(path=path, comment=comment):
+                    self.assertEqual(
+                        list(check_source(path, comment, style=True)), [(1, ORDINARY_COMMENT_MESSAGE)]
+                    )
+                    self.assertEqual(list(check_source(path, comment)), [])
+
+    def test_documentation_markers_inside_comments_and_literals(self):
+        source = '''// Use /// in headers.
+/* Example of a /// comment. */
+const char* text = "/** literal */";
+const char* raw = R"doc(
+/// Example
+TEST(Not, Code) {}
+)doc";
+'''
+        self.assertEqual(list(check_source("tests/testFoo.cpp", source, style=True)), [])
+
+    def test_divider_does_not_describe_a_test(self):
+        for divider in ("/*********/", "//*********", "///////", "//____", "//"):
+            with self.subTest(divider=divider):
+                source = divider + "\nTEST_F(Suite, Example) {}"
+                self.assertEqual(
+                    list(check_source("tests/testFoo.cpp", source, style=True)),
+                    [(2, TEST_COMMENT_MESSAGE)],
+                )
+                described = divider + "\n// Checks the result.\nTEST_F(Suite, Example) {}"
+                self.assertEqual(list(check_source("tests/testFoo.cpp", described, style=True)), [])
+
+    def test_doxygen_does_not_replace_a_test_description(self):
+        source = "/// Checks the result.\nTEST(Suite, Example) {}"
+        self.assertEqual(
+            list(check_source("tests/testFoo.cpp", source, style=True)),
+            [(1, ORDINARY_COMMENT_MESSAGE), (2, TEST_COMMENT_MESSAGE)],
+        )
 
     def test_test_macro_comment(self):
         self.assertTrue(list(check_source("gtsam/base/tests/testFoo.cpp", "TEST(Suite, Case) {\n}\n", style=True)))
@@ -211,6 +275,20 @@ class ComputeLocalDiffTest(unittest.TestCase):
 
 
 class MainDiffModeTest(unittest.TestCase):
+    def test_only_new_documentation_comments_are_flagged_in_tests(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            path = root / "tests/testFoo.cpp"
+            path.parent.mkdir()
+            path.write_text("/**\n * @file testFoo.cpp\n */\nint x;\n/// New comment.\nint y;\n")
+            diff = "+++ b/tests/testFoo.cpp\n@@ -4,0 +5,2 @@\n+/// New comment.\n+int y;\n"
+            with patch("check_code_quality.__file__", str(root / "scripts/check_code_quality.py")), \
+                 patch("check_code_quality.compute_local_diff", return_value=diff), \
+                 patch("check_code_quality.print") as printed:
+                self.assertEqual(main(["--diff", "--style"]), 1)
+            printed.assert_any_call(f"tests/testFoo.cpp:5: {ORDINARY_COMMENT_MESSAGE}")
+            printed.assert_any_call("Found 1 GTSAM code quality violation(s).")
+
     def test_diff_mode_computes_its_own_diff(self):
         with patch("check_code_quality.compute_local_diff", return_value="") as diff_mock:
             self.assertEqual(main(["--diff"]), 0)
