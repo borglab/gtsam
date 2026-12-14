@@ -44,6 +44,12 @@ namespace gtsam {
   * produce the combined factor.  This yields a tree in general, and not a chain
   * because of the implicit sparse structure of the resulting Bayes net.
   *
+  * During construction, several factors may lead to the same subtree.
+  * We use temporary ancestor shortcuts (path compression) to find its
+  * root without repeatedly walking the same chain of parents. These
+  * shortcuts leave the parent-child relationships and the order of
+  * the children unchanged.
+  *
   * This structure is examined even more closely in a JunctionTree, which
   * additionally identifies cliques in the chordal Bayes net.
   * \nosubgrouping
