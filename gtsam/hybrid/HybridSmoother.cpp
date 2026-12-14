@@ -16,6 +16,7 @@
  * @date    October 2022
  */
 
+#include <gtsam/discrete/TableFactor.h>
 #include <gtsam/hybrid/HybridSmoother.h>
 
 #include <algorithm>
@@ -113,6 +114,45 @@ HybridGaussianFactorGraph HybridSmoother::removeFixedValues(
 }
 
 /* ************************************************************************* */
+/* Eliminate `graph` for an update that will be pruned.
+ * The default ordering puts all discrete keys last, and sequential elimination
+ * would split their joint into a chain, e.g. P(m1 | m2, m3) P(m2 | m3) P(m3),
+ * which pruning then multiplies straight back into a joint over (m1, m2, m3).
+ * Instead, eliminate the continuous keys first, and if one TableFactor already
+ * spans every remaining discrete key and at most one other factor is left,
+ * eliminate all discrete keys in one step into a single joint conditional.
+ * Otherwise, e.g. when the discrete keys form independent groups, eliminate
+ * them sequentially so no joint is formed across the groups.
+ * Used only when the caller passes no ordering.
+ */
+static HybridBayesNet eliminateForPruning(
+    const HybridGaussianFactorGraph& graph, const Ordering& ordering) {
+  const size_t count = graph.discreteKeySet().size();
+  if (count < 2 || count >= ordering.size())
+    return *graph.eliminateSequential(ordering);
+
+  const auto split =
+      ordering.end() - static_cast<Ordering::difference_type>(count);
+  auto [net, remaining] =
+      graph.eliminatePartialSequential(Ordering(ordering.begin(), split));
+  const Ordering discrete(split, ordering.end());
+  // A full-scope table bounds the product's support. Keep sequential scaling
+  // for longer products and avoid forming a joint across independent scopes.
+  const bool hasJoint = std::any_of(
+      remaining->begin(), remaining->end(), [count](const auto& factor) {
+        return factor && factor->size() == count &&
+               dynamic_cast<const TableFactor*>(factor.get());
+      });
+  if (hasJoint && remaining->size() <= 2) {
+    net->push_back(EliminateHybrid(*remaining, discrete).first);
+  } else {
+    const auto suffix = remaining->eliminateSequential(discrete);
+    for (const auto& conditional : *suffix) net->push_back(conditional);
+  }
+  return *net;
+}
+
+/* ************************************************************************* */
 void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
                             const Values& initial,
                             std::optional<size_t> maxNrLeaves,
@@ -155,7 +195,10 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
   gttic_(HybridSmootherEliminate);
 #endif
   // Eliminate.
-  HybridBayesNet bayesNetFragment = *updatedGraph.eliminateSequential(ordering);
+  HybridBayesNet bayesNetFragment =
+      maxNrLeaves && !given_ordering
+          ? eliminateForPruning(updatedGraph, ordering)
+          : *updatedGraph.eliminateSequential(ordering);
 #if GTSAM_HYBRID_TIMING
   gttoc_(HybridSmootherEliminate);
 #endif

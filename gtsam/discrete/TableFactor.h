@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <gtsam/base/Vector.h>
 #include <gtsam/discrete/DecisionTreeFactor.h>
 #include <gtsam/discrete/DiscreteFactor.h>
 #include <gtsam/discrete/DiscreteKey.h>
@@ -65,6 +66,10 @@ class GTSAM_EXPORT TableFactor : public DiscreteFactor {
   /// Sorted DiscreteKeys to use internally.
   DiscreteKeys sorted_dkeys_;
 
+ public:
+  /// Discard probabilities at or below this cutoff when converting a tree.
+  static constexpr double kTreeProbabilityCutoff = 1e-150;
+
   /**
    * Return the discrete value assigned to `target_key` at a linear table
    * index.
@@ -104,6 +109,7 @@ class GTSAM_EXPORT TableFactor : public DiscreteFactor {
    */
   size_t keyValueForIndex(Key target_key, uint64_t index) const;
 
+ private:
   /**
    * @brief Return ith key in keys_ as a DiscreteKey
    * @param i ith key in keys_
@@ -201,6 +207,19 @@ class GTSAM_EXPORT TableFactor : public DiscreteFactor {
 
   /// Getter for the underlying sparse vector
   SparseVector sparseTable() const { return sparse_table_; }
+
+  /**
+   * Return the normalized marginal of every key, in keys() order.
+   *
+   * One pass over the stored (nonzero) entries adds each entry's value to
+   * every key's marginal at that entry's discrete value, so computing all
+   * marginals costs a single walk over the table instead of an elimination per
+   * key, as DiscreteMarginals would need.
+   *
+   * The table must be nonnegative. Throws if its total
+   * mass is zero.
+   */
+  std::vector<Vector> marginalProbabilities() const;
 
   /// Evaluate probability distribution, is just look up in TableFactor.
   double evaluate(const Assignment<Key>& values) const override;

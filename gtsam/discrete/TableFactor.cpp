@@ -250,7 +250,7 @@ static SparseVector ComputeSparseTable(const DiscreteKeys& dkeys,
   auto op = [&](const Assignment<Key>& assignment, double p) {
     // Check if greater than a threshold because we consider
     // smaller than that as numerically 0
-    if (p > 1e-150) {
+    if (p > TableFactor::kTreeProbabilityCutoff) {
       // Get all the keys involved in this assignment
       KeySet assignmentKeys;
       for (auto&& [k, _] : assignment) {
@@ -354,6 +354,31 @@ bool TableFactor::equals(const DiscreteFactor& other, double tol) const {
     return Base::equals(other, tol) &&
            sparse_table_.isApprox(f.sparse_table_, tol);
   }
+}
+
+/* ************************************************************************ */
+std::vector<Vector> TableFactor::marginalProbabilities() const {
+  // The metadata-only constructor can change key order without moving entries.
+  std::vector<size_t> strides;
+  std::vector<Vector> marginals;
+  for (Key key : keys_) {
+    strides.push_back(denominators_.at(key));
+    marginals.emplace_back(
+        Vector::Zero(static_cast<Eigen::Index>(cardinalities_.at(key))));
+  }
+
+  double total = 0.0;
+  for (SparseIt it(sparse_table_); it; ++it) {
+    total += it.value();
+    for (size_t i = 0; i < marginals.size(); ++i) {
+      const size_t value = (it.index() / strides[i]) % marginals[i].size();
+      marginals[i][static_cast<Eigen::Index>(value)] += it.value();
+    }
+  }
+  if (!(total > 0.0))
+    throw std::runtime_error("Cannot normalize a table with zero mass");
+  for (auto& marginal : marginals) marginal /= total;
+  return marginals;
 }
 
 /* ************************************************************************ */

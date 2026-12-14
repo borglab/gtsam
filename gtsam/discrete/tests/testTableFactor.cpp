@@ -379,6 +379,19 @@ TEST(TableFactor, SubsetApplyUsesStoredZeros) {
   EXPECT_LONGS_EQUAL(0, joint.apply(empty, Ring::add).nrValues());
 }
 
+// All marginals share the same normalizer, even with permuted metadata.
+TEST(TableFactor, SparseMarginals) {
+  const DiscreteKey A(0, 2), B(1, 3);
+  const TableFactor original(B & A, "1 0 0 3 2 4");
+  const TableFactor metadata(A & B, original);
+  const auto marginals = metadata.marginalProbabilities();
+  LONGS_EQUAL(2, marginals.size());
+  EXPECT(assert_equal(Vector2(0.3, 0.7), marginals[0]));
+  EXPECT(assert_equal(Vector3(0.1, 0.3, 0.6), marginals[1]));
+  const TableFactor empty(A & B, SparseVector(6));
+  CHECK_EXCEPTION(empty.marginalProbabilities(), std::runtime_error);
+}
+
 // Strides, rather than metadata key order, determine subset lookup indices.
 TEST(TableFactor, SubsetApplyWithMetadataOrder) {
   const DiscreteKey A(0, 2), B(1, 3);

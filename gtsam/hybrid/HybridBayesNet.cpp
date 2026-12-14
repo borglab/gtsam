@@ -54,10 +54,9 @@ HybridBayesNet HybridBayesNet::prune(
   DiscreteBayesNet prunedBN = discreteMarginalBN.prune(
       maxNrLeaves, marginalThreshold, &fixed, tiePolicy);
 
-  // Multiply into one big conditional.
-  // NOTE: This is cheap since discreteMarginalBN.prune above creates a
-  // DBN with a single joint conditional.
-  DiscreteConditional pruned = prunedBN.joint();
+  // Pruning returns the joint itself, or an empty net if every mode was fixed.
+  const DiscreteConditional pruned =
+      prunedBN.empty() ? DiscreteConditional() : *prunedBN.front();
 
   // Set the fixed values if requested.
   if (marginalThreshold && fixedValues) {
@@ -78,7 +77,7 @@ HybridBayesNet HybridBayesNet::prune(
     if (conditional->isDiscrete()) continue;
 
     // No-op if not a HybridGaussianConditional.
-    if (marginalThreshold) {
+    if (!fixed.empty()) {
       conditional = std::static_pointer_cast<HybridConditional>(
           conditional->restrict(fixed));
     }
