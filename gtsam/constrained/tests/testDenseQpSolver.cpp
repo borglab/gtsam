@@ -460,6 +460,15 @@ TEST(DenseQpSolver, InequalityDependentOnAffineEquality) {
     EXPECT(assert_equal(Vector{{.8, .2}}, solver.solve(active, Vector::Zero(2)), 1e-12));
 }
 
+// An empty problem has no projection and returns an empty dual solution.
+TEST(DenseQpSolver, EmptyDualProblem) {
+  const DenseQpData data;
+  DenseQpSolver solver(data);
+  CHECK(solver.prepareDual());
+  CHECK(solver.equalityProjection() == nullptr);
+  EXPECT_LONGS_EQUAL(0, solver.solveDual(Vector(), Vector()).size());
+}
+
 // A fully fixed graph needs no numerical objective or working factorization.
 TEST(DenseQpSolver, FullEqualityRankAndInconsistentFixedRows) {
   DenseQpData data;
@@ -470,6 +479,9 @@ TEST(DenseQpSolver, FullEqualityRankAndInconsistentFixedRows) {
   data.equalities = 3;
   DenseQpSolver solver(data);
   EXPECT(assert_equal(Vector{{2, -1}}, solver.solve({true}, Vector::Ones(2)), 1e-12));
+  CHECK(solver.prepareDual());
+  EXPECT(assert_equal(Vector{{2, -1}},
+                      solver.solveDual(Vector::Zero(2), Vector::Ones(2)), 1e-12));
   EXPECT_LONGS_EQUAL(0, solver.statistics().objectiveFactorizations);
   const size_t before = solver.statistics().numericalFactorizations;
   solver.solve({false}, Vector::Zero(2));
