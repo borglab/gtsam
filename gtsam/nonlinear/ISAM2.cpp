@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <map>
+#include <stdexcept>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -272,7 +273,7 @@ void ISAM2::recalculateBatch(const ISAM2UpdateParams& updateParams,
   result->factorsRecalculated = nonlinearFactors_.size();
 
   // Reeliminated keys for detailed results
-  if (params_.enableDetailedResults) {
+  if (result->detail && params_.enableDetailedResults) {
     for (Key key : theta_.keys()) {
       result->detail->variableStatus[key].isReeliminated = true;
     }
@@ -308,7 +309,7 @@ void ISAM2::recalculateIncremental(const ISAM2UpdateParams& updateParams,
   }
 
   // Reeliminated keys for detailed results
-  if (params_.enableDetailedResults) {
+  if (result->detail && params_.enableDetailedResults) {
     for (Key key : affectedAndNewKeys) {
       result->detail->variableStatus[key].isReeliminated = true;
     }
@@ -841,7 +842,9 @@ void ISAM2::updateDelta(bool forceFullSolve) const {
     gttoc(Wildfire_update);
 
   } else if (std::holds_alternative<ISAM2DoglegParams>(params_.optimizationParams)) {
-    // If using Dogleg, do a Dogleg step
+    if (!doglegDelta_) {
+      throw std::logic_error("iSAM2: missing Dogleg trust region radius");
+    }
     const ISAM2DoglegParams& doglegParams =
         std::get<ISAM2DoglegParams>(params_.optimizationParams);
     const double effectiveWildfireThreshold =
