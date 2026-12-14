@@ -25,9 +25,6 @@ using namespace std;
 
 namespace gtsam {
 
-static double intNoiseVar = 0.0000001;
-static const Matrix3 kIntegrationErrorCovariance = intNoiseVar * I_3x3;
-
 Vector3 ScenarioRunner::actualAngularVelocity(double t) const {
   const Vector3 omega_b = scenario_.omega_b(t);
   if (!p_->body_P_sensor) return omega_b;

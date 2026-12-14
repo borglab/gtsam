@@ -46,7 +46,7 @@ inline void adamUpdate(Vector& firstMoment, Vector& secondMoment,
     const auto gradient = block.gradient.array() / denominator;
     first.array() += 0.1 * (gradient - first.array());
     second.array() += 0.001 * (gradient.square() - second.array());
-    if (decay) block.parameters *= 1. - learningRate * decay;
+    if (decay != 0.0) block.parameters *= 1. - learningRate * decay;
     block.parameters.array() -=
         rate * first.array() / (second.array().sqrt() + 1.e-8 * correction);
     offset += block.parameters.size();

@@ -809,6 +809,7 @@ TEST(Pose2, align_1) {
   Point2Pairs ab_pairs {{Point2(10, 10), Point2(0, 0)},
                         {Point2(30, 20), Point2(20, 10)}};
   std::optional<Pose2> aTb = Pose2::Align(ab_pairs);
+  CHECK(aTb);
   EXPECT(assert_equal(expected, *aTb));
 }
 
@@ -822,6 +823,7 @@ TEST(Pose2, align_2) {
                         {expected.transformFrom(b2), b2}};
 
   std::optional<Pose2> aTb = Pose2::Align(ab_pairs);
+  CHECK(aTb);
   EXPECT(assert_equal(expected, *aTb));
 }
 
@@ -843,6 +845,7 @@ TEST(Pose2, align_3) {
   const Point2Pairs ab_pairs{ab1, ab2, ab3};
 
   std::optional<Pose2> aTb = Pose2::Align(ab_pairs);
+  CHECK(aTb);
   EXPECT(assert_equal(expected, *aTb));
 }
 
@@ -871,6 +874,7 @@ TEST(Pose2, align_4) {
   Triangle t2; t2.i_=1; t2.j_=2; t2.k_=0;
 
   std::optional<Pose2> actual = align2(as, bs, {t1, t2});
+  CHECK(actual);
   EXPECT(assert_equal(expected, *actual));
 }
 

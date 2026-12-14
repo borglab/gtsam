@@ -333,25 +333,27 @@ class GTSAM_EXPORT MPPITracking {
         proposal_.initialize(planner.nominalControls(initial));
     // Seed each receding-horizon call from a persistent stream.
     size_t seed = generator_();
-    std::optional<PiecewiseLinearProposal> linear;
-    if (primitiveIterations)
-      linear.emplace(covariance_, samples_, segments, mixture, seed, options_);
     double bestPrimitive = std::numeric_limits<double>::infinity();
-    for (size_t i = 0; i < primitiveIterations; ++i) {
-      auto batch = linear->sample(primitiveState, initial, planner.dt_, true);
-      auto costs =
-          scores(planner, graph, initial, dynamics, batch, primitiveState.mean);
-      bestPrimitive = costs.minCoeff();
-      if (stopThreshold > 0 && bestPrimitive > stopThreshold) {
-        if (stoppingControls.rows() != primitiveState.mean.rows() ||
-            stoppingControls.cols() != primitiveState.mean.cols() ||
-            !stoppingControls.allFinite())
-          throw std::invalid_argument("Expected a complete stopping sequence.");
-        auto stop = planner.rollout(initial, stoppingControls, dynamics);
-        return {stop, std::move(stop), 1};
+    if (primitiveIterations) {
+      PiecewiseLinearProposal linear(covariance_, samples_, segments, mixture,
+                                     seed, options_);
+      for (size_t i = 0; i < primitiveIterations; ++i) {
+        auto batch = linear.sample(primitiveState, initial, planner.dt_, true);
+        auto costs =
+            scores(planner, graph, initial, dynamics, batch, primitiveState.mean);
+        bestPrimitive = costs.minCoeff();
+        if (stopThreshold > 0 && bestPrimitive > stopThreshold) {
+          if (stoppingControls.rows() != primitiveState.mean.rows() ||
+              stoppingControls.cols() != primitiveState.mean.cols() ||
+              !stoppingControls.allFinite()) {
+            throw std::invalid_argument("Expected a complete stopping sequence.");
+          }
+          auto stop = planner.rollout(initial, stoppingControls, dynamics);
+          return {stop, std::move(stop), 1};
+        }
+        linear.update(primitiveState, batch,
+                       PredictiveSampling().weights(costs));
       }
-      linear->update(primitiveState, batch,
-                     PredictiveSampling().weights(costs));
     }
     auto coloredState =
         proposal_.initialize(planner.nominalControls(previousMPPI));

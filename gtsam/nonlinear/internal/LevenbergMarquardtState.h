@@ -89,11 +89,11 @@ struct LevenbergMarquardtState : public NonlinearOptimizerState {
    * This is used in buildDampedSystem  */
   struct CachedModel {
     CachedModel() {}  // default int makes zero-size matrices
-    CachedModel(int dim, double sigma)
+    CachedModel(size_t dim, double sigma)
         : A(Matrix::Identity(dim, dim)),
           b(Vector::Zero(dim)),
           model(noiseModel::Isotropic::Sigma(dim, sigma)) {}
-    CachedModel(int dim, double sigma, const Vector& diagonal)
+    CachedModel(size_t dim, double sigma, const Vector& diagonal)
         : A(Eigen::DiagonalMatrix<double, Eigen::Dynamic>(diagonal)),
           b(Vector::Zero(dim)),
           model(noiseModel::Isotropic::Sigma(dim, sigma)) {}

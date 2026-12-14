@@ -35,7 +35,10 @@ using namespace std;
 
 namespace {
 // In Wrappers we have no access to this so have a default ready.
-std::mt19937 kPRNG(42);
+std::mt19937& defaultGenerator() {
+  static std::mt19937 generator(42);
+  return generator;
+}
 }  // namespace
 
 SharedNoiseModel LocationRecovery::convertNoiseModel(
@@ -111,5 +114,6 @@ Values LocationRecovery::initializeRandomly(
 Values LocationRecovery::initializeRandomly(
     const std::set<Key> &keys, size_t numEdges, bool bilinear,
     const Values &initialValues) const {
-  return initializeRandomly(keys, numEdges, bilinear, &kPRNG, initialValues);
+  return initializeRandomly(keys, numEdges, bilinear, &defaultGenerator(),
+                            initialValues);
 }

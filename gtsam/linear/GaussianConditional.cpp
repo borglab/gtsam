@@ -365,7 +365,7 @@ namespace gtsam {
     }
 
     VectorValues solution = solve(parentsValues);
-    if (!rng) rng = &kRandomNumberGenerator;
+    if (!rng) rng = &internal::defaultRandomNumberGenerator();
 
     // Noise lives in the residual R*x + S*y - d. Solve R*delta = noise
     // to obtain the perturbation of the conditional mean.

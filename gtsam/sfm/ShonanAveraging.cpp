@@ -50,7 +50,10 @@
 namespace gtsam {
 
 // In Wrappers we have no access to this so have a default ready
-static std::mt19937 kPRNG(42);
+static std::mt19937& defaultGenerator() {
+  static std::mt19937 generator(42);
+  return generator;
+}
 
 using Sparse = Eigen::SparseMatrix<double>;
 
@@ -538,7 +541,7 @@ Sparse ShonanAveraging<d>::computeA(const Matrix &S) const {
 // International Conference on Intelligent Robots and Systems.
 static Vector perturb(const Vector &initialVector) {
   // generate a 0.03*||x_0||_2 as stated in David's paper
-  int n = initialVector.rows();
+  const Eigen::Index n = initialVector.rows();
   Vector disturb = Vector::Random(n);
   disturb.normalize();
 
@@ -623,8 +626,8 @@ struct MatrixProdFunctor {
   explicit MatrixProdFunctor(const Sparse &A, double sigma = 0)
       : A_(A), sigma_(sigma) {}
 
-  int rows() const { return A_.rows(); }
-  int cols() const { return A_.cols(); }
+  Eigen::Index rows() const { return A_.rows(); }
+  Eigen::Index cols() const { return A_.cols(); }
 
   // Matrix-vector multiplication operation
   void perform_op(const double *x, double *y) const {
@@ -676,7 +679,7 @@ static bool SparseMinimumEigenValue(
       lmOperator, 1, std::min(numLanczosVectors, A.rows()));
   lmEigenValueSolver.init();
 
-  const int lmConverged =
+  const auto lmConverged =
       lmEigenValueSolver.compute(Spectra::SortRule::LargestMagn, maxIterations,
                                  1e-4, Spectra::SortRule::LargestMagn);
 
@@ -734,7 +737,7 @@ static bool SparseMinimumEigenValue(
   // Now determine the relative precision required in the Lanczos method in
   // order to be able to estimate the smallest eigenvalue within an *absolute*
   // tolerance of 'minEigenvalueNonnegativityTolerance'
-  const int minConverged = minEigenValueSolver.compute(
+  const auto minConverged = minEigenValueSolver.compute(
       Spectra::SortRule::LargestMagn, maxIterations,
       minEigenvalueNonnegativityTolerance / lmEigenValue,
       Spectra::SortRule::LargestMagn);
@@ -909,7 +912,7 @@ Values ShonanAveraging<d>::initializeRandomly(std::mt19937 &rng) const {
 /* ************************************************************************* */
 template <size_t d>
 Values ShonanAveraging<d>::initializeRandomly() const {
-  return initializeRandomly(kPRNG);
+  return initializeRandomly(defaultGenerator());
 }
 
 /* ************************************************************************* */
@@ -923,7 +926,7 @@ Values ShonanAveraging<d>::initializeRandomlyAt(size_t p,
 /* ************************************************************************* */
 template <size_t d>
 Values ShonanAveraging<d>::initializeRandomlyAt(size_t p) const {
-  return initializeRandomlyAt(p, kPRNG);
+  return initializeRandomlyAt(p, defaultGenerator());
 }
 
 /* ************************************************************************* */

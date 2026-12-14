@@ -106,9 +106,9 @@ TEST(testSignature, DoxygenExample) {
   Signature d1(D, {E, B}, table);
   Signature d2((D | E, B) = "9/1 2/8 3/7 1/9");
   Signature d3(D, {E, B}, "9/1 2/8 3/7 1/9");
-  EXPECT(*(d1.table()) == table);
-  EXPECT(*(d2.table()) == table);
-  EXPECT(*(d3.table()) == table);
+  EXPECT(d1.table() == table);
+  EXPECT(d2.table() == table);
+  EXPECT(d3.table() == table);
 }
 
 /* ************************************************************************* */

@@ -254,7 +254,7 @@ TEST(SmartProjectionPoseFactorRollingShutter, noiselessErrorAndJacobians) {
   // Check triangulation
   factor.triangulateSafe(factor.cameras(values));
   TriangulationResult point = factor.point();
-  EXPECT(point.valid());  // check triangulated point is valid
+  CHECK(point.has_value());  // check triangulated point is valid
   EXPECT(assert_equal(
       landmark1,
       *point));  // check triangulation result matches expected 3D landmark
@@ -328,7 +328,7 @@ TEST(SmartProjectionPoseFactorRollingShutter, noisyErrorAndJacobians) {
   // Perform triangulation
   factor.triangulateSafe(factor.cameras(values));
   TriangulationResult point = factor.point();
-  EXPECT(point.valid());  // check triangulated point is valid
+  CHECK(point.has_value());  // check triangulated point is valid
   Point3 landmarkNoisy = *point;
 
   // Check Jacobians
@@ -670,7 +670,7 @@ TEST(SmartProjectionPoseFactorRollingShutter, hessian_simple_2poses) {
   EXPECT(!smartFactor1->isDegenerate());
   EXPECT(!smartFactor1->isPointBehindCamera());
   std::optional<Point3> p = smartFactor1->point();
-  EXPECT(p);
+  CHECK(p);
   EXPECT(assert_equal(landmark1, *p));
 
   VectorValues zeroDelta;
@@ -998,11 +998,11 @@ TEST(SmartProjectionPoseFactorRollingShutter,
   // linearization point for the 3D point
   smartFactor1->triangulateSafe(smartFactor1->cameras(values));
   TriangulationResult point = smartFactor1->point();
-  EXPECT(point.valid());  // check triangulated point is valid
+  CHECK(point.has_value());  // check triangulated point is valid
 
   // Use the factor to calculate the Jacobians
-  Matrix F = Matrix::Zero(2 * 3, 6 * 3);
-  Matrix E = Matrix::Zero(2 * 3, 3);
+  Matrix F = Matrix::Zero(6, 18);
+  Matrix E = Matrix::Zero(6, 3);
   Vector b = Vector::Zero(6);
 
   // create projection factors rolling shutter
@@ -1139,12 +1139,12 @@ TEST(SmartProjectionPoseFactorRollingShutter,
   // linearization point for the 3D point
   smartFactor1->triangulateSafe(smartFactor1->cameras(values));
   TriangulationResult point = smartFactor1->point();
-  EXPECT(point.valid());  // check triangulated point is valid
+  CHECK(point.has_value());  // check triangulated point is valid
 
   // Use standard ProjectionFactorRollingShutter factor to calculate the
   // Jacobians
-  Matrix F = Matrix::Zero(2 * 4, 6 * 3);
-  Matrix E = Matrix::Zero(2 * 4, 3);
+  Matrix F = Matrix::Zero(8, 18);
+  Matrix E = Matrix::Zero(8, 3);
   Vector b = Vector::Zero(8);
 
   // create projection factors rolling shutter

@@ -290,7 +290,7 @@ TEST(Pose3, expmaps_galore_full)
   EXPECT(assert_equal(xi, Pose3::Logmap(actual),1e-6));
 
   xi = Vector{{0.1, -0.2, 0.3, -0.4, 0.5, -0.6}};
-  for (double theta=1.0;0.3*theta<=M_PI;theta*=2) {
+  for (int theta = 1; 0.3 * theta <= M_PI; theta *= 2) {
     Vector txi = xi*theta;
     actual = Pose3::Expmap(txi);
     EXPECT(assert_equal(expm<Pose3>(txi,30), actual,1e-6));
@@ -833,6 +833,7 @@ TEST(Pose3, Align1) {
   const vector<Point3Pair> correspondences{ab1, ab2, ab3};
 
   std::optional<Pose3> actual = Pose3::Align(correspondences);
+  CHECK(actual);
   EXPECT(assert_equal(expected, *actual));
 }
 
@@ -850,6 +851,7 @@ TEST(Pose3, Align2) {
   const vector<Point3Pair> correspondences{ab1, ab2, ab3};
 
   std::optional<Pose3> actual = Pose3::Align(correspondences);
+  CHECK(actual);
   EXPECT(assert_equal(expected, *actual, 1e-5));
 }
 
@@ -877,7 +879,8 @@ TEST(Pose3, ExpmapDerivative) {
   // We define a function T
   auto T = [xi](double t) { return Pose3::Expmap(xi(t)); };
 
-  for (double t = -2.0; t < 2.0; t += 0.3) {
+  for (int tick = -20; tick < 20; tick += 3) {
+    const double t = tick / 10.0;
     const Matrix expected = numericalDerivative11<Pose3, double>(T, t);
     const Matrix actual = Pose3::ExpmapDerivative(xi(t)) * xi_dot(t);
     CHECK(assert_equal(expected, actual, 1e-7));

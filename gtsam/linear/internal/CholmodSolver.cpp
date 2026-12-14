@@ -167,7 +167,7 @@ struct CholmodSolver::Impl {
   cholmod_factor* factor = nullptr;
   std::vector<int> outerPattern;
   std::vector<int> innerPattern;
-  int dimension = 0;
+  Eigen::Index dimension = 0;
 
   Impl() {
     cholmod_start(&common);

@@ -464,7 +464,10 @@ TEST(DecisionTreeFactor, ComputeThresholdManyLeaves) {
   DiscreteKeys keys;
   for (size_t k = 0; k < 10; ++k) keys.emplace_back(k, 2);
   std::vector<double> table;
-  for (size_t i = 0; i < 1024; ++i) table.push_back(((i * 37) % 1024) / 2);
+  for (size_t i = 0; i < 1024; ++i) {
+    const size_t tiedValue = ((i * 37) % 1024) / 2;
+    table.push_back(static_cast<double>(tiedValue));
+  }
   const DecisionTreeFactor f(keys, table);
   EXPECT_LONGS_EQUAL(1024, f.nrLeaves());
 

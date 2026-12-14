@@ -56,8 +56,8 @@ LevenbergMarquardtParams makeLmParams() {
 }
 
 /* ************************************************************************* */
-Values BatchOptimize(const NonlinearFactorGraph& graph, const Values& theta, int maxIter = 100) {
-
+Values BatchOptimize(const NonlinearFactorGraph& graph, const Values& theta,
+                     size_t maxIter = 100) {
   // Create an L-M optimizer
   LevenbergMarquardtParams parameters = makeLmParams();
   parameters.maxIterations = maxIter;
@@ -65,7 +65,6 @@ Values BatchOptimize(const NonlinearFactorGraph& graph, const Values& theta, int
   LevenbergMarquardtOptimizer optimizer(graph, theta, parameters);
   Values result = optimizer.optimize();
   return result;
-
 }
 
 } // end namespace

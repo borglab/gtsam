@@ -16,9 +16,9 @@ namespace gtsam {
 /* ************************************************************************* */
 void LinearContainerFactor::initializeLinearizationPoint(const Values& linearizationPoint) {
   if (!linearizationPoint.empty()) {
-    linearizationPoint_ = Values();
+    auto& point = linearizationPoint_.emplace();
     for (Key key : keys()) {
-      linearizationPoint_->insert(key, linearizationPoint.at(key));
+      point.insert(key, linearizationPoint.at(key));
     }
   } else {
     linearizationPoint_ = {};
@@ -102,8 +102,7 @@ size_t LinearContainerFactor::dim() const {
 GaussianFactor::shared_ptr LinearContainerFactor::linearize(const Values& c) const {
   // Clone factor and update as necessary
   GaussianFactor::shared_ptr linFactor = factor_->clone();
-  if (!hasLinearizationPoint())
-    return linFactor;
+  if (!linearizationPoint_) return linFactor;
 
   // Extract subset of values
   Values subsetC;

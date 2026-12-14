@@ -71,7 +71,8 @@ void timeOne(const std::string& name) {
     factor.evaluateError(T1, T2, &H1, &H2);
   }
   obj.stop();
-  auto timer = ::gtsam::internal::gCurrentTimer.lock()->child(id_tic, name.c_str(), ::gtsam::internal::gCurrentTimer);
+  auto& current = ::gtsam::internal::timingState().current;
+  auto timer = current.lock()->child(id_tic, name.c_str(), current);
   os << timer->secs() / NUM_ITERATIONS << ", \n";
   std::cout << name << ":\t" << timer->secs()*1e9/NUM_ITERATIONS << " ns" << std::endl;
 }
