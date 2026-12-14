@@ -254,6 +254,9 @@ def check_source(path, source, style=False):
             and block_comment.startswith("/**")
             and "\n" not in block_comment
             and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES
+            # Tests are not part of the documented API, and their
+            # /****/ dividers would otherwise read as Doxygen comments.
+            and "tests" not in parts[:-1]
         ):
             message = DOC_COMMENT_MESSAGE
         elif (

@@ -117,6 +117,8 @@ const char* raw = R"doc(
         self.assertEqual(list(check_source("gtsam/base/Foo.h", "/* not doxygen */\nint x;", style=True)), [])
         self.assertEqual(list(check_source("gtsam/base/Foo.i", "/** does a thing */\nint x;", style=True)), [])
         self.assertEqual(list(check_source("gtsam/base/Foo.h", "/** does a thing */\nint x;")), [])
+        self.assertEqual(
+            list(check_source("gtsam/base/tests/testFoo.cpp", "/*********/\nint x;", style=True)), [])
 
     def test_test_macro_comment(self):
         self.assertTrue(list(check_source("gtsam/base/tests/testFoo.cpp", "TEST(Suite, Case) {\n}\n", style=True)))
