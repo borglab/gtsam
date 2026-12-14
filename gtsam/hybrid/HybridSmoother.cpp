@@ -114,9 +114,16 @@ HybridGaussianFactorGraph HybridSmoother::removeFixedValues(
 }
 
 /* ************************************************************************* */
-// The default ordering puts all discrete keys last. Pruning needs their
-// joint, so avoid factoring a full separator table into a chain and then
-// immediately multiplying the chain back together.
+// Eliminate `graph` for an update that will be pruned.
+// The default ordering puts all discrete keys last, and sequential elimination
+// would split their joint into a chain, e.g. P(m1 | m2, m3) P(m2 | m3) P(m3),
+// which pruning then multiplies straight back into a joint over (m1, m2, m3).
+// Instead, eliminate the continuous keys first, and if one TableFactor already
+// spans every remaining discrete key and at most one other factor is left,
+// eliminate all discrete keys in one step into a single joint conditional.
+// Otherwise, e.g. when the discrete keys form independent groups, eliminate
+// them sequentially so no joint is formed across the groups.
+// Used only when the caller passes no ordering.
 static HybridBayesNet eliminateForPruning(
     const HybridGaussianFactorGraph& graph, const Ordering& ordering) {
   const size_t count = graph.discreteKeySet().size();

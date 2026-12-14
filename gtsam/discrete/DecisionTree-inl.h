@@ -983,10 +983,24 @@ namespace gtsam {
   namespace internal {
 
   /**
-   * Apply an operation to matching leaves of several trees in input order.
-   * Split on the highest remaining label, as in binary apply. An absorbing
-   * input yields Z{} for the whole subtree. Otherwise combine fills the
-   * output directly, avoiding copies of potentially large leaf values.
+   * Combine several trees into one, leaf by leaf, in a single walk.
+   *
+   * The walk descends all input trees together, splitting on the highest
+   * remaining label as binary apply does, so each output leaf corresponds to
+   * one assignment and sees the matching leaf of every input. There,
+   * `combine(values, &output)` receives pointers to those input leaves, in
+   * input order, and fills the output leaf in place, avoiding copies of
+   * potentially large leaf values. If any input leaf on the way is
+   * `absorbing`, e.g. a pruned (null) factor, the whole subtree below becomes
+   * `Z{}` and nothing is combined for it.
+   *
+   * This is useful when building a tree from multiple input trees by saving on
+   * intermediate tree construction and being pruned-branch aware.
+   *
+   * For example, combining h (a single leaf), f(m1) and g(m1, m2) builds the
+   * four (m1, m2) leaves directly, where folding the inputs in pairs would
+   * first build the two-leaf tree for h and f. If g is pruned at
+   * (m1 = 1, m2 = 0), that output leaf is `Z{}`.
    */
   template <class Z, class L, class Y, class Combine, class Absorbing>
   DecisionTree<L, Z> applyAll(const std::vector<DecisionTree<L, Y>>& trees,
@@ -1040,9 +1054,23 @@ namespace gtsam {
   }
 
   /**
-   * Transform only leaves reached by the supplied assignments. Each split
-   * projects the remaining support onto its own label. A merged leaf survives
-   * if any of its assignments reach it, regardless of omitted labels.
+   * Transform the leaves that a sparse set of assignments reaches, and replace
+   * every other leaf with `missing`.
+   *
+   * `support` lists the assignments, each encoded as an `Index`, e.g. the
+   * linear index of a nonzero TableFactor entry, and `branch(label, index)`
+   * returns that assignment's value for `label`. The walk starts with all of
+   * `support` at the root and, at each split, hands every assignment to the
+   * branch for its value; a branch that receives none is unreachable and
+   * becomes `missing`. Labels the tree does not split on are ignored, and a
+   * merged leaf survives if any assignment reaches it. The work therefore
+   * grows with the size of `support` times the tree depth, not with the
+   * number of assignments the labels allow.
+   *
+   * For example, take a tree on binary (m1, m2) and support rows
+   * (m1, m2, m3) = 000, 001 and 101. The root sends {000, 001} to m1 = 0 and
+   * {101} to m1 = 1, and both groups then go to m2 = 0, so the leaves
+   * (0, 0) and (1, 0) are transformed and (0, 1) and (1, 1) become `missing`.
    */
   template <class L, class Y, class Index, class Branch, class Transform>
   DecisionTree<L, Y> applySparse(const DecisionTree<L, Y>& tree,

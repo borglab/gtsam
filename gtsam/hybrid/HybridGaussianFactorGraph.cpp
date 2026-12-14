@@ -69,7 +69,7 @@ struct Result {
   GaussianConditional::shared_ptr conditional;
   double negLogK;  // Negative log of the normalization constant K.
   GaussianFactor::shared_ptr factor;  // Leftover factor 𝜏.
-  double scalar;                      // Scalar value associated with factor 𝜏.
+  double scalar;  // Scalar value associated with factor 𝜏.
 
   bool operator==(const Result &other) const {
     return conditional == other.conditional && negLogK == other.negLogK &&
@@ -387,9 +387,15 @@ static std::shared_ptr<Factor> createDiscreteFactor(
 #if GTSAM_HYBRID_TIMING
   gttic_(DiscreteBoundaryErrors);
 #endif
-  // Both the separator and Assignment are ordered by key. Record only live
-  // paths, avoiding intermediate error and probability trees. A merged live
-  // path needs the general converter to expand the omitted keys.
+  // Turn each live leaf's error into a probability, written straight into a
+  // sparse table over the discrete separator. This skips the intermediate
+  // error and probability trees of the general converter, and pruned leaves
+  // never produce an entry. Both the separator and Assignment are ordered by
+  // key, so a path's values are the digits of its table index. Errors are
+  // shifted by the minimum before exponentiating, as DiscreteFactorFromErrors
+  // does, so the best row gets probability 1. A merged path omits some
+  // separator keys and stands for several rows, so if one occurs we fall back
+  // to the general converter, which expands it.
   const auto tableSize = separatorTableSize(discreteSeparator);
   std::vector<std::pair<size_t, double>> errors;
   double minimum = std::numeric_limits<double>::infinity();
@@ -465,9 +471,15 @@ static std::shared_ptr<Factor> createHybridGaussianFactor(
 /* *******************************************************************************/
 namespace {
 
-// Build only the final graphs, stopping as soon as any factor is pruned.
-// Keep collectProductFactor's public behavior and virtual asProductFactor
-// dispatch for other factor types.
+// Build the product factor needed for elimination i.e. one Gaussian graph per
+// discrete assignment, holding every factor's component for that assignment.
+// collectProductFactor adds the factors one at a time, building a new
+// intermediate tree for each; this walks all factors' trees together with
+// internal::applyAll and builds only the final leaves. A leaf where any factor
+// is pruned (null) becomes empty at once, instead of being assembled and then
+// skipped at elimination. Other factor types, including subclasses of
+// HybridGaussianFactor, may override asProductFactor, so for those we keep
+// collectProductFactor.
 HybridGaussianProductFactor eliminationProduct(
     const HybridGaussianFactorGraph &graph) {
   std::vector<HybridGaussianFactor::FactorValuePairs> inputs;
@@ -499,8 +511,13 @@ HybridGaussianProductFactor eliminationProduct(
       inputs, combine, [](const auto &leaf) { return !leaf.first; });
 }
 
-// All live assignments must use the same scatter. Limit caching to known
-// unconstrained factors so QR and custom elimination behavior stay intact.
+// Return whether `factor` fits the cached layout of `reference`, the factor in
+// the same position of the first live leaf. Both need the same keys with the
+// same dimensions, so every live leaf can use one Scatter. Only HessianFactor,
+// JacobianFactor and GaussianConditional qualify, and a Jacobian only if it
+// has variables and an unconstrained noise model: EliminatePreferCholesky
+// switches to QR for constrained models, and other types may eliminate
+// differently, so those keep the uncached path.
 bool compatible(const GaussianFactor &factor, const GaussianFactor &reference) {
   if (typeid(factor) != typeid(HessianFactor)) {
     if (typeid(factor) != typeid(JacobianFactor) &&
@@ -517,8 +534,23 @@ bool compatible(const GaussianFactor &factor, const GaussianFactor &reference) {
   return true;
 }
 
-// Prepare repeated augmented Hessians once per clique. The cache is read-only
-// during parallelMap and each assignment gets its own Cholesky factorization.
+// Cache the Hessian contributions of factors that many leaves share.
+//
+// Eliminating a leaf with Cholesky sums every factor's contribution into one
+// augmented Hessian (the information matrix with its right-hand side), and
+// then factors it. Plain Gaussian factors are the same object in every leaf,
+// so without a cache each leaf recomputes their contributions. The
+// constructor picks factors used by at least 4 leaves, computes up to 64 of
+// their contributions once, and eliminate() adds those stored matrices
+// instead. For example, 16 leaves that each hold 10 shared factors and one
+// factor of their own need 10 + 16 = 26 contributions instead of 176. Each
+// leaf still gets its own Cholesky.
+//
+// The cache is built only when every live leaf has the same layout (see
+// compatible) and the augmented system has at most 50 rows: 64 such matrices
+// take about 1.2 MiB, and larger systems would cross the dense solver's
+// parallel threshold. Otherwise eliminate() uses EliminatePreferCholesky as
+// before. The cache is read-only during parallelMap.
 struct CliqueHessians {
   std::optional<HessianFactor> zero;
   std::unordered_map<const GaussianFactor *, SymmetricBlockMatrix> cached;

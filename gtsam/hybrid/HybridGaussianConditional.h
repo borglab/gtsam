@@ -232,8 +232,23 @@ class GTSAM_EXPORT HybridGaussianConditional
    * @brief Prune the decision tree of Gaussian factors as per the discrete
    * `discreteProbs`.
    *
+   * A component is pruned when no assignment with nonzero
+   * probability in `discreteProbs` has its discrete values. `discreteProbs`
+   * may also cover modes this conditional does not depend on; they are
+   * ignored. For example, if the kept assignments of (m1, m2, m3) are 000,
+   * 001 and 101, a conditional on (m1, m2) keeps its (0, 0) and (1, 0)
+   * components and prunes (0, 1) and (1, 1).
+   *
+   * When `discreteProbs` is a TableFactor over all of this conditional's
+   * modes, as the pruned joint in HybridBayesNet::prune is, its nonzero rows
+   * are routed down this conditional's tree (see internal::applySparse), so
+   * the work grows with the number of kept rows rather than with the size of
+   * the joint. Otherwise each component is checked against the max-marginal
+   * of `discreteProbs` over the modes this conditional lacks.
+   *
    * @param discreteProbs A pruned set of probabilities for the discrete keys.
-   * @return Shared pointer to possibly a pruned HybridGaussianConditional
+   * @return Shared pointer to possibly a pruned HybridGaussianConditional, or
+   * nullptr if every component is pruned.
    */
   HybridGaussianConditional::shared_ptr prune(
       const DiscreteConditional &discreteProbs) const;

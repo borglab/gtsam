@@ -209,8 +209,15 @@ class GTSAM_EXPORT TableFactor : public DiscreteFactor {
   SparseVector sparseTable() const { return sparse_table_; }
 
   /**
-   * Return the normalized marginal of every key, in keys() order, using one
-   * pass over a nonnegative table. Throws if the total mass is zero.
+   * Return the normalized marginal of every key, in keys() order.
+   *
+   * One pass over the stored (nonzero) entries adds each entry's value to
+   * every key's marginal at that entry's discrete value, so computing all
+   * marginals costs a single walk over the table instead of an elimination per
+   * key, as DiscreteMarginals would need.
+   *
+   * The table must be nonnegative. Throws if its total
+   * mass is zero.
    */
   std::vector<Vector> marginalProbabilities() const;
 

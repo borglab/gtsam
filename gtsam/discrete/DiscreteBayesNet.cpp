@@ -72,7 +72,12 @@ DiscreteValues DiscreteBayesNet::sample(DiscreteValues result,
 }
 
 /* ************************************************************************* */
-// Use the retained distribution so fixing a mode respects the pruning cap.
+// Return the modes to fix whose marginal exceeds
+// `threshold`, paired with the first such value. Marginals come from the
+// pruned joint, so a fixed value is always one the pruning cap kept.
+// If the pruned factor is a parentless TableFactor, we compute all marginals in
+// one pass over its entries; any other representation falls back to eliminating
+// with DiscreteMarginals.
 static DiscreteValues findFixedModes(const DiscreteConditional& pruned,
                                      double threshold) {
   DiscreteValues fixed;
