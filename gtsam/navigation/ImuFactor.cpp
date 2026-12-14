@@ -209,6 +209,65 @@ void PreintegratedImuMeasurementsT<PreintegrationType>::integrateMeasurement(
 }
 
 //------------------------------------------------------------------------------
+template <class PreintegrationType>
+void PreintegratedImuMeasurementsT<PreintegrationType>::appendInterval(
+    const PreintegratedImuMeasurementsT& next) {
+  if constexpr (std::is_same_v<PreintegrationType, TangentPreintegration>) {
+    Matrix9 H1, H2;
+    mergeWith(next, &H1, &H2);
+  } else {
+    if (this->biasHat().vector() != next.biasHat().vector())
+      throw std::domain_error("IMU intervals must share a bias linearization");
+
+    // Gal(3) composition includes the transport term v01 * dt12 in p02.
+    // For right perturbations the first interval transforms by Ad(T12^-1)
+    // and the second enters with identity. Time is deterministic.
+    const Gal3 first(this->deltaRij(), this->deltaPij(), this->deltaVij(),
+                     this->deltaTij());
+    const Gal3 second(next.deltaRij(), next.deltaPij(), next.deltaVij(),
+                      next.deltaTij());
+    const Gal3 merged = first.compose(second);
+    const auto transition = second.inverse().AdjointMap();
+
+    // Project (rotation, velocity, position, time) to NavState ordering.
+    constexpr int offsets[] = {0, 6, 3};
+    Matrix9 F;
+    for (Eigen::Index i = 0; i < 3; ++i) {
+      for (Eigen::Index j = 0; j < 3; ++j) {
+        F.block<3, 3>(3 * i, 3 * j) =
+            transition.block<3, 3>(offsets[i], offsets[j]);
+      }
+    }
+    preintMeasCov_ = F * preintMeasCov_ * F.transpose() + next.preintMeasCov_;
+
+    if constexpr (std::is_same_v<PreintegrationType, GalileanPreintegration>) {
+      this->biasJacobian_ =
+          transition * this->biasJacobian_ + next.biasJacobian_;
+      this->preintMatrix_ = merged;
+    } else {
+      // Manifold and Lie group store translational derivatives in the
+      // initial frame. Differentiate the composition in that frame.
+      const Matrix3 R = first.rotation().matrix();
+      const Matrix3 J = this->delRdelBiasOmega_;
+      const double dt = next.deltaTij();
+      this->delPdelBiasAcc_ += dt * this->delVdelBiasAcc_ +
+                               R * next.delPdelBiasAcc_;
+      this->delPdelBiasOmega_ +=
+          dt * this->delVdelBiasOmega_ +
+          R * (next.delPdelBiasOmega_ - skewSymmetric(second.position()) * J);
+      this->delVdelBiasAcc_ += R * next.delVdelBiasAcc_;
+      this->delVdelBiasOmega_ +=
+          R * (next.delVdelBiasOmega_ - skewSymmetric(second.velocity()) * J);
+      this->delRdelBiasOmega_ =
+          second.rotation().transpose() * J + next.delRdelBiasOmega_;
+      this->deltaXij_ =
+          NavState(merged.rotation(), merged.position(), merged.velocity());
+    }
+    this->deltaTij_ += next.deltaTij();
+  }
+}
+
+//------------------------------------------------------------------------------
 // ImuFactorT methods
 //------------------------------------------------------------------------------
 template <class PIM>

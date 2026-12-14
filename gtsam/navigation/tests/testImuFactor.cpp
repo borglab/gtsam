@@ -1160,6 +1160,57 @@ TEST_PIM(ImuFactor, bodyPSensorWithBias) {
 }
 
 /* ************************************************************************* */
+// Compare independent chunks with a single pass over the raw observations.
+TEST_PIM(ImuFactor, MergeMountedSensorIntervals) {
+  using Factor = ImuFactorT<PIM>;
+  auto params = testing::Params();
+  params->body_P_sensor =
+      Pose3(Rot3::RzRyRx(0.3, -0.2, 0.4), Vector3(0.25, -0.1, 0.15));
+  params->gyroscopeCovariance = Vector3(1e-4, 2e-4, 3e-4).asDiagonal();
+  const Bias bias(Vector3(0.02, -0.01, 0.03), Vector3(0.01, 0.02, -0.01));
+  PIM first(params, bias), second(params, bias), third(params, bias);
+  PIM full(params, bias);
+  for (int i = 0; i < 40; ++i) {
+    const Vector3 acc(0.1 * i, -0.4, 9.8);
+    const Vector3 omega(0.3, 0.02 * i, -0.7);
+    const double dt = 0.01 + 0.001 * (i % 3);
+    full.integrateMeasurement(acc, omega, dt);
+    PIM& chunk = i < 7 ? first : (i < 23 ? second : third);
+    chunk.integrateMeasurement(acc, omega, dt);
+  }
+
+  using TangentPIM = PreintegratedImuMeasurementsT<TangentPreintegration>;
+  if constexpr (std::is_same_v<PIM, TangentPIM>) {
+    CHECK_EXCEPTION(Factor::Merge(first, second), std::domain_error);
+    return;
+  }
+
+  const PIM prefix = Factor::Merge(first, second);
+  const PIM merged = Factor::Merge(prefix, third);
+  const PIM regrouped = Factor::Merge(first, Factor::Merge(second, third));
+  const PIM empty(params, bias);
+  for (const auto& result : {merged, regrouped, Factor::Merge(empty, merged),
+                             Factor::Merge(merged, empty)}) {
+    EXPECT_DOUBLES_EQUAL(full.deltaTij(), result.deltaTij(), 1e-12);
+    EXPECT(assert_equal(full.deltaXij(), result.deltaXij(), 1e-10));
+    EXPECT(assert_equal(full.preintMeasCov(), result.preintMeasCov(), 1e-12));
+    Matrix96 expected, actual;
+    full.biasCorrectedDelta(bias, expected);
+    result.biasCorrectedDelta(bias, actual);
+    EXPECT(assert_equal(expected, actual, 1e-10));
+  }
+
+  const auto f01 =
+      std::make_shared<Factor>(X(0), V(0), X(1), V(1), B(0), prefix);
+  const auto f12 = std::make_shared<Factor>(X(1), V(1), X(2), V(2), B(0), third);
+  const Factor expected(X(0), V(0), X(2), V(2), B(0), full);
+  EXPECT(assert_equal(expected, *Factor::Merge(f01, f12), 1e-8));
+  CHECK_EXCEPTION(Factor::Merge(first, PIM(params, Bias())), std::domain_error);
+  CHECK_EXCEPTION(Factor::Merge(first, PIM(testing::Params(), bias)),
+                  std::domain_error);
+}
+
+/* ************************************************************************* */
 #if defined(GTSAM_TANGENT_PREINTEGRATION) && \
     !defined(GTSAM_LIEGROUP_PREINTEGRATION)
 static const double kVelocity = 2.0, kAngularVelocity = M_PI / 6;

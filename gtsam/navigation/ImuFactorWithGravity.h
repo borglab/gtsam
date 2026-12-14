@@ -127,10 +127,7 @@ public:
 
   /// Merge two factors sharing bias and gravity keys, with consecutive states
   template <typename MethodPIMArg = PIM,
-    typename = typename std::enable_if<
-        std::is_same<MethodPIMArg, PreintegratedImuMeasurementsT<TangentPreintegration>>::value
-    >::type
-  >
+            typename = std::enable_if_t<internal::supportsImuMerge<MethodPIMArg>>>
   static typename ImuFactorWithGravityT<MethodPIMArg, GRAVITY>::shared_ptr Merge(
     const typename ImuFactorWithGravityT<MethodPIMArg, GRAVITY>::shared_ptr& f01,
     const typename ImuFactorWithGravityT<MethodPIMArg, GRAVITY>::shared_ptr& f12
