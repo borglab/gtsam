@@ -7,7 +7,12 @@ and [include direction diagram](ARCHITECTURE.md#include-direction-between-module
 
 Pull request CI uses [the repository's Clang-Tidy configuration](.clang-tidy)
 to check changed lines in C++ source files listed in the Linux compilation
-database. To opt in locally on Linux or macOS, configure a Makefiles or Ninja
+database. C++ test directories allow `using namespace` so tests can share
+fixture names. When adding a new `tests/` directory, copy the
+[test configuration](tests/.clang-tidy) into it. It inherits the repository
+checks and disables only `google-build-using-namespace`.
+
+To opt in locally on Linux or macOS, configure a Makefiles or Ninja
 build with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` and put Clang-Tidy on your `PATH`.
 The following setup uses the CI tool version and CMake feature options.
 
