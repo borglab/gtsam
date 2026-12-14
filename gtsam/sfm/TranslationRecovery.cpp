@@ -36,7 +36,10 @@ using namespace std;
 
 namespace {
 // In Wrappers we have no access to this so have a default ready.
-std::mt19937 kPRNG(42);
+std::mt19937& defaultGenerator() {
+  static std::mt19937 generator(42);
+  return generator;
+}
 
 // Some relative translations may be zero. We treat nodes that have a zero
 // relativeTranslation as a single node.
@@ -149,8 +152,8 @@ Values TranslationRecovery::initializeRandomly(
     const std::vector<BinaryMeasurement<Unit3>> &relativeTranslations,
     const std::vector<BinaryMeasurement<Point3>> &betweenTranslations,
     const Values &initialValues) const {
-  return initializeRandomly(relativeTranslations, betweenTranslations, &kPRNG,
-                            initialValues);
+  return initializeRandomly(relativeTranslations, betweenTranslations,
+                            &defaultGenerator(), initialValues);
 }
 
 Values TranslationRecovery::run(

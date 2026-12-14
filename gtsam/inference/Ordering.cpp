@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <vector>
 #include <limits>
+#include <stdexcept>
 #include <cassert>
 
 #include <gtsam/inference/Ordering.h>
@@ -284,7 +285,10 @@ Ordering Ordering::Metis(const MetisIndex& met, int seed) {
 #ifdef GTSAM_SUPPORT_NESTED_DISSECTION
   gttic(Ordering_METIS);
 
-  idx_t size = met.nValues();
+  if (met.nValues() > static_cast<size_t>(std::numeric_limits<idx_t>::max())) {
+    throw std::overflow_error("Too many variables for METIS");
+  }
+  idx_t size = static_cast<idx_t>(met.nValues());
   if (size == 0)
   {
     return Ordering();

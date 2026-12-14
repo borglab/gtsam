@@ -487,8 +487,8 @@ struct DynamicTraits {
       static_cast<void>(H);
       throw std::runtime_error("Expmap not defined for fully dynamic matrices");
     } else {
-      const int rows = (M == Eigen::Dynamic) ? v.size() / N : M;
-      const int cols = (N == Eigen::Dynamic) ? v.size() / M : N;
+      const Eigen::Index rows = (M == Eigen::Dynamic) ? v.size() / N : M;
+      const Eigen::Index cols = (N == Eigen::Dynamic) ? v.size() / M : N;
       if (rows * cols != v.size()) {
         throw std::invalid_argument(
             "Dynamic Expmap tangent dimension does not match matrix shape");

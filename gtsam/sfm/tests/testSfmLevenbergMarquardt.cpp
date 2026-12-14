@@ -386,7 +386,7 @@ TEST(SfmLevenbergMarquardt, CreatesReusableSchurOrdering) {
   params.setOrdering(reduced);
   SfmLevenbergMarquardtOptimizer optimizer(problem.graph, problem.initial,
                                            params);
-  EXPECT(optimizer.sfmParams().ordering->equals(reduced));
+  EXPECT(optimizer.sfmParams().ordering == reduced);
 }
 
 /* ************************************************************************* */
@@ -399,9 +399,11 @@ TEST(SfmLevenbergMarquardt, FusedMultifrontalCompletesSchurOrdering) {
 
   SfmLevenbergMarquardtOptimizer optimizer(problem.graph, problem.initial,
                                            params);
-  EXPECT(optimizer.sfmParams().ordering->equals(reduced));
+  EXPECT(optimizer.sfmParams().ordering == reduced);
 
-  const Ordering& internal = *optimizer.params().ordering;
+  const auto& ordering = optimizer.params().ordering;
+  CHECK(ordering);
+  const Ordering& internal = *ordering;
   EXPECT_LONGS_EQUAL(problem.graph.keys().size(), internal.size());
   const KeySet keys = problem.graph.keys();
   Ordering expectedEliminated;
@@ -456,7 +458,7 @@ TEST(SfmLevenbergMarquardt, DefaultCreatesFastSchurOrdering) {
          SfmEliminationMode::Full);
   EXPECT_LONGS_EQUAL(NonlinearOptimizerParams::MULTIFRONTAL_SOLVER,
                      optimizer.sfmParams().getLinearSolver());
-  EXPECT(optimizer.sfmParams().ordering->equals(expected));
+  EXPECT(optimizer.sfmParams().ordering == expected);
 }
 
 /* ************************************************************************* */

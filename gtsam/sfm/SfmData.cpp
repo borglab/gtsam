@@ -182,9 +182,9 @@ SfmData SfmData::FromBundlerFile(const std::string &filename) {
       throw std::runtime_error(
           "Error in FromBundlerFile: failed to read point color");
     }
-    track.r = r / 255.f;
-    track.g = g / 255.f;
-    track.b = b / 255.f;
+    track.r = static_cast<float>(r / 255.0);
+    track.g = static_cast<float>(g / 255.0);
+    track.b = static_cast<float>(b / 255.0);
 
     // Now get the visibility information
     size_t nvisible = 0;

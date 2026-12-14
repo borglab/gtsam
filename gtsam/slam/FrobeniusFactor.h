@@ -502,7 +502,7 @@ class FrobeniusBetweenFactor : public FrobeniusBetweenFactorNL<T>,
         // vec(R2-R1*M)=L(q2-M*q1).
         Matrix L(4, 2);
         L << 1.0, 0.0, 0.0, 1.0, 0.0, -1.0, 1.0, 0.0;
-        Matrix fullB = Matrix::Zero(4, 2 * LiftedDim);
+        Matrix fullB = Matrix::Zero(4, 2 * Eigen::Index{LiftedDim});
         fullB.block<4, 2>(0, 0) = -L * this->T12_.matrix();
         fullB.block<4, 2>(0, LiftedDim) = L;
         const Matrix whitenedB = this->noiseModel_->Whiten(fullB);
@@ -518,7 +518,7 @@ class FrobeniusBetweenFactor : public FrobeniusBetweenFactorNL<T>,
         // Column-major vec(XM) = (M.transpose() kron I) vec(X).
         const Matrix A = internalKroneckerProduct(measurement.transpose(), I_M);
 
-        Matrix B = Matrix::Zero(MN, 2 * MN);
+        Matrix B = Matrix::Zero(MN, 2 * Eigen::Index{MN});
         B.block<MN, MN>(0, 0) = -A;
         B.block<MN, MN>(0, MN).setIdentity();
 
@@ -781,12 +781,12 @@ class FrobeniusLeftBetweenFactor : public FrobeniusBetweenFactorNL<T>,
         Matrix retainedB = Matrix::Zero(MN, AugmentedDim);
         retainedB.block(0, 0, MN, MN).setIdentity();
         retainedB.block(0, LiftedDim, MN, MN) = -leftAction;
-        retainedB.col(2 * LiftedDim) = offset;
+        retainedB.col(2 * Eigen::Index{LiftedDim}) = offset;
 
         Matrix fullB = Matrix::Zero(Dim, AugmentedDim);
         for (int column = 0; column < N; ++column) {
           fullB.block(column * N, 0, M, AugmentedDim) =
-              retainedB.block(column * M, 0, M, AugmentedDim);
+              retainedB.block(static_cast<Eigen::Index>(column) * M, 0, M, AugmentedDim);
         }
 
         const Matrix whitenedB = this->noiseModel_->Whiten(fullB);

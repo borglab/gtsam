@@ -94,7 +94,8 @@ TEST(CumulativeSplineTrajectory, WindowTruncation) {
   const Double_ full = model.sampleTrajectory(timestamp);
   const Double_ truncated = model.sampleTrajectory(timestamp, 6.0, 8.0);
 
-  for (double time = 6.0; time < 8.0; time += 0.1) {
+  for (int tick = 60; tick < 80; ++tick) {
+    const double time = tick / 10.0;
     values.update(timestampKey, time);
     EXPECT_DOUBLES_EQUAL(full.value(values), truncated.value(values),
                          kTolerance);
@@ -111,7 +112,8 @@ TEST(CumulativeSplineTrajectory, BasisFrameworkCompatibility) {
   const Double_ sample = model.sampleTrajectory(Double_(timestampKey));
   const Vector parameters = (Vector(4) << 0.0, 1.0, 0.0, 1.0).finished();
 
-  for (double time = 0.0; time < 7.0; time += 0.1) {
+  for (int tick = 0; tick < 70; ++tick) {
+    const double time = tick / 10.0;
     values.update(timestampKey, time);
     const CardinalSplineBasis::EvaluationFunctor evaluate(4, time);
     EXPECT_DOUBLES_EQUAL(sample.value(values), evaluate(parameters),
@@ -179,7 +181,8 @@ bool derivativesMatch(double density) {
         model.sampleTrajectoryDerivative(offsetTime, 0.0, -1.0, order);
     const auto next =
         model.sampleTrajectoryDerivative(referenceTime, 0.0, -1.0, order + 1);
-    for (double time = 0.0; time < 7.0 / density; time += 0.1) {
+    for (int tick = 0; tick < 70 / density; ++tick) {
+      const double time = tick / 10.0;
       values.update(referenceKey, time);
       values.update(offsetKey, time + kEpsilon);
       if (!assert_equal(
@@ -233,8 +236,10 @@ TEST(CumulativeSplineTrajectory, MeshModel) {
                                             columnPath);
   const Double_ sample = column.sampleTrajectory(Double_(yKey));
 
-  for (double x = 0.0; x < 7.0; x += 0.5) {
-    for (double y = 0.0; y < 7.0; y += 0.5) {
+  for (int i = 0; i < 14; ++i) {
+    const double x = 0.5 * i;
+    for (int j = 0; j < 14; ++j) {
+      const double y = 0.5 * j;
       values.update(xKey, x);
       values.update(yKey, y);
       EXPECT(sample.value(values) < 10.0);

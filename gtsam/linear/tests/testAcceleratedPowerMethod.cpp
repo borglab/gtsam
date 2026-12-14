@@ -34,6 +34,17 @@ using namespace std;
 using namespace gtsam;
 
 /* ************************************************************************* */
+// The two-thirds momentum wins one round on this diagonal system.
+TEST(AcceleratedPowerMethod, FractionalMomentum) {
+  const Matrix matrix{{2.0, 0.0}, {0.0, 1.0}};
+  const Vector initial = Vector2::Ones();
+  const AcceleratedPowerMethod<Matrix> method(matrix, initial);
+  // The initial Rayleigh quotient is 1.5, giving beta = 1.5^2 / 4.
+  EXPECT_DOUBLES_EQUAL(0.375, method.estimateBeta(1), 1e-12);
+  EXPECT_DOUBLES_EQUAL(0.5625, method.estimateBeta(0), 1e-12);
+}
+
+// Check the first accelerated power iteration.
 TEST(AcceleratedPowerMethod, acceleratedPowerIteration) {
   // test power iteration, beta is set to 0
   Sparse A(6, 6);

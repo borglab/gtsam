@@ -163,13 +163,14 @@ Dataset<d> readPyfg(const std::string& path) {
       }
       // These entries are covariances, not information, which differs from g2o.
       Matrix covariance = Matrix::Identity(dim, dim);
-      for (int r = 0; r < dim; ++r)
+      for (int r = 0; r < dim; ++r) {
         for (int c = r; c < dim; ++c) {
           double v = 0.0;
           if (!(stream >> v)) v = (r == c) ? 1.0 : 0.0;
           covariance(r, c) = v;
           covariance(c, r) = v;
         }
+      }
       double kappa, tau;
       if constexpr (d == 2) {
         tau = 2.0 / covariance.topLeftCorner<2, 2>().trace();
@@ -189,12 +190,13 @@ Dataset<d> readPyfg(const std::string& path) {
       if (ia == data.poseIds.end()) continue;
       auto lb = data.landmarkIds.find(b);
       auto pb = data.poseIds.find(b);
-      if (lb != data.landmarkIds.end())
+      if (lb != data.landmarkIds.end()) {
         data.ranges.push_back(
             {ia->second, lb->second, true, range, 1.0 / (sigma * sigma)});
-      else if (pb != data.poseIds.end())
+      } else if (pb != data.poseIds.end()) {
         data.ranges.push_back(
             {ia->second, pb->second, false, range, 1.0 / (sigma * sigma)});
+      }
     }
   }
   return data;
@@ -237,10 +239,11 @@ int runCertifiableRangeAidedSLAM(const std::string& path,
   constexpr int kDirectionRows = QuadraticRangeFactor<d>::kDirectionRows;
 
   const auto directionFrom = [](const Point& v) -> DirT {
-    if constexpr (d == 2)
+    if constexpr (d == 2) {
       return Rot2::atan2(v.y(), v.x());
-    else
+    } else {
       return DirT(v);
+    }
   };
 
   const Dataset<d> data = readPyfg<d>(path);
@@ -351,9 +354,10 @@ int runCertifiableRangeAidedSLAM(const std::string& path,
     }
     for (const auto& [name, index] : data.landmarkIds)
       initial.insert(landmarkKey(index), randomBlock(1, p, rng, false));
-    for (size_t m = 0; m < data.ranges.size(); ++m)
+    for (size_t m = 0; m < data.ranges.size(); ++m) {
       initial.insert(unitVectorKey(m),
                      randomBlock(kDirectionRows, p, rng, true));
+    }
   } else {
     for (const auto& [name, index] : data.poseIds) {
       initial.insert(rotationKey(index), randomBlock(d, p, rng, true));
@@ -361,9 +365,10 @@ int runCertifiableRangeAidedSLAM(const std::string& path,
     }
     for (const auto& [name, index] : data.landmarkIds)
       initial.insert(landmarkKey(index), randomBlock(1, p, rng, false));
-    for (size_t m = 0; m < data.ranges.size(); ++m)
+    for (size_t m = 0; m < data.ranges.size(); ++m) {
       initial.insert(unitVectorKey(m),
                      randomBlock(kDirectionRows, p, rng, true));
+    }
   }
   const double initializationSeconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() -
@@ -397,24 +402,28 @@ int runCertifiableRangeAidedSLAM(const std::string& path,
     Values typed;
     // extractQcqpValues selects by block shape, and a lifted Rot2 auxiliary
     // has the same shape as a lifted rotation, so select by key instead.
-    for (size_t i = 0; i < data.poseIds.size(); ++i)
+    for (size_t i = 0; i < data.poseIds.size(); ++i) {
       typed.insert(rotationKey(i), traits<RotT>::template FromQcqpValue<d>(
                                        atRankD.at<Matrix>(rotationKey(i))));
-    for (size_t i = 0; i < data.poseIds.size(); ++i)
+    }
+    for (size_t i = 0; i < data.poseIds.size(); ++i) {
       typed.insert(
           translationKey(i),
           Point(atRankD.at<Matrix>(translationKey(i)).row(0).transpose()));
-    for (size_t k = 0; k < data.landmarkIds.size(); ++k)
+    }
+    for (size_t k = 0; k < data.landmarkIds.size(); ++k) {
       typed.insert(
           landmarkKey(k),
           Point(atRankD.at<Matrix>(landmarkKey(k)).row(0).transpose()));
+    }
 
-    for (size_t m = 0; m < data.ranges.size(); ++m)
+    for (size_t m = 0; m < data.ranges.size(); ++m) {
       typed.insert(unitVectorKey(m),
                    directionFrom(Point(atRankD.at<Matrix>(unitVectorKey(m))
                                            .row(0)
                                            .head(d)
                                            .transpose())));
+    }
     return typed;
   };
 

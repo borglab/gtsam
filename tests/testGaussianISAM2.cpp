@@ -988,7 +988,7 @@ TEST(ISAM2, marginalizeLeaves6)
   auto estimate = isam.calculateBestEstimate();
 
   // Get the list of keys
-  std::vector<Key> key_list(gridDim * gridDim);
+  std::vector<Key> key_list(static_cast<size_t>(gridDim) * gridDim);
   std::iota(key_list.begin(), key_list.end(), 0);
 
   // Shuffle the keys -> we will marginalize the keys one by one in this order
@@ -1144,7 +1144,7 @@ TEST(ISAM2, calculate_nnz)
 {
   ISAM2 isam = createSlamlikeISAM2();
   int expected = 241;
-  int actual = isam.roots().front()->calculate_nnz();
+  const auto actual = isam.roots().front()->calculate_nnz();
 
   EXPECT_LONGS_EQUAL(expected, actual);
 }

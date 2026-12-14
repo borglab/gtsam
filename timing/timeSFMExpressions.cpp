@@ -52,7 +52,7 @@ int main() {
   for (size_t j = 0; j < N; j++)
     values.insert(Symbol('p', j), Point3(0, 0, 1));
 
-  long timeLog = clock();
+  auto timeLog = clock();
   NonlinearFactorGraph graph;
   for (size_t i = 0; i < M; i++) {
     for (size_t j = 0; j < N; j++) {
@@ -66,7 +66,7 @@ int main() {
       graph.push_back(f);
     }
   }
-  long timeLog2 = clock();
+  auto timeLog2 = clock();
   cout << setprecision(3);
   double seconds = (double) (timeLog2 - timeLog) / CLOCKS_PER_SEC;
   cout << seconds << " seconds to build" << endl;

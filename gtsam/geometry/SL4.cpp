@@ -93,15 +93,6 @@ Eigen::Matrix<double, 16, 15> setVecToAlgMatrix() {
   return alg;
 }
 
-Eigen::Matrix<double, 15, 16> setAlgtoVecMatrix(
-    const Eigen::Matrix<double, 16, 15>& vec_to_alg) {
-  return vec_to_alg.transpose();
-}
-
-// For the orthonormal basis, ALG_TO_VEC * VEC_TO_ALG is the identity.
-const Eigen::Matrix<double, 16, 15> VEC_TO_ALG = setVecToAlgMatrix();
-const Eigen::Matrix<double, 15, 16> ALG_TO_VEC = setAlgtoVecMatrix(VEC_TO_ALG);
-
 }  // namespace
 namespace gtsam {
 
@@ -200,11 +191,15 @@ Matrix15x15 SL4::AdjointMap() const {
   Matrix16x16 C_H;
 
   // Kronecker product H ⊗ H^{-T}
-  for (int i = 0; i < 4; ++i)
-    for (int j = 0; j < 4; ++j)
+  for (Eigen::Index i = 0; i < 4; ++i) {
+    for (Eigen::Index j = 0; j < 4; ++j) {
       C_H.block<4, 4>(i * 4, j * 4) = T_(i, j) * H_inv_T;
+    }
+  }
 
-  return ALG_TO_VEC * C_H * VEC_TO_ALG;
+  // The basis is orthonormal, so its transpose maps back to coordinates.
+  static const auto basis = setVecToAlgMatrix();
+  return basis.transpose() * C_H * basis;
 }
 
 /* ************************************************************************* */

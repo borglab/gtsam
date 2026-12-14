@@ -170,7 +170,7 @@ inline KeyVector measurementIds(const VisionMeasurement& measurement) {
 /// Stack a landmark-id-ordered measurement map into a dense vector.
 inline Vector measurementVector(const VisionMeasurement& measurement) {
   Vector v = Vector::Zero(static_cast<int>(2 * measurement.size()));
-  int i = 0;
+  Eigen::Index i = 0;
   for (const auto& item : measurement) {
     v.segment<2>(2 * i) = item.second;
     ++i;

@@ -78,7 +78,6 @@ struct Result {
 };
 using ResultTree = DecisionTree<Key, Result>;
 
-static const VectorValues kEmpty;
 
 /* ************************************************************************ */
 // Throw a runtime exception for method specified in string s, and factor f.
@@ -279,7 +278,7 @@ static DiscreteFactorGraph CollectDiscreteFactors(
         auto [factor, scalar] = pair;
         // If factor is null, it has been pruned, hence return infinite error
         if (!factor) return std::numeric_limits<double>::infinity();
-        return scalar + factor->error(kEmpty);
+        return scalar + factor->error(VectorValues{});
       };
       AlgebraicDecisionTree<Key> errors(gmf->factors(), calculateError);
       dfg.push_back(DiscreteFactorFromErrors(gmf->discreteKeys(), errors));
@@ -379,7 +378,7 @@ static std::shared_ptr<Factor> createDiscreteFactor(
       // - the scalar is the sum of all mode-dependent constants
       // - factor->error(kempty) is the error remaining after elimination
       // - negLogK is what is given to the conditional to normalize
-      return result.scalar + result.factor->error(kEmpty) - result.negLogK;
+      return result.scalar + result.factor->error(VectorValues{}) - result.negLogK;
     } else if (!result.conditional && !result.factor) {
       // If the factor has been pruned, return infinite error
       return std::numeric_limits<double>::infinity();

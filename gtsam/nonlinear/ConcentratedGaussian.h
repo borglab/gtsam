@@ -235,6 +235,7 @@ class ConcentratedGaussian : public ExtendedPriorFactor<T> {
     // 2) Fuse the Gaussians in our tangent space
     const auto g1 = this->gaussian("ConcentratedGaussian::operator*", true);
     const auto g2 = o.gaussian("ConcentratedGaussian::operator*", true);
+    if (!g1 || !g2) throw std::logic_error("Fusion requires two Gaussians");
     auto [m, P] = Fuse(*g1, *g2);
 
     // 3) Create a fused ConcentratedGaussian at our origin with fused mean

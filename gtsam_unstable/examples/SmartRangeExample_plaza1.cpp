@@ -45,6 +45,7 @@
 #include <gtsam/slam/dataset.h>
 
 // Standard headers, added last, so we know headers above work on their own
+#include <cstdio>
 #include <fstream>
 #include <iostream>
 
@@ -166,7 +167,7 @@ int main(int argc, char** argv) {
     double t;
     Pose2 odometry;
     std::tie(t, odometry) = timedOdometry;
-    printf("step %d, time = %g\n",(int)i,t);
+    printf("step %zu, time = %g\n", i, t);
 
     // add odometry factor
     newFactors.push_back(
@@ -186,10 +187,10 @@ int main(int argc, char** argv) {
         if (smart && totalCount < minK) {
           try {
             smartFactors[j]->addRange(i, range);
-            printf("adding range %g for %d",range,(int)j);
+            printf("adding range %g for %zu", range, j);
           } catch (const invalid_argument& e) {
-            printf("warning: omitting duplicate range %g for %d: %s", range,
-                   (int)j, e.what());
+            printf("warning: omitting duplicate range %g for %zu: %s", range,
+                   j, e.what());
           }
           cout << endl;
         }

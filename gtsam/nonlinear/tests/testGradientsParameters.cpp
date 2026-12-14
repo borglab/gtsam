@@ -160,8 +160,8 @@ TEST(GradientsParameters, SharedParametersAndNoiseWeighting) {
             gradients.parameterGradient(stateCotangents, kCalibration);
         const auto scaleGradient =
             gradients.parameterGradient(stateCotangents, kScale);
-        EXPECT(calibrationGradient.has_value());
-        EXPECT(scaleGradient.has_value());
+        CHECK(calibrationGradient.has_value());
+        CHECK(scaleGradient.has_value());
         EXPECT(assert_equal(expectedCalibration, calibrationGradient.value(),
                             1e-12));
         EXPECT_DOUBLES_EQUAL(expectedScale, scaleGradient.value()[0], 1e-12);
@@ -170,7 +170,7 @@ TEST(GradientsParameters, SharedParametersAndNoiseWeighting) {
                                          ParameterTag{"calibration"}));
       const auto zero =
           gradients.parameterGradient(VectorValues{}, kCalibration);
-      EXPECT(zero.has_value());
+      CHECK(zero.has_value());
       EXPECT(assert_equal(Vector2::Zero(), zero.value(), 1e-12));
     }
 
@@ -252,6 +252,7 @@ TEST(GradientsParameters, SourceLifetimesAndFixedSolution) {
     for (size_t repeat = 0; repeat < 3; ++repeat) {
       const auto gradient =
           copied.parameterGradient({{kState, Vector2{.3, -.7}}}, kCalibration);
+      CHECK(gradient);
       EXPECT(assert_equal(Vector2{.3, -.7}, gradient.value(), 1e-12));
       EXPECT(assert_equal(Vector2::Zero(), observedState, 1e-12));
     }
@@ -276,7 +277,7 @@ TEST(GradientsParameters, ConstantFactor) {
       });
   const Gradients gradients(factors, Values{});
   const auto result = gradients.parameterGradient(VectorValues{}, kScale);
-  EXPECT(result.has_value());
+  CHECK(result.has_value());
   EXPECT(assert_equal(Vector1::Zero(), result.value(), 1e-12));
 }
 
@@ -380,8 +381,10 @@ TEST(GradientsNoise, DiagonalSigma) {
   const Values solution = GaussNewtonOptimizer(graph, sigmaInitial()).optimize();
   EXPECT(graph.linearize(solution)->gradientAtZero().norm() < 1e-10);
   const VectorValues cotangents = sigmaCotangents(solution);
-  const Vector analytic =
-      Gradients(graph, solution).noiseGradient(cotangents, learned).value();
+  const auto analyticResult =
+      Gradients(graph, solution).noiseGradient(cotangents, learned);
+  CHECK(analyticResult);
+  const Vector& analytic = *analyticResult;
   EXPECT_LONGS_EQUAL(2, analytic.size());
 
   const auto makeGraph = [](const Vector2& sigmas) {
@@ -429,6 +432,7 @@ TEST(GradientsNoise, DiagonalSigma) {
                       bakedSolution.at<Vector>(kPosition), 1e-10));
   const auto bakedGradient =
       Gradients(bakedGraph, bakedSolution).parameterGradient(cotangents, baked);
+  CHECK(bakedGradient);
   EXPECT(assert_equal((0.5 * analytic).eval(), bakedGradient.value(), 1e-10));
 }
 
@@ -443,12 +447,14 @@ TEST(GradientsNoise, IsotropicSigma) {
   const Values solution =
       GaussNewtonOptimizer(sigmaGraph(isotropic), sigmaInitial()).optimize();
   const VectorValues cotangents = sigmaCotangents(solution);
-  const Vector isotropicGradient = Gradients(sigmaGraph(isotropic), solution)
-                                       .noiseGradient(cotangents, isotropic)
-                                       .value();
-  const Vector diagonalGradient = Gradients(sigmaGraph(diagonal), solution)
-                                      .noiseGradient(cotangents, diagonal)
-                                      .value();
+  const auto isotropicGradientResult = Gradients(sigmaGraph(isotropic), solution)
+                                       .noiseGradient(cotangents, isotropic);
+  CHECK(isotropicGradientResult);
+  const Vector& isotropicGradient = *isotropicGradientResult;
+  const auto diagonalGradientResult = Gradients(sigmaGraph(diagonal), solution)
+                                      .noiseGradient(cotangents, diagonal);
+  CHECK(diagonalGradientResult);
+  const Vector& diagonalGradient = *diagonalGradientResult;
   EXPECT_LONGS_EQUAL(1, isotropicGradient.size());
   EXPECT_LONGS_EQUAL(2, diagonalGradient.size());
   EXPECT_DOUBLES_EQUAL(diagonalGradient.sum(), isotropicGradient[0], 1e-12);
@@ -477,8 +483,10 @@ TEST(GradientsNoise, SharedInstanceAccumulates) {
   const NonlinearFactorGraph graph = twoFactorGraph(shared, shared);
   const Values solution = GaussNewtonOptimizer(graph, sigmaInitial()).optimize();
   const VectorValues cotangents = sigmaCotangents(solution);
-  const Vector analytic =
-      Gradients(graph, solution).noiseGradient(cotangents, shared).value();
+  const auto analyticResult =
+      Gradients(graph, solution).noiseGradient(cotangents, shared);
+  CHECK(analyticResult);
+  const Vector& analytic = *analyticResult;
   for (size_t coordinate = 0; coordinate < 2; ++coordinate)
     EXPECT_DOUBLES_EQUAL(
         analytic[coordinate],
@@ -498,11 +506,16 @@ TEST(GradientsNoise, EqualModelsAreDistinct) {
       GaussNewtonOptimizer(separate, sigmaInitial()).optimize();
   const VectorValues cotangents = sigmaCotangents(solution);
   const Gradients gradients(separate, solution);
-  const Vector firstGradient = gradients.noiseGradient(cotangents, first).value();
-  const Vector secondGradient =
-      gradients.noiseGradient(cotangents, second).value();
-  const Vector sharedGradient =
-      Gradients(shared, solution).noiseGradient(cotangents, first).value();
+  const auto firstGradientResult = gradients.noiseGradient(cotangents, first);
+  CHECK(firstGradientResult);
+  const Vector& firstGradient = *firstGradientResult;
+  const auto secondGradientResult = gradients.noiseGradient(cotangents, second);
+  CHECK(secondGradientResult);
+  const Vector& secondGradient = *secondGradientResult;
+  const auto sharedGradientResult =
+      Gradients(shared, solution).noiseGradient(cotangents, first);
+  CHECK(sharedGradientResult);
+  const Vector& sharedGradient = *sharedGradientResult;
   EXPECT((sharedGradient - firstGradient).norm() > 1e-6);
   EXPECT(assert_equal(sharedGradient, Vector(firstGradient + secondGradient),
                       1e-12));

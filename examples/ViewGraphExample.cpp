@@ -92,10 +92,7 @@ int main(int argc, char* argv[]) {
     graph.emplace_shared<Factor>(EdgeKey(a, c), EdgeKey(a, b), tuples3);
   }
 
-  auto formatter = [](Key key) {
-    EdgeKey edge(key);
-    return (std::string)edge;
-  };
+  auto formatter = [](Key key) -> std::string { return EdgeKey(key); };
 
   graph.print("Factor Graph:\n", formatter);
 

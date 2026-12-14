@@ -171,7 +171,7 @@ class KnownLandmarkFactor2 : public NoiseModelFactorN<T>,
     B.col(LiftedDim) = measured_kP_;
     for (int column = 0; column < N; ++column) {
       const double coefficient = column < PointDim ? wL_(column) : 1.0;
-      B.block(0, column * PointDim, PointDim, PointDim)
+      B.block(0, static_cast<Eigen::Index>(column) * PointDim, PointDim, PointDim)
           .diagonal()
           .setConstant(coefficient);
     }

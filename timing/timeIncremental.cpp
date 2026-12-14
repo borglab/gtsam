@@ -58,11 +58,11 @@ double chi2_red(const gtsam::NonlinearFactorGraph& graph, const gtsam::Values& c
   // In ocaml, +1 was added to the observations to account for the prior, but
   // the factor graph already includes a factor for the prior/equality constraint.
   //  double dof = graph.size() - config.size();
-  int graph_dim = 0;
+  size_t graph_dim = 0;
   for(const std::shared_ptr<gtsam::NonlinearFactor>& nlf: graph) {
     graph_dim += nlf->dim();
   }
-  double dof = graph_dim - config.dim(); // kaess: changed to dim
+  const double dof = static_cast<double>(graph_dim) - static_cast<double>(config.dim());
   return 2. * graph.error(config) / dof; // kaess: added factor 2, graph.error returns half of actual error
 }
 

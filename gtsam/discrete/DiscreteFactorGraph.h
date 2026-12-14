@@ -86,7 +86,8 @@ template<> struct EliminationTraits<DiscreteFactorGraph>
   static Ordering DefaultOrderingFunc(
       const FactorGraphType& graph,
       std::optional<std::reference_wrapper<const VariableIndex>> variableIndex) {
-    return Ordering::Colamd((*variableIndex).get());
+    if (variableIndex) return Ordering::Colamd(variableIndex->get());
+    return Ordering::Colamd(graph);
   }
 };
 

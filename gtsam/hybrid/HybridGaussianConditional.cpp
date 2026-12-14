@@ -62,12 +62,17 @@ struct HybridGaussianConditional::Helper {
   std::optional<size_t> nrFrontals = {};
   double minNegLogConstant = std::numeric_limits<double>::infinity();
 
+  size_t frontals() const {
+    if (!nrFrontals) throw std::logic_error("Missing frontal count");
+    return *nrFrontals;
+  }
+
   using GC = GaussianConditional;
   using P = std::vector<std::pair<Vector, double>>;
 
   /// Construct from a vector of mean and sigma pairs, plus extra args.
   template <typename... Args>
-  explicit Helper(const DiscreteKey &mode, const P &p, Args &&...args) {
+  explicit Helper(const DiscreteKey &mode, const P &p, const Args&... args) {
     nrFrontals = 1;
     std::vector<GaussianFactorValuePair> fvs;
     std::vector<GC::shared_ptr> gcs;
@@ -75,7 +80,7 @@ struct HybridGaussianConditional::Helper {
     gcs.reserve(p.size());
     for (auto &&[mean, sigma] : p) {
       auto gaussianConditional =
-          GC::sharedMeanAndStddev(std::forward<Args>(args)..., mean, sigma);
+          GC::sharedMeanAndStddev(args..., mean, sigma);
       double value = gaussianConditional->negLogConstant();
       minNegLogConstant = std::min(minNegLogConstant, value);
       fvs.emplace_back(gaussianConditional, value);
@@ -130,7 +135,7 @@ HybridGaussianConditional::HybridGaussianConditional(
                            pair.first, pair.second - helper.minNegLogConstant};
                      },
                      std::move(helper.pairs))),
-      BaseConditional(*helper.nrFrontals),
+      BaseConditional(helper.frontals()),
       negLogConstant_(helper.minNegLogConstant),
       pruned_(pruned) {}
 

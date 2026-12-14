@@ -113,7 +113,7 @@ class WahbaFactor : public NoiseModelFactorN<Rot3>,
     B.col(LiftedDim) = measured_aDirection_.unitVector();
     const Point3 bDirection = bDirection_.unitVector();
     for (int column = 0; column < N; ++column) {
-      B.block(0, column * PointDim, PointDim, PointDim)
+      B.block(0, static_cast<Eigen::Index>(column) * PointDim, PointDim, PointDim)
           .diagonal()
           .setConstant(bDirection(column));
     }

@@ -105,14 +105,14 @@ class AcceleratedPowerMethod : public PowerMethod<Operator> {
     const double down = initVector.dot(initVector);
     const double mu = up / down;
     double maxBeta = mu * mu / 4;
-    size_t maxIndex;
+    double bestBeta = maxBeta;
     std::vector<double> betas;
 
     Matrix R = Matrix::Zero(this->dim_, 10);
     // run T times of iteration to find the beta that has the largest Rayleigh quotient
     for (size_t t = 0; t < T; t++) {
       // after each t iteration, reset the betas with the current maxBeta
-      betas = {2 / 3 * maxBeta, 0.99 * maxBeta, maxBeta, 1.01 * maxBeta,
+      betas = {(2.0 / 3.0) * maxBeta, 0.99 * maxBeta, maxBeta, 1.01 * maxBeta,
                1.5 * maxBeta};
       // iterate through every beta value
       for (size_t k = 0; k < betas.size(); ++k) {
@@ -135,16 +135,16 @@ class AcceleratedPowerMethod : public PowerMethod<Operator> {
         const double up = x.dot(this->A_ * x);
         const double down = x.dot(x);
         const double mu = up / down;
-        // store the momentum with largest Rayleigh quotient and its according index of beta_
+        // Keep the candidate with the largest squared Rayleigh quotient.
         if (mu * mu / 4 > maxBeta) {
-          // save the max beta index
-          maxIndex = k;
+          // The candidate list is regenerated at the next iteration.
+          bestBeta = betas[k];
           maxBeta = mu * mu / 4;
         }
       }
     }
     // set beta_ to momentum with largest Rayleigh quotient
-    return betas[maxIndex];
+    return bestBeta;
   }
 
   /**

@@ -95,6 +95,7 @@ HybridGaussianFactorGraph HybridSmoother::removeFixedValues(
   // Initialize graph
   HybridGaussianFactorGraph updatedGraph(graph);
 
+  if (!marginalThreshold_) return updatedGraph;
   for (DiscreteKey dkey : newFactors.discreteKeys()) {
     Key key = dkey.first;
     if (fixedValues_.find(key) != fixedValues_.end()) {

@@ -52,7 +52,7 @@ int main(int argc, char* argv[]) {
     cout << "\nTesting with " << (int)m << " images, " << (int)N << " points, " << (int)nm << " matches\n";
     cout << "Generating " << nm << " matches" << endl;
     std::mt19937 rng;
-    std::uniform_int_distribution<> rn(0, N - 1);
+    std::uniform_int_distribution<size_t> rn(0, N - 1);
 
     typedef pair<size_t, size_t> Match;
     vector<Match> matches;

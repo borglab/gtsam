@@ -571,7 +571,7 @@ void expectRelativeCovarianceErrorBelow(
     const Eigen::MatrixBase<ActualDerived>& actual,
     const Eigen::MatrixBase<ExpectedDerived>& expected, const PIM& pim,
     double tolerance, const char* comparison, TestResult& result,
-    const std::string& testName, const char* filename, long lineNumber) {
+    const std::string& testName, const char* filename, int lineNumber) {
   const double error = relativeCovarianceError(actual, expected);
   if (error < tolerance) return;
 

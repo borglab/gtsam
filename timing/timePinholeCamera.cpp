@@ -51,21 +51,21 @@ int main()
   // After project fix: 0.04193 musecs/call
 
   {
-    long timeLog = clock();
+    const auto timeLog = clock();
     for(int i = 0; i < n; i++)
       camera.project(point1);
-    long timeLog2 = clock();
+    const auto timeLog2 = clock();
     double seconds = (double)(timeLog2-timeLog)/CLOCKS_PER_SEC;
     cout << ((double)seconds*1e9/n) << " nanosecs/call" << endl;
   }
 
   // Oct 12 2014, Macbook Air
   {
-    long timeLog = clock();
+    const auto timeLog = clock();
     Point2 measurement(0,0);
     for(int i = 0; i < n; i++)
       camera.project(point1)-measurement;
-    long timeLog2 = clock();
+    const auto timeLog2 = clock();
     double seconds = (double)(timeLog2-timeLog)/CLOCKS_PER_SEC;
     cout << ((double)seconds*1e9/n) << " nanosecs/call" << endl;
   }
@@ -82,10 +82,10 @@ int main()
   // After project fix: 0.2094 musecs/call
   {
     Matrix Dpose, Dpoint;
-    long timeLog = clock();
+    const auto timeLog = clock();
     for(int i = 0; i < n; i++)
       camera.project(point1, Dpose, Dpoint, {});
-    long timeLog2 = clock();
+    const auto timeLog2 = clock();
     double seconds = (double)(timeLog2-timeLog)/CLOCKS_PER_SEC;
     cout << ((double)seconds*1e9/n) << " nanosecs/call" << endl;
   }
@@ -102,10 +102,10 @@ int main()
   // After project fix: 0.2093 nanosecs/call
   {
     Matrix Dpose, Dpoint, Dcal;
-    long timeLog = clock();
+    const auto timeLog = clock();
     for(int i = 0; i < n; i++)
       camera.project(point1, Dpose, Dpoint, Dcal);
-    long timeLog2 = clock();
+    const auto timeLog2 = clock();
     double seconds = (double)(timeLog2-timeLog)/CLOCKS_PER_SEC;
     cout << ((double)seconds*1e9/n) << " nanosecs/call" << endl;
   }

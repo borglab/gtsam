@@ -569,11 +569,9 @@ TEST(SmartProjectionFactor, noiselessBundler ) {
   if (factor1->point())
     oldPoint = *(factor1->point());
 
-  Point3 expectedPoint(0,0,0);
-  if (factor1->point(values))
-    expectedPoint = *(factor1->point(values));
-
-  EXPECT(assert_equal(expectedPoint, landmark1, 1e-3));
+  const auto expectedPoint = factor1->point(values);
+  CHECK(expectedPoint.has_value());
+  EXPECT(assert_equal(*expectedPoint, landmark1, 1e-3));
 }
 
 /* *************************************************************************/

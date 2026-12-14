@@ -92,6 +92,7 @@ GaussianFactorGraph::shared_ptr DoglegOptimizer::iterate(void) {
   // Do Dogleg iteration with either Multifrontal or Sequential elimination
   DoglegOptimizerImpl::IterationResult result;
 
+  if (!params_.ordering) throw std::logic_error("Dogleg requires an ordering");
   if ( params_.isMultifrontal() ) {
     GaussianBayesTree bt = *linear->eliminateMultifrontal(*params_.ordering, params_.getEliminationFunction());
     VectorValues dx_u = bt.optimizeGradientSearch();

@@ -1,5 +1,7 @@
 #include <CppUnitLite/TestHarness.h>
 
+#include <memory>
+
 #include <boost/archive/binary_iarchive.hpp>
 #include <boost/archive/binary_oarchive.hpp>
 #include <boost/archive/xml_iarchive.hpp>
@@ -26,7 +28,7 @@ TEST(StdOptionalSerialization, SerializeIntOptional) {
   ia >> opt2;
 
   // Check that it worked
-  EXPECT(opt2.has_value());
+  CHECK(opt2.has_value());
   EXPECT(*opt2 == 42);
 }
 
@@ -62,7 +64,7 @@ public:
       : opt(opt) {}
   bool operator==(const TestOptionalStruct& other) const {
     // check the values are equal
-    return *opt == *other.opt;
+    return opt == other.opt;
   }
   friend class boost::serialization::access;
   template <class Archive>
@@ -125,14 +127,15 @@ TEST(StdOptionalSerialization, SerializTestOptionalStructPointer) {
   ia >> opt2;
 
   // Check that it worked
-  EXPECT(opt2.has_value());
+  CHECK(opt2.has_value());
   EXPECT(*opt2 == TestOptionalStruct(42));
 }
 
 // Test for serialization of std::optional<TestOptionalStruct*>
 TEST(StdOptionalSerialization, SerializTestOptionalStructPointerPointer) {
   // Create an optional
-  std::optional<TestOptionalStruct*> opt(new TestOptionalStruct(42));
+  TestOptionalStruct original(42);
+  std::optional<TestOptionalStruct*> opt(&original);
 
   // Serialize it
   std::stringstream ss;
@@ -145,11 +148,10 @@ TEST(StdOptionalSerialization, SerializTestOptionalStructPointerPointer) {
   ia >> opt2;
 
   // Check that it worked
-  EXPECT(opt2.has_value());
-  EXPECT(**opt2 == TestOptionalStruct(42));
-
-  delete (*opt);
-  delete (*opt2);
+  CHECK(opt2.has_value());
+  std::unique_ptr<TestOptionalStruct> restored(*opt2);
+  CHECK(restored != nullptr);
+  EXPECT(*restored == original);
 }
 
 int main() {

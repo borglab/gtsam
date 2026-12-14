@@ -57,8 +57,9 @@ class PiecewisePolynomial : public KernelBase {
     double center = 0.0;
 
     /** Construct from row-major coefficients and ascending boundaries. */
-    Parameters(std::initializer_list<double> coefficientValues,
-               std::initializer_list<double> intervalValues, double centerValue)
+    constexpr Parameters(std::initializer_list<double> coefficientValues,
+                         std::initializer_list<double> intervalValues,
+                         double centerValue)
         : center(centerValue) {
       if (coefficientValues.size() != pieces * (order + 1) ||
           intervalValues.size() != pieces + 1) {
@@ -70,13 +71,13 @@ class PiecewisePolynomial : public KernelBase {
       for (auto& piece : coefficients) {
         for (double& value : piece) value = *coefficient++;
       }
-      std::copy(intervalValues.begin(), intervalValues.end(),
-                intervals.begin());
+      auto boundary = intervalValues.begin();
+      for (double& value : intervals) value = *boundary++;
     }
   };
 
   /** Construct a kernel from fixed-size coefficient data. */
-  explicit PiecewisePolynomial(const Parameters& parameters)
+  explicit PiecewisePolynomial(const Parameters& parameters) noexcept
       : parameters_(parameters) {}
 
   /// Return the representative center of the kernel support.

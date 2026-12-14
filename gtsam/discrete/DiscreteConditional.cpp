@@ -406,7 +406,7 @@ size_t DiscreteConditional::sample(const DiscreteValues& parentsValues,
   }
 
   // Check if rng is nullptr, then assign default
-  rng = (rng == nullptr) ? &kRandomNumberGenerator : rng;
+  rng = (rng == nullptr) ? &internal::defaultRandomNumberGenerator() : rng;
 
   std::discrete_distribution<size_t> distribution(p.begin(), p.end());
   return distribution(*rng);

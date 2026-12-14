@@ -95,12 +95,10 @@ void saveResultQuat(const Values& values) {
     for (size_t i = 0; i < nrSOn; ++i) {
         GTSAM_PRINT(values.at<SOn>(i));
         Rot3 R = Rot3(values.at<SOn>(i).matrix());
-        float x = R.toQuaternion().x();
-        float y = R.toQuaternion().y();
-        float z = R.toQuaternion().z();
-        float w = R.toQuaternion().w();
+        const auto q = R.toQuaternion();
         myfile << "QuatSO3 " << i;
-        myfile << "QuatSO3 " << i << " " << w << " " << x << " " << y << " " << z << "\n";
+        myfile << "QuatSO3 " << i << " " << q.w() << " " << q.x() << " "
+               << q.y() << " " << q.z() << "\n";
         myfile.close();
     }
 }

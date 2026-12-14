@@ -638,8 +638,9 @@ TEST(Values, std_move) {
       EXPECT_LONGS_EQUAL(6, (long)TestValueData::ConstructorCount);
       EXPECT_LONGS_EQUAL(2, (long)TestValueData::DestructorCount);
       EXPECT_LONGS_EQUAL(2, values.size());
-      TestValues moved(std::move(values));   // Move happens here !
-      EXPECT_LONGS_EQUAL(0, values.size());  // Should be 0 !
+      TestValues moved(std::move(values));
+      // This test checks that the move constructor empties the source.
+      EXPECT(values.empty());  // NOLINT(bugprone-use-after-move)
       EXPECT_LONGS_EQUAL(2, moved.size());
       EXPECT_LONGS_EQUAL(6, (long)TestValueData::ConstructorCount);  // Should be 6 :-)
       EXPECT_LONGS_EQUAL(2, (long)TestValueData::DestructorCount);   // extra insert copies

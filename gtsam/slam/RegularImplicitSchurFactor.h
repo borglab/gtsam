@@ -251,8 +251,7 @@ public:
   /// *Compute* full information matrix
   Matrix information() const override {
     Matrix augmented = augmentedInformation();
-    int m = this->keys_.size();
-    size_t M = D * m;
+    const size_t M = D * this->keys_.size();
     return augmented.block(0, 0, M, M);
   }
 

@@ -104,8 +104,8 @@ inline VisionMeasurement RandomVisionMeasurement(
 }
 
 inline Vector MeasurementVector(const VisionMeasurement& measurement) {
-  Vector y = Vector::Zero(2 * static_cast<int>(measurement.size()));
-  int i = 0;
+  Vector y = Vector::Zero(2 * static_cast<Eigen::Index>(measurement.size()));
+  Eigen::Index i = 0;
   for (const auto& [id, p] : measurement) {
     (void)id;
     y.segment<2>(2 * i) << p.x(), p.y();
@@ -119,8 +119,8 @@ inline Vector MeasurementDifference(const VisionMeasurement& y1,
   if (y1.size() != y2.size()) {
     throw std::invalid_argument("MeasurementDifference: size mismatch");
   }
-  Vector diff = Vector::Zero(2 * static_cast<int>(y1.size()));
-  int i = 0;
+  Vector diff = Vector::Zero(2 * static_cast<Eigen::Index>(y1.size()));
+  Eigen::Index i = 0;
   for (const auto& [id, p1] : y1) {
     const auto it = y2.find(id);
     if (it == y2.end()) {

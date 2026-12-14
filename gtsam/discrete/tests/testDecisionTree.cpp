@@ -339,8 +339,8 @@ TEST(DecisionTree, Consume) {
   EXPECT_LONGS_EQUAL(6, modified(Assignment<string>{{A, 1}, {B, 0}}));
   EXPECT_LONGS_EQUAL(8, modified(Assignment<string>{{A, 1}, {B, 1}}));
 
-  // Check original was moved
-  EXPECT(original.root_ == nullptr);
+  // This constructor explicitly transfers the root and clears the source.
+  EXPECT(original.root_ == nullptr);  // NOLINT(bugprone-use-after-move)
 }
 
 /* ************************************************************************** */
