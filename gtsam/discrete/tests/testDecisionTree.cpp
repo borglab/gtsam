@@ -732,6 +732,17 @@ TEST(DecisionTree, ParallelMapThrows) {
   EXPECT(message == std::to_string(firstThrowing));
 }
 
+// parallelMap gives each leaf its own result slot, so bool results, which
+// std::vector<bool> would pack into shared words, cannot overwrite each other.
+TEST(DecisionTree, ParallelMapBool) {
+  const DT tree = largeTree();
+  auto isOdd = [](const int& y) { return y % 2 == 1; };
+  const DecisionTree<string, bool> expected(tree, isOdd);
+  for (int run = 0; run < 1000; ++run) {
+    EXPECT(expected.equals(tree.parallelMap(isOdd, 1, 1)));
+  }
+}
+
 }  // namespace parallel_map
 
 /* ************************************************************************* */

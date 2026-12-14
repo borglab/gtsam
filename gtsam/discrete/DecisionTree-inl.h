@@ -991,7 +991,9 @@ namespace gtsam {
     std::vector<const Y*> leaves;
     visit([&](const Y& leaf) { leaves.push_back(&leaf); });
     if (leaves.size() >= minLeaves) {
-      std::vector<Z> results(leaves.size());
+      // Enforce one slot per leaf: std::vector<bool> would pack neighbouring
+      // results into one word, so threads writing different leaves could race.
+      auto results = std::make_unique<Z[]>(leaves.size());
       // Keep every leaf's exception and rethrow the one a sequential
       // conversion would have thrown first, so it does not depend on timing.
       std::vector<std::exception_ptr> errors(leaves.size());
