@@ -271,6 +271,20 @@ class GTSAM_EXPORT Lattice {
   }
 
   /**
+   * Bootstrapped integer success rate lower bound (Teunissen, 1998) for the
+   * reduced Z-space suffix z[startIndex .. n-1]:
+   *   P_BS(startIndex) = prod_{i = startIndex}^{n-1} erf(G_3(i, i) / (2 sqrt(2))).
+   *
+   * Because Q_z = H_3^T H_3 with lower-triangular H_3 = G_3^{-1}, the
+   * conditional standard deviation of z_i given z_{i+1..n-1} is H_3(i, i) =
+   * 1 / G_3(i, i).
+   *
+   * @param startIndex First reduced component included (0 <= startIndex <= n).
+   * @return Bootstrapped success probability in [0, 1].
+   */
+  double bootstrappedSuccessRate(size_t startIndex = 0) const;
+
+  /**
    * Verify whether the preprocessed basis G_3 satisfies the LLL reduction
    * criteria (Agrell et al., 2002, eqs. (8)-(9)) with Lovasz parameter delta.
    */

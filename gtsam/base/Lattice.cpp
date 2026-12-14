@@ -822,6 +822,22 @@ LatticePoint Lattice::shortestVector() const {
   return LatticePoint{uOrig, pt, pt.squaredNorm()};
 }
 
+double Lattice::bootstrappedSuccessRate(size_t startIndex) const {
+  const size_t n = dimension();
+  if (startIndex > n) {
+    throw std::out_of_range(
+        "Lattice::bootstrappedSuccessRate: startIndex exceeds dimension");
+  }
+  constexpr double kInv2Sqrt2 = 0.35355339059327376220042218105242452;
+  double prob = 1.0;
+  for (size_t i = startIndex; i < n; ++i) {
+    prob *= std::erf(lowerTriangular_(static_cast<Eigen::Index>(i),
+                                      static_cast<Eigen::Index>(i)) *
+                     kInv2Sqrt2);
+  }
+  return prob;
+}
+
 bool Lattice::isLllReduced(double delta, double tol) const {
   const Eigen::Index n = lowerTriangular_.rows();
   // Condition (9): |v_{k, i}| <= |v_{i, i}| / 2 for all k > i

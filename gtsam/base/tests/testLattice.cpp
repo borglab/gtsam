@@ -369,6 +369,32 @@ TEST(Lattice, MLambdaSingleAmbiguity) {
   EXPECT_DOUBLES_EQUAL(0.16, result.squaredDistances(1), 1e-12);
 }
 
+TEST(Lattice, BootstrappedSuccessRate) {
+  Matrix3 cov = Matrix3::Zero();
+  cov(0, 0) = 1.0;     // sigma = 1.0
+  cov(1, 1) = 0.04;    // sigma = 0.2
+  cov(2, 2) = 0.0025;  // sigma = 0.05
+  const auto lattice = Lattice::FromCovariance(cov, LatticeReduction::None);
+
+  const double p0 = std::erf(1.0 / (2.0 * std::sqrt(2.0) * 1.0));
+  const double p1 = std::erf(1.0 / (2.0 * std::sqrt(2.0) * 0.2));
+  const double p2 = std::erf(1.0 / (2.0 * std::sqrt(2.0) * 0.05));
+
+  EXPECT_DOUBLES_EQUAL(p0 * p1 * p2, lattice.bootstrappedSuccessRate(0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(p1 * p2, lattice.bootstrappedSuccessRate(1), 1e-12);
+  EXPECT_DOUBLES_EQUAL(p2, lattice.bootstrappedSuccessRate(2), 1e-12);
+  EXPECT_DOUBLES_EQUAL(1.0, lattice.bootstrappedSuccessRate(3), 1e-12);
+  CHECK_EXCEPTION(lattice.bootstrappedSuccessRate(4), std::out_of_range);
+
+  // Reduced basis maintains monotonicity across suffixes.
+  const auto reduced = Lattice::FromCovariance(cov, LatticeReduction::MLAMBDA);
+  EXPECT(reduced.bootstrappedSuccessRate(0) <=
+         reduced.bootstrappedSuccessRate(1) + 1e-15);
+  EXPECT(reduced.bootstrappedSuccessRate(1) <=
+         reduced.bootstrappedSuccessRate(2) + 1e-15);
+  EXPECT_DOUBLES_EQUAL(1.0, reduced.bootstrappedSuccessRate(3), 1e-12);
+}
+
 }  // namespace lattice_fixture
 /* ************************************************************************* */
 

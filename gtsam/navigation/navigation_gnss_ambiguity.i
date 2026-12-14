@@ -50,6 +50,16 @@ class AmbiguityGraph {
       const gtsam::ISAM2& isam, const gtsam::Values& floatValues,
       const gtsam::KeyVector& targetKeys, size_t kBest = 25,
       gtsam::LatticeReduction reduction = gtsam::LatticeReduction::LLL) const;
+  gtsam::GnssPartialAmbiguityResult resolvePartial(
+      const gtsam::NonlinearFactorGraph& graph, const gtsam::Values& floatValues,
+      const gtsam::KeyVector& targetKeys,
+      const gtsam::GnssPartialAmbiguityParams& params =
+          gtsam::GnssPartialAmbiguityParams()) const;
+  gtsam::GnssPartialAmbiguityResult resolvePartial(
+      const gtsam::ISAM2& isam, const gtsam::Values& floatValues,
+      const gtsam::KeyVector& targetKeys,
+      const gtsam::GnssPartialAmbiguityParams& params =
+          gtsam::GnssPartialAmbiguityParams()) const;
 };
 
 }  // namespace gtsam
