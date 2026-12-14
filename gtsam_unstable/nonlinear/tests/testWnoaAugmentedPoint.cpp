@@ -560,7 +560,16 @@ TEST(WnoaAugmentedPoint, RangeOnlyOptimization) {
 /* ************************************************************************* */
 namespace qcqp_fixture {
 
-using namespace wnoa_fixture;
+using wnoa_fixture::Point;
+using wnoa_fixture::fixtureLeft;
+using wnoa_fixture::fixtureP0;
+using wnoa_fixture::fixtureP1;
+using wnoa_fixture::fixturePsd;
+using wnoa_fixture::fixtureRight;
+using wnoa_fixture::fixtureV0;
+using wnoa_fixture::fixtureV1;
+using wnoa_fixture::kDt;
+using wnoa_fixture::knotValues;
 
 // Exact D=1 QCQP vectors of all AugmentedPoint and Vector3 entries.
 Values lift(const Values& typed) {
@@ -656,8 +665,9 @@ TEST(WnoaAugmentedPointQcqp, RejectsUnsupportedConfigurations) {
   CHECK_EXCEPTION(
       interpolated.qcqpFactors(costs, constraints, variableConstraints),
       std::runtime_error);
-  const WnoaQcqpMotionFactor<Pose2> pose2Motion(Key(0), Key(1), Key(2), Key(3),
-                                                kDt, Vector3::Ones());
+  const WnoaQcqpMotionFactor<Pose2> pose2Motion(
+      static_cast<Key>(0), static_cast<Key>(1), static_cast<Key>(2),
+      static_cast<Key>(3), kDt, Vector3::Ones());
   CHECK_EXCEPTION(
       pose2Motion.qcqpFactors(costs, constraints, variableConstraints),
       std::runtime_error);
