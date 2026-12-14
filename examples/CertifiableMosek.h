@@ -66,7 +66,7 @@ template <typename Rotation, typename Point>
 QcqpProblem makeAnchoredQcqp(const NonlinearFactorGraph& graph, Key rotationKey,
                              Key pointKey) {
   constexpr int kPointDim = traits<Point>::QcqpVectorDim;
-  constexpr int kDimension = Point::RowsAtCompileTime;
+  constexpr size_t kDimension = Point::RowsAtCompileTime;
   NonlinearFactorGraph anchoredGraph = graph;
   anchoredGraph.emplace_shared<FrobeniusPrior<Rotation>>(
       rotationKey, Rotation().matrix(),

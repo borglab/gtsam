@@ -42,6 +42,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -77,9 +78,10 @@ Trajectory makeTrajectory(double phase, std::mt19937& rng) {
         displacement + bias + Point2{0.005 * noise(rng), 0.005 * noise(rng)};
   }
   // Only the two endpoint measurements become position priors.
-  for (size_t i = 0; i < 2; ++i)
+  for (size_t i = 0; i < 2; ++i) {
     result.anchors[i] =
         result.truth[i * kSteps] + Point2{0.01 * noise(rng), 0.01 * noise(rng)};
+  }
   return result;
 }
 
@@ -173,10 +175,11 @@ SolvedBatch solveBatch(const std::vector<Trajectory>& trajectories,
     }
     batch.graph.emplace_shared<PriorFactor<Point2>>(
         keys.front(), trajectory.anchors[0], startNoise);
-    for (size_t i = 0; i < kSteps; ++i)
+    for (size_t i = 0; i < kSteps; ++i) {
       batch.graph.emplace_shared<NeuralOdometryFactor>(
           keys[i], keys[i + 1], trajectory.measurements[i],
           trajectory.features[i], odometryNoise, model);
+    }
     batch.graph.emplace_shared<PriorFactor<Point2>>(
         keys.back(), trajectory.anchors[1], endNoise);
   }
@@ -218,16 +221,21 @@ void train(const std::vector<Trajectory>& training,
     const auto batch = solveBatch(training, model);
     const Gradients gradients(batch.graph, batch.solution);
     const auto cotangents = positionLoss(batch).second;
-    const Vector indirect =
-        gradients.parameterGradient(cotangents, kMlpWeightsTag).value();
+    const auto indirect =
+        gradients.parameterGradient(cotangents, kMlpWeightsTag);
+    if (!indirect) {
+      throw std::runtime_error(
+          "No active factor supplied an MLP weight gradient");
+    }
     // Torch supplies the direct loss term; the factor VJPs do not fill .grad.
     weightPenalty(weights).backward();
     {
       torch::NoGradGuard guard;
       // Add the derivative through GTSAM to each tensor's penalty derivative.
-      const auto blocks = toTensor(indirect).split_with_sizes(sizes);
-      for (size_t i = 0; i < weights.size(); ++i)
+      const auto blocks = toTensor(*indirect).split_with_sizes(sizes);
+      for (size_t i = 0; i < weights.size(); ++i) {
         weights[i].mutable_grad().add_(blocks[i].view_as(weights[i]));
+      }
     }
     // Update weights after the gradient queries for this training step.
     optimizer.step();

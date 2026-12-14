@@ -83,16 +83,11 @@ int main(int argc, char** argv) {
   newValues.insert(priorKey, priorMean); // Initialize the first pose at the mean of the prior
   newTimestamps[priorKey] = 0.0; // Set the timestamp associated with this key to 0.0 seconds;
 
-  // Now, loop through several time steps, creating factors from different "sensors"
-  // and adding them to the fixed-lag smoothers
-  double deltaT = 0.25;
-  for(double time = deltaT; time <= 3.0; time += deltaT) {
-
-    // Define the keys related to this timestamp
-    Key previousKey(1000 * (time-deltaT));
-    Key currentKey(1000 * (time));
-
-    // Assign the current key to the current timestamp
+  // Use integer milliseconds as pose keys and seconds as smoother timestamps.
+  constexpr Key kStepMs = 250;
+  for (Key currentKey = kStepMs; currentKey <= 3000; currentKey += kStepMs) {
+    const Key previousKey = currentKey - kStepMs;
+    const double time = static_cast<double>(currentKey) / 1000.0;
     newTimestamps[currentKey] = time;
 
     // Add a guess for this pose to the new values
@@ -110,15 +105,12 @@ int main(int argc, char** argv) {
     noiseModel::Diagonal::shared_ptr odometryNoise2 = noiseModel::Diagonal::Sigmas(Vector3(0.05, 0.05, 0.05));
     newFactors.push_back(BetweenFactor<Pose2>(previousKey, currentKey, odometryMeasurement2, odometryNoise2));
 
-    // Update the smoothers with the new factors. In this example, batch smoother needs one iteration
-    // to accurately converge. The ISAM smoother doesn't, but we only start getting estiates when
-    // both are ready for simplicity.
-    if (time >= 0.50) {
+    // Accumulate two odometry steps before the first update.
+    if (currentKey >= 2 * kStepMs) {
       smootherBatch.update(newFactors, newValues, newTimestamps);
       smootherISAM2.update(newFactors, newValues, newTimestamps);
-      for(size_t i = 1; i < 2; ++i) { // Optionally perform multiple iSAM2 iterations
-          smootherISAM2.update();
-      }
+      // Perform one extra iSAM2 iteration without adding measurements.
+      smootherISAM2.update();
 
       // Print the optimized current pose
       cout << setprecision(5) << "Timestamp = " << time << endl;
@@ -126,7 +118,7 @@ int main(int argc, char** argv) {
       smootherISAM2.calculateEstimate<Pose2>(currentKey).print("iSAM2 Estimate:");
       cout << endl;
 
-      // Clear contains for the next iteration
+      // Clear containers for the next iteration
       newTimestamps.clear();
       newValues.clear();
       newFactors.resize(0);
