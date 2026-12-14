@@ -185,6 +185,9 @@ AlgebraicDecisionTree<Key> HybridNonlinearFactorGraph::errorTree(
 
   // Iterate over each factor.
   for (auto& factor : factors_) {
+    // Skip empty slots, e.g. left by remove(), as linearize does.
+    if (!factor) continue;
+
     if (auto hnf = std::dynamic_pointer_cast<HybridNonlinearFactor>(factor)) {
       // Compute factor error and add it.
       result = result + hnf->errorTree(values);

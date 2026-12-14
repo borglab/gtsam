@@ -260,6 +260,15 @@ TEST(HybridNonlinearFactorGraph, ErrorTreeUnsupportedFactor) {
   }
 }
 
+/* ************************************************************************* */
+// errorTree skips empty factor slots, as linearize does.
+TEST(HybridNonlinearFactorGraph, ErrorTreeSkipsNullFactors) {
+  HybridNonlinearFactorGraph graph;
+  graph.resize(1);
+  EXPECT(
+      assert_equal(AlgebraicDecisionTree<Key>(0.0), graph.errorTree(Values())));
+}
+
 /****************************************************************************
  * Test construction of switching-like hybrid factor graph.
  */

@@ -76,9 +76,11 @@ using ResultTree = DecisionTree<Key, Result>;
 static const VectorValues kEmpty;
 
 /* ************************************************************************ */
-// Throw a runtime exception for method specified in string s, and factor f:
+// Throw a runtime exception for method specified in string s, and factor f.
+// f may be null, e.g. a HybridConditional with nothing inside.
 static void throwRuntimeError(const std::string &s,
                               const std::shared_ptr<Factor> &f) {
+  if (!f) throw std::runtime_error(s + " found a null factor.");
   auto &fr = *f;
   throw std::runtime_error(s + " not implemented for factor type " +
                            demangle(typeid(fr).name()) + ".");
@@ -228,7 +230,7 @@ continuousElimination(const HybridGaussianFactorGraph &factors,
       // TODO(dellaert): is this correct? If so explain here.
     } else if (auto hc = dynamic_pointer_cast<HybridConditional>(f)) {
       auto gc = hc->asGaussian();
-      if (!gc) throwRuntimeError("continuousElimination", gc);
+      if (!gc) throwRuntimeError("continuousElimination", hc->inner());
       gfg.push_back(gc);
     } else {
       throwRuntimeError("continuousElimination", f);
@@ -282,7 +284,7 @@ static DiscreteFactorGraph CollectDiscreteFactors(
       // TODO(dellaert): is this correct? If so explain here.
     } else if (auto hc = dynamic_pointer_cast<HybridConditional>(f)) {
       auto dc = hc->asDiscrete();
-      if (!dc) throwRuntimeError("discreteElimination", dc);
+      if (!dc) throwRuntimeError("discreteElimination", hc->inner());
 #if GTSAM_HYBRID_TIMING
       gttic_(ConvertConditionalToTableFactor);
 #endif

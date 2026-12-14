@@ -96,6 +96,15 @@ TEST(HybridGaussianFactorGraph, EliminateSequential) {
 }
 
 /* ************************************************************************* */
+// Eliminating a HybridConditional with nothing inside throws, instead of
+// dereferencing the missing conditional to name its type.
+TEST(HybridGaussianFactorGraph, EliminateEmptyConditional) {
+  HybridGaussianFactorGraph hfg;
+  hfg.push_back(std::make_shared<HybridConditional>());
+  CHECK_EXCEPTION(EliminateHybrid(hfg, Ordering{M(0)}), std::runtime_error);
+}
+
+/* ************************************************************************* */
 TEST(HybridGaussianFactorGraph, hybridEliminationOneFactor) {
   HybridGaussianFactorGraph hfg;
   hfg.add(HybridGaussianFactor(m1, two_component_fixture::components(X(1))));
