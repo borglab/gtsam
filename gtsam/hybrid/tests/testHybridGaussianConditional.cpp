@@ -145,7 +145,7 @@ TEST(HybridGaussianConditional, Likelihood) {
 }
 
 /* ************************************************************************* */
-/// Check that likelihood rejects values missing a frontal variable.
+// Check that likelihood rejects values missing a frontal variable.
 TEST(HybridGaussianConditional, LikelihoodMissingFrontal) {
   using namespace equal_constants;
   const VectorValues parentsOnly{{X(0), Vector1(5.0)}};

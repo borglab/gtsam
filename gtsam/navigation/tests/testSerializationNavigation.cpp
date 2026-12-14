@@ -543,6 +543,23 @@ TEST(DifferentialPseudorangeFactorArm, Serialization) {
 }
 
 /* ************************************************************************* */
+// Cached base geometry and correlated weights survive serialization.
+TEST(DoubleDifferencePseudorangeFactor, BatchedSerialization) {
+  const SingleDifferencePseudorangeMeasurement ref(kPr, kPr + 1, kSat1, kSat2);
+  const SingleDifferencePseudorangeMeasurement target(kPr, kPr + 2, kSat3, kSat4);
+  const DoubleDifferencePseudorangeFactor point(0, kBase, ref, {target, ref});
+  const DoubleDifferencePseudorangeFactorArm arm(0, kBase, kLever, Pose3(), ref,
+                                                {target, ref});
+  EXPECT(equalsObj(ref));
+  EXPECT(equalsObj(point));
+  EXPECT(equalsXML(point));
+  EXPECT(equalsBinary(point));
+  EXPECT(equalsObj(arm));
+  EXPECT(equalsXML(arm));
+  EXPECT(equalsBinary(arm));
+}
+
+/* ************************************************************************* */
 TEST(DoubleDifferencePseudorangeFactor, Serialization) {
   DoubleDifferencePseudorangeFactor f(0, kPr, kPr + 1, kPr + 2, kPr + 3, kSat1,
                                       kSat2, kSat3, kSat4, kBase, kGnss);
