@@ -70,6 +70,32 @@ make -j6 timeHybridInference
 The AllDiff-specific table-dispatch comparison lives in
 `gtsam_unstable/timing/timeHybridAllDiff.cpp`.
 
+## Junction Tree Construction Benchmark
+
+`timeJunctionTree` times the symbolic steps of multifrontal elimination on a
+synthetic linear graph: the `EliminationTree` constructor, the `JunctionTree`
+constructor, and, for scale, the whole `eliminateMultifrontal` call. Each timed
+step includes the destruction of what it builds. The graph has 3-dimensional
+variables, a prior on every variable, and binary factors that connect either
+random pairs of variables (`--graph random`, the default) or the neighbors in
+a square grid (`--graph grid`). The ordering is COLAMD.
+
+The program also prints the number of cliques, the size of the largest clique,
+and the norm of the solution, to check that two builds do the same work before
+comparing their timings.
+
+Build and run it from the build directory:
+
+```bash
+make -j6 timeJunctionTree
+./timing/timeJunctionTree --variables 500 --factors 50000
+./timing/timeJunctionTree --variables 1000 --factors 10000
+./timing/timeJunctionTree --graph grid --side 100
+```
+
+The first graph is dense: it has one large clique and about 100 factors per
+variable, which is where building the two trees costs the most.
+
 ## BetweenFactor Jacobian Benchmark
 
 `timeBetweenFactor` measures `BetweenFactor<Rot3>::evaluateError` with both

@@ -106,6 +106,9 @@ class ClusterTree {
     /// Merge in given cluster
     void merge(const std::shared_ptr<Cluster>& cluster);
 
+    /// Merge in given cluster, taking over its factors and children
+    void merge(Cluster&& cluster);
+
     /// Merge all children for which bit is set into this node
     void mergeChildren(const std::vector<bool>& merge);
 

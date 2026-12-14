@@ -19,6 +19,8 @@
 #endif
 #include <queue>
 #include <cassert>
+#include <iterator>
+#include <utility>
 
 namespace gtsam {
 
@@ -82,6 +84,24 @@ void ClusterTree<GRAPH>::Cluster::merge(const std::shared_ptr<Cluster>& cluster)
 
 /* ************************************************************************* */
 template <class GRAPH>
+void ClusterTree<GRAPH>::Cluster::merge(Cluster&& cluster) {
+  // Same as above, but moves the factor and child pointers instead of copying
+  // them, which avoids updating a reference count for each one.
+  orderedFrontalKeys.insert(orderedFrontalKeys.end(),
+                            cluster.orderedFrontalKeys.rbegin(),
+                            cluster.orderedFrontalKeys.rend());
+  factors.push_back(std::make_move_iterator(cluster.factors.begin()),
+                    std::make_move_iterator(cluster.factors.end()));
+  children.insert(children.end(),
+                  std::make_move_iterator(cluster.children.begin()),
+                  std::make_move_iterator(cluster.children.end()));
+  cluster.factors.resize(0);
+  cluster.children.clear();
+  problemSize_ = std::max(problemSize_, cluster.problemSize_);
+}
+
+/* ************************************************************************* */
+template <class GRAPH>
 void ClusterTree<GRAPH>::Cluster::mergeChildren(
     const std::vector<bool>& merge) {
   mergeChildren(childrenFromMask(merge));
@@ -125,7 +145,8 @@ void ClusterTree<GRAPH>::Cluster::mergeChildren(
   factors.reserve(nrFactors);
   for (const sharedNode& child : oldChildren) {
     if (child && selectedSet.count(child.get()) != 0) {
-      this->merge(child);
+      // The merged child leaves the tree, so take over its factors and children
+      this->merge(std::move(*child));
     } else {
       this->addChild(child);  // we keep the child
     }
