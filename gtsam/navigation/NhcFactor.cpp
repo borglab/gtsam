@@ -131,54 +131,22 @@ Vector NhcFactorCalib::evaluateError(
     const Vector2& mountPitchYawCorrection, OptionalMatrixType H_pose,
     OptionalMatrixType H_velocity,
     OptionalMatrixType H_mountPitchYawCorrection) const {
-  const double theta = mountPitchYawCorrection[0];  // pitch [rad]
-  const double psi = mountPitchYawCorrection[1];    // yaw   [rad]
-  const double ct = std::cos(theta);
-  const double st = std::sin(theta);
-  const double cp = std::cos(psi);
-  const double sp = std::sin(psi);
-
-  const Matrix3 bRw = pose.rotation().matrix().transpose();
-  const Vector3 bodyVelocity = bRw * velocity;
-  const Vector3 pointVelocity = bodyVelocity + angularVelocity_.cross(leverArm_);
-
-  // Rotate from body frame into the fixed reference vehicle frame
-  const Matrix3 rRb = mountRotation_.matrix().transpose();
-  const Vector3 refVelocity = rRb * pointVelocity;
-
-  // w = Rz(-psi) * refVelocity
-  const double wx = cp * refVelocity.x() + sp * refVelocity.y();
-  const double wy = -sp * refVelocity.x() + cp * refVelocity.y();
-  const double wz = refVelocity.z();
-
-  // v_vehicle = Ry(-theta) * w
-  const double vvx = ct * wx - st * wz;
-  const double vvy = wy;
-  const double vvz = st * wx + ct * wz;
-
-  if (H_pose || H_velocity) {
-    // Bottom two rows of (mountRotation * Rz(psi) * Ry(theta))^T
-    Matrix23 vRrBottom;
-    vRrBottom << -sp, cp, 0.0, cp * st, sp * st, ct;
-    const Matrix23 vRbBottom = vRrBottom * rRb;
-
-    if (H_pose) {
-      Matrix26 H;
-      H << vRbBottom * skewSymmetric(bodyVelocity), Matrix23::Zero();
-      *H_pose = H;
-    }
-    if (H_velocity) {
-      *H_velocity = vRbBottom * bRw;
-    }
-  }
-
+  const Rot3 bRv = MountRotation(mountPitchYawCorrection, mountRotation_);
+  Matrix H_mount;
+  const Vector2 error = lateralVerticalVelocity(
+      pose, velocity, bRv, angularVelocity_, leverArm_, H_pose, H_velocity,
+      H_mountPitchYawCorrection ? &H_mount : nullptr);
   if (H_mountPitchYawCorrection) {
-    Matrix22 H;
-    H << 0.0, -wx, vvx, st * vvy;
-    *H_mountPitchYawCorrection = H;
+    // Right-perturbation Jacobian of mountRotation * Rz(yaw) * Ry(pitch)
+    // w.r.t. [pitch, yaw]: [e_y, Ry(pitch)^T * e_z].
+    const double pitch = mountPitchYawCorrection[0];
+    Matrix32 J_mount;
+    J_mount << 0.0, -std::sin(pitch),
+               1.0,  0.0,
+               0.0,  std::cos(pitch);
+    *H_mountPitchYawCorrection = H_mount * J_mount;
   }
-
-  return Vector2(vvy, vvz);
+  return error;
 }
 
 }  // namespace gtsam

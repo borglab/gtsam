@@ -142,19 +142,33 @@ struct traits<NhcFactor> : public Testable<NhcFactor> {};
  *
  * Uses the same error model as NhcFactor, with the vehicle-to-body rotation
  * parameterized as a fixed reference rotation mountRotation (default identity)
- * composed with a 2-vector correction m = [pitch, yaw]^T [rad] (roll fixed to
- * zero):
+ * composed with a local 2-vector correction m = [pitch, yaw]^T [rad] (roll
+ * fixed to zero):
  *   bRv(m) = mountRotation * Rz(yaw) * Ry(pitch)
  *          = mountRotation * Rot3::Ypr(yaw, pitch, 0.0).
  *
  * Roll about the vehicle's forward axis is unobservable from NHC alone. Keeping
- * any coarse orientation (e.g. 90/180-deg mounting) in mountRotation and
- * estimating only [pitch, yaw] removes that gauge freedom while preserving
- * lateral/vertical axes (supporting anisotropic noise) and standard
- * PriorFactor<Vector2> / BetweenFactor<Vector2>.
+ * any large/coarse mounting orientation (e.g. 90/180-deg mounting) in
+ * mountRotation and estimating only a local [pitch, yaw] correction initialized
+ * near [0, 0] removes that gauge freedom while preserving lateral/vertical axes
+ * (supporting anisotropic noise) and standard PriorFactor<Vector2> /
+ * BetweenFactor<Vector2>. At a solution with nonzero forward speed, yaw
+ * sensitivity is proportional to cos(pitch) and vanishes at a +/-90-deg
+ * correction pitch. Mounting pitch and yaw also remain correlated with errors
+ * in the body attitude, so other measurements must still constrain the body
+ * attitude.
  *
- * As with any NHC, flipping to [-pitch, yaw + pi] negates the forward axis with
- * identical squared error; initialize within 90 degrees of the true direction.
+ * Under the forward/backward flip [-pitch, yaw + pi], the forward axis
+ * reverses and the lateral residual changes sign while the vertical residual is
+ * unchanged: both orientations give zero residual for ideal forward motion and
+ * identical squared cost for diagonal lateral/vertical noise (including unequal
+ * sigmas), though not in general for correlated (non-diagonal) noise.
+ * Initialize within 90 degrees of the true forward axis.
+ *
+ * Note: This 2-DoF Vector2 parameterization replaces the earlier 3-DoF Rot3
+ * calibration variable; the calibration key, its initial value, and any priors
+ * or between factors on that key must use Vector2 rather than Rot3, and
+ * previously serialized Rot3 archives are not compatible.
  *
  * @ingroup navigation
  */
