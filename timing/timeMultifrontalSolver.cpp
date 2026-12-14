@@ -58,7 +58,7 @@ struct Options {
 size_t parsePositiveSize(const char* option, const char* value) {
   size_t consumed = 0;
   const std::string text(value);
-  const unsigned long long parsed = std::stoull(text, &consumed);
+  const auto parsed = std::stoull(text, &consumed);
   if (consumed != text.size() || parsed == 0) {
     throw std::invalid_argument(std::string(option) +
                                 " requires a positive integer");

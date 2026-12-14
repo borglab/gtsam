@@ -29,11 +29,11 @@ static const int n = 1000000;
 
 void timeSingleThreaded(const std::string& str,
     const gtsam::NonlinearFactor::shared_ptr& f, const gtsam::Values& values) {
-  long timeLog = clock();
+  const auto timeLog = clock();
   gtsam::GaussianFactor::shared_ptr gf;
   for (int i = 0; i < n; i++)
     gf = f->linearize(values);
-  long timeLog2 = clock();
+  const auto timeLog2 = clock();
   double seconds = (double) (timeLog2 - timeLog) / CLOCKS_PER_SEC;
   std::cout << std::setprecision(3);
   std::cout << str << ((double) seconds * 1000000 / n) << " musecs/call"
@@ -45,9 +45,9 @@ void timeMultiThreaded(const std::string& str,
   gtsam::NonlinearFactorGraph graph;
   for (int i = 0; i < n; i++)
     graph.push_back(f);
-  long timeLog = clock();
+  const auto timeLog = clock();
   gtsam::GaussianFactorGraph::shared_ptr gfg = graph.linearize(values);
-  long timeLog2 = clock();
+  const auto timeLog2 = clock();
   double seconds = (double) (timeLog2 - timeLog) / CLOCKS_PER_SEC;
   std::cout << std::setprecision(3);
   std::cout << str << ((double) seconds * 1000000 / n) << " musecs/call"
