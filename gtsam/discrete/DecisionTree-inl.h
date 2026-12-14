@@ -979,7 +979,7 @@ namespace gtsam {
     return x0;
   }
 
-  /****************************************************************************/
+  /* ************************************************************************ */
   template <typename L, typename Y>
   template <typename Func>
   auto DecisionTree<L, Y>::parallelMap(
