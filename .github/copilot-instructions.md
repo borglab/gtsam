@@ -253,10 +253,14 @@ class belongs in the same file as its derived classes or in an earlier file.
   diagonal, including any applied damping. The batch fixed-lag smoother
   checks its damped system too. iSAM2 checks newly eliminated frontals
   against original rows unless an orphan boundary and disabled linear
-  factor caching leave only local information.
+  factor caching leave only local information. Sequential and multifrontal
+  solves in batch Gauss-Newton, Dogleg, and LM also throw when an upper bound
+  on the smallest eigenvalue of the system scaled to a unit diagonal is below
+  1e-15 with Cholesky, or below the squared QR pivot tolerance with QR.
   Normalization removes diagonal changes of variable units, but pivot sizes
   still depend on elimination order. With widely varying weights, roundoff
-  can also make a singular graph pass. Check the Jacobian to diagnose rank.
+  can also make a singular graph pass the pivot checks, and only that
+  eigenvalue bound catches it. Check the Jacobian to diagnose rank.
 * LM retries indeterminate solves with increased damping. It can return the
   last accepted estimate when damping is exhausted. Enable termination
   verbosity to distinguish this case from an ordinary rejected step.

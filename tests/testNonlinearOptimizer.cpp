@@ -26,6 +26,7 @@
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/linear/PCGSolver.h>
 #include <gtsam/linear/Preconditioner.h>
+#include <gtsam/linear/internal/PivotCheck.h>
 #include <gtsam/nonlinear/DoglegOptimizer.h>
 #include <gtsam/nonlinear/GaussNewtonOptimizer.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
@@ -36,10 +37,15 @@
 #include <gtsam/slam/BetweenFactor.h>
 #include <tests/smallExample.h>
 
+#include <Eigen/SVD>
+#include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <sstream>
+#include <utility>
 
 using namespace std;
 using namespace gtsam;
@@ -1389,8 +1395,9 @@ TEST(NonlinearOptimizer, WeakPivotAcrossCliques) {
   }
 }
 
-// A fixed mixed-weight tree has a free gauge until we add the prior.
-// QR provides the control independently of Cholesky roundoff.
+// A fixed mixed-weight tree has a free gauge until we add the prior. QR, and
+// Cholesky through its scaled eigenvalue check, reject it regardless of
+// roundoff.
 TEST(NonlinearOptimizer, MixedWeightTreeWithAndWithoutPrior) {
   NonlinearFactorGraph graph;
   Values initial;
@@ -1403,7 +1410,8 @@ TEST(NonlinearOptimizer, MixedWeightTreeWithAndWithoutPrior) {
     initial.insert(i, Pose2(0.1 * step, -0.2, 0.05 * step));
   }
   GaussNewtonParams params;
-  for (const auto solver : {"SEQUENTIAL_QR", "MULTIFRONTAL_QR"}) {
+  for (const auto solver : {"SEQUENTIAL_QR", "MULTIFRONTAL_QR",
+                            "SEQUENTIAL_CHOLESKY", "MULTIFRONTAL_CHOLESKY"}) {
     params.setLinearSolverType(solver);
     CHECK_EXCEPTION(GaussNewtonOptimizer(graph, initial, params).iterate(),
                     IndeterminateSystemException);
@@ -1486,6 +1494,313 @@ TEST(NonlinearOptimizer, RetryDiagnosticsAndDiagonalReuse) {
 }
 
 }  // namespace pivot_regression
+/* ************************************************************************* */
+
+/* ************************************************************************* */
+namespace scaled_eigenvalue_check {
+using symbol_shorthand::B;
+
+// Squared smallest singular value of the column-normalized Jacobian, i.e.,
+// lambda_min(D^{-1/2} H D^{-1/2}) without forming H. JacobiSVD returns only
+// min(rows, cols) values, so a wide Jacobian is reported as singular.
+double columnNormalizedSigmaMin2(const GaussianFactorGraph& linear,
+                                 const Ordering& ordering) {
+  Matrix jacobian = linear.jacobian(ordering).first;
+  if (jacobian.rows() < jacobian.cols()) return 0.0;
+  const Eigen::RowVectorXd norms = jacobian.colwise().norm();
+  jacobian.array().rowwise() /= norms.array();
+  const double smallest =
+      Eigen::JacobiSVD<Matrix>(jacobian).singularValues().minCoeff();
+  return smallest * smallest;
+}
+
+// b1 -(sigma 1e-4)- b0 -(sigma 1)- b2, with a prior on b2.
+NonlinearFactorGraph mixedWeightChain(double priorSigma) {
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BetweenFactor<double>>(
+      B(1), B(0), 1.0, noiseModel::Isotropic::Sigma(1, 1e-4));
+  graph.emplace_shared<BetweenFactor<double>>(
+      B(0), B(2), 1.0, noiseModel::Isotropic::Sigma(1, 1.0));
+  graph.addPrior(B(2), 0.3, noiseModel::Isotropic::Sigma(1, priorSigma));
+  return graph;
+}
+
+// Eliminating b1, b0, b2 gives a smallest normalized squared pivot of 1e-8
+// whether the prior sigma is 1 or 1e4, so the pivot checks pass both chains.
+// The scaled smallest eigenvalue separates them: 2.5e-9 for the anchored chain
+// and 5e-17 for the weakly anchored one, which Gauss-Newton and Dogleg reject
+// with Cholesky and solve with QR. The bound matches the column-normalized
+// Jacobian reference.
+TEST(NonlinearOptimizer, ScaledEigenvalueSeparatesEqualPivots) {
+  const Ordering ordering{B(1), B(0), B(2)};
+  Values initial;
+  initial.insert(B(1), 0.1);
+  initial.insert(B(0), -0.2);
+  initial.insert(B(2), 0.7);
+  for (const auto& [priorSigma, eigenvalue] :
+       {std::pair{1.0, 2.5e-9}, std::pair{1e4, 5e-17}}) {
+    const NonlinearFactorGraph graph = mixedWeightChain(priorSigma);
+    const auto linear = graph.linearize(initial);
+    const VectorValues diagonal =
+        internal::unconstrainedHessianDiagonal(*linear);
+    const double reference = columnNormalizedSigmaMin2(*linear, ordering);
+    EXPECT_DOUBLES_EQUAL(eigenvalue, reference, 1e-6 * eigenvalue);
+
+    const auto bayesNet =
+        linear->eliminateSequential(ordering, EliminatePreferCholesky);
+    const auto bayesTree =
+        linear->eliminateMultifrontal(ordering, EliminatePreferCholesky);
+    const double tolerance = GaussianBayesNet::choleskyPivotTolerance;
+    EXPECT_DOUBLES_EQUAL(1e-8, bayesNet->checkPivots(diagonal, tolerance),
+                         1e-12);
+    EXPECT_DOUBLES_EQUAL(1e-8, bayesTree->checkPivots(diagonal, tolerance),
+                         1e-12);
+    const size_t iterations = internal::ScaledEigenvalueCheck::iterations;
+    EXPECT_DOUBLES_EQUAL(reference,
+                         internal::scaledSmallestEigenvalueBound(
+                             *bayesNet, diagonal, iterations),
+                         1e-6 * reference);
+    EXPECT_DOUBLES_EQUAL(reference,
+                         internal::scaledSmallestEigenvalueBound(
+                             *bayesTree, diagonal, iterations),
+                         1e-6 * reference);
+
+    GaussNewtonParams gaussNewtonParams;
+    gaussNewtonParams.setOrdering(ordering);
+    DoglegParams doglegParams;
+    doglegParams.setOrdering(ordering);
+    for (const std::string solver :
+         {"SEQUENTIAL_CHOLESKY", "MULTIFRONTAL_CHOLESKY", "SEQUENTIAL_QR",
+          "MULTIFRONTAL_QR"}) {
+      gaussNewtonParams.setLinearSolverType(solver);
+      doglegParams.setLinearSolverType(solver);
+      if (priorSigma > 1.0 && solver.find("CHOLESKY") != std::string::npos) {
+        CHECK_EXCEPTION(
+            GaussNewtonOptimizer(graph, initial, gaussNewtonParams).iterate(),
+            IndeterminateSystemException);
+        CHECK_EXCEPTION(DoglegOptimizer(graph, initial, doglegParams).iterate(),
+                        IndeterminateSystemException);
+      } else {
+        GaussNewtonOptimizer gaussNewton(graph, initial, gaussNewtonParams);
+        gaussNewton.iterate();
+        EXPECT(gaussNewton.error() < 1e-12);
+        DoglegOptimizer dogleg(graph, initial, doglegParams);
+        dogleg.iterate();
+        EXPECT(dogleg.error() < graph.error(initial));
+      }
+    }
+  }
+
+  // The bound is only computed below the trigger.
+  const auto linear = mixedWeightChain(1e4).linearize(initial);
+  const VectorValues diagonal = internal::unconstrainedHessianDiagonal(*linear);
+  const auto bayesNet =
+      linear->eliminateSequential(ordering, EliminatePreferCholesky);
+  const double tolerance = internal::ScaledEigenvalueCheck::choleskyTolerance;
+  internal::checkScaledSmallestEigenvalue(
+      *bayesNet, diagonal, internal::ScaledEigenvalueCheck::trigger, tolerance);
+  CHECK_EXCEPTION(internal::checkScaledSmallestEigenvalue(*bayesNet, diagonal,
+                                                          1e-8, tolerance),
+                  IndeterminateSystemException);
+}
+
+// With a prior sigma of 1e10 the chain's scaled smallest eigenvalue, 5e-29, is
+// below the QR tolerance (64 eps)^2 although every normalized QR pivot is at
+// least 1e-20, so only the bound on the QR factor rejects it. QR still solves
+// the chain with a prior sigma of 1e9, where the eigenvalue is 5e-27.
+TEST(NonlinearOptimizer, ScaledEigenvalueBoundsQRFactors) {
+  const Ordering ordering{B(1), B(0), B(2)};
+  Values initial;
+  initial.insert(B(1), 0.1);
+  initial.insert(B(0), -0.2);
+  initial.insert(B(2), 0.7);
+  for (const auto& [priorSigma, eigenvalue] :
+       {std::pair{1e9, 5e-27}, std::pair{1e10, 5e-29}}) {
+    const NonlinearFactorGraph graph = mixedWeightChain(priorSigma);
+    const auto linear = graph.linearize(initial);
+    const VectorValues diagonal =
+        internal::unconstrainedHessianDiagonal(*linear);
+    const double reference = columnNormalizedSigmaMin2(*linear, ordering);
+    EXPECT_DOUBLES_EQUAL(eigenvalue, reference, 1e-3 * eigenvalue);
+
+    const auto bayesNet = linear->eliminateSequential(ordering, EliminateQR);
+    const auto bayesTree = linear->eliminateMultifrontal(ordering, EliminateQR);
+    const double tolerance = GaussianBayesNet::qrPivotTolerance;
+    EXPECT(bayesNet->checkPivots(diagonal, tolerance) > 1e6 * tolerance);
+    EXPECT(bayesTree->checkPivots(diagonal, tolerance) > 1e6 * tolerance);
+    const size_t iterations = internal::ScaledEigenvalueCheck::iterations;
+    EXPECT_DOUBLES_EQUAL(reference,
+                         internal::scaledSmallestEigenvalueBound(
+                             *bayesNet, diagonal, iterations),
+                         1e-3 * reference);
+    EXPECT_DOUBLES_EQUAL(reference,
+                         internal::scaledSmallestEigenvalueBound(
+                             *bayesTree, diagonal, iterations),
+                         1e-3 * reference);
+
+    GaussNewtonParams gaussNewtonParams;
+    gaussNewtonParams.setOrdering(ordering);
+    DoglegParams doglegParams;
+    doglegParams.setOrdering(ordering);
+    for (const auto solver : {"SEQUENTIAL_QR", "MULTIFRONTAL_QR"}) {
+      gaussNewtonParams.setLinearSolverType(solver);
+      doglegParams.setLinearSolverType(solver);
+      if (priorSigma > 1e9) {
+        CHECK_EXCEPTION(
+            GaussNewtonOptimizer(graph, initial, gaussNewtonParams).iterate(),
+            IndeterminateSystemException);
+        CHECK_EXCEPTION(DoglegOptimizer(graph, initial, doglegParams).iterate(),
+                        IndeterminateSystemException);
+      } else {
+        GaussNewtonOptimizer gaussNewton(graph, initial, gaussNewtonParams);
+        gaussNewton.iterate();
+        EXPECT(gaussNewton.error() < 1e-12);
+        DoglegOptimizer dogleg(graph, initial, doglegParams);
+        dogleg.iterate();
+        EXPECT(dogleg.error() < graph.error(initial));
+      }
+    }
+  }
+}
+
+// The unanchored tree from MixedWeightTreeWithAndWithoutPrior is singular at
+// every linearization point, but roundoff lets its pivots pass at some (5 of
+// these 64 with GCC 13 on x86-64). Gauss-Newton and Dogleg must reject all of
+// them with Cholesky.
+TEST(NonlinearOptimizer, MixedWeightTreeRejectedNearItsLinearizationPoint) {
+  NonlinearFactorGraph graph;
+  for (size_t i = 1; i <= 5; ++i) {
+    graph.emplace_shared<BetweenFactor<Pose2>>(
+        (i - 1) / 2, i, Pose2(1, 0.1, 0.2),
+        noiseModel::Isotropic::Sigma(3, i % 2 ? 1.0 : 1e-4));
+  }
+  // A linear congruential sequence gives the same offsets on every platform.
+  std::uint64_t state = 1;
+  const auto offset = [&state]() {
+    state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return 2e-3 * (static_cast<double>(state >> 11) * 0x1p-53 - 0.5);
+  };
+  GaussNewtonParams gaussNewtonParams;
+  DoglegParams doglegParams;
+  for (size_t point = 0; point < 64; ++point) {
+    Values initial;
+    for (size_t i = 0; i <= 5; ++i) {
+      const double step = static_cast<double>(i);
+      const double x = 0.1 * step + offset();
+      const double y = -0.2 + offset();
+      const double theta = 0.05 * step + offset();
+      initial.insert(i, Pose2(x, y, theta));
+    }
+    for (const auto solver : {"SEQUENTIAL_CHOLESKY", "MULTIFRONTAL_CHOLESKY"}) {
+      gaussNewtonParams.setLinearSolverType(solver);
+      doglegParams.setLinearSolverType(solver);
+      CHECK_EXCEPTION(
+          GaussNewtonOptimizer(graph, initial, gaussNewtonParams).iterate(),
+          IndeterminateSystemException);
+      CHECK_EXCEPTION(DoglegOptimizer(graph, initial, doglegParams).iterate(),
+                      IndeterminateSystemException);
+    }
+  }
+}
+
+// Same inverse iteration as scaledSmallestEigenvalueBound, through the
+// backSubstitute and backSubstituteTranspose of the Bayes net or tree.
+template <class FACTORIZATION>
+double boundThroughBackSubstitution(const FACTORIZATION& factorization,
+                                    const VectorValues& diagonal,
+                                    size_t iterations) {
+  VectorValues roots, iterate;
+  for (const auto& [key, value] : factorization.optimize()) {
+    roots.emplace(key, Vector(diagonal.at(key).cwiseSqrt()));
+    Vector start(value.size());
+    for (DenseIndex i = 0; i < start.size(); ++i)
+      start(i) = internal::inverseIterationStart(key, i);
+    iterate.emplace(key, start);
+  }
+  const auto scaled = [&roots](const VectorValues& values) {
+    VectorValues result;
+    for (const auto& [key, value] : values)
+      result.emplace(key, Vector(value.cwiseProduct(roots.at(key))));
+    return result;
+  };
+  double bound = 0.0;
+  for (size_t step = 0; step < iterations; ++step) {
+    iterate.scaleInPlace(1.0 / iterate.norm());
+    const VectorValues transposed =
+        factorization.backSubstituteTranspose(scaled(iterate));
+    bound = 1.0 / transposed.dot(transposed);
+    if (step + 1 < iterations)
+      iterate = scaled(factorization.backSubstitute(transposed));
+  }
+  return bound;
+}
+
+// The flat triangular solves behind the bound agree with Bayes net and Bayes
+// tree back-substitution on a mixed-weight Pose2 loop with several cliques.
+TEST(NonlinearOptimizer, ScaledEigenvalueSolvesMatchBackSubstitution) {
+  NonlinearFactorGraph graph;
+  Values initial;
+  for (size_t i = 0; i < 8; ++i) {
+    const double angle = 0.25 * M_PI * static_cast<double>(i);
+    initial.insert(i, Pose2(std::cos(angle), std::sin(angle), angle));
+    graph.emplace_shared<BetweenFactor<Pose2>>(
+        i, (i + 1) % 8, Pose2(0.7, 0.1, 0.25 * M_PI),
+        noiseModel::Isotropic::Sigma(3, i % 2 ? 1.0 : 1e-3));
+  }
+  graph.emplace_shared<BetweenFactor<Pose2>>(
+      0, 4, Pose2(-2.0, 0.1, M_PI), noiseModel::Isotropic::Sigma(3, 0.1));
+  graph.addPrior(0, initial.at<Pose2>(0),
+                 noiseModel::Isotropic::Sigma(3, 0.01));
+  const auto linear = graph.linearize(initial);
+  const VectorValues diagonal = internal::unconstrainedHessianDiagonal(*linear);
+  const Ordering ordering = Ordering::Colamd(*linear);
+  const auto bayesNet =
+      linear->eliminateSequential(ordering, EliminatePreferCholesky);
+  const auto bayesTree =
+      linear->eliminateMultifrontal(ordering, EliminatePreferCholesky);
+  for (const size_t iterations : {size_t{1}, size_t{2}, size_t{5}}) {
+    const double expected =
+        boundThroughBackSubstitution(*bayesNet, diagonal, iterations);
+    EXPECT_DOUBLES_EQUAL(
+        expected,
+        boundThroughBackSubstitution(*bayesTree, diagonal, iterations),
+        1e-9 * expected);
+    EXPECT_DOUBLES_EQUAL(expected,
+                         internal::scaledSmallestEigenvalueBound(
+                             *bayesNet, diagonal, iterations),
+                         1e-9 * expected);
+    EXPECT_DOUBLES_EQUAL(expected,
+                         internal::scaledSmallestEigenvalueBound(
+                             *bayesTree, diagonal, iterations),
+                         1e-9 * expected);
+  }
+
+  // More iterations only lower the bound, which stays above lambda_min(S).
+  const double reference = columnNormalizedSigmaMin2(*linear, ordering);
+  double previous = std::numeric_limits<double>::infinity();
+  for (size_t iterations = 1; iterations <= 6; ++iterations) {
+    const double bound = internal::scaledSmallestEigenvalueBound(
+        *bayesTree, diagonal, iterations);
+    EXPECT(bound <= previous * (1.0 + 1e-12));
+    EXPECT(bound >= reference * (1.0 - 1e-9));
+    previous = bound;
+  }
+}
+
+// Hard constraints leave the scaled system undefined, so the bound is skipped.
+TEST(NonlinearOptimizer, ScaledEigenvalueSkipsHardConstraints) {
+  GaussianFactorGraph linear;
+  linear.add(B(0), I_1x1, Vector1(0.0), noiseModel::Constrained::All(1));
+  linear.add(B(0), I_1x1, B(1), -I_1x1, Vector1(0.0),
+             noiseModel::Unit::Create(1));
+  const VectorValues diagonal = internal::unconstrainedHessianDiagonal(linear);
+  const auto bayesNet =
+      linear.eliminateSequential(Ordering{B(0), B(1)}, EliminatePreferCholesky);
+  EXPECT(std::isinf(
+      internal::scaledSmallestEigenvalueBound(*bayesNet, diagonal, 2)));
+}
+
+}  // namespace scaled_eigenvalue_check
 /* ************************************************************************* */
 
 // Well-posed Pose3 graphs at 200 m and 1 km baselines (#2903) converge cleanly

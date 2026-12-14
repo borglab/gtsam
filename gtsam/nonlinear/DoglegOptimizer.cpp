@@ -23,6 +23,7 @@
 #include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/VectorValues.h>
+#include <gtsam/linear/internal/PivotCheck.h>
 
 namespace gtsam {
 
@@ -95,10 +96,17 @@ GaussianFactorGraph::shared_ptr DoglegOptimizer::iterate(void) {
   if ( params_.isMultifrontal() ) {
     GaussianBayesTree bt = *linear->eliminateMultifrontal(*params_.ordering, params_.getEliminationFunction());
     // Each clique only sees what earlier cliques left behind.
-    bt.checkPivots(*linear,
-                   params_.linearSolverType == DoglegParams::MULTIFRONTAL_QR
-                       ? GaussianBayesNet::qrPivotTolerance
-                       : GaussianBayesNet::choleskyPivotTolerance);
+    const bool qr = params_.linearSolverType == DoglegParams::MULTIFRONTAL_QR;
+    const VectorValues diagonal =
+        internal::unconstrainedHessianDiagonal(*linear);
+    const double minimumPivot =
+        bt.checkPivots(diagonal, qr ? GaussianBayesNet::qrPivotTolerance
+                                    : GaussianBayesNet::choleskyPivotTolerance);
+    // Every pivot can pass on a singular system.
+    internal::checkScaledSmallestEigenvalue(
+        bt, diagonal, minimumPivot,
+        qr ? internal::ScaledEigenvalueCheck::qrTolerance
+           : internal::ScaledEigenvalueCheck::choleskyTolerance);
     VectorValues dx_u = bt.optimizeGradientSearch();
     VectorValues dx_n = bt.optimize();
     result = DoglegOptimizerImpl::Iterate(getDelta(), DoglegOptimizerImpl::ONE_STEP_PER_ITERATION,
@@ -107,10 +115,17 @@ GaussianFactorGraph::shared_ptr DoglegOptimizer::iterate(void) {
   else if ( params_.isSequential() ) {
     GaussianBayesNet bn = *linear->eliminateSequential(*params_.ordering, params_.getEliminationFunction());
     // Each sequential step only sees what earlier steps left behind.
-    bn.checkPivots(*linear,
-                   params_.linearSolverType == DoglegParams::SEQUENTIAL_QR
-                       ? GaussianBayesNet::qrPivotTolerance
-                       : GaussianBayesNet::choleskyPivotTolerance);
+    const bool qr = params_.linearSolverType == DoglegParams::SEQUENTIAL_QR;
+    const VectorValues diagonal =
+        internal::unconstrainedHessianDiagonal(*linear);
+    const double minimumPivot =
+        bn.checkPivots(diagonal, qr ? GaussianBayesNet::qrPivotTolerance
+                                    : GaussianBayesNet::choleskyPivotTolerance);
+    // Every pivot can pass on a singular system.
+    internal::checkScaledSmallestEigenvalue(
+        bn, diagonal, minimumPivot,
+        qr ? internal::ScaledEigenvalueCheck::qrTolerance
+           : internal::ScaledEigenvalueCheck::choleskyTolerance);
     VectorValues dx_u = bn.optimizeGradientSearch();
     VectorValues dx_n = bn.optimize();
     result = DoglegOptimizerImpl::Iterate(getDelta(), DoglegOptimizerImpl::ONE_STEP_PER_ITERATION,
