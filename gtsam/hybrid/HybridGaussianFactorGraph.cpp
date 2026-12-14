@@ -348,7 +348,11 @@ discreteElimination(const HybridGaussianFactorGraph &factors,
 }
 
 /* ************************************************************************ */
-// Bound every linear index before computing it, including on merged paths.
+/* Return the number of rows in a dense table over `separator`: the product of
+ * its cardinalities. Throws if a key has cardinality zero or the product
+ * would overflow Eigen::Index. It runs before any linear index is computed,
+ * so every index into the separator table fits, including on merged paths.
+ */
 static Eigen::Index separatorTableSize(const DiscreteKeys &separator) {
   size_t count = 1;
   for (const auto &[key, n] : separator) {
@@ -471,15 +475,16 @@ static std::shared_ptr<Factor> createHybridGaussianFactor(
 /* *******************************************************************************/
 namespace {
 
-// Build the product factor needed for elimination i.e. one Gaussian graph per
-// discrete assignment, holding every factor's component for that assignment.
-// collectProductFactor adds the factors one at a time, building a new
-// intermediate tree for each; this walks all factors' trees together with
-// internal::applyAll and builds only the final leaves. A leaf where any factor
-// is pruned (null) becomes empty at once, instead of being assembled and then
-// skipped at elimination. Other factor types, including subclasses of
-// HybridGaussianFactor, may override asProductFactor, so for those we keep
-// collectProductFactor.
+/* Build the product factor needed for elimination i.e. one Gaussian graph per
+ * discrete assignment, holding every factor's component for that assignment.
+ * collectProductFactor adds the factors one at a time, building a new
+ * intermediate tree for each; this walks all factors' trees together with
+ * internal::applyAll and builds only the final leaves. A leaf where any factor
+ * is pruned (null) becomes empty at once, instead of being assembled and then
+ * skipped at elimination. Other factor types, including subclasses of
+ * HybridGaussianFactor, may override asProductFactor, so for those we keep
+ * collectProductFactor.
+ */
 HybridGaussianProductFactor collectLiveProductFactor(
     const HybridGaussianFactorGraph &graph) {
   std::vector<HybridGaussianFactor::FactorValuePairs> inputs;
@@ -511,13 +516,14 @@ HybridGaussianProductFactor collectLiveProductFactor(
       inputs, combine, [](const auto &leaf) { return !leaf.first; });
 }
 
-// Return whether `factor` fits the cached layout of `reference`, the factor in
-// the same position of the first live leaf. Both need the same keys with the
-// same dimensions, so every live leaf can use one Scatter. Only HessianFactor,
-// JacobianFactor and GaussianConditional qualify, and a Jacobian only if it
-// has variables and an unconstrained noise model: EliminatePreferCholesky
-// switches to QR for constrained models, and other types may eliminate
-// differently, so those keep the uncached path.
+/* Return whether `factor` fits the cached layout of `reference`, the factor in
+ * the same position of the first live leaf. Both need the same keys with the
+ * same dimensions, so every live leaf can use one Scatter. Only HessianFactor,
+ * JacobianFactor and GaussianConditional qualify, and a Jacobian only if it
+ * has variables and an unconstrained noise model: EliminatePreferCholesky
+ * switches to QR for constrained models, and other types may eliminate
+ * differently, so those keep the uncached path.
+ */
 bool compatible(const GaussianFactor &factor, const GaussianFactor &reference) {
   if (typeid(factor) != typeid(HessianFactor)) {
     if (typeid(factor) != typeid(JacobianFactor) &&
@@ -534,23 +540,24 @@ bool compatible(const GaussianFactor &factor, const GaussianFactor &reference) {
   return true;
 }
 
-// Cache the Hessian contributions of factors that many leaves share.
-//
-// Eliminating a leaf with Cholesky sums every factor's contribution into one
-// augmented Hessian (the information matrix with its right-hand side), and
-// then factors it. Plain Gaussian factors are the same object in every leaf,
-// so without a cache each leaf recomputes their contributions. The
-// constructor picks factors used by at least 4 leaves, computes up to 64 of
-// their contributions once, and eliminate() adds those stored matrices
-// instead. For example, 16 leaves that each hold 10 shared factors and one
-// factor of their own need 10 + 16 = 26 contributions instead of 176. Each
-// leaf still gets its own Cholesky.
-//
-// The cache is built only when every live leaf has the same layout (see
-// compatible) and the augmented system has at most 50 rows: 64 such matrices
-// take about 1.2 MiB, and larger systems would cross the dense solver's
-// parallel threshold. Otherwise eliminate() uses EliminatePreferCholesky as
-// before. The cache is read-only during parallelMap.
+/* Cache the Hessian contributions of factors that many leaves share.
+ *
+ * Eliminating a leaf with Cholesky sums every factor's contribution into one
+ * augmented Hessian (the information matrix with its right-hand side), and
+ * then factors it. Plain Gaussian factors are the same object in every leaf,
+ * so without a cache each leaf recomputes their contributions. The
+ * constructor picks factors used by at least 4 leaves, computes up to 64 of
+ * their contributions once, and eliminate() adds those stored matrices
+ * instead. For example, 16 leaves that each hold 10 shared factors and one
+ * factor of their own need 10 + 16 = 26 contributions instead of 176. Each
+ * leaf still gets its own Cholesky.
+ *
+ * The cache is built only when every live leaf has the same layout (see
+ * compatible) and the augmented system has at most 50 rows: 64 such matrices
+ * take about 1.2 MiB, and larger systems would cross the dense solver's
+ * parallel threshold. Otherwise eliminate() uses EliminatePreferCholesky as
+ * before. The cache is read-only during parallelMap.
+ */
 struct CliqueHessians {
   std::optional<HessianFactor> zero;
   std::unordered_map<const GaussianFactor *, SymmetricBlockMatrix> cached;
