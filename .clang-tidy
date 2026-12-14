@@ -11,6 +11,15 @@
 #
 # readability-function-cognitive-complexity and google-readability-
 # function-size run separately as a non-blocking advisory, not here.
+#
+# google-readability-braces-around-statements allows an unbraced body when
+# the whole statement spans at most two lines, such as an early return on
+# the line after its condition, following Google style's exception for
+# short bodies. Longer unbraced bodies still need braces.
+#
+# google-build-using-namespace is omitted: it has no options to narrow it,
+# and GTSAM sources and tests use using-directives throughout. A directive at
+# global scope in a header is still caught by google-global-names-in-headers.
 Checks: >-
   -*,
   clang-analyzer-core.*,
@@ -27,7 +36,6 @@ Checks: >-
   bugprone-use-after-move,
   google-build-explicit-make-pair,
   google-build-namespaces,
-  google-build-using-namespace,
   google-explicit-constructor,
   google-global-names-in-headers,
   google-readability-braces-around-statements,
