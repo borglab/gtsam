@@ -91,7 +91,7 @@ struct SomeMeasurements : vector<ImuMeasurement> {
 };
 
 }  // namespace testing
-namespace {
+
 // Macros to test ImuFactor with the supported preintegration backends. In the
 // test body the selected PreintegratedImuMeasurementsT is available as `PIM`,
 // and the combined version as `CombinedPIM`.
@@ -135,4 +135,3 @@ namespace {
     RUN_GALILEAN_PIM_BACKEND(testGroup, testName, this->name_); \
   }                                                             \
   TEST_PIM_HELPER_DECLARATION(testGroup, testName)
-}  // namespace
