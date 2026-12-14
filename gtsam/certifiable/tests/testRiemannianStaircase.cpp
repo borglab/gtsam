@@ -238,8 +238,9 @@ TEST(RiemannianStaircase, SharedRankViewsMatchFreshLowering) {
 TEST(RiemannianStaircase, EscapesReflectionAtRankFour) {
   NonlinearFactorGraph graph;
   const auto noise = noiseModel::Isotropic::Sigma(3, 1.0);
-  for (const auto& rotation : {Rot3::Rx(kPi), Rot3::Ry(kPi), Rot3::Rz(kPi)})
+  for (const auto& rotation : {Rot3::Rx(kPi), Rot3::Ry(kPi), Rot3::Rz(kPi)}) {
     graph.emplace_shared<FrobeniusBetweenFactor<Rot3>>(0, 1, rotation, noise);
+  }
   Values initial;
   insertQcqpValue<Rot3, 3>(0, Rot3(), &initial);
   insertQcqpValue<Rot3, 3>(1, Rot3::Rx(kPi), &initial);
@@ -1233,8 +1234,9 @@ TEST(RiemannianStaircase, InnerSolveReportsFinalPenalty) {
 // Q is PSD, but no block satisfies its unit-norm constraints.
 TEST(RiemannianStaircase, RejectsInfeasibleStationaryPoint) {
   Values zero;
-  for (size_t i = 0; i < kNumPoses; ++i)
+  for (size_t i = 0; i < kNumPoses; ++i) {
     zero.insert(Symbol('x', i), Matrix(Matrix::Zero(2, 2)));
+  }
   RiemannianStaircaseParams params;
   params.pMax = 2;
   params.almParams->maxIterations = 1;

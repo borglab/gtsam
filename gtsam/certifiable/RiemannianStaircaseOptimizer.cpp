@@ -77,8 +77,9 @@ RiemannianStaircaseOptimizer::RiemannianStaircaseOptimizer(
         e.what());
   }
   layout_ = Layout::From(initialValues_);
-  if (!layout_.totalDim)
+  if (!layout_.totalDim) {
     throw std::invalid_argument("Staircase requires nonempty matrix values.");
+  }
   dataMatrix_ = buildDataMatrix(*pMinQcqp_, layout_);
   pMinQcqpBuildTime_ = ElapsedSeconds(buildStart);
 }
@@ -154,18 +155,21 @@ Matrix RiemannianStaircaseOptimizer::Layout::stack(const Values& values) const {
     if (!matrix) continue;
     const Matrix& X = matrix->value();
     if (Y.rows() == 0) Y.resize(static_cast<DenseIndex>(totalDim), X.cols());
-    if (Y.cols() != X.cols())
+    if (Y.cols() != X.cols()) {
       throw std::invalid_argument("Layout::stack: inconsistent column count.");
+    }
     const auto it = slices.find(key);
     if (it == slices.end()) continue;
     const auto& slice = it->second;
-    if (static_cast<size_t>(X.rows()) != slice.rowDim)
+    if (static_cast<size_t>(X.rows()) != slice.rowDim) {
       throw std::invalid_argument("Layout::stack: row count mismatch for key.");
+    }
     Y.middleRows(static_cast<DenseIndex>(slice.offset), X.rows()) = X;
     ++count;
   }
-  if (count != slices.size())
+  if (count != slices.size()) {
     throw std::invalid_argument("Layout::stack: missing key in values.");
+  }
   return Y;
 }
 
@@ -274,27 +278,31 @@ Eigen::SparseMatrix<double> RiemannianStaircaseOptimizer::buildDataMatrix(
 
   for (const auto& factor : qcqp.costs()) {
     const auto* cost = dynamic_cast<const QpCost*>(factor.get());
-    if (!cost)
+    if (!cost) {
       throw std::runtime_error(
           "buildDataMatrix: non-QpCost factor in qcqp.costs().");
+    }
     const auto* rows = cost->rowSpace();
     if (!rows && !cost->empty() &&
-        !cost->hessianFactor().linearTerm().isZero(0))
+        !cost->hessianFactor().linearTerm().isZero(0)) {
       throw std::runtime_error(
           "buildDataMatrix: affine terms require a homogeneous lift.");
+    }
     const auto& info = rows ? *rows : cost->hessianFactor().info();
     const auto& keys = cost->keys();
     const auto count = static_cast<DenseIndex>(keys.size());
     for (DenseIndex i = 0; i < count; ++i) {
       const auto& left = layout.sliceOf(keys[i]);
-      if (rows && static_cast<size_t>(info.getDim(i)) != left.rowDim)
+      if (rows && static_cast<size_t>(info.getDim(i)) != left.rowDim) {
         throw std::invalid_argument("buildDataMatrix: row dimension mismatch.");
+      }
       for (DenseIndex j = i; j < count; ++j) {
         const auto& right = layout.sliceOf(keys[j]);
         const auto block = info.blockView(i, j);
         if (static_cast<size_t>(block.rows()) < left.rowDim ||
-            static_cast<size_t>(block.cols()) < right.rowDim)
+            static_cast<size_t>(block.cols()) < right.rowDim) {
           throw std::invalid_argument("buildDataMatrix: block too small.");
+        }
         // SymmetricBlockMatrix stores only its upper triangle.
         const auto rowCount = static_cast<DenseIndex>(left.rowDim);
         const auto colCount = static_cast<DenseIndex>(right.rowDim);
@@ -303,8 +311,9 @@ Eigen::SparseMatrix<double> RiemannianStaircaseOptimizer::buildDataMatrix(
             const double v = block(r, c);
             if (v == 0.0) continue;
             triplets.emplace_back(left.offset + r, right.offset + c, v);
-            if (i != j || r != c)
+            if (i != j || r != c) {
               triplets.emplace_back(right.offset + c, left.offset + r, v);
+            }
           }
         }
       }
@@ -345,9 +354,10 @@ Eigen::SparseMatrix<double> RiemannianStaircaseOptimizer::buildMultiplierMatrix(
           "QuadraticEqualityConstraintFactor.");
     }
     const QuadraticConstraint& qc = qcFactor->quadraticConstraint();
-    if (qc.hasLinearTerm())
+    if (qc.hasLinearTerm()) {
       throw std::runtime_error(
           "buildMultiplierMatrix: affine terms require a homogeneous lift.");
+    }
     if (lambdaEq[m].size() != 1) {
       throw std::runtime_error(
           "buildMultiplierMatrix: QuadraticEqualityConstraintFactor expects a "
@@ -511,8 +521,9 @@ RiemannianStaircaseOptimizer::saddleEscapeWithLineSearch(
     const Vector& vMin, const std::vector<Vector>& lambdaEq, double penalty,
     double minEigenvalue, const RiemannianStaircaseParams& params) {
   if (params.useSaddleLineSearch &&
-      (!(params.alpha > 0.0) || !std::isfinite(params.alpha)))
+      (!(params.alpha > 0.0) || !std::isfinite(params.alpha))) {
     throw std::invalid_argument("Line search needs a finite positive alpha.");
+  }
   const auto lift = [&](double alpha) {
     return liftWithDescent(Ystar, vMin, layout, alpha);
   };
@@ -566,9 +577,10 @@ RiemannianStaircaseOptimizer::saddleEscapeWithLineSearch(
     }
     step *= 0.5;
   }
-  if (params.verbose)
+  if (params.verbose) {
     std::cout << "  [escape] alpha=" << result.alpha
               << " merit decrease=" << result.meritDecrease << std::endl;
+  }
   return result;
 }
 

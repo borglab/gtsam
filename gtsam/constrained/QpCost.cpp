@@ -66,9 +66,10 @@ Vector DirectVector(const Values& values, const HessianFactor& factor) {
   for (auto it = factor.begin(); it != factor.end(); ++it) {
     const auto value = VectorOrMatrixValue(values, *it);
     const DenseIndex dim = factor.getDim(it);
-    if (value.size() != dim)
+    if (value.size() != dim) {
       throw std::invalid_argument(
           "QpCost: Gaussian block dimension does not match value dimension.");
+    }
     x.segment(offset, dim) = value;
     offset += dim;
   }
@@ -115,9 +116,10 @@ QpCost::QpCost(const KeyVector& keys, const SymmetricBlockMatrix& Q,
 
 /* ************************************************************************* */
 QpCost::shared_ptr QpCost::withColumnDimension(size_t columnDim) const {
-  if (!rowSpace_ || columnDim == 0)
+  if (!rowSpace_ || columnDim == 0) {
     throw std::invalid_argument(
         "QpCost: changing rank requires a row-space cost and positive rank.");
+  }
   if (columnDim == 1) return std::make_shared<QpCost>(keys(), *rowSpace_);
   auto result = std::make_shared<QpCost>(*this);
   result->expansion_ = std::make_shared<Expansion>(columnDim);
@@ -137,12 +139,14 @@ NonlinearFactor::shared_ptr QpCost::rekey(
 
 /* ************************************************************************* */
 NonlinearFactor::shared_ptr QpCost::rekey(const KeyVector& newKeys) const {
-  if (newKeys.size() != size())
+  if (newKeys.size() != size()) {
     throw std::invalid_argument("QpCost: rekey requires the same key count.");
+  }
   auto result = std::static_pointer_cast<QpCost>(Base::rekey(newKeys));
   // The expanded Hessian includes its keys, even when it has yet to be built.
-  if (expansion_)
+  if (expansion_) {
     result->expansion_ = std::make_shared<Expansion>(expansion_->columns);
+  }
   if (hessianFactor_) {
     result->hessianFactor_ = std::make_shared<HessianFactor>(*hessianFactor_);
     result->hessianFactor_->keys() = newKeys;
@@ -163,14 +167,16 @@ const HessianFactor& QpCost::hessianFactor() const {
     // Leave room for the augmented column of the expanded Hessian.
     constexpr auto maxIndex = std::numeric_limits<DenseIndex>::max();
     if (expansion_->columns > static_cast<size_t>(maxIndex) ||
-        (Q.rows() &&
-         expansion_->columns > static_cast<size_t>((maxIndex - 1) / Q.rows())))
+        (Q.rows() && expansion_->columns >
+                         static_cast<size_t>((maxIndex - 1) / Q.rows()))) {
       throw std::invalid_argument(
           "QpCost: expanded dimension exceeds DenseIndex.");
+    }
     const auto columns = static_cast<DenseIndex>(expansion_->columns);
     std::vector<DenseIndex> dims(size());
-    for (DenseIndex i = 0; i < Q.nBlocks(); ++i)
+    for (DenseIndex i = 0; i < Q.nBlocks(); ++i) {
       dims[i] = Q.getDim(i) * columns;
+    }
     SymmetricBlockMatrix info(dims, true);
     info.setAllZero();
     for (DenseIndex i = 0; i < Q.nBlocks(); ++i) {
@@ -205,8 +211,9 @@ bool QpCost::equals(const NonlinearFactor& other, double tol) const {
 
 /* ************************************************************************* */
 double QpCost::error(const Values& values) const {
-  if (jacobianFactor_)
+  if (jacobianFactor_) {
     return jacobianFactor_->error(DirectVectorValues(values, *jacobianFactor_));
+  }
   const auto& hessian = hessianFactor();
   if (empty()) return 0.5 * hessian.constantTerm();
   const Vector x = DirectVector(values, hessian);

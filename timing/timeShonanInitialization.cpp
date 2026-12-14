@@ -811,9 +811,10 @@ void writeBenchmarkActionJson(const vector<DatasetBenchmark>& benchmarks,
       const auto addPhase =
           [&](const string& name,
               const optional<gtsam::timing::TimingSummary>& phase) {
-            if (phase)
+            if (phase) {
               metrics.push_back(
                   {prefix + initializer + "/" + name, "s", phase->mean});
+            }
           };
       addPhase("qcqp_build", summary->qcqpBuild);
       addPhase("qcqp_compile", summary->qcqpCompile);
