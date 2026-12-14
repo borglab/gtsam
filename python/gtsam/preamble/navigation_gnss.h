@@ -17,4 +17,5 @@ namespace std {
 using gtsam::operator<<;
 }
 
+#include <pybind11/functional.h>
 #include "python/gtsam/preamble/arg_policies.h"

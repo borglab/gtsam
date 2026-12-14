@@ -347,6 +347,17 @@ class TestAmbiguityGraph(unittest.TestCase):
         np.testing.assert_allclose(par_batch.targetCovariance, par_isam.targetCovariance, atol=1e-8)
         self.assertLess(np.trace(par_batch.targetCovariance), np.trace(isam.marginalCovariance(X(0))))
 
+        # Python ratioThresholdFn callback (e.g. dimension-adaptive FFRT).
+        called = []
+        params_cb = gtsam.GnssPartialAmbiguityParams(
+            0.99, 3.0, 2, gtsam.LatticeReduction.MLAMBDA
+        )
+        params_cb.ratioThresholdFn = lambda m, ps: (called.append((m, ps)), 2.0)[1]
+        par_cb = amb_graph.resolvePartial(fg, batch_est, [X(0)], params_cb)
+        self.assertTrue(par_cb.fixed)
+        self.assertEqual(par_cb.numFixed, 3)
+        self.assertGreaterEqual(len(called), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
