@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Check GTSAM-specific source conventions that can be enforced mechanically."""
 
+from pathlib import Path, PurePosixPath
 import posixpath
 import re
 import subprocess
 import sys
-from pathlib import Path, PurePosixPath
+
 
 SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh", ".i"}
 
@@ -89,7 +90,7 @@ NON_LIBRARY_DIRS = {"doc", "examples", "tests", "timing", "wrap"}
 TOKENS = re.compile(
     r'(?P<include>^[ \t]*#[ \t]*include[ \t]*[<"](?P<header>[^>"\n]+)[>"])'
     r'|//[^\n]*'
-    r'|/\*[\s\S]*?\*/'
+    r'|(?P<block_comment>/\*[\s\S]*?\*/)'
     r'|R"(?P<delimiter>[^\s()\\]{0,16})\([\s\S]*?\)(?P=delimiter)"'
     r'|"(?:\\[\s\S]|[^"\\])*"'
     r"|(?<!\w)(?:u8|[uUL])?'(?:\\[^\n]|[^'\\\n])*'"
@@ -99,6 +100,8 @@ TOKENS = re.compile(
     r'|(?P<test_macro>\bTEST(?:_F)?[ \t]*\()',
     re.MULTILINE,
 )
+
+DOC_COMMENT_MESSAGE = "Use /// for a single-line documentation comment instead of /** ... */."
 
 TEST_COMMENT_MESSAGE = (
     "Add a short // comment immediately above TEST() "
@@ -190,7 +193,7 @@ def check_module_include(path, header, module, allowed):
 
 def check_source(path, source, style=False):
     """Yield (line number, diagnostic) for each convention violation.
-    style additionally enables the TEST() comment rule, which has too
+    style additionally enables the two comment rules, which have too
     large a pre-existing backlog to run unconditionally otherwise."""
     parts = PurePosixPath(path).parts
     stable = path.startswith("gtsam/")
@@ -206,6 +209,7 @@ def check_source(path, source, style=False):
         header = token.group("header")
         identifier = token.group("identifier")
         deprecated_attr = token.group("deprecated_attr")
+        block_comment = token.group("block_comment")
         test_macro = token.group("test_macro")
         message = None
         if header and stable:
@@ -244,6 +248,17 @@ def check_source(path, source, style=False):
                 "#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43 with a "
                 "/// @deprecated comment naming the replacement."
             )
+        elif (
+            style
+            and block_comment
+            and block_comment.startswith("/**")
+            and "\n" not in block_comment
+            and PurePosixPath(path).suffix in CPP_SOURCE_SUFFIXES
+            # Tests are not part of the documented API, and their
+            # /****/ dividers would otherwise read as Doxygen comments.
+            and "tests" not in parts[:-1]
+        ):
+            message = DOC_COMMENT_MESSAGE
         elif (
             style
             and test_macro
@@ -301,7 +316,10 @@ def main(argv=None):
         for line, message in check_source(path, source, style=style):
             if diff_mode:
                 changed = ranges.get(path, [])
-                if message == TEST_COMMENT_MESSAGE:
+                if message == DOC_COMMENT_MESSAGE:
+                    if not line_in_ranges(line, changed):
+                        continue
+                elif message == TEST_COMMENT_MESSAGE:
                     if not (
                         line_in_ranges(line, changed)
                         or line_in_ranges(line - 1, changed)

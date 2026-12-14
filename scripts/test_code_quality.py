@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import ANY, patch
 
 from check_code_quality import (
+    DOC_COMMENT_MESSAGE,
     TEST_COMMENT_MESSAGE,
     check_source,
     compute_local_diff,
@@ -109,6 +110,15 @@ const char* raw = R"doc(
 )doc";
 '''
         self.assertEqual(list(check_source("gtsam/base/Foo.h", source)), [])
+
+    def test_single_line_doxygen_comment(self):
+        self.assertTrue(list(check_source("gtsam/base/Foo.h", "/** does a thing */\nint x;", style=True)))
+        self.assertEqual(list(check_source("gtsam/base/Foo.h", "/**\n * does a thing\n */\nint x;", style=True)), [])
+        self.assertEqual(list(check_source("gtsam/base/Foo.h", "/* not doxygen */\nint x;", style=True)), [])
+        self.assertEqual(list(check_source("gtsam/base/Foo.i", "/** does a thing */\nint x;", style=True)), [])
+        self.assertEqual(list(check_source("gtsam/base/Foo.h", "/** does a thing */\nint x;")), [])
+        self.assertEqual(
+            list(check_source("gtsam/base/tests/testFoo.cpp", "/*********/\nint x;", style=True)), [])
 
     def test_test_macro_comment(self):
         self.assertTrue(list(check_source("gtsam/base/tests/testFoo.cpp", "TEST(Suite, Case) {\n}\n", style=True)))
@@ -264,7 +274,7 @@ class MainDiffModeTest(unittest.TestCase):
             foo_path.write_text(
                 "// header comment\n"
                 '[[deprecated("old")]] void Foo();\n'
-                "TEST(Suite, Case) {}\n"
+                "/** does a thing */\n"
                 "int x;\n"
                 "int y;\n"
             )
@@ -281,7 +291,7 @@ class MainDiffModeTest(unittest.TestCase):
                 self.assertEqual(main(["--diff", "--style"]), 1)
             printed = " ".join(str(call.args[0]) for call in print_mock.call_args_list)
             self.assertIn("gtsam/base/Foo.h:2", printed)
-            self.assertNotIn(TEST_COMMENT_MESSAGE, printed)
+            self.assertNotIn(DOC_COMMENT_MESSAGE, printed)
 
 
 if __name__ == "__main__":
