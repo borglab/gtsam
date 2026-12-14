@@ -28,10 +28,11 @@ using namespace gtsam;
 int main(const int argc, const char* argv[]) {
   // Read graph from file
   string g2oFile;
-  if (argc < 2)
+  if (argc < 2) {
     g2oFile = findExampleDataFile("pose3example.txt");
-  else
+  } else {
     g2oFile = argv[1];
+  }
 
   NonlinearFactorGraph::shared_ptr graph;
   Values::shared_ptr initial;

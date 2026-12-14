@@ -221,16 +221,17 @@ int main(int argc, char *argv[]) {
   tg.run_and_wait([&]{
 #endif
   // Run mode
-  if(incremental)
+  if (incremental) {
     runIncremental();
-  else if(batch)
+  } else if (batch) {
     runBatch();
-  else if(compare)
+  } else if (compare) {
     runCompare();
-  else if(perturb)
+  } else if (perturb) {
     runPerturb();
-  else if(stats)
+  } else if (stats) {
     runStats();
+  }
 #ifdef GTSAM_USE_TBB
   });
   });
@@ -325,18 +326,18 @@ void runIncremental()
         // Initialize the new variable
         if(factor->key<1>() > factor->key<2>()) {
           if(!newVariables.exists(factor->key<1>())) { // Only need to check newVariables since loop closures come after odometry
-            if(step == 1)
+            if (step == 1) {
               newVariables.insert(factor->key<1>(), measured.inverse());
-            else {
+            } else {
               Pose prevPose = isam2.calculateEstimate<Pose>(factor->key<2>());
               newVariables.insert(factor->key<1>(), prevPose * measured.inverse());
             }
           }
         } else {
           if(!newVariables.exists(factor->key<2>())) { // Only need to check newVariables since loop closures come after odometry
-            if(step == 1)
+            if (step == 1) {
               newVariables.insert(factor->key<2>(), measured);
-            else {
+            } else {
               Pose prevPose = isam2.calculateEstimate<Pose>(factor->key<1>());
               newVariables.insert(factor->key<2>(), prevPose * measured);
             }
@@ -359,10 +360,11 @@ void runIncremental()
         if(!isam2.getLinearizationPoint().exists(lmKey))
         {
           Pose pose;
-          if(isam2.getLinearizationPoint().exists(poseKey))
+          if (isam2.getLinearizationPoint().exists(poseKey)) {
             pose = isam2.calculateEstimate<Pose>(poseKey);
-          else
+          } else {
             pose = newVariables.at<Pose>(poseKey);
+          }
           const auto& measured = factor->measured();
           Rot2 measuredBearing = measured.bearing();
           double measuredRange = measured.range();

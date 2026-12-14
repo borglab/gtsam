@@ -28,10 +28,11 @@ int main(const int argc, const char *argv[]) {
 
   // Read graph from file
   string g2oFile;
-  if (argc < 2)
+  if (argc < 2) {
     g2oFile = findExampleDataFile("pose3example.txt");
-  else
+  } else {
     g2oFile = argv[1];
+  }
 
   NonlinearFactorGraph::shared_ptr graph;
   Values::shared_ptr initial;
@@ -42,10 +43,11 @@ int main(const int argc, const char *argv[]) {
   Key firstKey = 8646911284551352320;
 
   std::cout << "Using reference key: " <<  firstKey  << std::endl;
-  if(add)
+  if (add) {
     std::cout << "adding key "  << std::endl;
-  else
+  } else {
     std::cout << "subtracting key "  << std::endl;
+  }
 
 
   if (argc < 3) {
@@ -57,10 +59,11 @@ int main(const int argc, const char *argv[]) {
     Values simpleInitial;
     for (const auto k : initial->keys()) {
       Key key;
-      if (add)
+      if (add) {
         key = k + firstKey;
-      else
+      } else {
         key = k - firstKey;
+      }
 
       simpleInitial.insert(key, initial->at(k));
     }
