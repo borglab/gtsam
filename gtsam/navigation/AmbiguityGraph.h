@@ -171,7 +171,8 @@ struct GTSAM_EXPORT AmbiguityEdge {
  */
 struct GTSAM_EXPORT GnssAmbiguityResult {
   Vector integerCycles;     ///< Best integer cycle vector u_0 in Z^n.
-  Vector targetState;       ///< Conditional MAP state stacked in targetKeys order.
+  Vector targetState;       ///< Stacked state for Euclidean targets (empty for manifolds).
+  Values targetValues;      ///< Conditional MAP values retracted onto each target manifold.
   Matrix targetCovariance;  ///< Conditional covariance Sigma_{x|u} (d x d).
   double squaredDistance = 0.0;  ///< Best squared Mahalanobis distance d_0^2.
   double secondSquaredDistance =
@@ -236,7 +237,8 @@ struct GTSAM_EXPORT GnssPartialAmbiguityResult {
   size_t numTotal = 0;      ///< Total number of observable fundamental cycles n.
   Vector fixedZ;            ///< Fixed integer Z-space vector z_2 in Z^m.
   Matrix zTransform;        ///< (m x n) integer matrix Z_2^T with z_2 = Z_2^T u.
-  Vector targetState;       ///< Conditional (or float if !fixed) target state.
+  Vector targetState;       ///< Stacked state for Euclidean targets (empty for manifolds).
+  Values targetValues;      ///< Conditional (or float if !fixed) target values.
   Matrix targetCovariance;  ///< Conditional (or float if !fixed) covariance.
   double successRate = 0.0; ///< Bootstrapped success rate of the tested subset.
   double squaredDistance = 0.0;  ///< Best squared Mahalanobis distance d_0^2.
@@ -267,15 +269,23 @@ struct GTSAM_EXPORT GnssHybridAmbiguityResult {
   HybridBayesNet posterior;  ///< Joint P(x, m | Z) = P(x | m, Z) P(m | Z).
   DiscreteKey modeKey;       ///< Discoverable K-valued discrete mode key m.
   KeyVector targetKeys;      ///< Continuous target keys in requested order.
+  Values floatTargetValues;  ///< Float target values (linearization point for manifolds).
+  bool tangentSpace = false; ///< True if posterior is parameterized as tangent deltas around floatTargetValues.
   Matrix integerCandidates;  ///< (K x n) row m is the integer vector for mode m.
   Vector squaredDistances;   ///< (K) squared Mahalanobis distances per mode.
 
   /**
    * Compute the truncated Best Integer Equivariant (BIE) estimate
    * (Teunissen, 2003) on demand as the weighted mean of the conditional mode
-   * means stacked in `targetKeys` order.
+   * means stacked in `targetKeys` order (tangent delta if `tangentSpace`).
    */
   Vector bieState() const;
+
+  /**
+   * Compute the truncated BIE estimate retracted onto each target's manifold
+   * (e.g. `Pose3`, `Point3`, `NavState`, `Vector`).
+   */
+  Values bieValues() const;
 };
 
 /**

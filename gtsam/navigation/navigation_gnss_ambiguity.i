@@ -32,9 +32,12 @@ class GnssHybridAmbiguityResult {
   gtsam::HybridBayesNet posterior;
   gtsam::DiscreteKey modeKey;
   gtsam::KeyVector targetKeys;
+  gtsam::Values floatTargetValues;
+  bool tangentSpace;
   gtsam::Matrix integerCandidates;
   gtsam::Vector squaredDistances;
   gtsam::Vector bieState() const;
+  gtsam::Values bieValues() const;
 };
 
 class AmbiguityGraph {

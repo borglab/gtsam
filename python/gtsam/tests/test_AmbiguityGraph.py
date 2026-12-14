@@ -358,6 +358,42 @@ class TestAmbiguityGraph(unittest.TestCase):
         self.assertEqual(par_cb.numFixed, 3)
         self.assertGreaterEqual(len(called), 1)
 
+    def test_pose3_target_binding(self):
+        """Python bindings expose targetValues and bieValues() for Pose3 targets."""
+        pose_true = gtsam.Pose3(gtsam.Rot3.Ypr(0.8, -0.15, 0.25), gtsam.Point3(12.0, -5.0, 3.0))
+        pose_prior = pose_true.retract(np.array([0.002, -0.002, 0.003, 0.04, -0.03, 0.02]))
+        edges = [gtsam.AmbiguityEdge(0, 0, 0, N(i)) for i in range(2)]
+        amb_graph = gtsam.AmbiguityGraph(edges)
+
+        fg = amb_graph.cutSpaceFactors(1.0)
+        fg.addPriorPose3(X(0), pose_prior, gtsam.noiseModel.Isotropic.Sigma(6, 0.05))
+        fg.add(gtsam.DoubleDifferenceCarrierPhaseFactorArm(
+            X(0), N(0), N(1), 0.19 * 100.0, 0.0, 0.19 * 103.0, 0.0,
+            gtsam.Point3(0.0, 0.0, 2.0e7), gtsam.Point3(1.5e7, 0.0, 1.5e7),
+            gtsam.Point3(0.0, 0.0, 2.0e7), gtsam.Point3(1.5e7, 0.0, 1.5e7),
+            gtsam.Point3(0.0, 0.0, 0.0), 0.19, gtsam.Point3(0.0, 0.0, 0.0),
+            gtsam.noiseModel.Isotropic.Sigma(1, 0.005),
+        ))
+        init = gtsam.Values()
+        init.insert(X(0), pose_prior)
+        init.insert(N(0), 0.0)
+        init.insert(N(1), 3.05)
+        float_est = gtsam.GaussNewtonOptimizer(fg, init).optimize()
+
+        res_map = amb_graph.resolve(fg, float_est, [X(0)], True, gtsam.LatticeReduction.MLAMBDA)
+        self.assertEqual(res_map.targetState.size, 0)
+        self.assertIsInstance(res_map.targetValues.atPose3(X(0)), gtsam.Pose3)
+
+        params = gtsam.GnssPartialAmbiguityParams(0.0, 0.0, 1, gtsam.LatticeReduction.MLAMBDA)
+        res_par = amb_graph.resolvePartial(fg, float_est, [X(0)], params)
+        self.assertTrue(res_par.fixed)
+        self.assertEqual(res_par.targetState.size, 0)
+        self.assertIsInstance(res_par.targetValues.atPose3(X(0)), gtsam.Pose3)
+
+        res_hyb = amb_graph.resolveHybrid(fg, float_est, [X(0)], 3, gtsam.LatticeReduction.MLAMBDA)
+        self.assertTrue(res_hyb.tangentSpace)
+        self.assertIsInstance(res_hyb.bieValues().atPose3(X(0)), gtsam.Pose3)
+
 
 if __name__ == "__main__":
     unittest.main()

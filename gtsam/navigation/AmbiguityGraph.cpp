@@ -21,6 +21,7 @@
 #include <gtsam/hybrid/HybridGaussianConditional.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/GaussianConditional.h>
+#include <gtsam/linear/VectorValues.h>
 #include <gtsam/navigation/AmbiguityGraph.h>
 #include <gtsam/nonlinear/Marginals.h>
 
@@ -185,51 +186,91 @@ double extractScalar(const Values& values, Key key) {
       "values");
 }
 
-/// Extract a continuous vector from Values (supports Point3, double, dynamic
-/// Vector, and fixed-size Vector1..Vector6).
-Vector extractContinuousVector(const Values& values, Key key) {
+// Try to extract a Euclidean vector from Values (Point3, double, dynamic
+// Vector, or fixed-size Vector1..Vector6). Returns false for manifold types
+// such as Pose3, Rot3, or NavState.
+bool tryExtractEuclideanVector(const Values& values, Key key, Vector* out) {
   const Value& val = values.at(key);
   if (const auto* p3 = dynamic_cast<const GenericValue<Point3>*>(&val)) {
-    return Vector3(p3->value());
+    *out = Vector3(p3->value());
+    return true;
   }
   if (const auto* v = dynamic_cast<const GenericValue<Vector>*>(&val)) {
-    return v->value();
+    *out = v->value();
+    return true;
   }
   if (const auto* d = dynamic_cast<const GenericValue<double>*>(&val)) {
     Vector1 v1;
     v1 << d->value();
-    return v1;
+    *out = v1;
+    return true;
   }
   if (const auto* v1 = dynamic_cast<const GenericValue<Vector1>*>(&val)) {
-    return v1->value();
+    *out = v1->value();
+    return true;
   }
   if (const auto* v2 = dynamic_cast<const GenericValue<Vector2>*>(&val)) {
-    return v2->value();
+    *out = v2->value();
+    return true;
   }
   if (const auto* v4 = dynamic_cast<const GenericValue<Vector4>*>(&val)) {
-    return v4->value();
+    *out = v4->value();
+    return true;
   }
   if (const auto* v5 = dynamic_cast<const GenericValue<Vector5>*>(&val)) {
-    return v5->value();
+    *out = v5->value();
+    return true;
   }
   if (const auto* v6 = dynamic_cast<const GenericValue<Vector6>*>(&val)) {
-    return v6->value();
+    *out = v6->value();
+    return true;
   }
-  throw std::invalid_argument(
-      "AmbiguityGraph: targetKeys must have Point3, double, or Vector values");
+  return false;
 }
 
 // Shared prepared conditioning state used by MAP, PAR, and hybrid paths.
 struct PreparedConditioning {
-  Vector xHat;
+  Values targetFloatValues;
+  KeyVector targetKeys;
+  bool allEuclidean = true;
+  Vector xHat;  // Stacked Euclidean float state (empty if !allEuclidean)
+  Eigen::Index dimX = 0;
+  std::vector<Eigen::Index> targetOffsets;
   std::vector<Eigen::Index> targetDims;
   Vector uHat;
   Matrix sigmaXX;  // Float target covariance Sigma_xx (dimX x dimX)
   Matrix sigmaXU;  // Float cross-covariance Sigma_xu (dimX x n)
-  Matrix gain;     ///< G = Sigma_xu * Q_uu^{-1} (dimX x n)
-  Matrix condCov;  ///< Sigma_{x|u} = Sigma_xx - G * Sigma_ux (dimX x dimX)
+  Matrix gain;     // G = Sigma_xu * Q_uu^{-1} (dimX x n)
+  Matrix condCov;  // Sigma_{x|u} = Sigma_xx - G * Sigma_ux (dimX x dimX)
   Lattice lattice;
 };
+
+// Retract all target keys on their respective manifolds using a stacked
+// tangent-space update deltaX.
+Values retractTargets(const PreparedConditioning& prep, const Vector& deltaX) {
+  VectorValues delta;
+  for (size_t i = 0; i < prep.targetKeys.size(); ++i) {
+    delta.insert(prep.targetKeys[i],
+                 deltaX.segment(prep.targetOffsets[i], prep.targetDims[i]));
+  }
+  return prep.targetFloatValues.retract(delta);
+}
+
+// Stack Euclidean target values in targetKeys order; returns empty Vector if
+// any target key is a non-Euclidean manifold (use targetValues instead).
+Vector stackTargetState(const PreparedConditioning& prep,
+                        const Values& targetValues) {
+  if (!prep.allEuclidean) {
+    return Vector();
+  }
+  Vector state(prep.dimX);
+  for (size_t i = 0; i < prep.targetKeys.size(); ++i) {
+    Vector part;
+    tryExtractEuclideanVector(targetValues, prep.targetKeys[i], &part);
+    state.segment(prep.targetOffsets[i], prep.targetDims[i]) = part;
+  }
+  return state;
+}
 
 /// Build deduplicated query key list after validating edges and targetKeys.
 KeyVector buildUniqueQueryKeys(const std::vector<AmbiguityEdge>& edges,
@@ -274,25 +315,37 @@ PreparedConditioning prepareConditioning(
         "AmbiguityGraph: ambiguity graph has no observable integer cycles");
   }
 
-  // Stack target float states in exact requested targetKeys order.
+  // Collect target float values and tangent dimensions in requested order.
+  Values targetFloatValues;
   std::vector<Vector> xParts;
   std::vector<Eigen::Index> targetDims;
   std::vector<Eigen::Index> targetOffsets;
   xParts.reserve(targetKeys.size());
   targetDims.reserve(targetKeys.size());
   targetOffsets.reserve(targetKeys.size());
+  bool allEuclidean = true;
   Eigen::Index dimX = 0;
   for (const Key k : targetKeys) {
-    Vector part = extractContinuousVector(floatValues, k);
+    const Value& val = floatValues.at(k);
+    const auto d = static_cast<Eigen::Index>(val.dim());
+    targetFloatValues.insert(k, val);
     targetOffsets.push_back(dimX);
-    targetDims.push_back(part.size());
-    dimX += part.size();
-    xParts.push_back(std::move(part));
+    targetDims.push_back(d);
+    dimX += d;
+    Vector part;
+    if (allEuclidean && tryExtractEuclideanVector(floatValues, k, &part)) {
+      xParts.push_back(std::move(part));
+    } else {
+      allEuclidean = false;
+    }
   }
 
-  Vector xHat(dimX);
-  for (size_t i = 0; i < targetKeys.size(); ++i) {
-    xHat.segment(targetOffsets[i], targetDims[i]) = xParts[i];
+  Vector xHat;
+  if (allEuclidean) {
+    xHat.resize(dimX);
+    for (size_t i = 0; i < targetKeys.size(); ++i) {
+      xHat.segment(targetOffsets[i], targetDims[i]) = xParts[i];
+    }
   }
 
   Vector nHat(numEdges);
@@ -341,10 +394,19 @@ PreparedConditioning prepareConditioning(
 
   Lattice lattice = Lattice::FromCovariance(Qdd, reduction);
 
-  return PreparedConditioning{std::move(xHat),    std::move(targetDims),
-                              uHat,               std::move(SigmaXX),
-                              std::move(SigmaXU), gain,
-                              std::move(condCov), std::move(lattice)};
+  return PreparedConditioning{std::move(targetFloatValues),
+                              targetKeys,
+                              allEuclidean,
+                              std::move(xHat),
+                              dimX,
+                              std::move(targetOffsets),
+                              std::move(targetDims),
+                              uHat,
+                              std::move(SigmaXX),
+                              std::move(SigmaXU),
+                              gain,
+                              std::move(condCov),
+                              std::move(lattice)};
 }
 
 /// Choose a collision-free discrete mode key not used anywhere in the graph.
@@ -386,7 +448,9 @@ GnssAmbiguityResult solveMapFromPrepared(const PreparedConditioning& prep,
       result.secondSquaredDistance = top2.squaredDistances(1);
     }
   }
-  result.targetState = prep.xHat + prep.gain * (result.integerCycles - prep.uHat);
+  const Vector deltaX = prep.gain * (result.integerCycles - prep.uHat);
+  result.targetValues = retractTargets(prep, deltaX);
+  result.targetState = stackTargetState(prep, result.targetValues);
   result.targetCovariance = prep.condCov;
   return result;
 }
@@ -452,18 +516,24 @@ HybridBayesNet buildHybridPosterior(const PreparedConditioning& prep,
                                     const KeyVector& targetKeys,
                                     const DiscreteKey& modeKey) {
   const size_t K = kres.size();
-  const Eigen::Index dimX = prep.xHat.size();
+  const Eigen::Index dimX = prep.dimX;
 
   std::vector<Eigen::Index> offsets(targetKeys.size(), 0);
   for (size_t i = 1; i < targetKeys.size(); ++i) {
     offsets[i] = offsets[i - 1] + prep.targetDims[i - 1];
   }
 
+  // For Euclidean targets, build the posterior in absolute coordinates (xHat +
+  // delta) for backwards compatibility. For manifold targets (e.g. Pose3),
+  // build the posterior directly in the tangent space around floatTargetValues
+  // so it is consistent with R and free of Logmap singularities.
   Matrix dAll(dimX, static_cast<Eigen::Index>(K));
   for (size_t m = 0; m < K; ++m) {
     const Vector uMode =
         kres.coordinates.row(static_cast<Eigen::Index>(m)).transpose();
-    const Vector meanMode = prep.xHat + prep.gain * (uMode - prep.uHat);
+    const Vector deltaMode = prep.gain * (uMode - prep.uHat);
+    const Vector meanMode =
+        prep.allEuclidean ? Vector(prep.xHat + deltaMode) : deltaMode;
     dAll.col(static_cast<Eigen::Index>(m)) = R * meanMode;
   }
 
@@ -515,8 +585,13 @@ GnssHybridAmbiguityResult solveHybridFromPrepared(
   HybridBayesNet posterior =
       buildHybridPosterior(prep, R, kres, targetKeys, modeKey);
 
-  return GnssHybridAmbiguityResult{std::move(posterior), modeKey, targetKeys,
-                                   kres.coordinates, kres.squaredDistances};
+  return GnssHybridAmbiguityResult{std::move(posterior),
+                                   modeKey,
+                                   targetKeys,
+                                   prep.targetFloatValues,
+                                   !prep.allEuclidean,
+                                   kres.coordinates,
+                                   kres.squaredDistances};
 }
 
 // Validate Z-space PAR parameters.
@@ -547,6 +622,7 @@ GnssPartialAmbiguityResult solvePartialFromPrepared(
   GnssPartialAmbiguityResult result;
   result.numTotal = n;
   result.targetState = prep.xHat;
+  result.targetValues = prep.targetFloatValues;
   result.targetCovariance = prep.sigmaXX;
 
   if (n < params.minFixed) {
@@ -618,8 +694,9 @@ GnssPartialAmbiguityResult solvePartialFromPrepared(
       result.numFixed = static_cast<size_t>(m);
       result.fixedZ = std::move(zFixed);
       result.zTransform = Z2T;
-      result.targetState =
-          prep.xHat + M * (G3_22.transpose() * (result.fixedZ - zHat2));
+      const Vector deltaX = M * (G3_22.transpose() * (result.fixedZ - zHat2));
+      result.targetValues = retractTargets(prep, deltaX);
+      result.targetState = stackTargetState(prep, result.targetValues);
       Matrix cov = prep.sigmaXX - M * M.transpose();
       result.targetCovariance = 0.5 * (cov + cov.transpose().eval());
       return result;
@@ -691,9 +768,13 @@ void AmbiguityEdge::print(const std::string& s) const {
 
 void GnssAmbiguityResult::print(const std::string& s) const {
   std::cout << (s.empty() ? "" : s + " ") << "GnssAmbiguityResult(\n"
-            << "  integerCycles: " << integerCycles.transpose() << "\n"
-            << "  targetState: " << targetState.transpose() << "\n"
-            << "  squaredDistance: " << squaredDistance << "\n";
+            << "  integerCycles: " << integerCycles.transpose() << "\n";
+  if (targetState.size() > 0) {
+    std::cout << "  targetState: " << targetState.transpose() << "\n";
+  } else if (!targetValues.empty()) {
+    targetValues.print("  targetValues:");
+  }
+  std::cout << "  squaredDistance: " << squaredDistance << "\n";
   if (std::isfinite(secondSquaredDistance)) {
     std::cout << "  secondSquaredDistance: " << secondSquaredDistance << "\n";
   }
@@ -730,7 +811,12 @@ void GnssPartialAmbiguityResult::print(const std::string& s) const {
     std::cout << "  secondSquaredDistance: " << secondSquaredDistance
               << " (ratio=" << ratio() << ")\n";
   }
-  std::cout << "  targetState: " << targetState.transpose() << "\n)\n";
+  if (targetState.size() > 0) {
+    std::cout << "  targetState: " << targetState.transpose() << "\n";
+  } else if (!targetValues.empty()) {
+    targetValues.print("  targetValues:");
+  }
+  std::cout << ")\n";
 }
 
 Vector GnssHybridAmbiguityResult::bieState() const {
@@ -765,6 +851,27 @@ Vector GnssHybridAmbiguityResult::bieState() const {
     }
   }
   return weightedMean;
+}
+
+Values GnssHybridAmbiguityResult::bieValues() const {
+  const Vector mean = bieState();
+  if (mean.size() == 0 || targetKeys.empty()) {
+    return Values();
+  }
+  VectorValues delta;
+  Eigen::Index offset = 0;
+  for (const Key k : targetKeys) {
+    const auto d = static_cast<Eigen::Index>(floatTargetValues.at(k).dim());
+    Vector deltaK = mean.segment(offset, d);
+    if (!tangentSpace) {
+      Vector floatVec;
+      tryExtractEuclideanVector(floatTargetValues, k, &floatVec);
+      deltaK -= floatVec;
+    }
+    delta.insert(k, deltaK);
+    offset += d;
+  }
+  return floatTargetValues.retract(delta);
 }
 
 /* ************************************************************************* */

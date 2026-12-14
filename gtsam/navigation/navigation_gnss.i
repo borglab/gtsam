@@ -12,6 +12,7 @@ namespace gtsam {
 #include <gtsam/linear/LossFunctions.h>
 #include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
+#include <gtsam/nonlinear/Values.h>
 
 #include <gtsam/navigation/GPSFactor.h>
 virtual class GPSFactor : gtsam::NoiseModelFactor{
@@ -717,6 +718,7 @@ class GnssAmbiguityResult {
   GnssAmbiguityResult();
   gtsam::Vector integerCycles;
   gtsam::Vector targetState;
+  gtsam::Values targetValues;
   gtsam::Matrix targetCovariance;
   double squaredDistance;
   double secondSquaredDistance;
@@ -731,6 +733,7 @@ class GnssPartialAmbiguityResult {
   gtsam::Vector fixedZ;
   gtsam::Matrix zTransform;
   gtsam::Vector targetState;
+  gtsam::Values targetValues;
   gtsam::Matrix targetCovariance;
   double successRate;
   double squaredDistance;

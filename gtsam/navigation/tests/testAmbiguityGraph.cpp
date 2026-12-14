@@ -20,6 +20,7 @@
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/discrete/DiscreteValues.h>
+#include <gtsam/geometry/Pose3.h>
 #include <gtsam/hybrid/HybridValues.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/VectorValues.h>
@@ -875,6 +876,116 @@ TEST(AmbiguityGraph, ResolvePartialFullParityAndDropsWeak) {
     EXPECT_LONGS_EQUAL(2, ffrtRes.numFixed);
     EXPECT_LONGS_EQUAL(2, callbackCalls);
   }
+}
+
+/* ************************************************************************* */
+// Verify Pose3 (and mixed Pose3 + Vector3) targets retract on SE(3) across
+// resolve(), resolvePartial(), and resolveHybrid().bieValues().
+TEST(AmbiguityGraph, Pose3TargetRetractionAndBieValues) {
+  const Rot3 rotTrue = Rot3::Ypr(0.8, -0.15, 0.25);
+  const Point3 posTrue(12.0, -5.0, 3.0);
+  const Pose3 poseTrue(rotTrue, posTrue);
+  const Point3 basePos(0.0, 0.0, 0.0);
+  const Point3 lever(0.0, 0.0, 0.0);
+  const double lam = 0.19;
+
+  // 5 satellites (1 ref + 4 targets) as parallel SD edges -> 4 DD cycles.
+  std::vector<AmbiguityEdge> edges;
+  for (size_t i = 0; i < 5; ++i) {
+    edges.emplace_back(0, 0, 0, N(i));
+  }
+  const AmbiguityGraph ambGraph(edges);
+  EXPECT_LONGS_EQUAL(4, ambGraph.cycleBasis().rows());
+
+  const std::vector<Point3> sats = {
+      Point3(0.0, 0.0, 2.0e7),
+      Point3(1.5e7, 0.0, 1.5e7),
+      Point3(0.0, 1.5e7, 1.5e7),
+      Point3(-1.2e7, 1.0e7, 1.4e7),
+      Point3(1.0e7, -1.2e7, 1.4e7),
+  };
+  const std::vector<double> nTrue = {100.0, 103.0, 95.0, 108.0, 91.0};
+  auto rho = [](const Point3& p, const Point3& s) { return (p - s).norm(); };
+
+  NonlinearFactorGraph fg = ambGraph.cutSpaceFactors(1.0);
+  Vector6 priorPerturb;
+  priorPerturb << 0.002, -0.002, 0.003, 0.04, -0.03, 0.02;
+  const Pose3 posePrior = poseTrue.retract(priorPerturb);
+  Vector6 priorSigmas;
+  priorSigmas << 0.02, 0.02, 0.02, 0.06, 0.06, 0.06;
+  fg.addPrior(X(0), posePrior, noiseModel::Diagonal::Sigmas(priorSigmas));
+
+  const auto cpNoise = noiseModel::Isotropic::Sigma(1, 0.005);
+  for (size_t i = 1; i < 5; ++i) {
+    const double cpRt = rho(posTrue, sats[i]) + lam * nTrue[i];
+    const double cpRr = rho(posTrue, sats[0]) + lam * nTrue[0];
+    const double cpBt = rho(basePos, sats[i]);
+    const double cpBr = rho(basePos, sats[0]);
+    fg.emplace_shared<DoubleDifferenceCarrierPhaseFactorArm>(
+        X(0), N(0), N(i), cpRr, cpBr, cpRt, cpBt, sats[0], sats[i], sats[0],
+        sats[i], basePos, lam, lever, cpNoise);
+  }
+
+  Values init;
+  init.insert(X(0), posePrior);
+  for (size_t i = 0; i < 5; ++i) {
+    init.insert(N(i), nTrue[i] - nTrue[0] + 0.05 * static_cast<double>(i % 2));
+  }
+
+  const Values floatEst = GaussNewtonOptimizer(fg, init).optimize();
+  const double floatErr =
+      (floatEst.at<Pose3>(X(0)).translation() - posTrue).norm();
+
+  // MAP resolve with Pose3 target.
+  const GnssAmbiguityResult mapRes =
+      ambGraph.resolve(fg, floatEst, {X(0)}, true, LatticeReduction::MLAMBDA);
+  EXPECT_LONGS_EQUAL(0, mapRes.targetState.size());
+  const Pose3 mapPose = mapRes.targetValues.at<Pose3>(X(0));
+  const double mapErr = (mapPose.translation() - posTrue).norm();
+  EXPECT(mapErr < 0.01);
+  EXPECT(mapErr < floatErr);
+
+  // Z-space PAR resolvePartial with Pose3 target.
+  const GnssPartialAmbiguityParams parParams(0.99, 2.0, 2,
+                                             LatticeReduction::MLAMBDA);
+  const GnssPartialAmbiguityResult parRes =
+      ambGraph.resolvePartial(fg, floatEst, {X(0)}, parParams);
+  CHECK(parRes.fixed);
+  EXPECT_LONGS_EQUAL(4, parRes.numFixed);
+  EXPECT_LONGS_EQUAL(0, parRes.targetState.size());
+  const Pose3 parPose = parRes.targetValues.at<Pose3>(X(0));
+  EXPECT((parPose.translation() - posTrue).norm() < 0.01);
+
+  // Hybrid resolveHybrid + bieValues() in tangent space with Pose3 target.
+  const GnssHybridAmbiguityResult hybRes =
+      ambGraph.resolveHybrid(fg, floatEst, {X(0)}, 5, LatticeReduction::MLAMBDA);
+  CHECK(hybRes.tangentSpace);
+  const Pose3 biePose = hybRes.bieValues().at<Pose3>(X(0));
+  EXPECT((biePose.translation() - posTrue).norm() < 0.01);
+
+  // Mixed manifold + Euclidean targets: {Pose3, Vector3}.
+  const Key vKey = Symbol('v', 0);
+  const Vector3 velTrue(1.5, -0.5, 0.2);
+  fg.addPrior(vKey, velTrue, noiseModel::Isotropic::Sigma(3, 0.1));
+  init.insert(vKey, velTrue);
+  const Values mixedFloat = GaussNewtonOptimizer(fg, init).optimize();
+  const GnssAmbiguityResult mixedMap = ambGraph.resolve(
+      fg, mixedFloat, {X(0), vKey}, false, LatticeReduction::MLAMBDA);
+  EXPECT_LONGS_EQUAL(0, mixedMap.targetState.size());
+  EXPECT((mixedMap.targetValues.at<Pose3>(X(0)).translation() - posTrue).norm() <
+         0.01);
+  EXPECT(assert_equal(velTrue, mixedMap.targetValues.at<Vector3>(vKey), 1e-6));
+
+  const GnssHybridAmbiguityResult mixedHyb = ambGraph.resolveHybrid(
+      fg, mixedFloat, {X(0), vKey}, 5, LatticeReduction::MLAMBDA);
+  CHECK(mixedHyb.tangentSpace);
+  const Values mixedBie = mixedHyb.bieValues();
+  EXPECT((mixedBie.at<Pose3>(X(0)).translation() - posTrue).norm() < 0.01);
+  EXPECT(assert_equal(velTrue, mixedBie.at<Vector3>(vKey), 1e-6));
+
+  // Default-constructed hybrid result yields empty bieValues().
+  const GnssHybridAmbiguityResult emptyHyb;
+  CHECK(emptyHyb.bieValues().empty());
 }
 
 /* ************************************************************************* */

@@ -56,6 +56,7 @@ resIsam = ambGraph.resolve(isam, isamEst, targetKeys);
 assert(contains(evalc('disp(resBatch)'), 'GnssAmbiguityResult'));
 assert(abs(resBatch.integerCycles(1) - 0.0) < 1e-12);
 assert(abs(resBatch.targetState(1) - 0.12) < 1e-12);
+assert(abs(resBatch.targetValues.atVector(kN1) - 0.12) < 1e-12);
 assert(abs(resBatch.targetCovariance(1, 1) - 0.8) < 1e-12);
 assert(isnan(resBatch.secondSquaredDistance));
 assert(abs(resIsam.targetState(1) - 0.12) < 1e-12);
