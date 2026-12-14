@@ -138,7 +138,10 @@ struct TrialResult {
   double initializationSeconds = 0.0;
   double solveSeconds = 0.0;
   double qcqpBuildSeconds = std::numeric_limits<double>::quiet_NaN();
+  double qcqpCompileSeconds = std::numeric_limits<double>::quiet_NaN();
+  double qcqpLiftSeconds = std::numeric_limits<double>::quiet_NaN();
   double localSolveSeconds = std::numeric_limits<double>::quiet_NaN();
+  double roundingSeconds = std::numeric_limits<double>::quiet_NaN();
   double certificateSeconds = std::numeric_limits<double>::quiet_NaN();
   double initialCost = std::numeric_limits<double>::quiet_NaN();
   double finalCost = std::numeric_limits<double>::quiet_NaN();
@@ -154,7 +157,10 @@ struct MethodSummary {
   gtsam::timing::TimingSummary solve;
   gtsam::timing::TimingSummary total;
   optional<gtsam::timing::TimingSummary> qcqpBuild;
+  optional<gtsam::timing::TimingSummary> qcqpCompile;
+  optional<gtsam::timing::TimingSummary> qcqpLift;
   optional<gtsam::timing::TimingSummary> localSolve;
+  optional<gtsam::timing::TimingSummary> rounding;
   optional<gtsam::timing::TimingSummary> certificate;
   optional<gtsam::timing::TimingSummary> initialCost;
   optional<gtsam::timing::TimingSummary> finalCost;
@@ -221,7 +227,7 @@ string usage() {
          "Action\n"
          "  --help                          Show this message\n"
          "\nSpecify at most one of dataset, --dataset, and --g2o-directory. "
-         "The console table reports rounded integer milliseconds.\n"
+         "The main table reports rounded integer milliseconds.\n"
          "Both staircases run from p=3 through p=10. "
          "Disconnected inputs are reduced to their largest component.\n"
          "\nBefore: chordal initialization with PCG.\n"
@@ -605,12 +611,16 @@ TrialResult runTrial(const string& initializer, size_t runIndex,
       const gtsam::RiemannianStaircaseResult bmResult = optimizer.optimize();
       result.minimumEigenvalue = bmResult.minEigenvalue;
       result.rankReached = bmResult.finalRank;
+      const auto& setup = bmResult.qcqpBuildTimePerLevel;
+      result.qcqpCompileSeconds = setup.front();
+      result.qcqpLiftSeconds =
+          std::accumulate(setup.begin() + 1, setup.end(), 0.0);
       result.qcqpBuildSeconds =
-          std::accumulate(bmResult.qcqpBuildTimePerLevel.begin(),
-                          bmResult.qcqpBuildTimePerLevel.end(), 0.0);
+          result.qcqpCompileSeconds + result.qcqpLiftSeconds;
       result.localSolveSeconds =
           std::accumulate(bmResult.nlpTimePerLevel.begin(),
                           bmResult.nlpTimePerLevel.end(), 0.0);
+      result.roundingSeconds = bmResult.roundingTime;
       result.certificateSeconds =
           std::accumulate(bmResult.verifyTimePerLevel.begin(),
                           bmResult.verifyTimePerLevel.end(), 0.0);
@@ -669,8 +679,9 @@ optional<MethodSummary> summarizeMethod(const vector<TrialResult>& results,
   vector<double> initialization;
   vector<double> solve;
   vector<double> total;
-  vector<double> qcqpBuild;
+  vector<double> qcqpBuild, qcqpCompile, qcqpLift;
   vector<double> localSolve;
+  vector<double> rounding;
   vector<double> certificate;
   vector<double> initialCost;
   vector<double> finalCost;
@@ -684,6 +695,9 @@ optional<MethodSummary> summarizeMethod(const vector<TrialResult>& results,
     total.push_back(result.totalSeconds());
     if (std::isfinite(result.qcqpBuildSeconds)) {
       qcqpBuild.push_back(result.qcqpBuildSeconds);
+      qcqpCompile.push_back(result.qcqpCompileSeconds);
+      qcqpLift.push_back(result.qcqpLiftSeconds);
+      rounding.push_back(result.roundingSeconds);
     }
     if (std::isfinite(result.localSolveSeconds)) {
       localSolve.push_back(result.localSolveSeconds);
@@ -714,7 +728,10 @@ optional<MethodSummary> summarizeMethod(const vector<TrialResult>& results,
       summarize(solve),
       summarize(total),
       optionalSummary(qcqpBuild),
+      optionalSummary(qcqpCompile),
+      optionalSummary(qcqpLift),
       optionalSummary(localSolve),
+      optionalSummary(rounding),
       optionalSummary(certificate),
       optionalSummary(initialCost),
       optionalSummary(finalCost),
@@ -752,6 +769,7 @@ void writeCsv(const vector<DatasetBenchmark>& benchmarks, const string& path) {
             "rotations,measurements,run_index,success,p_reached,"
             "initialization_seconds,solve_seconds,total_seconds,"
             "qcqp_build_seconds,local_solve_seconds,certificate_seconds,"
+            "qcqp_compile_seconds,qcqp_lift_seconds,rounding_seconds,"
             "initial_cost,final_cost,minimum_eigenvalue,error\n";
   output << std::fixed << std::setprecision(9);
   for (const DatasetBenchmark& benchmark : benchmarks) {
@@ -765,7 +783,9 @@ void writeCsv(const vector<DatasetBenchmark>& benchmarks, const string& path) {
              << ',' << result.solveSeconds << ',' << result.totalSeconds()
              << ',' << result.qcqpBuildSeconds << ','
              << result.localSolveSeconds << ',' << result.certificateSeconds
-             << ',' << result.initialCost << ',' << result.finalCost << ','
+             << ',' << result.qcqpCompileSeconds << ','
+             << result.qcqpLiftSeconds << ',' << result.roundingSeconds << ','
+             << result.initialCost << ',' << result.finalCost << ','
              << result.minimumEigenvalue << ',' << std::quoted(result.error)
              << '\n';
     }
@@ -788,18 +808,20 @@ void writeBenchmarkActionJson(const vector<DatasetBenchmark>& benchmarks,
           {prefix + initializer + "/solve", "s", summary->solve.mean});
       metrics.push_back(
           {prefix + initializer + "/total", "s", summary->total.mean});
-      if (summary->qcqpBuild) {
-        metrics.push_back({prefix + initializer + "/qcqp_build", "s",
-                           summary->qcqpBuild->mean});
-      }
-      if (summary->localSolve) {
-        metrics.push_back({prefix + initializer + "/local_solve", "s",
-                           summary->localSolve->mean});
-      }
-      if (summary->certificate) {
-        metrics.push_back({prefix + initializer + "/certificate", "s",
-                           summary->certificate->mean});
-      }
+      const auto addPhase =
+          [&](const string& name,
+              const optional<gtsam::timing::TimingSummary>& phase) {
+            if (phase) {
+              metrics.push_back(
+                  {prefix + initializer + "/" + name, "s", phase->mean});
+            }
+          };
+      addPhase("qcqp_build", summary->qcqpBuild);
+      addPhase("qcqp_compile", summary->qcqpCompile);
+      addPhase("qcqp_lift", summary->qcqpLift);
+      addPhase("rounding", summary->rounding);
+      addPhase("local_solve", summary->localSolve);
+      addPhase("certificate", summary->certificate);
       metrics.push_back({prefix + initializer + "/rank_reached", "rank",
                          static_cast<double>(summary->maximumRank)});
       metrics.push_back(
@@ -918,21 +940,28 @@ void printSummary(const Options& options,
     for (const string& method : options.methods) {
       if (!isBmMethod(method)) continue;
       const auto summary = summarizeMethod(benchmark.results, method);
-      if (!summary || !summary->qcqpBuild || !summary->localSolve ||
-          !summary->certificate) {
+      if (!summary || !summary->qcqpCompile || !summary->qcqpLift ||
+          !summary->localSolve || !summary->certificate || !summary->rounding) {
         continue;
       }
       if (!printedBreakdownHeader) {
-        std::cout << "\nBM phase times are QCQP build/local solve/certificate "
-                     "milliseconds.\n\n"
-                  << "| Dataset | Method | Build/Local/Certificate |\n"
-                  << "|---|---|---|\n";
+        std::cout
+            << "\nBM phases show initial QCQP and Q assembly, cumulative "
+               "higher-rank setup, "
+               "local solve (including Hessian expansion), certificate and SVD "
+               "rounding in milliseconds.\n\n"
+            << "| Dataset | Method | Compile/Ranks/Local/Certificate/Round |\n"
+            << "|---|---|---|\n";
         printedBreakdownHeader = true;
       }
+      // Rank views often take only tens of microseconds.
       std::cout << "| " << dataset << " | " << method << " | "
-                << milliseconds(summary->qcqpBuild->mean) << "/"
-                << milliseconds(summary->localSolve->mean) << "/"
-                << milliseconds(summary->certificate->mean) << " ms |\n";
+                << std::fixed << std::setprecision(3)
+                << 1000.0 * summary->qcqpCompile->mean << "/"
+                << 1000.0 * summary->qcqpLift->mean << "/"
+                << 1000.0 * summary->localSolve->mean << "/"
+                << 1000.0 * summary->certificate->mean << "/"
+                << 1000.0 * summary->rounding->mean << " ms |\n";
     }
   }
 }

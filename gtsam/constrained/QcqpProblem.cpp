@@ -28,6 +28,11 @@ QcqpProblem::QcqpProblem(const NonlinearFactorGraph& graph,
         "QcqpProblem: columnDimension must be positive.");
   }
 
+  // D=1 uses a distinct vector representation. Redundant constraints
+  // have their own provider contract with no guarantee across ranks.
+  if (columnDimension > 1 && !useRedundantConstraints) {
+    minimumRank_ = columnDimension;
+  }
   QcqpVariableConstraints variableConstraints;
   QcqpVariableConstraints redundantConstraints;
   for (const auto& factor : graph) {
@@ -35,6 +40,11 @@ QcqpProblem::QcqpProblem(const NonlinearFactorGraph& graph,
 
     factor->qcqpFactors(costs_, eqConstraints_, variableConstraints,
                         columnDimension);
+    if (isRankIndependent()) {
+      const auto* provider =
+          dynamic_cast<const RankIndependentQcqpProvider*>(factor.get());
+      if (!provider || !provider->isRankIndependent()) minimumRank_ = 0;
+    }
     if (useRedundantConstraints) {
       const auto* provider =
           dynamic_cast<const RedundantQcqpProvider*>(factor.get());
@@ -49,7 +59,30 @@ QcqpProblem::QcqpProblem(const NonlinearFactorGraph& graph,
 }
 
 /* ************************************************************************* */
+QcqpProblem::shared_ptr QcqpProblem::withColumnDimension(
+    size_t columnDim) const {
+  if (!isRankIndependent() || columnDim < minimumRank_) {
+    throw std::invalid_argument(
+        "QcqpProblem: cannot reuse this lowering at the requested rank.");
+  }
+  auto result = std::make_shared<QcqpProblem>();
+  result->minimumRank_ = minimumRank_;
+  result->costs_.reserve(costs_.size());
+  for (const auto& factor : costs_) {
+    const auto* cost = dynamic_cast<const QpCost*>(factor.get());
+    if (!cost) {
+      throw std::invalid_argument("QcqpProblem: expected a row-space QpCost.");
+    }
+    result->costs_.push_back(cost->withColumnDimension(columnDim));
+  }
+  result->eqConstraints_ = eqConstraints_;
+  result->ineqConstraints_ = ineqConstraints_;
+  return result;
+}
+
+/* ************************************************************************* */
 void QcqpProblem::addConstraint(const LinearConstraint& constraint) {
+  minimumRank_ = 0;
   if (constraint.isEquality()) {
     eqConstraints_.push_back(constraint.createEqualityFactor());
   } else {
@@ -59,6 +92,7 @@ void QcqpProblem::addConstraint(const LinearConstraint& constraint) {
 
 /* ************************************************************************* */
 void QcqpProblem::addConstraint(const QuadraticConstraint& constraint) {
+  minimumRank_ = 0;
   if (constraint.isEquality()) {
     eqConstraints_.push_back(constraint.createEqualityFactor());
   } else {

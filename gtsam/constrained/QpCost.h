@@ -79,11 +79,17 @@ class GTSAM_EXPORT QpCost : public NonlinearFactor {
   /// Return the original Gaussian representation of the affine quadratic.
   const GaussianFactor& gaussianFactor() const {
     if (jacobianFactor_) return *jacobianFactor_;
-    return *hessianFactor_;
+    return hessianFactor();
   }
 
-  /// Return the stored Hessian factor.
-  const HessianFactor& hessianFactor() const { return *hessianFactor_; }
+  /// Return the Hessian, expanding row-space coefficients on first request.
+  const HessianFactor& hessianFactor() const;
+
+  /// Shared coefficients for matrix costs, null for vector or Gaussian costs.
+  const SymmetricBlockMatrix* rowSpace() const { return rowSpace_.get(); }
+
+  /// Create a cost from a matrix cost, sharing coefficients for columnDim > 1.
+  shared_ptr withColumnDimension(size_t columnDim) const;
 
   /** Print the factor for debugging. */
   void print(const std::string& s = "", const KeyFormatter& formatter =
@@ -101,12 +107,22 @@ class GTSAM_EXPORT QpCost : public NonlinearFactor {
   /** Return an exact Gaussian factor around the current vector-space values. */
   GaussianFactor::shared_ptr linearize(const Values& values) const override;
 
-  /** Return a deep copy of this factor. */
+  /// Copy the cost, sharing immutable coefficients and same-key expansions.
   NonlinearFactor::shared_ptr clone() const override {
     return NonlinearFactor::shared_ptr(new This(*this));
   }
 
+  /// Rename selected keys in both the cost and its Gaussian representations.
+  NonlinearFactor::shared_ptr rekey(
+      const std::map<Key, Key>& mapping) const override;
+
+  /// Replace all keys, preserving the order of the coefficient blocks.
+  NonlinearFactor::shared_ptr rekey(const KeyVector& newKeys) const override;
+
  private:
+  struct Expansion;
+  std::shared_ptr<const SymmetricBlockMatrix> rowSpace_;
+  std::shared_ptr<Expansion> expansion_;
   HessianFactor::shared_ptr hessianFactor_;
   JacobianFactor::shared_ptr jacobianFactor_;
 };

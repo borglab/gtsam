@@ -51,6 +51,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <typeinfo>
 
 namespace gtsam {
 
@@ -58,7 +59,8 @@ template <int d>
 class QuadraticRangeFactor
     : public NoiseModelFactorN<
           Eigen::Matrix<double, d, 1>, Eigen::Matrix<double, d, 1>,
-          typename std::conditional<d == 2, Rot2, Unit3>::type> {
+          typename std::conditional<d == 2, Rot2, Unit3>::type>,
+      public RankIndependentQcqpProvider {
   static_assert(d == 2 || d == 3, "QuadraticRangeFactor supports d = 2 or 3.");
 
   using Point = Eigen::Matrix<double, d, 1>;
@@ -149,6 +151,11 @@ class QuadraticRangeFactor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         gtsam::NonlinearFactor::shared_ptr(new QuadraticRangeFactor(*this)));
+  }
+
+  /// Derived factors may have their own rank-dependent lowering.
+  bool isRankIndependent() const override {
+    return typeid(*this) == typeid(QuadraticRangeFactor);
   }
 
   /// Add this range factor as a QCQP cost when traits exist.
