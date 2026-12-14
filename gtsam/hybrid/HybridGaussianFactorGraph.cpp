@@ -480,7 +480,7 @@ namespace {
 // skipped at elimination. Other factor types, including subclasses of
 // HybridGaussianFactor, may override asProductFactor, so for those we keep
 // collectProductFactor.
-HybridGaussianProductFactor eliminationProduct(
+HybridGaussianProductFactor collectLiveProductFactor(
     const HybridGaussianFactorGraph &graph) {
   std::vector<HybridGaussianFactor::FactorValuePairs> inputs;
   inputs.reserve(graph.size());
@@ -640,7 +640,7 @@ HybridGaussianFactorGraph::eliminate(const Ordering &keys) const {
   // factor, every assignment also has a scalar error, in this case the sum of
   // all errors in the graph. This error is assignment-specific and accounts for
   // any difference in noise models used.
-  const auto productFactor = eliminationProduct(*this);
+  const auto productFactor = collectLiveProductFactor(*this);
 #if GTSAM_HYBRID_TIMING
   gttoc_(HybridCollectProductFactor);
 #endif
