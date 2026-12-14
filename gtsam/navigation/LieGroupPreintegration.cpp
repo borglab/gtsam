@@ -25,54 +25,6 @@ LieGroupPreintegration::LieGroupPreintegration(
     : ManifoldPreintegration(params, biasHat) {}
 
 /* ************************************************************************* */
-void LieGroupPreintegration::updateBiasJacobians(
-    const Rot3& oldRotation, const Vector3& /*bodyAcceleration*/,
-    const Vector3& /*bodyOmega*/, double /*dt*/, const Matrix9& stateTransition,
-    const Matrix93& accelerationJacobian, const Matrix93& omegaJacobian) {
-  const Matrix3 oldRotationTranspose = oldRotation.transpose();
-  const Matrix3 oldPosition_H_biasAcc = oldRotationTranspose * delPdelBiasAcc_;
-  const Matrix3 oldVelocity_H_biasAcc = oldRotationTranspose * delVdelBiasAcc_;
-  const Matrix3 oldPosition_H_biasOmega =
-      oldRotationTranspose * delPdelBiasOmega_;
-  const Matrix3 oldVelocity_H_biasOmega =
-      oldRotationTranspose * delVdelBiasOmega_;
-
-  // The NavState transition has the exact block structure
-  //
-  //                       [ A00   0    0  ]
-  //                   A = [ A10  A11  A12 ] .
-  //                       [ A20   0   A22 ]
-  //
-  // Apply only its nonzero 3x3 blocks to the two bias Jacobians.
-  const auto A00 = stateTransition.block<3, 3>(0, 0);
-  const auto A10 = stateTransition.block<3, 3>(3, 0);
-  const auto A11 = stateTransition.block<3, 3>(3, 3);
-  const auto A12 = stateTransition.block<3, 3>(3, 6);
-  const auto A20 = stateTransition.block<3, 3>(6, 0);
-  const auto A22 = stateTransition.block<3, 3>(6, 6);
-  const Matrix3 newRotation_H_biasOmega =
-      A00 * delRdelBiasOmega_ - omegaJacobian.topRows<3>();
-  const Matrix3 newPosition_H_biasAcc = A11 * oldPosition_H_biasAcc +
-                                        A12 * oldVelocity_H_biasAcc -
-                                        accelerationJacobian.middleRows<3>(3);
-  const Matrix3 newVelocity_H_biasAcc =
-      A22 * oldVelocity_H_biasAcc - accelerationJacobian.bottomRows<3>();
-  const Matrix3 newPosition_H_biasOmega =
-      A10 * delRdelBiasOmega_ + A11 * oldPosition_H_biasOmega +
-      A12 * oldVelocity_H_biasOmega - omegaJacobian.middleRows<3>(3);
-  const Matrix3 newVelocity_H_biasOmega = A20 * delRdelBiasOmega_ +
-                                          A22 * oldVelocity_H_biasOmega -
-                                          omegaJacobian.bottomRows<3>();
-
-  const Matrix3 newRotation = deltaXij_.R();
-  delRdelBiasOmega_ = newRotation_H_biasOmega;
-  delPdelBiasAcc_ = newRotation * newPosition_H_biasAcc;
-  delPdelBiasOmega_ = newRotation * newPosition_H_biasOmega;
-  delVdelBiasAcc_ = newRotation * newVelocity_H_biasAcc;
-  delVdelBiasOmega_ = newRotation * newVelocity_H_biasOmega;
-}
-
-/* ************************************************************************* */
 void LieGroupPreintegration::updateFactor(const Vector3& bodyAcceleration,
                                           const Vector3& bodyOmega, double dt,
                                           OptionalJacobian<9, 9> F,
