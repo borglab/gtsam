@@ -107,10 +107,17 @@ class GTSAM_EXPORT QpCost : public NonlinearFactor {
   /** Return an exact Gaussian factor around the current vector-space values. */
   GaussianFactor::shared_ptr linearize(const Values& values) const override;
 
-  /** Return a deep copy of this factor. */
+  /// Copy the cost, sharing immutable coefficients and same-key expansions.
   NonlinearFactor::shared_ptr clone() const override {
     return NonlinearFactor::shared_ptr(new This(*this));
   }
+
+  /// Rename selected keys in both the cost and its Gaussian representations.
+  NonlinearFactor::shared_ptr rekey(
+      const std::map<Key, Key>& mapping) const override;
+
+  /// Replace all keys, preserving the order of the coefficient blocks.
+  NonlinearFactor::shared_ptr rekey(const KeyVector& newKeys) const override;
 
  private:
   struct Expansion;

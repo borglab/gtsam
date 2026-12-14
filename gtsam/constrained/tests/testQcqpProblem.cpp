@@ -90,6 +90,39 @@ TEST(QpCost, RowSpaceVectorError) {
   EXPECT_DOUBLES_EQUAL(0.5 * x.dot(Q * x), factor.error(values), 1e-12);
 }
 
+// Rekeying before or after expansion must leave the original Hessian intact.
+TEST(QpCost, RekeyPreservesOriginalKeys) {
+  const KeyVector keys{x0, x1}, renamed{x1, x0};
+  const SymmetricBlockMatrix Q(std::vector<DenseIndex>{1, 1},
+                               Matrix{{2.0, 0.5}, {0.5, 1.0}});
+  for (size_t columns : {1, 2}) {
+    const QpCost cost(keys, Q, columns);
+    const auto copy = std::dynamic_pointer_cast<QpCost>(cost.rekey(renamed));
+    EXPECT(copy->hessianFactor().keys() == renamed);
+    EXPECT(cost.hessianFactor().keys() == keys);
+
+    const Key other = Symbol('x', 2);
+    const auto mapped = std::dynamic_pointer_cast<QpCost>(
+        cost.rekey(std::map<Key, Key>{{x1, other}}));
+    const KeyVector expected{x0, other};
+    EXPECT(mapped->hessianFactor().keys() == expected);
+    EXPECT(cost.hessianFactor().keys() == keys);
+    EXPECT(assert_equal(cost.hessianFactor().information(),
+                        mapped->hessianFactor().information()));
+  }
+}
+
+// A square-root cost must rekey both stored Gaussian representations.
+TEST(QpCost, RekeyJacobian) {
+  const QpCost cost(JacobianFactor(x0, Matrix2::Identity(), Vector2{1.0, 2.0}));
+  const auto copy =
+      std::dynamic_pointer_cast<QpCost>(cost.rekey(KeyVector{x1}));
+  EXPECT(copy->gaussianFactor().front() == x1);
+  EXPECT(copy->hessianFactor().front() == x1);
+  EXPECT(cost.gaussianFactor().front() == x0);
+  EXPECT(cost.hessianFactor().front() == x0);
+}
+
 // Verifies two-column matrix values use the row-space trace formula.
 TEST(QpCost, RowSpaceMatrixErrorD2) {
   Matrix Q = Matrix::Zero(5, 5);

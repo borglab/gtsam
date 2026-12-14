@@ -77,7 +77,7 @@ Vector DirectVector(const Values& values, const HessianFactor& factor) {
 
 }  // namespace
 
-// Copies at the same rank can safely share a cached Gaussian representation.
+// Only costs with identical keys and rank can share a cached Hessian.
 struct QpCost::Expansion {
   explicit Expansion(size_t columns) : columns(columns) {}
   size_t columns;
@@ -108,6 +108,37 @@ QpCost::shared_ptr QpCost::withColumnDimension(size_t columnDim) const {
         "QpCost: changing rank requires a row-space cost and positive rank.");
   auto result = std::make_shared<QpCost>(*this);
   result->expansion_ = std::make_shared<Expansion>(columnDim);
+  return result;
+}
+
+/* ************************************************************************* */
+NonlinearFactor::shared_ptr QpCost::rekey(
+    const std::map<Key, Key>& mapping) const {
+  KeyVector newKeys = keys();
+  for (Key& key : newKeys) {
+    const auto it = mapping.find(key);
+    if (it != mapping.end()) key = it->second;
+  }
+  return rekey(newKeys);
+}
+
+/* ************************************************************************* */
+NonlinearFactor::shared_ptr QpCost::rekey(const KeyVector& newKeys) const {
+  if (newKeys.size() != size())
+    throw std::invalid_argument("QpCost: rekey requires the same key count.");
+  auto result = std::static_pointer_cast<QpCost>(Base::rekey(newKeys));
+  // The expanded Hessian includes its keys, even when it has yet to be built.
+  if (expansion_)
+    result->expansion_ = std::make_shared<Expansion>(expansion_->columns);
+  if (hessianFactor_) {
+    result->hessianFactor_ = std::make_shared<HessianFactor>(*hessianFactor_);
+    result->hessianFactor_->keys() = newKeys;
+  }
+  if (jacobianFactor_) {
+    result->jacobianFactor_ =
+        std::make_shared<JacobianFactor>(*jacobianFactor_);
+    result->jacobianFactor_->keys() = newKeys;
+  }
   return result;
 }
 
