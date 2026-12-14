@@ -7,10 +7,15 @@ and [include direction diagram](ARCHITECTURE.md#include-direction-between-module
 
 Pull request CI uses [the repository's Clang-Tidy configuration](.clang-tidy)
 to check changed lines in C++ source files listed in the Linux compilation
-database. C++ test directories allow `using namespace` so tests can share
-fixture names. When adding a new `tests/` directory, copy the
-[test configuration](tests/.clang-tidy) into it. It inherits the repository
-checks and disables only `google-build-using-namespace`.
+database. The narrowing check ignores conversions between types of equal
+width, such as `size_t` and `Eigen::Index` on 64-bit platforms. Check the
+value range when converting between signed and unsigned types.
+
+C++ tests can share fixture names with `using namespace` and initialize
+fixture data at namespace scope. The [test configuration](tests/.clang-tidy)
+inherits the repository checks and disables `google-build-using-namespace`
+and `bugprone-throwing-static-initialization`. Copy it into each new C++
+`tests/` directory.
 
 To opt in locally on Linux or macOS, configure a Makefiles or Ninja
 build with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` and put Clang-Tidy on your `PATH`.
