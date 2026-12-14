@@ -666,8 +666,7 @@ TEST(WnoaAugmentedPointQcqp, RejectsUnsupportedConfigurations) {
       interpolated.qcqpFactors(costs, constraints, variableConstraints),
       std::runtime_error);
   const WnoaQcqpMotionFactor<Pose2> pose2Motion(
-      static_cast<Key>(0), static_cast<Key>(1), static_cast<Key>(2),
-      static_cast<Key>(3), kDt, Vector3::Ones());
+      0, 1, 2, 3, kDt, Vector3::Ones());
   CHECK_EXCEPTION(
       pose2Motion.qcqpFactors(costs, constraints, variableConstraints),
       std::runtime_error);
