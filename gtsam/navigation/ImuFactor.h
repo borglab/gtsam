@@ -388,7 +388,15 @@ public:
     return pim02;
   }
 
-  /// Compose consecutive factors sharing the same bias key.
+  /**
+   * Compose consecutive factors sharing the same bias key.
+   * With a nonzero omegaCoriolis, the merged factor freezes its covariance at
+   * the attitude predicted from identity at biasHat(), as the compatibility
+   * constructor does. If a nominal initial state is known, merge the
+   * measurements instead, predict the endpoint attitude and pass it to the
+   * factor constructor taking predictedAttitude. This matches a serial
+   * factor built at that attitude.
+   */
   template <typename MethodPIMArg = PIM,
             typename = std::enable_if_t<internal::supportsImuMerge<MethodPIMArg>>>
   static typename ImuFactorT<MethodPIMArg>::shared_ptr Merge(

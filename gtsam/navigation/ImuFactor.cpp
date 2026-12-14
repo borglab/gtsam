@@ -226,18 +226,11 @@ void PreintegratedImuMeasurementsT<PreintegrationType>::appendInterval(
                      this->deltaTij());
     const Gal3 second(next.deltaRij(), next.deltaPij(), next.deltaVij(),
                       next.deltaTij());
-    const Gal3 merged = first.compose(second);
-    const auto transition = second.inverse().AdjointMap();
+    Gal3::Jacobian transition;
+    const Gal3 merged = first.compose(second, transition);
 
-    // Project (rotation, velocity, position, time) to NavState ordering.
-    constexpr int offsets[] = {0, 6, 3};
-    Matrix9 F;
-    for (Eigen::Index i = 0; i < 3; ++i) {
-      for (Eigen::Index j = 0; j < 3; ++j) {
-        F.block<3, 3>(3 * i, 3 * j) =
-            transition.block<3, 3>(offsets[i], offsets[j]);
-      }
-    }
+    // Use the same projection to NavState ordering as serial integration.
+    const Matrix9 F = internal::navStateBlocks(transition);
     preintMeasCov_ = F * preintMeasCov_ * F.transpose() + next.preintMeasCov_;
 
     if constexpr (std::is_same_v<PreintegrationType, GalileanPreintegration>) {

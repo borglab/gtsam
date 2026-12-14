@@ -90,21 +90,14 @@ void GalileanPreintegration::update(const Vector3& measuredAcc,
   Matrix106 galInput;
   updateGal3(measuredAcc, measuredOmega, dt, &galTransition, &galInput);
 
-  constexpr int kGal3BlockForNavState[3] = {0, 6, 3};
+  if (A) *A = internal::navStateBlocks(galTransition);
   for (int row = 0; row < 3; ++row) {
-    const int galRow = kGal3BlockForNavState[row];
+    const int galRow = internal::kGal3BlockForNavState[row];
     if (B) {
       B->block<3, 3>(3 * row, 0) = galInput.block<3, 3>(galRow, 0);
     }
     if (C) {
       C->block<3, 3>(3 * row, 0) = galInput.block<3, 3>(galRow, 3);
-    }
-    if (A) {
-      for (int column = 0; column < 3; ++column) {
-        const int galColumn = kGal3BlockForNavState[column];
-        A->block<3, 3>(3 * row, 3 * column) =
-            galTransition.block<3, 3>(galRow, galColumn);
-      }
     }
   }
 }

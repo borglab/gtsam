@@ -1160,6 +1160,75 @@ TEST_PIM(ImuFactor, bodyPSensorWithBias) {
 }
 
 /* ************************************************************************* */
+// A sensor yawed by 90 degrees measures along body y with its x axis. Compare
+// with reintegration, since serial and merged Jacobians can share an error.
+TEST_PIM(ImuFactor, MergeRotatedSensorBiasJacobian) {
+  using Factor = ImuFactorT<PIM>;
+  auto params = testing::Params();
+  params->body_P_sensor = Pose3(Rot3::Rz(M_PI_2), Point3(0, 0, 0));
+  const double dt = 0.1;
+  const Bias biasHat;
+  PIM first(params, biasHat), second(params, biasHat), serial(params, biasHat);
+  first.integrateMeasurement(kZero, kZero, dt);
+  second.integrateMeasurement(kZero, kZero, dt);
+  serial.integrateMeasurement(kZero, kZero, dt);
+  serial.integrateMeasurement(kZero, kZero, dt);
+
+  auto reintegrate = [&](const Bias& bias) {
+    PIM pim(params, bias);
+    pim.integrateMeasurement(kZero, kZero, dt);
+    pim.integrateMeasurement(kZero, kZero, dt);
+    return pim.biasCorrectedDelta(bias);
+  };
+  const Matrix96 expected =
+      numericalDerivative11<Vector9, Bias>(reintegrate, biasHat);
+  const Vector3 expectedVelocity(0, -0.2, 0);
+  EXPECT(assert_equal(expectedVelocity,
+                      Vector3(expected.block<3, 1>(6, 0)), 1e-8));
+
+  Matrix96 actual;
+  serial.biasCorrectedDelta(biasHat, actual);
+  EXPECT(assert_equal(expected, actual, 1e-8));
+
+  using TangentPIM = PreintegratedImuMeasurementsT<TangentPreintegration>;
+  if constexpr (std::is_same_v<PIM, TangentPIM>) {
+    CHECK_EXCEPTION(Factor::Merge(first, second), std::domain_error);
+  } else {
+    Factor::Merge(first, second).biasCorrectedDelta(biasHat, actual);
+    EXPECT(assert_equal(expected, actual, 1e-8));
+  }
+}
+
+/* ************************************************************************* */
+// In a rotating frame the covariance depends on the endpoint attitude. Merging
+// measurements and supplying the predicted attitude matches a serial factor.
+TEST_PIM(ImuFactor, MergeInRotatingFrameAtPredictedAttitude) {
+  using TangentPIM = PreintegratedImuMeasurementsT<TangentPreintegration>;
+  if constexpr (!std::is_same_v<PIM, TangentPIM>) {
+    using Factor = ImuFactorT<PIM>;
+    auto params = testing::Params();
+    params->omegaCoriolis = Vector3(0, 0, 0.1);
+    const Vector3 acc(0.1, -0.2, 9.8), omega(0.2, -0.1, 0.3);
+    PIM first(params), second(params), serial(params);
+    for (int i = 0; i < 5; ++i) {
+      PIM& chunk = i < 2 ? first : second;
+      chunk.integrateMeasurement(acc, omega, 0.1);
+      serial.integrateMeasurement(acc, omega, 0.1);
+    }
+
+    const NavState initial(Rot3::Rx(M_PI_2), Point3(1, 2, 3),
+                           Vector3(0.5, -0.2, 0.1));
+    const PIM merged = Factor::Merge(first, second);
+    const Rot3 attitude = merged.predict(initial, Bias()).attitude();
+    EXPECT(assert_equal(attitude, serial.predict(initial, Bias()).attitude(),
+                        1e-10));
+    const Factor expected(X(0), V(0), X(1), V(1), B(0), serial, attitude);
+    const Factor actual(X(0), V(0), X(1), V(1), B(0), merged, attitude);
+    EXPECT(assert_equal(expected, actual, 1e-8));
+  }
+}
+
+/* ************************************************************************* */
 // Compare independent chunks with a single pass over the raw observations.
 TEST_PIM(ImuFactor, MergeMountedSensorIntervals) {
   using Factor = ImuFactorT<PIM>;
@@ -1169,15 +1238,18 @@ TEST_PIM(ImuFactor, MergeMountedSensorIntervals) {
   params->gyroscopeCovariance = Vector3(1e-4, 2e-4, 3e-4).asDiagonal();
   const Bias bias(Vector3(0.02, -0.01, 0.03), Vector3(0.01, 0.02, -0.01));
   PIM first(params, bias), second(params, bias), third(params, bias);
+  auto integrate = [](int begin, int end, PIM* pim) {
+    for (int i = begin; i < end; ++i) {
+      const Vector3 acc(0.1 * i, -0.4, 9.8);
+      const Vector3 omega(0.3, 0.02 * i, -0.7);
+      pim->integrateMeasurement(acc, omega, 0.01 + 0.001 * (i % 3));
+    }
+  };
+  integrate(0, 7, &first);
+  integrate(7, 23, &second);
+  integrate(23, 40, &third);
   PIM full(params, bias);
-  for (int i = 0; i < 40; ++i) {
-    const Vector3 acc(0.1 * i, -0.4, 9.8);
-    const Vector3 omega(0.3, 0.02 * i, -0.7);
-    const double dt = 0.01 + 0.001 * (i % 3);
-    full.integrateMeasurement(acc, omega, dt);
-    PIM& chunk = i < 7 ? first : (i < 23 ? second : third);
-    chunk.integrateMeasurement(acc, omega, dt);
-  }
+  integrate(0, 40, &full);
 
   using TangentPIM = PreintegratedImuMeasurementsT<TangentPreintegration>;
   if constexpr (std::is_same_v<PIM, TangentPIM>) {
@@ -1189,6 +1261,17 @@ TEST_PIM(ImuFactor, MergeMountedSensorIntervals) {
   const PIM merged = Factor::Merge(prefix, third);
   const PIM regrouped = Factor::Merge(first, Factor::Merge(second, third));
   const PIM empty(params, bias);
+
+  // Serial and merged Jacobians can share an error, so perturb the bias and
+  // replay the raw observations as an independent reference.
+  auto reintegrate = [&](const Bias& perturbed) {
+    PIM pim(params, perturbed);
+    integrate(0, 40, &pim);
+    return pim.biasCorrectedDelta(perturbed);
+  };
+  const Matrix96 expectedJacobian =
+      numericalDerivative11<Vector9, Bias>(reintegrate, bias);
+
   for (const auto& result : {merged, regrouped, Factor::Merge(empty, merged),
                              Factor::Merge(merged, empty)}) {
     EXPECT_DOUBLES_EQUAL(full.deltaTij(), result.deltaTij(), 1e-12);
@@ -1198,6 +1281,7 @@ TEST_PIM(ImuFactor, MergeMountedSensorIntervals) {
     full.biasCorrectedDelta(bias, expected);
     result.biasCorrectedDelta(bias, actual);
     EXPECT(assert_equal(expected, actual, 1e-10));
+    EXPECT(assert_equal(expectedJacobian, actual, 1e-7));
   }
 
   const auto f01 =

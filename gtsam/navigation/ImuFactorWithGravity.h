@@ -125,7 +125,11 @@ public:
                        OptionalMatrixType H4, OptionalMatrixType H5,
                        OptionalMatrixType H6) const override;
 
-  /// Merge two factors sharing bias and gravity keys, with consecutive states
+  /**
+   * Merge two factors sharing bias and gravity keys, with consecutive states.
+   * With a nonzero omegaCoriolis, see ImuFactorT::Merge for the attitude used
+   * by the merged covariance.
+   */
   template <typename MethodPIMArg = PIM,
             typename = std::enable_if_t<internal::supportsImuMerge<MethodPIMArg>>>
   static typename ImuFactorWithGravityT<MethodPIMArg, GRAVITY>::shared_ptr Merge(
