@@ -111,29 +111,30 @@ void ManifoldPreintegration::updateFactor(const Vector3& bodyAcceleration,
 
 //------------------------------------------------------------------------------
 void ManifoldPreintegration::updateBiasJacobians(
-    const Rot3& oldRotation, const Vector3& bodyAcceleration,
-    const Vector3& bodyOmega, double dt, const Matrix9& /*stateTransition*/,
-    const Matrix93& /*accelerationJacobian*/,
-    const Matrix93& /*omegaJacobian*/) {
-  Matrix3 acceleration_H_rotation;
-  oldRotation.rotate(bodyAcceleration, acceleration_H_rotation);
-  const Matrix3 acceleration_H_biasOmega =
-      acceleration_H_rotation * delRdelBiasOmega_;
+    const Rot3& /*oldRotation*/, const Vector3& /*bodyAcceleration*/,
+    const Vector3& /*bodyOmega*/, double dt, const Matrix9& stateTransition,
+    const Matrix93& accelerationJacobian, const Matrix93& omegaJacobian) {
+  // The input Jacobians already include the sensor rotation and lever arm.
+  // Bias enters with a minus sign. NavState's velocity perturbations are
+  // local to the updated state, while the stored derivatives use frame i.
+  const Matrix3 rotation = deltaXij_.R();
+  const Matrix3 velocityIncrement_H_biasAcc =
+      -rotation * accelerationJacobian.bottomRows<3>();
+  const Matrix3 velocityIncrement_H_biasOmega =
+      rotation * (stateTransition.block<3, 3>(6, 0) * delRdelBiasOmega_ -
+                  omegaJacobian.bottomRows<3>());
 
-  const Vector3 integratedOmega = bodyOmega * dt;
-  Matrix3 incrementRotation_H_integratedOmega;
-  const Rot3 incrementRotation =
-      Rot3::Expmap(integratedOmega, incrementRotation_H_integratedOmega);
-  delRdelBiasOmega_ = incrementRotation.transpose() * delRdelBiasOmega_ -
-                      incrementRotation_H_integratedOmega * dt;
-
-  const double halfDtSquared = 0.5 * dt * dt;
-  const Matrix3 oldR = oldRotation.matrix();
-  delPdelBiasAcc_ += delVdelBiasAcc_ * dt - halfDtSquared * oldR;
+  // Each acceleration increment contributes half a time step times its
+  // velocity increment to position. Use the previous velocity derivatives.
+  delPdelBiasAcc_ +=
+      dt * delVdelBiasAcc_ + 0.5 * dt * velocityIncrement_H_biasAcc;
   delPdelBiasOmega_ +=
-      dt * delVdelBiasOmega_ + halfDtSquared * acceleration_H_biasOmega;
-  delVdelBiasAcc_ -= oldR * dt;
-  delVdelBiasOmega_ += acceleration_H_biasOmega * dt;
+      dt * delVdelBiasOmega_ + 0.5 * dt * velocityIncrement_H_biasOmega;
+  delVdelBiasAcc_ += velocityIncrement_H_biasAcc;
+  delVdelBiasOmega_ += velocityIncrement_H_biasOmega;
+  delRdelBiasOmega_ =
+      stateTransition.topLeftCorner<3, 3>() * delRdelBiasOmega_ -
+      omegaJacobian.topRows<3>();
 }
 
 //------------------------------------------------------------------------------
