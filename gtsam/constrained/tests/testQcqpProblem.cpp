@@ -87,6 +87,8 @@ TEST(QpCost, RowSpaceVectorError) {
   values.insert(x1, vector1);
   const Vector x = (Vector(8) << vector0, vector1).finished();
 
+  EXPECT(factor.rowSpace() == nullptr);
+  EXPECT(assert_equal(Q, factor.hessianFactor().information()));
   EXPECT_DOUBLES_EQUAL(0.5 * x.dot(Q * x), factor.error(values), 1e-12);
 }
 

@@ -97,6 +97,18 @@ QpCost::QpCost(const KeyVector& keys, const SymmetricBlockMatrix& Q,
     throw std::invalid_argument("QpCost: columnDim must be positive.");
   }
 
+  // Vector QPs and lifted SDPs already use Q at its original dimension.
+  // Store just the augmented Hessian, with zero linear and constant terms.
+  if (columnDim == 1) {
+    std::vector<DenseIndex> dims(keys.size());
+    for (DenseIndex i = 0; i < Q.nBlocks(); ++i) dims[i] = Q.getDim(i);
+    SymmetricBlockMatrix info(dims, true);
+    info.setAllZero();
+    auto augmented = info.selfadjointView().nestedExpression();
+    augmented.topLeftCorner(Q.rows(), Q.rows()) = Q.selfadjointView();
+    hessianFactor_ = std::make_shared<HessianFactor>(keys, std::move(info));
+    return;
+  }
   rowSpace_ = std::make_shared<SymmetricBlockMatrix>(Q);
   expansion_ = std::make_shared<Expansion>(columnDim);
 }
@@ -106,6 +118,7 @@ QpCost::shared_ptr QpCost::withColumnDimension(size_t columnDim) const {
   if (!rowSpace_ || columnDim == 0)
     throw std::invalid_argument(
         "QpCost: changing rank requires a row-space cost and positive rank.");
+  if (columnDim == 1) return std::make_shared<QpCost>(keys(), *rowSpace_);
   auto result = std::make_shared<QpCost>(*this);
   result->expansion_ = std::make_shared<Expansion>(columnDim);
   return result;

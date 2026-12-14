@@ -85,10 +85,10 @@ class GTSAM_EXPORT QpCost : public NonlinearFactor {
   /// Return the Hessian, expanding row-space coefficients on first request.
   const HessianFactor& hessianFactor() const;
 
-  /// Original row-space coefficients, or null for an affine Gaussian cost.
+  /// Shared coefficients for matrix costs, null for vector or Gaussian costs.
   const SymmetricBlockMatrix* rowSpace() const { return rowSpace_.get(); }
 
-  /// Share the row-space coefficients with a new fixed-column cost.
+  /// Create a cost from a matrix cost, sharing coefficients for columnDim > 1.
   shared_ptr withColumnDimension(size_t columnDim) const;
 
   /** Print the factor for debugging. */
