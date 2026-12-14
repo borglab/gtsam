@@ -75,8 +75,6 @@ void ManifoldPreintegration::update(const Vector3& measuredAcc,
         D_correctedOmega_omega);
   }
 
-  const Rot3 oldRotation = deltaXij_.attitude();
-
   // Do update. The transition and measurement Jacobians are also needed to
   // propagate the accumulated bias Jacobians, even if the caller omits them.
   Matrix9 stateTransition;
@@ -96,8 +94,8 @@ void ManifoldPreintegration::update(const Vector3& measuredAcc,
     *accelerationOutput *= D_correctedAcc_acc;  // Must be last.
   }
 
-  updateBiasJacobians(oldRotation, acc, omega, dt, *stateTransitionOutput,
-                      *accelerationOutput, *omegaOutput);
+  updateBiasJacobians(dt, *stateTransitionOutput, *accelerationOutput,
+                      *omegaOutput);
 }
 
 //------------------------------------------------------------------------------
@@ -111,8 +109,7 @@ void ManifoldPreintegration::updateFactor(const Vector3& bodyAcceleration,
 
 //------------------------------------------------------------------------------
 void ManifoldPreintegration::updateBiasJacobians(
-    const Rot3& /*oldRotation*/, const Vector3& /*bodyAcceleration*/,
-    const Vector3& /*bodyOmega*/, double dt, const Matrix9& stateTransition,
+    double dt, const Matrix9& stateTransition,
     const Matrix93& accelerationJacobian, const Matrix93& omegaJacobian) {
   // The input Jacobians already include the sensor rotation and lever arm.
   // Bias enters with a minus sign. NavState's velocity perturbations are

@@ -19,6 +19,7 @@
 #include <gtsam/base/MatrixConstants.h>
 #include <gtsam/base/VectorConstants.h>
 #include <gtsam/base/numericalDerivative.h>
+#include <gtsam/navigation/LieGroupPreintegration.h>
 #include <gtsam/navigation/ManifoldPreintegration.h>
 #include <gtsam/nonlinear/ExpressionFactor.h>
 #include <gtsam/nonlinear/expressionTesting.h>
@@ -81,19 +82,20 @@ TEST(ManifoldPreintegration, BiasCorrectionJacobians) {
 
 /* ************************************************************************* */
 // Perturb the sensor-frame bias before integration, not the correction itself.
-TEST(ManifoldPreintegration, SensorPoseBiasJacobianMatchesReintegration) {
+template <class PIM>
+bool sensorPoseBiasJacobianMatchesReintegration() {
   const testing::SomeMeasurements measurements;
   const Bias biasHat(Vector3(0.02, -0.01, 0.03), Vector3(0.01, 0.02, -0.01));
   auto params = testing::Params();
   params->body_P_sensor =
       Pose3(Rot3::RzRyRx(0.3, -0.2, 0.4), Vector3(0.25, -0.1, 0.15));
-  ManifoldPreintegration nominal(params, biasHat);
+  PIM nominal(params, biasHat);
   testing::integrateMeasurements(measurements, &nominal);
   Matrix96 actual;
   nominal.biasCorrectedDelta(biasHat, actual);
 
   auto reintegrate = [&](const Bias& bias) {
-    ManifoldPreintegration pim(params, bias);
+    PIM pim(params, bias);
     testing::integrateMeasurements(measurements, &pim);
     Vector9 delta;
     delta << Rot3::Logmap(pim.deltaRij()), pim.deltaPij(), pim.deltaVij();
@@ -101,7 +103,12 @@ TEST(ManifoldPreintegration, SensorPoseBiasJacobianMatchesReintegration) {
   };
   const Matrix96 expected =
       numericalDerivative11<Vector9, Bias>(reintegrate, biasHat);
-  EXPECT(assert_equal(expected, actual, 1e-7));
+  return assert_equal(expected, actual, 1e-7);
+}
+
+TEST(ManifoldPreintegration, SensorPoseBiasJacobianMatchesReintegration) {
+  EXPECT(sensorPoseBiasJacobianMatchesReintegration<ManifoldPreintegration>());
+  EXPECT(sensorPoseBiasJacobianMatchesReintegration<LieGroupPreintegration>());
 }
 
 /* ************************************************************************* */

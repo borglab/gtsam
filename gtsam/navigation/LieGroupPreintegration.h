@@ -55,13 +55,6 @@ class GTSAM_EXPORT LieGroupPreintegration : public ManifoldPreintegration {
                     OptionalJacobian<9, 3> G1 = {},
                     OptionalJacobian<9, 3> G2 = {}) override;
 
-  void updateBiasJacobians(const Rot3& oldRotation,
-                           const Vector3& bodyAcceleration,
-                           const Vector3& bodyOmega, double dt,
-                           const Matrix9& stateTransition,
-                           const Matrix93& accelerationJacobian,
-                           const Matrix93& omegaJacobian) override;
-
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
