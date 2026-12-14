@@ -101,7 +101,7 @@ class GTSAM_UNSTABLE_EXPORT Scheduler : public CSP {
   }
 
   /**
-   * Constructor that reads in faculty, slots, availibility.
+   * Constructor that reads in faculty, slots, availability.
    * Still need to add areas and students after this
    */
   Scheduler(size_t maxNrStudents, const std::string& filename);

@@ -165,7 +165,7 @@ TEST(AHRSFactor, Serialization) {
 
 template <typename P>
 P getPreintegratedMeasurements() {
-  // Create default parameters with Z-down and above noise paramaters
+  // Create default parameters with Z-down and above noise parameters
   auto p = P::Params::MakeSharedD(9.81);
   p->body_P_sensor = Pose3(Rot3::Ypr(0, 0, M_PI), Point3(0, 0, 0));
   p->accelerometerCovariance = 1e-7 * I_3x3;

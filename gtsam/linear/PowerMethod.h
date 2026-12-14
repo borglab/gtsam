@@ -74,7 +74,7 @@ class PowerMethod {
   /// @name Standard Constructors
   /// @{
 
-  /// Construct from the aim matrix and intial ritz vector
+  /// Construct from the aim matrix and initial ritz vector
   explicit PowerMethod(const Operator &A,
                        const std::optional<Vector> initial = {})
       : A_(A), dim_(A.rows()), nrIterations_(0) {

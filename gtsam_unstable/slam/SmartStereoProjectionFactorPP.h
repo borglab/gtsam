@@ -249,7 +249,7 @@ class GTSAM_UNSTABLE_EXPORT SmartStereoProjectionFactorPP
       nonuniqueKeys.push_back(world_P_body_keys_.at(i));
       nonuniqueKeys.push_back(body_P_cam_keys_.at(i));
     }
-    // but we need to get the augumented hessian wrt the unique keys in key_
+    // but we need to get the augmented hessian wrt the unique keys in key_
     SymmetricBlockMatrix augmentedHessianUniqueKeys =
         Base::Cameras::template SchurComplementAndRearrangeBlocks<3, DimBlock,
                                                                   DimPose>(

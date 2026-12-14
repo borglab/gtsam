@@ -59,7 +59,7 @@ namespace gtsam { namespace partition {
       //TOTALTmr.start()
     }
 
-    // call metis parition routine
+    // call metis partition routine
     METIS_ComputeVertexSeparator(&n, xadj.get(), adjncy.get(),
            &vwgt[0], options, &sepsize, part_.get());
 
@@ -156,7 +156,7 @@ namespace gtsam { namespace partition {
     }
     workspace.prepareDictionary(keys);
 
-    // prepare for {adjacencyMap}, a pair of neighbor indices and the correponding edge weights
+    // prepare for {adjacencyMap}, a pair of neighbor indices and the corresponding edge weights
     const size_t numNodes = keys.size();
     size_t numEdges = 0;
     std::vector<NeighborsInfo> adjacencyMap;

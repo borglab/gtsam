@@ -212,7 +212,7 @@ public:
   /// Construct from pointer to dynamic matrix
   OptionalJacobian(Jacobian* pointer) : pointer_(pointer) {}
 
-  /// Construct from refrence to dynamic matrix
+  /// Construct from reference to dynamic matrix
   OptionalJacobian(Jacobian& dynamic) : pointer_(&dynamic) {}
 
   /// Constructor with std::nullopt just makes empty

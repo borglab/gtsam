@@ -13,7 +13,7 @@
  * @file TestSfmData.cpp
  * @date January 2022
  * @author Frank dellaert
- * @brief tests for SfmData class and associated utilites
+ * @brief tests for SfmData class and associated utilities
  */
 
 #include <CppUnitLite/TestHarness.h>

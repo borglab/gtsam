@@ -63,4 +63,10 @@ This built-in support means you can use Eigen types directly in GTSAM algorithms
 
 ### 5. Concept Checking
 
-To verify that your custom implementation is correct, add the `GTSAM_CONCEPT_VECTOR_SPACE_INST` macro to your unit test file. This will cause a compile-time error if any of the requirements for a `VectorSpace` (including `AdditiveGroup` and `Testable`) are not met.
+To verify that your custom implementation is correct, explicitly instantiate the `IsVectorSpace` concept for your class in your unit test file (there is no `GTSAM_CONCEPT_VECTOR_SPACE_INST` macro; the other `GTSAM_CONCEPT_*_INST` macros expand to exactly this kind of instantiation):
+
+```cpp
+template class gtsam::IsVectorSpace<MyVector>;
+```
+
+This will cause a compile-time error if any of the requirements for a `VectorSpace` (including those of `Group` and `Testable`) are not met.

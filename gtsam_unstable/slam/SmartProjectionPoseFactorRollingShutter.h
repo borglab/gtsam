@@ -413,7 +413,7 @@ class SmartProjectionPoseFactorRollingShutter
     }
 
     // Build augmented Hessian (with last row/column being the information
-    // vector) Note: we need to get the augumented hessian wrt the unique keys
+    // vector) Note: we need to get the augmented hessian wrt the unique keys
     // in key_
     SymmetricBlockMatrix augmentedHessianUniqueKeys =
         Base::Cameras::template SchurComplementAndRearrangeBlocks<3, 12, 6>(

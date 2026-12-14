@@ -136,7 +136,7 @@ namespace gtsam {
       return std::make_shared<NonlinearFactorGraph>(*this);
     }
 
-    /// typdef for dampen functions used below
+    /// typedef for dampen functions used below
     typedef std::function<void(const std::shared_ptr<HessianFactor>& hessianFactor)> Dampen;
 
     /**

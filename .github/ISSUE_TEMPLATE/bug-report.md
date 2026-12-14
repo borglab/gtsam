@@ -32,4 +32,4 @@ about: Submit a bug report to help us improve GTSAM
 
 ## Additional information
 
-<!-- Add any other infor or context about the problem here. -->
+<!-- Add any other info or context about the problem here. -->

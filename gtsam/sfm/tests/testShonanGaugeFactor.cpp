@@ -48,7 +48,7 @@ TEST(ShonanAveraging, GaugeFactorSO6) {
   Matrix A = Matrix::Zero(3, 15);   // SO(6-3) = SO(3) == 3-dimensional gauge
   A(0, 0) = 1; // first 2 of 6^th skew column, which has 5 non-zero entries
   A(1, 1) = 1; // then we skip 3 tangent dimensions
-  A(2, 5) = 1; // first of 5th skew colum, which has 4 non-zero entries above
+  A(2, 5) = 1; // first of 5th skew column, which has 4 non-zero entries above
                // diagonal.
   JacobianFactor linearized(key, A, Vector::Zero(3));
   Values values;
@@ -68,7 +68,7 @@ TEST(ShonanAveraging, GaugeFactorSO7) {
   A(2, 2) = 1;  // then we skip 3 tangent dimensions
   A(3, 6) = 1;  // first 2 of 6^th skew column, which has 5 non-zero entries
   A(4, 7) = 1;  // then we skip 3 tangent dimensions
-  A(5, 11) = 1; // first of 5th skew colum, which has 4 non-zero entries above
+  A(5, 11) = 1; // first of 5th skew column, which has 4 non-zero entries above
                 // diagonal.
   JacobianFactor linearized(key, A, Vector::Zero(6));
   Values values;
@@ -89,7 +89,7 @@ TEST(ShonanAveraging, GaugeFactorSO6over2) {
   A(2, 2) = 2; // then we skip only 2 tangent dimensions
   A(3, 5) = 2; // first 2 of 5^th skew column, which has 4 non-zero entries
   A(4, 6) = 2; // then we skip only 2 tangent dimensions
-  A(5, 9) = 2; // first of 4th skew colum, which has 3 non-zero entries above
+  A(5, 9) = 2; // first of 4th skew column, which has 3 non-zero entries above
                // diagonal.
   JacobianFactor linearized(key, A, Vector::Zero(6));
   Values values;

@@ -357,7 +357,7 @@ TEST(BayesTree, removeTop5) {
   Ordering ordering{X(3), X(2), X(4), L(5)};
   SymbolicBayesTree bayesTree = *graph.eliminateMultifrontal(ordering);
 
-  // Remove nonexistant
+  // Remove nonexistent
   SymbolicBayesNet bn;
   SymbolicBayesTree::Cliques orphans;
   bayesTree.removeTop(Keys(X(10)), &bn, &orphans);

@@ -617,7 +617,7 @@ class GTSAM_EXPORT SymmetricBlockMatrix {
 #endif
 };
 
-/// Foward declare exception class
+/// Forward declare exception class
 class CholeskyFailed;
 
 }  // namespace gtsam

@@ -134,7 +134,7 @@ macro(gtsam_add_grouped_scripts group pattern target_prefix pretty_prefix_name l
 					add_test(NAME ${script_base} COMMAND ${script_bin})
 				endif()
 
-				# Linking and dependendencies
+				# Linking and dependencies
 				if (GTSAM_BUILD_CONVENIENCE_LIBRARIES)
 					target_link_libraries(${script_bin} ${local_libs})
 				else()

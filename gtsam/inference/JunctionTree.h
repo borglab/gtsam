@@ -40,7 +40,7 @@ namespace gtsam {
    * BayesTree stores conditionals, that are the product of eliminating the factors in the
    * corresponding JunctionTree cliques.
    *
-   * The tree structure and elimination method are exactly analagous to the EliminationTree,
+   * The tree structure and elimination method are exactly analogous to the EliminationTree,
    * except that in the JunctionTree, at each node multiple variables are eliminated at a time.
    *
    * \ingroup Multifrontal

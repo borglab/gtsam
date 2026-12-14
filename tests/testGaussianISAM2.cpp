@@ -421,7 +421,7 @@ TEST(ISAM2, clone) {
     CHECK(assert_equal(createSlamlikeISAM2(), clone2));
   }
 
-  // This is to (perhaps unsuccessfully) try to currupt unallocated memory referenced
+  // This is to (perhaps unsuccessfully) try to corrupt unallocated memory referenced
   // if the references in the iSAM2 copy point to the old instance which deleted at
   // the end of the {...} section above.
   ISAM2 temp = createSlamlikeISAM2();

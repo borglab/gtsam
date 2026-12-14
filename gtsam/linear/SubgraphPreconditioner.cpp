@@ -249,7 +249,7 @@ void SubgraphPreconditioner::transposeSolve(const Vector &y, Vector &x) const {
     /* assign subvector of sol to the frontal variables */
     setSubvector(solFrontal, keyInfo_, frontalKeys, x);
 
-    /* substract from parent variables */
+    /* subtract from parent variables */
     for (auto it = cg->beginParents(); it != cg->endParents(); it++) {
       const KeyInfoEntry &entry = keyInfo_.find(*it)->second;
       Eigen::Map<Vector> rhsParent(x.data() + entry.start, entry.dim, 1);

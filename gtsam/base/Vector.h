@@ -35,7 +35,7 @@ namespace gtsam {
 
 // Vector is just a typedef of the Eigen dynamic vector type
 
-// Typedef arbitary length vector
+// Typedef arbitrary length vector
 typedef Eigen::VectorXd Vector;
 
 // Commonly used fixed size vectors

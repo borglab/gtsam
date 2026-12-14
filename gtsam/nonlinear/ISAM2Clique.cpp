@@ -142,7 +142,7 @@ void ISAM2Clique::fastBackSubstitute(VectorValues* delta) const {
 
     // NOTE(gareth): We can no longer write: xS = b - S * xS
     // This is because Eigen (as of 3.3) no longer evaluates S * xS into
-    // a temporary, and the operation trashes valus in xS.
+    // a temporary, and the operation trashes values in xS.
     // See: http://eigen.tuxfamily.org/index.php?title=3.3
     const Vector rhs = c.getb() - c.S() * xS;
     const Vector solution = c.R().triangularView<Eigen::Upper>().solve(rhs);

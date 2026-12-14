@@ -55,7 +55,7 @@ GTSAM_EXPORT std::string findExampleDataFile(const std::string& name);
 
 /**
  * Creates a temporary file name that needs to be ignored in .gitingnore
- * for checking read-write oprations
+ * for checking read-write operations
  */
 GTSAM_EXPORT std::string createRewrittenFileName(const std::string& name);
 

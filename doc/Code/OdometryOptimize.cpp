@@ -1,4 +1,4 @@
-// create (deliberatly inaccurate) initial estimate
+// create (deliberately inaccurate) initial estimate
 Values initial;
 initial.insert(1, Pose2(0.5, 0.0, 0.2));
 initial.insert(2, Pose2(2.3, 0.1, -0.2));

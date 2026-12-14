@@ -32,7 +32,7 @@ namespace gtsam { namespace partition {
     sharedSubNLG root() const { return root_; }
 
   public:
-    /* constructor with post-determined partitoning*/
+    /* constructor with post-determined partitioning*/
     NestedDissection(const NLG& fg, const Ordering& ordering, const int numNodeStopPartition, const int minNodesPerMap, const bool verbose = false);
 
     /* constructor with pre-determined cuts*/

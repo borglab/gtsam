@@ -107,7 +107,7 @@
 //   statement goes out of scope at end of C++ scope.  However, you can use longtic and
 //   longtoc to start and stop timing with the specified label at any point, without regard
 //   too scope.  Note that if you use these, it may become difficult to ensure that you
-//   have matching gttic/gttoc statments.  You may want to consider reorganizing your timing
+//   have matching gttic/gttoc statements.  You may want to consider reorganizing your timing
 //   outline to match the scope of your code.
 
 #if GTSAM_USE_BOOST_FEATURES

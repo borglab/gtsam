@@ -1,4 +1,4 @@
-"""Various plotting utlities."""
+"""Various plotting utilities."""
 
 # pylint: disable=no-member, invalid-name
 

@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
   // landmark locations
   Values initial_estimate;
 
-  // create and add iniital estimates
+  // create and add initial estimates
   initial_estimate.insert(1, first_pose);
   initial_estimate.insert(2, Pose3(Rot3(), Point3(0.1, -0.1, 1.1)));
   initial_estimate.insert(3, Point3(1, 1, 5));
