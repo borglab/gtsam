@@ -16,9 +16,13 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <set>
 #include <stdexcept>
 
 namespace gtsam::internal {
+
+/// Scalar columns touched by hard equations, which carry no finite weight.
+using HardColumns = std::set<std::pair<Key, DenseIndex>>;
 
 /**
  * Accumulate unconstrained rows starting at the given factor slot.
@@ -28,7 +32,8 @@ namespace gtsam::internal {
  */
 inline void addUnconstrainedDiagonal(const GaussianFactorGraph& graph,
                                      size_t first,
-                                     VectorValues& originalDiagonal) {
+                                     VectorValues& originalDiagonal,
+                                     HardColumns* hardColumns = nullptr) {
   for (size_t index = first; index < graph.size(); ++index) {
     const auto& factor = graph[index];
     if (!factor) continue;
@@ -39,6 +44,16 @@ inline void addUnconstrainedDiagonal(const GaussianFactorGraph& graph,
     }
     const SharedDiagonal& model = jacobian->get_model();
     const DenseIndex rows = jacobian->rows();
+    if (hardColumns) {
+      for (auto key = jacobian->begin(); key != jacobian->end(); ++key) {
+        const auto block = jacobian->getA(key);
+        for (DenseIndex r = 0; r < rows; ++r) {
+          if (model->sigma(r) != 0.0) continue;
+          for (DenseIndex c = 0; c < block.cols(); ++c)
+            if (block(r, c) != 0.0) hardColumns->emplace(*key, c);
+        }
+      }
+    }
     bool hasUnconstrainedRow = false;
     for (DenseIndex r = 0; r < rows; ++r) {
       if (model->sigma(r) != 0.0) {
@@ -70,9 +85,9 @@ inline void addUnconstrainedDiagonal(const GaussianFactorGraph& graph,
 
 /// Compute the diagonal using only finite-noise rows.
 inline VectorValues unconstrainedHessianDiagonal(
-    const GaussianFactorGraph& graph) {
+    const GaussianFactorGraph& graph, HardColumns* hardColumns = nullptr) {
   VectorValues originalDiagonal;
-  addUnconstrainedDiagonal(graph, 0, originalDiagonal);
+  addUnconstrainedDiagonal(graph, 0, originalDiagonal, hardColumns);
   return originalDiagonal;
 }
 
@@ -103,7 +118,8 @@ struct PivotReference {
  */
 inline double checkConditionalPivots(const GaussianConditional& conditional,
                                      const VectorValues& originalDiagonal,
-                                     double tolerance) {
+                                     double tolerance,
+                                     const HardColumns* hardColumns = nullptr) {
   double minimum = std::numeric_limits<double>::infinity();
   const SharedDiagonal& model = conditional.get_model();
   const auto R = conditional.R();
@@ -124,6 +140,12 @@ inline double checkConditionalPivots(const GaussianConditional& conditional,
       const double rawPivot =
           model ? R(row, row) / model->sigma(row) : R(row, row);
       const double pivot = std::abs(rawPivot);
+      // Eliminating a hard equality can transfer information to a component
+      // with no original soft coefficient. As for a wholly constrained key,
+      // there is no scale to normalize by. Still reject invalid soft pivots.
+      if (diagonal(i) == 0.0 && pivot > 0.0 && std::isfinite(pivot) &&
+          hardColumns && hardColumns->count({*frontal, i}))
+        continue;
       if (!CholeskyCheck::accept(pivot, diagonal(i), tolerance)) {
         throw IndeterminateSystemException(*frontal);
       }
@@ -136,14 +158,15 @@ inline double checkConditionalPivots(const GaussianConditional& conditional,
 /// Check each clique once, including trees with multiple frontal keys.
 template <class TREE>
 double checkTreePivots(const TREE& tree, const VectorValues& diagonal,
-                       double tolerance) {
+                       double tolerance,
+                       const HardColumns* hardColumns = nullptr) {
   double minimum = std::numeric_limits<double>::infinity();
   for (const auto& [key, clique] : tree.nodes()) {
     if (!clique || !clique->conditional()) continue;
     const auto& conditional = *clique->conditional();
     if (key != conditional.firstFrontalKey()) continue;
-    minimum = std::min(
-        minimum, checkConditionalPivots(conditional, diagonal, tolerance));
+    minimum = std::min(minimum, checkConditionalPivots(conditional, diagonal,
+                                                       tolerance, hardColumns));
   }
   return minimum;
 }
