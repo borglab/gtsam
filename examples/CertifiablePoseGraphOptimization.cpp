@@ -30,12 +30,8 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/geometry/Rot2.h>
 #include <gtsam/geometry/Rot3.h>
-#include <gtsam/inference/Symbol.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
-#include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/slam/FastSync.h>
-#include <gtsam/slam/FrobeniusFactor.h>
-#include <gtsam/slam/RelativeTranslationFactor.h>
 #include <gtsam/slam/dataset.h>
 
 #include <Eigen/SVD>
@@ -50,8 +46,11 @@
 #include <type_traits>
 
 #include "CertifiableMosek.h"
+#include "CertifiablePoseGraph.h"
 
 using namespace gtsam;
+using examples::rotationKey;
+using examples::translationKey;
 using RSO = RiemannianStaircaseOptimizer;
 
 namespace {
@@ -73,11 +72,6 @@ const char* initializationName(InitializationMethod method) {
   }
   throw std::invalid_argument("Unknown initialization method");
 }
-
-/// Rotation and translation are separate QCQP variables here, so each pose
-/// index maps to two distinct keys rather than one.
-Key rotationKey(Key poseIndex) { return Symbol('R', poseIndex); }
-Key translationKey(Key poseIndex) { return Symbol('t', poseIndex); }
 
 /// Certifiable methods optimize over O(d), which has two components, det = +1
 /// and det = -1, so the rounded rotations can come out reflected.
@@ -174,52 +168,15 @@ template <int d>
 int runCertifiablePGO(const std::string& dataPath,
                       InitializationMethod initializationMethod,
                       examples::CertifiableSolver solver) {
-  using PoseT = typename std::conditional<d == 2, Pose2, Pose3>::type;
   using RotT = typename std::conditional<d == 2, Rot2, Rot3>::type;
   constexpr bool kIs3D = (d == 3);
   using Point = Eigen::Matrix<double, d, 1>;
 
   // Build graph
   auto [poseGraph, g2oValues] = readG2o(dataPath, /*is3D=*/kIs3D);
-  NonlinearFactorGraph graph;
-  std::set<Key> poseIndices;
-  size_t skipped = 0;
-  for (const auto& f : *poseGraph) {
-    const auto bf = std::dynamic_pointer_cast<BetweenFactor<PoseT>>(f);
-    if (!bf) {
-      ++skipped;
-      continue;
-    }
-
-    const auto gaussian =
-        std::dynamic_pointer_cast<noiseModel::Gaussian>(bf->noiseModel());
-
-    // kappa: rotational precision. tau: translational precision.
-    // Both are reduced to isotropic precisions.
-    double kappa, tau;
-    if constexpr (kIs3D) {
-      const Matrix6 info =
-          gaussian ? gaussian->information() : Matrix6::Identity();
-      kappa = 3.0 / (2.0 * info.topLeftCorner<3, 3>().inverse().trace());
-      tau = 3.0 / info.bottomRightCorner<3, 3>().inverse().trace();
-    } else {
-      const Matrix3 info =
-          gaussian ? gaussian->information() : Matrix3::Identity();
-      kappa = info(2, 2);
-      tau = 2.0 / info.topLeftCorner<2, 2>().inverse().trace();
-    }
-
-    auto rotNoise =
-        noiseModel::Isotropic::Variance(traits<RotT>::dimension, 1.0 / kappa);
-    const Key ri = rotationKey(bf->key1()), rj = rotationKey(bf->key2());
-    const Key ti = translationKey(bf->key1()), tj = translationKey(bf->key2());
-    graph.emplace_shared<FrobeniusBetweenFactor<RotT>>(
-        ri, rj, bf->measured().rotation(), rotNoise);
-    graph.emplace_shared<RelativeTranslationFactor<d>>(
-        ri, ti, tj, Point(bf->measured().translation()), tau);
-    poseIndices.insert(bf->key1());
-    poseIndices.insert(bf->key2());
-  }
+  auto [graph, poseIndices, odometryEdges] =
+      examples::makeCertifiablePoseGraph<d>(*poseGraph);
+  const size_t skipped = poseGraph->size() - odometryEdges;
 
   if (graph.empty()) {
     std::cerr << "No BetweenFactor<" << (kIs3D ? "Pose3" : "Pose2")
@@ -227,7 +184,7 @@ int runCertifiablePGO(const std::string& dataPath,
               << ". Wrong --dim, or wrong file format?\n";
     return 1;
   }
-  std::cout << "Loaded " << poseIndices.size() << " poses, " << graph.size() / 2
+  std::cout << "Loaded " << poseIndices.size() << " poses, " << odometryEdges
             << " edges from " << dataPath << " (d=" << d << ")";
   if (skipped > 0) std::cout << "  (" << skipped << " non-Between skipped)";
   std::cout << "\n\n";

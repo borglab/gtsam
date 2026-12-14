@@ -403,6 +403,43 @@ parseMeasurements(const std::string &filename,
 }
 
 /* ************************************************************************* */
+// Cartesian LANDMARK2 observations carry information in the pose frame.
+template <>
+GTSAM_EXPORT std::vector<BinaryMeasurement<Point2>> parseMeasurements(
+    const std::string &filename, const noiseModel::Diagonal::shared_ptr &model,
+    size_t maxIndex) {
+  if (model && model->dim() != 2) {
+    throw std::invalid_argument("LANDMARK2 requires a 2D noise model");
+  }
+  const auto sampler = model ? createSampler(model) : nullptr;
+  auto parse = [&](std::istream &is, const std::string &tag)
+      -> std::optional<BinaryMeasurement<Point2>> {
+    if (tag != "LANDMARK2") return std::nullopt;
+
+    size_t poseId, landmarkId;
+    Point2 point;
+    double i11, i12, i22;
+    if (!(is >> poseId >> landmarkId >> point.x() >> point.y() >> i11 >> i12 >>
+          i22)) {
+      throw std::invalid_argument("LANDMARK2 record is malformed");
+    }
+    if (maxIndex && poseId > maxIndex) return std::nullopt;
+
+    const Matrix2 information{{i11, i12}, {i12, i22}};
+    const Eigen::LLT<Matrix2> cholesky(information);
+    if (!information.allFinite() || cholesky.info() != Eigen::Success) {
+      throw std::invalid_argument(
+          "LANDMARK2 information matrix must be finite and positive definite");
+    }
+    if (sampler) point = sampler->perturb(point);
+    return BinaryMeasurement<Point2>(
+        poseId, L(landmarkId), point,
+        noiseModel::Gaussian::SqrtInformation(cholesky.matrixU(), false));
+  };
+  return parseToVector<BinaryMeasurement<Point2>>(filename, parse);
+}
+
+/* ************************************************************************* */
 // Implementation of parseMeasurements for Rot2, which converts from Pose2
 
 // Extract Rot2 measurement from Pose2 measurement
