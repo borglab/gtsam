@@ -42,6 +42,7 @@
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <string>
 #include <vector>
@@ -192,20 +193,26 @@ struct GTSAM_EXPORT GnssAmbiguityResult {
  * @ingroup navigation
  */
 struct GTSAM_EXPORT GnssPartialAmbiguityParams {
+  /// Optional callback `(numFixed, successRate) -> ratioThreshold` (e.g. FFRT).
+  using RatioThresholdFn = std::function<double(size_t, double)>;
+
   double minSuccessRate = 0.995;  ///< Minimum bootstrapped success rate in [0, 1].
-  double ratioThreshold = 3.0;    ///< Ratio threshold d_1^2 / d_0^2 (0 disables).
+  double ratioThreshold = 3.0;    ///< Fixed ratio threshold d_1^2 / d_0^2 (0 disables).
   size_t minFixed = 4;            ///< Minimum number of fixed Z-space combinations.
   LatticeReduction reduction =
       LatticeReduction::MLAMBDA;  ///< Lattice basis reduction strategy.
+  RatioThresholdFn ratioThresholdFn;  ///< Overrides ratioThreshold when set.
 
   GnssPartialAmbiguityParams() = default;
   GnssPartialAmbiguityParams(
       double minSuccessRate, double ratioThreshold = 3.0, size_t minFixed = 4,
-      LatticeReduction reduction = LatticeReduction::MLAMBDA)
+      LatticeReduction reduction = LatticeReduction::MLAMBDA,
+      RatioThresholdFn ratioThresholdFn = {})
       : minSuccessRate(minSuccessRate),
         ratioThreshold(ratioThreshold),
         minFixed(minFixed),
-        reduction(reduction) {}
+        reduction(reduction),
+        ratioThresholdFn(std::move(ratioThresholdFn)) {}
 
   void print(const std::string& s = "") const;
 };

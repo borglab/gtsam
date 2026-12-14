@@ -858,6 +858,22 @@ TEST(AmbiguityGraph, ResolvePartialFullParityAndDropsWeak) {
                         fg, batchEst, {X(0)},
                         GnssPartialAmbiguityParams(0.99, 2.0, 0)),
                     std::invalid_argument);
+
+    // Custom ratioThresholdFn callback (e.g. external FFRT): reject m == 3 with
+    // a huge threshold, accept m == 2 with a relaxed threshold.
+    size_t callbackCalls = 0;
+    GnssPartialAmbiguityParams ffrtParams(
+        0.99, 3.0, 2, LatticeReduction::MLAMBDA,
+        [&](size_t numFixed, double successRate) -> double {
+          ++callbackCalls;
+          EXPECT(successRate >= 0.99);
+          return (numFixed >= 3) ? 1e12 : 1.5;
+        });
+    const GnssPartialAmbiguityResult ffrtRes =
+        ambGraph.resolvePartial(fg, batchEst, {X(0)}, ffrtParams);
+    CHECK(ffrtRes.fixed);
+    EXPECT_LONGS_EQUAL(2, ffrtRes.numFixed);
+    EXPECT_LONGS_EQUAL(2, callbackCalls);
   }
 }
 

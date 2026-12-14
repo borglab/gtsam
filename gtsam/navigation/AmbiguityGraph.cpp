@@ -573,19 +573,28 @@ GnssPartialAmbiguityResult solvePartialFromPrepared(
     const Vector zHat2 = zHat.tail(m);
     const Lattice subLattice(G3_22, LatticeReduction::None);
 
+    const double threshold =
+        params.ratioThresholdFn
+            ? params.ratioThresholdFn(static_cast<size_t>(m), ps)
+            : params.ratioThreshold;
+    if (!std::isfinite(threshold) || threshold < 0.0) {
+      throw std::invalid_argument(
+          "AmbiguityGraph::resolvePartial: ratioThresholdFn must return a "
+          "finite non-negative threshold");
+    }
+
     Vector zFixed;
     double d0 = 0.0;
     double d1 = std::numeric_limits<double>::quiet_NaN();
     bool accepted = false;
 
-    if (params.ratioThreshold > 0.0) {
+    if (threshold > 0.0) {
       const KClosestPointsResult kres = subLattice.kClosestIntegers(zHat2, 2);
       zFixed = kres.coordinates.row(0).transpose();
       d0 = kres.squaredDistances(0);
       if (kres.size() >= 2) {
         d1 = kres.squaredDistances(1);
-        accepted = (d1 > d0) &&
-                   (d0 == 0.0 || d1 >= params.ratioThreshold * d0);
+        accepted = (d1 > d0) && (d0 == 0.0 || d1 >= threshold * d0);
       } else {
         d1 = std::numeric_limits<double>::infinity();
         accepted = true;
