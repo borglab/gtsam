@@ -37,9 +37,10 @@ PolicyAugmentedProposal::PolicyAugmentedProposal(const Matrix& covariance,
           static_cast<size_t>(std::numeric_limits<Eigen::Index>::max()) ||
       gaussianSamples >
           static_cast<size_t>(std::numeric_limits<Eigen::Index>::max()) -
-              policySamples)
+              policySamples) {
     throw std::invalid_argument(
         "Invalid counts or missing generator for a policy-augmented proposal.");
+  }
 }
 
 ControlBatch PolicyAugmentedProposal::sampleImpl(const State& state,
@@ -50,9 +51,10 @@ ControlBatch PolicyAugmentedProposal::sampleImpl(const State& state,
   const size_t total = sampler().numSamples() + policySamples_;
   if (!horizon ||
       total > static_cast<size_t>(std::numeric_limits<Eigen::Index>::max() /
-                                  horizon))
+                                  horizon)) {
     throw std::invalid_argument(
         "Policy-augmented batch exceeds representable dimensions.");
+  }
   ControlBatch batch =
       GaussianProposal::sampleImpl(state, initial, dt, includeIncumbent);
   batch.controls.conservativeResize(Eigen::NoChange,
@@ -61,9 +63,10 @@ ControlBatch PolicyAugmentedProposal::sampleImpl(const State& state,
        j < static_cast<Eigen::Index>(total); ++j) {
     const Matrix draw = generator_(initial, state.mean, policySeeds_());
     if (draw.rows() != state.mean.rows() || draw.cols() != horizon ||
-        !draw.allFinite())
+        !draw.allFinite()) {
       throw std::invalid_argument(
           "Policy generator must return a finite plan of the nominal shape.");
+    }
     controlTrajectory(batch.controls, j, horizon) = draw;
   }
   return batch;

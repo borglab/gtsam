@@ -20,22 +20,25 @@ namespace {
 // Bound products before conversion to signed Eigen dimensions.
 Eigen::Index checkedProduct(size_t a, size_t b) {
   if (!a || !b ||
-      a > static_cast<size_t>(std::numeric_limits<Eigen::Index>::max()) / b)
+      a > static_cast<size_t>(std::numeric_limits<Eigen::Index>::max()) / b) {
     throw std::invalid_argument(
         "GPC dimensions must have a positive representable product.");
+  }
   return static_cast<Eigen::Index>(a * b);
 }
 
 void checkFlow(double warmStart, size_t steps) {
-  if (!(warmStart >= 0 && warmStart <= 1) || !steps)
+  if (!(warmStart >= 0 && warmStart <= 1) || !steps) {
     throw std::invalid_argument(
         "GPC needs warmStart in [0,1] and at least one flow step.");
+  }
 }
 
 size_t sampleCount(size_t gaussian, size_t policy) {
   if (gaussian > std::numeric_limits<size_t>::max() - policy ||
-      gaussian + policy == 0)
+      gaussian + policy == 0) {
     throw std::invalid_argument("Invalid GPC candidate counts.");
+  }
   return gaussian + policy;
 }
 
@@ -60,8 +63,9 @@ GenerativePredictiveControl::GenerativePredictiveControl(size_t observationDim,
   const auto outputDim = checkedProduct(controlDim, horizon);
   const size_t maxIndex =
       static_cast<size_t>(std::numeric_limits<Eigen::Index>::max());
-  if (!observationDim || observationDim >= maxIndex - outputDim)
+  if (!observationDim || observationDim >= maxIndex - outputDim) {
     throw std::invalid_argument("Invalid GPC observation dimension.");
+  }
   const auto inputDim = outputDim + observationDim + 1;
   checkedProduct(hiddenDim, inputDim);
   inputWeights_ = Matrix(hiddenDim, inputDim);
@@ -69,8 +73,9 @@ GenerativePredictiveControl::GenerativePredictiveControl(size_t observationDim,
   hiddenBias_ = Vector::Zero(inputWeights_.rows());
   outputBias_ = Vector::Zero(outputDim);
   std::normal_distribution<double> init(0., 1. / std::sqrt(inputDim));
-  for (Eigen::Index i = 0; i < inputWeights_.size(); ++i)
+  for (Eigen::Index i = 0; i < inputWeights_.size(); ++i) {
     inputWeights_.data()[i] = init(generator_);
+  }
 }
 
 Vector GenerativePredictiveControl::features(const Vector& sequence,
@@ -85,9 +90,10 @@ void GenerativePredictiveControl::checkInputs(const Vector& observation,
                                               const Matrix& previous) const {
   if (observation.size() != observationDim_ || previous.rows() != controlDim_ ||
       previous.cols() != horizon_ || !observation.allFinite() ||
-      !previous.allFinite())
+      !previous.allFinite()) {
     throw std::invalid_argument(
         "GPC observation or previous plan has invalid shape or values.");
+  }
 }
 
 Matrix GenerativePredictiveControl::generate(const Vector& observation,
@@ -105,8 +111,9 @@ Matrix GenerativePredictiveControl::generateWithRng(
   checkFlow(warmStart, flowSteps);
   Vector sequence =
       warmStart * Eigen::Map<const Vector>(previous.data(), previous.size());
-  if (warmStart < 1.)
+  if (warmStart < 1.) {
     sequence += (1. - warmStart) * normalDraw(previous.size(), generator);
+  }
   const double step = 1. / static_cast<double>(flowSteps);
   for (size_t i = 0; i < flowSteps; ++i) {
     const Vector input =
@@ -123,9 +130,10 @@ Matrix GenerativePredictiveControl::candidates(
     size_t flowSteps) const {
   checkInputs(observation, previous);
   checkFlow(warmStart, flowSteps);
-  if (!(explorationStddev >= 0.) || !std::isfinite(explorationStddev))
+  if (!(explorationStddev >= 0.) || !std::isfinite(explorationStddev)) {
     throw std::invalid_argument(
         "GPC exploration spread must be finite and nonnegative.");
+  }
   const size_t count = sampleCount(gaussianSamples, policySamples);
   Matrix result(controlDim_, checkedProduct(horizon_, count));
   for (size_t i = 0; i < gaussianSamples; ++i) {
@@ -134,9 +142,10 @@ Matrix GenerativePredictiveControl::candidates(
         previous + explorationStddev * Eigen::Map<const Matrix>(
                                            draw.data(), controlDim_, horizon_);
   }
-  for (size_t i = gaussianSamples; i < count; ++i)
+  for (size_t i = gaussianSamples; i < count; ++i) {
     controlTrajectory(result, static_cast<Eigen::Index>(i), horizon_) =
         generate(observation, previous, warmStart, flowSteps);
+  }
   return result;
 }
 
@@ -167,13 +176,15 @@ double GenerativePredictiveControl::fitBatch(
       previousPlans.rows() != targets.rows() ||
       previousPlans.cols() != targets.cols() || !targets.cols() ||
       observations.cols() != targets.cols() || !observations.allFinite() ||
-      !targets.allFinite() || !previousPlans.allFinite())
+      !targets.allFinite() || !previousPlans.allFinite()) {
     throw std::invalid_argument(
         "Invalid observation and control-sequence training matrices.");
+  }
   if (!gradientSteps || !batchSize || !(learningRate > 0) ||
       !std::isfinite(learningRate) || !(cosineWeight >= 0) ||
-      !std::isfinite(cosineWeight))
+      !std::isfinite(cosineWeight)) {
     throw std::invalid_argument("Invalid GPC training parameters.");
+  }
   std::uniform_int_distribution<Eigen::Index> example(0, targets.cols() - 1);
   std::uniform_real_distribution<double> time(0, 1);
   checkedProduct(std::max(inputWeights_.rows(), inputWeights_.cols()),
@@ -214,8 +225,9 @@ double GenerativePredictiveControl::fitBatch(
     const Vector gradHidden = back.rowwise().sum(),
                  gradBias = out.rowwise().sum();
     if (!std::isfinite(loss) || !gradIn.allFinite() || !gradOut.allFinite() ||
-        !gradHidden.allFinite() || !gradBias.allFinite())
+        !gradHidden.allFinite() || !gradBias.allFinite()) {
       throw std::domain_error("GPC flow gradient diverged.");
+    }
     if (useAdamW) {
       internal::adamUpdate(firstMoment_, secondMoment_, adamUpdates_,
                            {{inputWeights_, gradIn},
@@ -240,9 +252,10 @@ double GenerativePredictiveControl::trainCycle(
     const std::function<Vector(const Vector&, const Matrix&)>& scoreBatch,
     const std::function<Vector(const Vector&)>& weights) {
   if (!initialStates.rows() || !initialStates.allFinite() || !observe ||
-      !advance || !scoreBatch || !weights)
+      !advance || !scoreBatch || !weights) {
     throw std::invalid_argument(
         "GPC training needs finite initial states and simulation callbacks.");
+  }
   const Eigen::Index count =
       checkedProduct(initialStates.cols(), p.episodeLength);
   const size_t candidatesPerStep =
@@ -263,13 +276,15 @@ double GenerativePredictiveControl::trainCycle(
           candidates(y, nominal, p.gaussianSamples, p.policySamples,
                      p.explorationStddev, p.warmStart, p.flowSteps);
       const Vector costs = scoreBatch(x, batch);
-      if (costs.size() != static_cast<Eigen::Index>(candidatesPerStep))
+      if (costs.size() != static_cast<Eigen::Index>(candidatesPerStep)) {
         throw std::invalid_argument("GPC requires one cost per candidate.");
+      }
       const Vector w = weights(costs);
       if (w.size() != costs.size() || !w.allFinite() || (w.array() < 0).any() ||
-          std::abs(w.sum() - 1.) > 1e-8)
+          std::abs(w.sum() - 1.) > 1e-8) {
         throw std::invalid_argument(
             "GPC requires normalized nonnegative search weights.");
+      }
       observations.col(k) = y;
       previousPlans.col(k) =
           Eigen::Map<const Vector>(nominal.data(), nominal.size());
@@ -278,8 +293,9 @@ double GenerativePredictiveControl::trainCycle(
       nominal = Eigen::Map<const Matrix>(targets.col(k).data(), controlDim_,
                                          horizon_);
       x = advance(x, nominal.col(0));
-      if (x.size() != initialStates.rows() || !x.allFinite())
+      if (x.size() != initialStates.rows() || !x.allFinite()) {
         throw std::domain_error("GPC simulation produced an invalid state.");
+      }
     }
   }
   return fitBatch(observations, previousPlans, targets, p.gradientSteps,
@@ -289,9 +305,10 @@ double GenerativePredictiveControl::trainCycle(
 Vector GenerativePredictiveControl::riskCosts(const Matrix& costs,
                                               double tailFraction) {
   if (!costs.cols() || !(tailFraction >= 0 && tailFraction <= 1) ||
-      !costs.allFinite())
+      !costs.allFinite()) {
     throw std::invalid_argument(
         "GPC domain risks require finite costs and a fraction in [0,1].");
+  }
   const double mass = tailFraction * static_cast<double>(costs.cols());
   Vector result(costs.rows());
   for (Eigen::Index i = 0; i < costs.rows(); ++i) {
@@ -304,8 +321,9 @@ Vector GenerativePredictiveControl::riskCosts(const Matrix& costs,
     }
     const Eigen::Index whole = static_cast<Eigen::Index>(std::floor(mass));
     double total = sorted.head(whole).sum();
-    if (whole < sorted.size())
+    if (whole < sorted.size()) {
       total += (mass - static_cast<double>(whole)) * sorted[whole];
+    }
     result[i] = total / mass;
   }
   return result;
@@ -325,9 +343,10 @@ GPCProposal::GPCProposal(std::shared_ptr<GenerativePredictiveControl> policy,
           },
           seed) {
   if (!policy ||
-      covariance.rows() != static_cast<Eigen::Index>(policy->controlDim()))
+      covariance.rows() != static_cast<Eigen::Index>(policy->controlDim())) {
     throw std::invalid_argument(
         "GPC+ proposal covariance must match the policy controls.");
+  }
   checkFlow(warmStart, flowSteps);
 }
 

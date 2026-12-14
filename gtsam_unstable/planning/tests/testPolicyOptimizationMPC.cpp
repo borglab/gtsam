@@ -48,9 +48,10 @@ TEST(PolicyOptimizationMPC, GraphAndMixture) {
   for (double desired : {-1., 1.}) {
     PolicyOptimizationMPC policy(2, 1, p);
     NonlinearFactorGraph graph;
-    for (size_t k = 0; k < p.horizon; ++k)
+    for (size_t k = 0; k < p.horizon; ++k) {
       graph.addPrior(symbol_shorthand::U(k), Vector(Vector1{desired}),
                      noiseModel::Isotropic::Sigma(1, 0.1));
+    }
     const auto result = policy.plan(state, graph);
     EXPECT_LONGS_EQUAL(2, result.mean.cols());
     EXPECT(desired * result.action[0] > 0.65);
@@ -92,8 +93,9 @@ TEST(PolicyOptimizationMPC, ReplayPriorMovesSamplingPolicy) {
       Matrix::Constant(1, static_cast<Eigen::Index>(p.horizon), 0.4);
   behavior.action = behavior.mean.col(0);
   const auto initial = policy.policyMean(state);
-  for (size_t i = 0; i < p.replayCapacity + 2; ++i)
+  for (size_t i = 0; i < p.replayCapacity + 2; ++i) {
     policy.observe(state, behavior, 0., state, true);
+  }
   EXPECT_LONGS_EQUAL(p.replayCapacity, policy.replaySize());
   policy.train(20);
   EXPECT(policy.policyMean(state)[0] > initial[0] + 0.1);
@@ -225,8 +227,9 @@ TEST(PolicyOptimizationMPC, BootstrapPretraining) {
       Matrix::Constant(1, static_cast<Eigen::Index>(p.horizon), p.maxStddev);
   behavior.action = zero;
   const double original = learner.regularizedValue(zero, zero);
-  for (size_t i = 0; i < p.warmupSteps; ++i)
+  for (size_t i = 0; i < p.warmupSteps; ++i) {
     learner.observe(zero, behavior, 1.5, zero, true);
+  }
   EXPECT(learner.bootstrapValue(zero, zero) > original);
   EXPECT_DOUBLES_EQUAL(original, learner.regularizedValue(zero, zero), 1e-12);
 }

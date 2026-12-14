@@ -76,7 +76,8 @@ TEST(PolicyAugmentedProposal, CoupledSeededPolicy) {
       [&](const Values& v, const Matrix& mean, std::uint64_t seed) {
         const double x = v.at<Vector1>(stateKeys()[0])[0];
         draws.emplace_back(x, seed);
-        return Matrix::Constant(1, mean.cols(), x + double(seed % 100) / 100.);
+        return Matrix::Constant(1, mean.cols(),
+                                x + static_cast<double>(seed % 100) / 100.);
       },
       23);
   Planner planner(stateKeys(), controlKeys(), 1.);
