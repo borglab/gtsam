@@ -369,6 +369,7 @@ TEST(Lattice, MLambdaSingleAmbiguity) {
   EXPECT_DOUBLES_EQUAL(0.16, result.squaredDistances(1), 1e-12);
 }
 
+// Verify Teunissen's bootstrapped success rate on diagonal and reduced bases.
 TEST(Lattice, BootstrappedSuccessRate) {
   Matrix3 cov = Matrix3::Zero();
   cov(0, 0) = 1.0;     // sigma = 1.0

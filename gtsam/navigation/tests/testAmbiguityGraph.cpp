@@ -699,6 +699,7 @@ TEST(AmbiguityGraph, RejectsSingularCycleHybridTargetsAcrossOverloads) {
 }
 
 /* ************************************************************************* */
+// Verify Z-space PAR full parity, weak-component dropping, and custom FFRT callback.
 TEST(AmbiguityGraph, ResolvePartialFullParityAndDropsWeak) {
   // 2 receivers x 5 satellites -> 4 fundamental DD cycles (n = 4).
   const std::vector<AmbiguityEdge> edges = {

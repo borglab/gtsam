@@ -219,13 +219,13 @@ Vector extractContinuousVector(const Values& values, Key key) {
       "AmbiguityGraph: targetKeys must have Point3, double, or Vector values");
 }
 
-/// Shared prepared conditioning state used by MAP, PAR, and hybrid paths.
+// Shared prepared conditioning state used by MAP, PAR, and hybrid paths.
 struct PreparedConditioning {
   Vector xHat;
   std::vector<Eigen::Index> targetDims;
   Vector uHat;
-  Matrix sigmaXX;  ///< Float target covariance Sigma_xx (dimX x dimX)
-  Matrix sigmaXU;  ///< Float cross-covariance Sigma_xu (dimX x n)
+  Matrix sigmaXX;  // Float target covariance Sigma_xx (dimX x dimX)
+  Matrix sigmaXU;  // Float cross-covariance Sigma_xu (dimX x n)
   Matrix gain;     ///< G = Sigma_xu * Q_uu^{-1} (dimX x n)
   Matrix condCov;  ///< Sigma_{x|u} = Sigma_xx - G * Sigma_ux (dimX x dimX)
   Lattice lattice;
@@ -519,7 +519,7 @@ GnssHybridAmbiguityResult solveHybridFromPrepared(
                                    kres.coordinates, kres.squaredDistances};
 }
 
-/// Validate Z-space PAR parameters.
+// Validate Z-space PAR parameters.
 void validatePartialParams(const GnssPartialAmbiguityParams& params) {
   if (!std::isfinite(params.minSuccessRate) || params.minSuccessRate < 0.0 ||
       params.minSuccessRate > 1.0) {
@@ -537,7 +537,7 @@ void validatePartialParams(const GnssPartialAmbiguityParams& params) {
   }
 }
 
-/// Perform Z-space Partial Ambiguity Resolution on prepared conditioning state.
+// Perform Z-space Partial Ambiguity Resolution on prepared conditioning state.
 GnssPartialAmbiguityResult solvePartialFromPrepared(
     const PreparedConditioning& prep,
     const GnssPartialAmbiguityParams& params) {
