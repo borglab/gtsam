@@ -427,7 +427,7 @@ static Result eliminateLeaf(const GaussianFactorGraphValuePair &leaf,
 
   // Expensive elimination of product factor.
   auto [conditional, factor] =
-      EliminatePreferCholesky(graph, keys);  /// <<<<<< MOST COMPUTE IS HERE
+      EliminatePreferCholesky(graph, keys);
 
   // We pass on the scalar unmodified.
   return {conditional, conditional->negLogConstant(), factor, scalar};
