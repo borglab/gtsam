@@ -94,10 +94,8 @@ double LinearContainerFactor::error(const Values& c) const {
 
 /* ************************************************************************* */
 size_t LinearContainerFactor::dim() const {
-  if (isJacobian())
-    return toJacobian()->get_model()->dim();
-  else
-    return 1; // Hessians don't have true dimension
+  if (const auto jacobian = toJacobian()) return jacobian->rows();
+  return 1;  // Hessians don't have true dimension
 }
 
 /* ************************************************************************* */

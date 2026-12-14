@@ -183,25 +183,35 @@ std::shared_ptr<Factor> HybridConditional::restrict(
     throw std::runtime_error(
         "HybridConditional::restrict: conditional type not handled");
 
-  // Case 1: Fully determined, return corresponding Gaussian conditional
+  // Case 1: No discrete parent is assigned a fixed value, so the conditional is
+  // unchanged. Return it without rebuilding its tree of components.
   auto parentValues = assignment.filter(discreteKeys_);
+  if (parentValues.empty()) {
+    return std::make_shared<HybridConditional>(hgc);
+  }
+
+  // Case 2: Fully determined, return corresponding Gaussian conditional
   if (parentValues.size() == discreteKeys_.size()) {
     return std::make_shared<HybridConditional>(hgc->choose(parentValues));
   }
 
-  // Case 2: Some live parents remain, build a new tree
-  auto remainingKeys = assignment.missingKeys(discreteKeys_);
-  if (!remainingKeys.empty()) {
-    auto newTree = hgc->factors();
-    for (const auto &[key, value] : parentValues) {
-      newTree = newTree.choose(key, value);
-    }
-    return std::make_shared<HybridConditional>(
-        std::make_shared<HybridGaussianConditional>(remainingKeys, newTree));
+  // Case 3: Some live parents remain, build a new tree. The stored scalars are
+  // offsets from the original's minimum negLogConstant, so add that minimum
+  // back for the constructor to recover the minimum of the remaining
+  // components, and keep the pruned flag so the result is not pruned again.
+  auto newTree = hgc->factors();
+  for (const auto &[key, value] : parentValues) {
+    newTree = newTree.choose(key, value);
   }
-
-  // Case 3: No changes needed, return original
-  return std::make_shared<HybridConditional>(hgc);
+  const double negLogConstant = hgc->negLogConstant();
+  auto addNegLogConstant = [negLogConstant](
+                               const GaussianFactorValuePair &pair) {
+    return GaussianFactorValuePair{pair.first, pair.second + negLogConstant};
+  };
+  return std::make_shared<HybridConditional>(
+      std::make_shared<HybridGaussianConditional>(
+          assignment.missingKeys(discreteKeys_),
+          newTree.apply(addNegLogConstant), hgc->pruned()));
 }
 
 /* ************************************************************************ */

@@ -9,8 +9,9 @@
  */
 
 #include <CppUnitLite/TestHarness.h>
-#include <gtsam/base/TestableAssertions.h>
 #include <gtsam/base/Matrix.h>
+#include <gtsam/base/TestableAssertions.h>
+#include <gtsam/nonlinear/BatchedGradients.h>
 #include <gtsam/nonlinear/CustomFactor.h>
 #include <gtsam/nonlinear/GaussNewtonOptimizer.h>
 #include <gtsam/nonlinear/Gradients.h>
@@ -18,7 +19,6 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/LU>
-
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -506,6 +506,26 @@ TEST(GradientsNoise, EqualModelsAreDistinct) {
   EXPECT((sharedGradient - firstGradient).norm() > 1e-6);
   EXPECT(assert_equal(sharedGradient, Vector(firstGradient + secondGradient),
                       1e-12));
+}
+
+// Noise gradients evaluate the residual again without requesting Jacobians.
+TEST(GradientsNoise, RejectsShortResidualWithoutJacobians) {
+  const auto noise = noiseModel::Diagonal::Sigmas(kUnequalSigmas, false);
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<CustomFactor>(
+      noise, KeyVector{kPosition},
+      [](const CustomFactor&, const Values& values,
+         OptionalJacobianVector jacobians) -> Vector {
+        if (!jacobians) return Vector1::Zero();
+        jacobians->get()[0] = Matrix2::Identity();
+        return values.at<Vector>(kPosition);
+      });
+  const Values solution = sigmaInitial();
+  const auto seed = sigmaCotangents(solution);
+  const Gradients gradients(graph, solution);
+  CHECK_EXCEPTION(gradients.noiseGradient(seed, noise), std::invalid_argument);
+  const BatchedGradients batch({graph}, {solution});
+  CHECK_EXCEPTION(batch.backward({seed}, {}, {noise}), std::invalid_argument);
 }
 
 // Unsupported models and Gaussian-only construction are rejected; a model no

@@ -125,7 +125,7 @@ struct GTSAM_EXPORT RiemannianStaircaseParams {
  * 2nd-order descent for the rank-(p+1) BM problem (saddle escape).
  *
  * Algorithm 1 per outer level p in [pMin, pMax]:
- *  (1) build the rank-p QCQP via `QcqpProblem(graph, p)`;
+ *  (1) instantiate the rank-p QCQP, sharing coefficients when supported;
  *  (2) `runLocalSolver` (ALM today) yields (Y*, lambda*);
  *  (3) build S via `buildCertificate` (= `buildDataMatrix` +
  *      `buildMultiplierMatrix`);
@@ -213,13 +213,16 @@ class GTSAM_EXPORT RiemannianStaircaseOptimizer {
     std::vector<Vector> lambdaEq;
     double stationarity = 0.0;
     double penalty = 0.0;
+    double cost = 0.0;
+    double violation = 0.0;  ///< Maximum absolute whitened constraint residual.
   };
 
   /// Construct from a QCQP-representable factor graph and an initial
   /// feasible value. Every factor in `graph` must override
   /// `NonlinearFactor::qcqpFactors` (the base implementation throws).
   /// The rank-pMin problem is built once here for fail-fast validation and
-  /// reused by `optimize`; higher staircase levels are built on demand.
+  /// reused by `optimize`. Graphs of RankIndependentQcqpProvider factors
+  /// share coefficients and constraints at higher matrix ranks.
   RiemannianStaircaseOptimizer(const NonlinearFactorGraph& graph,
                                const Values& initialValues,
                                const RiemannianStaircaseParams& params = {});
@@ -235,9 +238,8 @@ class GTSAM_EXPORT RiemannianStaircaseOptimizer {
       const QcqpProblem& qcqp, const Values& Y0,
       AugmentedLagrangianParams::shared_ptr almParams);
 
-  /// Build Q = sum_k H_k, the data Hessian assembled from each QpCost
-  /// factor's `hessianFactor()`. Each H_k is laid out in K-Kronecker form;
-  /// the natural rowDim_i x rowDim_j block is its top-left corner.
+  /// Assemble Q directly from row-space coefficients. For an explicitly
+  /// expanded Hessian, use the first copy of each repeated block.
   ///
   /// Q does not depend on the staircase rank: `layout` is indexed by row
   /// dimension, and lifting only adds columns. `dataMatrix()` caches it.
@@ -373,6 +375,7 @@ class GTSAM_EXPORT RiemannianStaircaseOptimizer {
   NonlinearFactorGraph graph_;
   Values initialValues_;
   RiemannianStaircaseParams params_;
+  Layout layout_;
   std::shared_ptr<const QcqpProblem> pMinQcqp_;
   Eigen::SparseMatrix<double> dataMatrix_;
   double pMinQcqpBuildTime_ = 0.0;
@@ -385,6 +388,7 @@ struct GTSAM_EXPORT RiemannianStaircaseResult {
   std::optional<RiemannianStaircaseOptimizer::RoundedSolution> rounded;
 
   size_t finalRank = 0;
+  /// True only when the primal and stationarity tolerances and PSD test pass.
   bool certified = false;
   double minEigenvalue = 0.0;
   /// Per-level diagnostics recorded during the staircase climb.
@@ -392,9 +396,12 @@ struct GTSAM_EXPORT RiemannianStaircaseResult {
   std::vector<double> costPerLevel;
   std::vector<double> minEigenvaluePerLevel;
   std::vector<double> stationarityPerLevel;
+  /// Initial lowering and Q assembly, followed by each higher rank's setup.
   std::vector<double> qcqpBuildTimePerLevel;
   std::vector<double> nlpTimePerLevel;
   std::vector<double> verifyTimePerLevel;
+  /// Time spent on the final SVD projection, in seconds.
+  double roundingTime = 0.0;
   /// Cumulative pipeline time, including the cached rank-pMin QCQP build.
   double totalTime = 0.0;
 

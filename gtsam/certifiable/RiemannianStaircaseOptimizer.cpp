@@ -14,8 +14,8 @@
  * @brief   Implementation of the Burer-Monteiro staircase.
  */
 
+#include <gtsam/base/GenericValue.h>
 #include <gtsam/certifiable/RiemannianStaircaseOptimizer.h>
-
 #include <gtsam/constrained/AugmentedLagrangianOptimizer.h>
 #include <gtsam/constrained/QpCost.h>
 #include <gtsam/constrained/QuadraticConstraint.h>
@@ -41,9 +41,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <limits>
-#include <set>
 #include <stdexcept>
 
 namespace gtsam {
@@ -76,9 +76,11 @@ RiemannianStaircaseOptimizer::RiemannianStaircaseOptimizer(
                     "Underlying error: ") +
         e.what());
   }
-  // Q is the same matrix at every staircase level, so assemble it here and
-  // let each level reuse it.
-  dataMatrix_ = buildDataMatrix(*pMinQcqp_, Layout::From(initialValues_));
+  layout_ = Layout::From(initialValues_);
+  if (!layout_.totalDim) {
+    throw std::invalid_argument("Staircase requires nonempty matrix values.");
+  }
+  dataMatrix_ = buildDataMatrix(*pMinQcqp_, layout_);
   pMinQcqpBuildTime_ = ElapsedSeconds(buildStart);
 }
 
@@ -86,18 +88,16 @@ RiemannianStaircaseOptimizer::RiemannianStaircaseOptimizer(
 RiemannianStaircaseOptimizer::Layout
 RiemannianStaircaseOptimizer::Layout::From(const Values& values) {
   Layout layout;
-  // Sorted-Key order so the layout is deterministic across runs.
-  std::set<Key> sortedKeys;
-  for (const auto& [key, _] : values.extract<Matrix>()) sortedKeys.insert(key);
-
-  size_t offset = 0;
-  for (Key key : sortedKeys) {
-    const Matrix X = values.at<Matrix>(key);
-    const size_t rowDim = static_cast<size_t>(X.rows());
-    layout.slices.emplace(key, LayoutSlice{offset, rowDim});
-    offset += rowDim;
+  // Values iterates in sorted key order. Avoid copying every matrix into
+  // another ordered map just to inspect its row count.
+  layout.slices.reserve(values.size());
+  for (const auto& [key, value] : values) {
+    const auto* matrix = dynamic_cast<const GenericValue<Matrix>*>(&value);
+    if (!matrix) continue;
+    const size_t rows = matrix->value().rows();
+    layout.slices.emplace(key, LayoutSlice{layout.totalDim, rows});
+    layout.totalDim += rows;
   }
-  layout.totalDim = offset;
   return layout;
 }
 
@@ -148,31 +148,27 @@ bool RiemannianStaircaseOptimizer::Layout::conformsTo(
 /* ************************************************************************* */
 Matrix RiemannianStaircaseOptimizer::Layout::stack(const Values& values) const {
   if (slices.empty()) return Matrix();
-  // Probe column count from the first present value.
-  size_t cols = 0;
-  bool first = true;
-  for (const auto& [key, X] : values.extract<Matrix>()) {
-    if (first) {
-      cols = static_cast<size_t>(X.cols());
-      first = false;
-    } else if (static_cast<size_t>(X.cols()) != cols) {
-      throw std::invalid_argument(
-          "Layout::stack: all matrix-valued variables must share the same "
-          "column count.");
+  Matrix Y;
+  size_t count = 0;
+  for (const auto& [key, value] : values) {
+    const auto* matrix = dynamic_cast<const GenericValue<Matrix>*>(&value);
+    if (!matrix) continue;
+    const Matrix& X = matrix->value();
+    if (Y.rows() == 0) Y.resize(static_cast<DenseIndex>(totalDim), X.cols());
+    if (Y.cols() != X.cols()) {
+      throw std::invalid_argument("Layout::stack: inconsistent column count.");
     }
-  }
-  Matrix Y = Matrix::Zero(static_cast<int>(totalDim), static_cast<int>(cols));
-  for (const auto& [key, slice] : slices) {
-    if (!values.exists(key)) {
-      throw std::invalid_argument("Layout::stack: missing key in values.");
-    }
-    const Matrix X = values.at<Matrix>(key);
+    const auto it = slices.find(key);
+    if (it == slices.end()) continue;
+    const auto& slice = it->second;
     if (static_cast<size_t>(X.rows()) != slice.rowDim) {
-      throw std::invalid_argument(
-          "Layout::stack: row count mismatch for key.");
+      throw std::invalid_argument("Layout::stack: row count mismatch for key.");
     }
-    Y.block(static_cast<int>(slice.offset), 0,
-            static_cast<int>(slice.rowDim), static_cast<int>(cols)) = X;
+    Y.middleRows(static_cast<DenseIndex>(slice.offset), X.rows()) = X;
+    ++count;
+  }
+  if (count != slices.size()) {
+    throw std::invalid_argument("Layout::stack: missing key in values.");
   }
   return Y;
 }
@@ -234,13 +230,16 @@ Values RiemannianStaircaseOptimizer::padInitialValues(const Values& Y,
   const Eigen::Index targetCols = static_cast<Eigen::Index>(pMin);
 
   Values padded = Y;
-  for (const auto& [key, X] : Y.extract<Matrix>()) {
+  for (const auto& [key, value] : Y) {
+    const auto* matrix = dynamic_cast<const GenericValue<Matrix>*>(&value);
+    if (!matrix) continue;
+    const auto& X = matrix->value();
     const Eigen::Index cols = X.cols();
     if (cols == targetCols) continue;
     if (cols > targetCols) {
       throw std::invalid_argument(
           "RiemannianStaircaseOptimizer::padInitialValues: initial value has "
-          "more columns than pMin; either lower pMin or drop the extra "
+          "more columns than pMin; either raise pMin or drop the extra "
           "columns.");
     }
     Matrix pad = Matrix::Zero(X.rows(), targetCols);
@@ -255,21 +254,20 @@ RiemannianStaircaseOptimizer::InnerSolveResult
 RiemannianStaircaseOptimizer::runLocalSolver(
     const QcqpProblem& qcqp, const Values& Y0,
     AugmentedLagrangianParams::shared_ptr almParams) {
-  // Local copy so we can force storeOptProgress without mutating the caller's.
+  // The staircase only consumes the terminal state. Avoid retaining a deep
+  // copy of every primal and dual iterate.
   auto localParams = almParams
       ? std::make_shared<AugmentedLagrangianParams>(*almParams)
       : std::make_shared<AugmentedLagrangianParams>();
-  localParams->storeOptProgress = true;
-
+  localParams->storeOptProgress = false;
   AugmentedLagrangianOptimizer alm(qcqp, Y0, localParams);
-  Values Y = alm.optimize();
-  if (alm.progress().empty()) {
-    throw std::runtime_error(
-        "RiemannianStaircaseOptimizer::runLocalSolver: ALM produced no "
-        "progress.");
-  }
-  const auto& last = alm.progress().back();
-  return {Y, last.lambdaEq, last.augmentedLagrangianStationarity, last.muEq};
+  auto state = alm.optimizeWithState();
+  return {std::move(state.values),
+          std::move(state.lambdaEq),
+          state.augmentedLagrangianStationarity,
+          state.muEq,
+          state.cost,
+          state.generalizedConstraintViolation};
 }
 
 /* ************************************************************************* */
@@ -278,32 +276,43 @@ Eigen::SparseMatrix<double> RiemannianStaircaseOptimizer::buildDataMatrix(
   const size_t n = layout.totalDim;
   std::vector<Eigen::Triplet<double>> triplets;
 
-  // QpCost stores each Q_ij as a K-Kronecker expansion; the natural
-  // rowDim_i x rowDim_j block is the top-left corner of each expanded block.
   for (const auto& factor : qcqp.costs()) {
-    auto qpCost = std::dynamic_pointer_cast<const QpCost>(factor);
-    if (!qpCost) {
+    const auto* cost = dynamic_cast<const QpCost*>(factor.get());
+    if (!cost) {
       throw std::runtime_error(
           "buildDataMatrix: non-QpCost factor in qcqp.costs().");
     }
-    const HessianFactor& hessian = qpCost->hessianFactor();
-    const KeyVector& keys = qpCost->keys();
-    for (size_t i = 0; i < keys.size(); ++i) {
-      const size_t off_i = layout.offsetOf(keys[i]);
-      const size_t rd_i = layout.rowDimOf(keys[i]);
-      for (size_t j = i; j < keys.size(); ++j) {
-        const size_t off_j = layout.offsetOf(keys[j]);
-        const size_t rd_j = layout.rowDimOf(keys[j]);
-        const Matrix expandedBlock = hessian.info().block(i, j);
-        const Matrix Q_ij = expandedBlock.topLeftCorner(
-            static_cast<int>(rd_i), static_cast<int>(rd_j));
-        for (size_t r = 0; r < rd_i; ++r) {
-          for (size_t c = 0; c < rd_j; ++c) {
-            const double v = Q_ij(static_cast<int>(r), static_cast<int>(c));
+    const auto* rows = cost->rowSpace();
+    if (!rows && !cost->empty() &&
+        !cost->hessianFactor().linearTerm().isZero(0)) {
+      throw std::runtime_error(
+          "buildDataMatrix: affine terms require a homogeneous lift.");
+    }
+    const auto& info = rows ? *rows : cost->hessianFactor().info();
+    const auto& keys = cost->keys();
+    const auto count = static_cast<DenseIndex>(keys.size());
+    for (DenseIndex i = 0; i < count; ++i) {
+      const auto& left = layout.sliceOf(keys[i]);
+      if (rows && static_cast<size_t>(info.getDim(i)) != left.rowDim) {
+        throw std::invalid_argument("buildDataMatrix: row dimension mismatch.");
+      }
+      for (DenseIndex j = i; j < count; ++j) {
+        const auto& right = layout.sliceOf(keys[j]);
+        const auto block = info.blockView(i, j);
+        if (static_cast<size_t>(block.rows()) < left.rowDim ||
+            static_cast<size_t>(block.cols()) < right.rowDim) {
+          throw std::invalid_argument("buildDataMatrix: block too small.");
+        }
+        // SymmetricBlockMatrix stores only its upper triangle.
+        const auto rowCount = static_cast<DenseIndex>(left.rowDim);
+        const auto colCount = static_cast<DenseIndex>(right.rowDim);
+        for (DenseIndex r = 0; r < rowCount; ++r) {
+          for (DenseIndex c = i == j ? r : 0; c < colCount; ++c) {
+            const double v = block(r, c);
             if (v == 0.0) continue;
-            triplets.emplace_back(off_i + r, off_j + c, v);
-            if (i != j) {
-              triplets.emplace_back(off_j + c, off_i + r, v);
+            triplets.emplace_back(left.offset + r, right.offset + c, v);
+            if (i != j || r != c) {
+              triplets.emplace_back(right.offset + c, left.offset + r, v);
             }
           }
         }
@@ -345,6 +354,10 @@ Eigen::SparseMatrix<double> RiemannianStaircaseOptimizer::buildMultiplierMatrix(
           "QuadraticEqualityConstraintFactor.");
     }
     const QuadraticConstraint& qc = qcFactor->quadraticConstraint();
+    if (qc.hasLinearTerm()) {
+      throw std::runtime_error(
+          "buildMultiplierMatrix: affine terms require a homogeneous lift.");
+    }
     if (lambdaEq[m].size() != 1) {
       throw std::runtime_error(
           "buildMultiplierMatrix: QuadraticEqualityConstraintFactor expects a "
@@ -361,9 +374,10 @@ Eigen::SparseMatrix<double> RiemannianStaircaseOptimizer::buildMultiplierMatrix(
           "buildMultiplierMatrix: constraint A size does not match key "
           "rowDim.");
     }
-    for (size_t r = 0; r < rd; ++r) {
-      for (size_t c = 0; c < rd; ++c) {
-        const double v = lambdaM * A(static_cast<int>(r), static_cast<int>(c));
+    for (DenseIndex r = 0; r < A.rows(); ++r) {
+      for (DenseIndex c = 0; c < A.cols(); ++c) {
+        // Only sym(A) contributes to trace(Y' A Y).
+        const double v = lambdaM * (0.5 * A(r, c) + 0.5 * A(c, r));
         if (v == 0.0) continue;
         triplets.emplace_back(off + r, off + c, v);
       }
@@ -506,13 +520,18 @@ RiemannianStaircaseOptimizer::saddleEscapeWithLineSearch(
     const QcqpProblem& liftedQcqp, const Layout& layout, const Values& Ystar,
     const Vector& vMin, const std::vector<Vector>& lambdaEq, double penalty,
     double minEigenvalue, const RiemannianStaircaseParams& params) {
+  if (params.useSaddleLineSearch &&
+      (!(params.alpha > 0.0) || !std::isfinite(params.alpha))) {
+    throw std::invalid_argument("Line search needs a finite positive alpha.");
+  }
   const auto lift = [&](double alpha) {
     return liftWithDescent(Ystar, vMin, layout, alpha);
   };
 
   SaddleEscape result;
   result.alpha = params.alpha;
-  result.lifted = lift(params.alpha);
+  Values fixed = lift(params.alpha);
+  result.lifted.swap(fixed);
   if (!params.useSaddleLineSearch) return result;
 
   // The merit is ALM's own augmented Lagrangian.
@@ -527,18 +546,12 @@ RiemannianStaircaseOptimizer::saddleEscapeWithLineSearch(
   try {
     AugmentedLagrangianOptimizer alm(
         liftedQcqp, atZeroStep,
-        std::make_shared<AugmentedLagrangianParams>(*params.almParams));
+        params.almParams ? params.almParams
+                         : std::make_shared<AugmentedLagrangianParams>());
     merit = alm.augmentedLagrangianFunction(state, 0.0);
   } catch (const std::exception&) {
     return result;  /// merit unavailable; fall back to the fixed step
   }
-
-  // Accept the first step that decreases the merit.
-  const auto accepts = [&](const Values& lifted, double meritZero,
-                           double* decrease) {
-    *decrease = meritZero - merit.error(lifted);
-    return *decrease > 0.0;
-  };
 
   // Shonan's heuristic schedule: start large, then halve. A lambda_min of
   // exactly zero would divide to infinity, which halving never brings back
@@ -551,44 +564,22 @@ RiemannianStaircaseOptimizer::saddleEscapeWithLineSearch(
   }
 
   const double meritZero = merit.error(atZeroStep);
-  double decrease = 0.0;
-  double bestStep = 0.0, bestDecrease = 0.0;
-  Values candidate;
-  bool accepted = false;
-  while (step >= alphaMin) {
-    candidate = lift(step);
-    if (accepts(candidate, meritZero, &decrease)) {
-      accepted = true;
+  // Accept the first strict decrease, otherwise retain the fixed step.
+  while (std::isfinite(step) && step >= alphaMin) {
+    Values candidate = lift(step);
+    const double decrease = meritZero - merit.error(candidate);
+    if (decrease > 0.0) {
+      result.alpha = step;
+      result.lifted.swap(candidate);
+      result.meritDecrease = decrease;
+      result.descentFound = true;
       break;
-    }
-    if (decrease > bestDecrease) {
-      bestDecrease = decrease;
-      bestStep = step;
     }
     step *= 0.5;
   }
-
-  // Nothing was accepted; keep the best merit decrease seen, if any.
-  if (!accepted) {
-    if (!(bestDecrease > 0.0)) {
-      if (params.verbose) {
-        std::cout << "  [escape] no accepted step; keeping alpha="
-                  << params.alpha << std::endl;
-      }
-      return result;
-    }
-    step = bestStep;
-    decrease = bestDecrease;
-    candidate = lift(step);
-  }
-
-  result.alpha = step;
-  result.lifted = candidate;
-  result.meritDecrease = decrease;
-  result.descentFound = true;
   if (params.verbose) {
-    std::cout << "  [escape] alpha=" << step << " (fixed would be "
-              << params.alpha << ") merit decrease=" << decrease << std::endl;
+    std::cout << "  [escape] alpha=" << result.alpha
+              << " merit decrease=" << result.meritDecrease << std::endl;
   }
   return result;
 }
@@ -621,24 +612,32 @@ Values RiemannianStaircaseOptimizer::liftWithDescent(
 }
 
 /* ************************************************************************* */
-RiemannianStaircaseOptimizer::RoundedSolution
-RiemannianStaircaseOptimizer::truncateToRankD(const Values& Y,
-                                              const Layout& layout, int d) {
+namespace {
+
+RiemannianStaircaseOptimizer::RoundedSolution truncateStacked(
+    const Matrix& Ystacked, int d) {
   if (d < 1) {
     throw std::invalid_argument(
         "RiemannianStaircaseOptimizer::truncateToRankD: d must be >= 1.");
   }
-  const Matrix Ystacked = layout.stack(Y);
-  if (d > Ystacked.cols()) {
+  if (d > std::min(Ystacked.rows(), Ystacked.cols())) {
     throw std::invalid_argument(
-        "RiemannianStaircaseOptimizer::truncateToRankD: d exceeds the column "
-        "count of the stacked matrix.");
+        "RiemannianStaircaseOptimizer::truncateToRankD: d exceeds a "
+        "dimension of the stacked matrix.");
   }
-  Eigen::JacobiSVD<Matrix> svd(Ystacked,
-                               Eigen::ComputeFullU | Eigen::ComputeFullV);
-  Matrix Yd = svd.matrixU().leftCols(d) *
-              svd.singularValues().head(d).asDiagonal();
-  return {Yd};
+  // Full U would allocate totalDim squared entries for a tall, skinny Y.
+  Eigen::JacobiSVD<Matrix> svd(Ystacked, Eigen::ComputeThinU);
+  return {svd.matrixU().leftCols(d) *
+          svd.singularValues().head(d).asDiagonal()};
+}
+
+}  // namespace
+
+/* ************************************************************************* */
+RiemannianStaircaseOptimizer::RoundedSolution
+RiemannianStaircaseOptimizer::truncateToRankD(const Values& Y,
+                                              const Layout& layout, int d) {
+  return truncateStacked(layout.stack(Y), d);
 }
 
 /* ************************************************************************* */
@@ -782,7 +781,7 @@ RiemannianStaircaseOptimizer::verifySpectra(
       std::max(params.spectraTol / lambdaMaxMagnitude, kMinRelativeTol);
 
   Vector start;
-  if (warmStart.size() == n) {
+  if (warmStart.size() == n && warmStart.squaredNorm() > 0.0) {
     Spectra::SimpleRandom<double> rng(0);
     Vector perturbation = rng.random_vec(n);
     perturbation.normalize();
@@ -836,66 +835,36 @@ RiemannianStaircaseResult RiemannianStaircaseOptimizer::optimize() const {
   RiemannianStaircaseResult result;
   Values Y = padInitialValues(initialValues_, params_.pMin);
 
-  // Algorithm 1, lines 2-13. See header for the full chain; per iteration:
-  // local solve -> build S -> verify -> return on pass, else lift to p+1.
-  // Carried from one level's saddle escape to the next level's solve, so
-  // the problem the merit needed is not rebuilt.
-  std::shared_ptr<const QcqpProblem> carriedQcqp;
-  double carriedQcqpBuildTime = 0.0;
+  const Layout& layout = layout_;
+  auto qcqp = pMinQcqp_;
+  Eigen::SparseMatrix<double> rankData;
+  const auto* data = &dataMatrix_;
+  double buildTime = pMinQcqpBuildTime_;
 
   for (size_t p = params_.pMin; p <= params_.pMax; ++p) {
     result.ranksVisited.push_back(p);
-    if (params_.verbose) {
-      std::cout << "Staircase at rank = " << p << std::endl;
-    }
-
-    std::shared_ptr<const QcqpProblem> qcqp;
-    if (p == params_.pMin) {
-      qcqp = pMinQcqp_;
-      result.qcqpBuildTimePerLevel.push_back(pMinQcqpBuildTime_);
-    } else if (carriedQcqp) {
-      // The escape below already built this level's problem for its merit.
-      qcqp = carriedQcqp;
-      result.qcqpBuildTimePerLevel.push_back(carriedQcqpBuildTime);
-      carriedQcqp.reset();
-    } else {
-      const auto buildStart = Clock::now();
-      qcqp = std::make_shared<QcqpProblem>(graph_, p);
-      result.qcqpBuildTimePerLevel.push_back(ElapsedSeconds(buildStart));
-    }
+    result.qcqpBuildTimePerLevel.push_back(buildTime);
+    if (params_.verbose) std::cout << "Staircase at rank = " << p << std::endl;
 
     // Inner solve (Alg. 1 line 3). Swap point for non-ALM solvers — downstream
     // needs (Y*, lambdaEq) aligned with qcqp.eConstraints().
     const auto nlpStart = Clock::now();
-    const InnerSolveResult inner = runLocalSolver(*qcqp, Y, params_.almParams);
+    InnerSolveResult inner = runLocalSolver(*qcqp, Y, params_.almParams);
     result.nlpTimePerLevel.push_back(ElapsedSeconds(nlpStart));
-    Y = inner.Y;
+    Y.swap(inner.Y);
 
-    result.costPerLevel.push_back(qcqp->costs().error(Y));
+    result.costPerLevel.push_back(inner.cost);
     result.stationarityPerLevel.push_back(inner.stationarity);
 
-    // Certificate + verify (Alg. 1 lines 4-9). Pass => global SDP optimum.
     const auto verifyStart = Clock::now();
-    const Layout layout = Layout::From(Y);
-    // Solvers without native multipliers need a closed-form extractor here;
-    // not implemented yet, so insist on non-empty.
-    if (inner.lambdaEq.empty()) {
-      throw std::runtime_error(
-          "RiemannianStaircaseOptimizer::optimize: local solver returned no "
-          "multipliers and the closed-form extractor is not implemented.");
-    }
-    // An ALM run that stops before its first dual update returns lambda = 0.
-    // Then S = Q + A*(0) = Q, which is positive semidefinite by construction
-    // and would certify any point, so recover the multipliers from Y instead.
-    std::vector<Vector> lambdaEq = inner.lambdaEq;
-    double maxAbsLambda = 0.0;
-    for (const auto& value : lambdaEq) {
-      maxAbsLambda = std::max(maxAbsLambda, value.cwiseAbs().maxCoeff());
-    }
-    if (maxAbsLambda == 0.0) {
-      const LeastSquaresMultipliers ls =
-          leastSquaresMultipliers(*qcqp, layout, Y, dataMatrix_);
-      lambdaEq = ls.lambdaEq;
+    auto& lambdaEq = inner.lambdaEq;
+    // A premature stop before a dual update can leave lambda at zero.
+    // In that case recover the best multipliers for the actual iterate.
+    if (!lambdaEq.empty() &&
+        std::all_of(lambdaEq.begin(), lambdaEq.end(),
+                    [](const Vector& value) { return value.isZero(0.0); })) {
+      auto ls = leastSquaresMultipliers(*qcqp, layout, Y, *data);
+      lambdaEq = std::move(ls.lambdaEq);
       if (params_.verbose) {
         std::cout << "  [multipliers] ALM returned lambda = 0; using "
                      "least-squares multipliers (stationarity residual "
@@ -904,11 +873,20 @@ RiemannianStaircaseResult RiemannianStaircaseOptimizer::optimize() const {
     }
 
     const Eigen::SparseMatrix<double> S =
-        buildCertificate(*qcqp, layout, lambdaEq, dataMatrix_);
-    // S*Y = 0 at a critical point, so any column of Y is a null-space vector
-    // and a good starting point for the Lanczos pass.
-    auto [passed, lambdaMin, vMin] =
-        verify(S, params_, layout.stack(Y).col(0));
+        buildCertificate(*qcqp, layout, lambdaEq, *data);
+    const Matrix stacked = layout.stack(Y);
+    // A PSD dual slack alone says nothing about primal feasibility. Check
+    // stationarity with the actual certificate multipliers, which can differ
+    // from those used for the final augmented-Lagrangian gradient.
+    auto [psd, lambdaMin, vMin] = verify(S, params_, stacked.col(0));
+    bool passed = false;
+    if (psd && std::isfinite(inner.cost) &&
+        inner.violation <= params_.almParams->absoluteViolationTolerance) {
+      const Matrix residual = S * stacked;
+      passed = residual.allFinite() &&
+               residual.cwiseAbs().maxCoeff() <=
+                   params_.almParams->absoluteStationarityTolerance;
+    }
     result.verifyTimePerLevel.push_back(ElapsedSeconds(verifyStart));
     result.minEigenvaluePerLevel.push_back(lambdaMin);
 
@@ -916,41 +894,43 @@ RiemannianStaircaseResult RiemannianStaircaseOptimizer::optimize() const {
       // lambda_min only printed on failure (Cholesky gives just the bound).
       std::cout << "Staircase verified=" << (passed ? 1 : 0)
                 << " cost=" << result.costPerLevel.back();
-      if (!passed) std::cout << " lambda_min=" << lambdaMin;
+      if (!psd) std::cout << " lambda_min=" << lambdaMin;
       std::cout << std::endl;
     }
 
-    if (passed) {
-      result.values = Y;
-      result.layout = layout;
-      result.finalRank = p;
-      result.certified = true;
-      result.minEigenvalue = lambdaMin;
-      result.rounded =
-          truncateToRankD(Y, layout, static_cast<int>(layout.maxRowDim()));
-      result.totalTime = pMinQcqpBuildTime_ + ElapsedSeconds(totalStart);
-      return result;
+    result.minEigenvalue = lambdaMin;
+    result.finalRank = p;
+    if (psd) {
+      // With no negative curvature there is no saddle escape, even when
+      // the local solve missed the KKT tolerances.
+      result.certified = passed;
+      if (passed) {
+        const auto roundingStart = Clock::now();
+        result.rounded =
+            truncateStacked(stacked, static_cast<int>(layout.maxRowDim()));
+        result.roundingTime = ElapsedSeconds(roundingStart);
+      }
+      break;
     }
+    if (p == params_.pMax) break;
 
-    // Alg. 1 lines 10-12: S not PSD, lift to rank p+1 along v_min. The
-    // O(alpha^2) violation is absorbed by the next inner solve.
-    if (p < params_.pMax) {
-      const auto buildStart = Clock::now();
-      carriedQcqp = std::make_shared<QcqpProblem>(graph_, p + 1);
-      carriedQcqpBuildTime = ElapsedSeconds(buildStart);
-      Y = saddleEscapeWithLineSearch(*carriedQcqp, layout, Y, vMin, lambdaEq,
-                                     inner.penalty, lambdaMin, params_)
-              .lifted;
+    // The line search and the next local solve use the same rank view.
+    const auto buildStart = Clock::now();
+    if (pMinQcqp_->isRankIndependent()) {
+      qcqp = pMinQcqp_->withColumnDimension(p + 1);
     } else {
-      result.minEigenvalue = lambdaMin;
+      qcqp = std::make_shared<QcqpProblem>(graph_, p + 1);
+      rankData = buildDataMatrix(*qcqp, layout);
+      data = &rankData;
     }
+    buildTime = ElapsedSeconds(buildStart);
+    auto escape = saddleEscapeWithLineSearch(*qcqp, layout, Y, vMin, lambdaEq,
+                                             inner.penalty, lambdaMin, params_);
+    Y.swap(escape.lifted);
   }
 
-  // pMax exhausted without certification: return best-effort.
-  result.values = Y;
-  result.layout = Layout::From(Y);
-  result.finalRank = params_.pMax;
-  result.certified = false;
+  result.values.swap(Y);
+  result.layout = layout;
   result.totalTime = pMinQcqpBuildTime_ + ElapsedSeconds(totalStart);
   return result;
 }

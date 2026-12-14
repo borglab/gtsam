@@ -128,6 +128,9 @@ class GTSAM_EXPORT TableDistribution : public DiscreteConditional {
   [[nodiscard]] DiscreteFactor::shared_ptr prune(
       size_t maxNrAssignments) const override;
 
+  /// Keep the DiscreteConditional overload that applies a PruneTiePolicy.
+  using DiscreteConditional::prune;
+
   /// @}
 
  private:

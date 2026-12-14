@@ -154,6 +154,52 @@ TEST(DiscreteBayesNet, PruneSumToOne) {
 }
 
 /* ************************************************************************* */
+namespace prune_marginals {
+// P(A, B) = (0.1, 0.4, 0.2, 0.3) for (A, B) = (0, 0), (0, 1), (1, 0), (1, 1),
+// so P(B = 1) = 0.7 and P(A = 0) = 0.5.
+DiscreteBayesNet createBayesNet() {
+  const DiscreteKey A(0, 2), B(1, 2);
+  DiscreteBayesNet bayesNet;
+  bayesNet.add(A | B = "1/2 4/3");
+  bayesNet.add(B % "3/7");
+  return bayesNet;
+}
+
+// Check that the tie policy has no effect when pruning does not break ties:
+// the top 2 values, 0.4 and 0.3, are distinct from the rest.
+TEST(DiscreteBayesNet, PruneWithoutTiesDoesNotThrow) {
+  const DiscreteBayesNet pruned =
+      createBayesNet().prune(2, {}, nullptr, PruneTiePolicy::Throw);
+  LONGS_EQUAL(1, pruned.size());
+}
+
+}  // namespace prune_marginals
+
+/* ************************************************************************* */
+// Check the tie policy on a uniform distribution over 4 assignments, which
+// pruning to 2 can only do by choosing among equally likely assignments.
+TEST(DiscreteBayesNet, PruneTiePolicy) {
+  const DiscreteKey A(0, 2), B(1, 2);
+  DiscreteBayesNet uniform;
+  uniform.add(A % "1/1");
+  uniform.add(B % "1/1");
+
+  CHECK_EXCEPTION(uniform.prune(2, {}, nullptr, PruneTiePolicy::Throw),
+                  std::runtime_error);
+
+  // Ignore and Warn both prune, keeping exactly 2 of the 4 assignments.
+  for (auto policy : {PruneTiePolicy::Ignore, PruneTiePolicy::Warn}) {
+    const DiscreteBayesNet pruned = uniform.prune(2, {}, nullptr, policy);
+    LONGS_EQUAL(1, pruned.size());
+    size_t nrKept = 0;
+    for (const auto& [values, probability] : pruned.front()->enumerate()) {
+      if (probability > 0.0) ++nrKept;
+    }
+    EXPECT_LONGS_EQUAL(2, nrKept);
+  }
+}
+
+/* ************************************************************************* */
 TEST(DiscreteBayesNet, Dot) {
   using namespace asia_example;
   const DiscreteBayesNet fragment = createFragment();

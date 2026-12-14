@@ -205,6 +205,8 @@ class GTSAM_EXPORT HybridBayesNet : public BayesNet<HybridConditional> {
    * @param maxNrLeaves Continuous values at which to compute the error.
    * @param marginalThreshold The threshold to check the mode marginals against.
    * @param fixedValues The fixed values resulting from dead mode removal.
+   * @param tiePolicy What to do if pruning has to choose among discrete
+   * assignments with equal probability.
    *
    * @note If marginal greater than this threshold, the mode gets assigned that
    * value and is considered "dead" for hybrid elimination. The mode can then be
@@ -214,7 +216,8 @@ class GTSAM_EXPORT HybridBayesNet : public BayesNet<HybridConditional> {
    */
   HybridBayesNet prune(size_t maxNrLeaves,
                        const std::optional<double> &marginalThreshold = {},
-                       DiscreteValues *fixedValues = nullptr) const;
+                       DiscreteValues *fixedValues = nullptr,
+                       PruneTiePolicy tiePolicy = PruneTiePolicy::Warn) const;
 
   /**
    * @brief Error method using HybridValues which returns specific error for

@@ -159,6 +159,150 @@ class TestPreintegratedImuMeasurements(GtsamTestCase):
             pim.deskewPointsAtTimes(
                 np.zeros((3, 1)), np.array([duration + 1e-6]))
 
+    @staticmethod
+    def _batch_pims():
+        """Create factories for every wrapped standard and combined PIM
+        class, each with a nonzero bias estimate."""
+        bias = gtsam.imuBias.ConstantBias(np.array([0.01, -0.02, 0.03]),
+                                          np.array([0.001, 0.002, -0.001]))
+        params = gtsam.PreintegrationParams.MakeSharedD(9.81)
+        combined_params = gtsam.PreintegrationCombinedParams.MakeSharedD(9.81)
+        standard = ("PreintegratedImuMeasurements",
+                    "PreintegratedImuMeasurementsManifold",
+                    "PreintegratedImuMeasurementsTangent",
+                    "PreintegratedImuMeasurementsLieGroup",
+                    "PreintegratedImuMeasurementsG")
+        combined = ("PreintegratedCombinedMeasurements",
+                    "PreintegratedCombinedMeasurementsManifold",
+                    "PreintegratedCombinedMeasurementsLieGroup",
+                    "PreintegratedCombinedMeasurementsG")
+        return [(name, lambda cls=getattr(gtsam, name), p=p: cls(p, bias))
+                for names, p in ((standard, params),
+                                 (combined, combined_params))
+                for name in names]
+
+    def _assert_bitwise_equal(self, actual, expected):
+        """Assert two PIMs are bitwise identical, including predictions."""
+        other_bias = gtsam.imuBias.ConstantBias(
+            np.array([0.05, 0.0, -0.02]), np.array([0.003, -0.001, 0.002]))
+        self.assertEqual(expected.deltaTij(), actual.deltaTij())
+        for field in ("deltaPij", "deltaVij", "preintMeasCov"):
+            np.testing.assert_array_equal(getattr(actual, field)(),
+                                          getattr(expected, field)())
+        np.testing.assert_array_equal(actual.deltaRij().matrix(),
+                                      expected.deltaRij().matrix())
+        # Predicting with another bias also exercises the bias Jacobians.
+        expected_state = expected.predict(gtsam.NavState(), other_bias)
+        actual_state = actual.predict(gtsam.NavState(), other_bias)
+        np.testing.assert_array_equal(actual_state.pose().matrix(),
+                                      expected_state.pose().matrix())
+        np.testing.assert_array_equal(actual_state.velocity(),
+                                      expected_state.velocity())
+
+    def test_integrate_measurements_matches_sample_loop(self):
+        """Batch integration of columns equals integrating each sample."""
+        rng = np.random.default_rng(7)
+        accelerations = np.array([0.3, -0.2, 9.7]) + rng.normal(
+            0.0, 0.5, size=(50, 3))
+        angular_velocities = rng.normal(0.0, 0.3, size=(50, 3))
+        time_steps = rng.uniform(0.004, 0.006, size=50)
+        # Column-major, row-major, and every-other-column views of the samples.
+        layouts = (
+            (accelerations.T, angular_velocities.T),
+            (np.ascontiguousarray(accelerations.T),
+             np.ascontiguousarray(angular_velocities.T)),
+            (np.repeat(accelerations.T, 2, axis=1)[:, ::2],
+             np.repeat(angular_velocities.T, 2, axis=1)[:, ::2]),
+        )
+
+        for name, create in self._batch_pims():
+            with self.subTest(name):
+                expected = create()
+                for acceleration, angular_velocity, time_step in zip(
+                        accelerations, angular_velocities, time_steps):
+                    expected.integrateMeasurement(acceleration,
+                                                  angular_velocity, time_step)
+                # Time steps may be a 1-D array, a row, or a column; the
+                # measurements may be strided views.
+                for acc, gyro in layouts:
+                    for steps in (time_steps, time_steps[np.newaxis, :],
+                                  time_steps[:, np.newaxis]):
+                        actual = create()
+                        actual.integrateMeasurements(acc, gyro, steps)
+                        # Bitwise identical, not merely close.
+                        self._assert_bitwise_equal(actual, expected)
+
+    def test_integrate_measurements_validation(self):
+        """Malformed batches raise before integrating any column: wrong shapes
+        with ValueError, non-float64 arrays with TypeError, and time steps that
+        are not positive and finite with RuntimeError, like
+        integrateMeasurement for dt <= 0."""
+        accelerations = np.tile([[0.0], [0.0], [9.81]], (1, 2))
+        angular_velocities = np.zeros((3, 2))
+        time_steps = np.full(2, 0.01)
+        wrong_shapes = (
+            # Four time steps for four samples: only the shape is wrong.
+            (np.zeros((3, 4)), np.zeros((3, 4)), np.full((2, 2), 0.01)),
+            (accelerations, angular_velocities, np.full(3, 0.01)),
+            (np.zeros((4, 2)), angular_velocities, time_steps),
+            (accelerations, np.zeros((4, 2)), time_steps),
+            (np.zeros((3, 3)), angular_velocities, time_steps),
+            (accelerations, np.zeros((3, 3)), time_steps),
+        )
+        # View arguments are not converted, like those of deskewPoints, so
+        # complex or integer arrays are rejected instead of being copied.
+        wrong_types = (
+            (accelerations.astype(complex), angular_velocities, time_steps),
+            (accelerations, angular_velocities.astype(int), time_steps),
+            (accelerations, angular_velocities, time_steps + 0.01j),
+        )
+        bad_time_steps = (np.array([0.01, 0.0]), np.array([0.01, -0.01]),
+                          np.array([0.01, np.nan]), np.array([0.01, np.inf]),
+                          np.array([0.01, -np.inf]))
+        for name, create in self._batch_pims():
+            with self.subTest(name):
+                pim = create()
+                for batch in wrong_shapes:
+                    with self.assertRaises(ValueError):
+                        pim.integrateMeasurements(*batch)
+                for batch in wrong_types:
+                    with self.assertRaises(TypeError):
+                        pim.integrateMeasurements(*batch)
+                for steps in bad_time_steps:
+                    with self.assertRaises(RuntimeError):
+                        pim.integrateMeasurements(accelerations,
+                                                  angular_velocities, steps)
+                self.assertEqual(0.0, pim.deltaTij())
+
+    def test_integrate_measurements_infinity_keeps_estimate(self):
+        """An infinite time step after a valid one raises without changing an
+        estimate that already holds measurements."""
+        accelerations = np.tile([[0.1], [0.0], [9.81]], (1, 2))
+        angular_velocities = np.tile([[0.0], [0.0], [0.1]], (1, 2))
+        for name, create in self._batch_pims():
+            with self.subTest(name):
+                pim = create()
+                pim.integrateMeasurements(accelerations, angular_velocities,
+                                          np.full(2, 0.01))
+                expected = create()
+                expected.integrateMeasurements(accelerations,
+                                               angular_velocities,
+                                               np.full(2, 0.01))
+                with self.assertRaises(RuntimeError):
+                    pim.integrateMeasurements(accelerations,
+                                              angular_velocities,
+                                              np.array([0.01, np.inf]))
+                self._assert_bitwise_equal(pim, expected)
+
+    def test_integrate_measurements_empty_batch(self):
+        """An empty batch leaves the measurements unchanged."""
+        for name, create in self._batch_pims():
+            with self.subTest(name):
+                pim = create()
+                pim.integrateMeasurements(np.zeros((3, 0)), np.zeros((3, 0)),
+                                          np.zeros(0))
+                self.assertEqual(0.0, pim.deltaTij())
+
 
 if __name__ == "__main__":
     unittest.main()

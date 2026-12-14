@@ -42,6 +42,7 @@
 #include <gtsam/linear/HessianFactor.h>
 #include <gtsam/linear/JacobianFactor.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <iostream>
 #include <memory>
@@ -75,9 +76,11 @@ using ResultTree = DecisionTree<Key, Result>;
 static const VectorValues kEmpty;
 
 /* ************************************************************************ */
-// Throw a runtime exception for method specified in string s, and factor f:
+// Throw a runtime exception for method specified in string s, and factor f.
+// f may be null, e.g. a HybridConditional with nothing inside.
 static void throwRuntimeError(const std::string &s,
                               const std::shared_ptr<Factor> &f) {
+  if (!f) throw std::runtime_error(s + " found a null factor.");
   auto &fr = *f;
   throw std::runtime_error(s + " not implemented for factor type " +
                            demangle(typeid(fr).name()) + ".");
@@ -227,7 +230,7 @@ continuousElimination(const HybridGaussianFactorGraph &factors,
       // TODO(dellaert): is this correct? If so explain here.
     } else if (auto hc = dynamic_pointer_cast<HybridConditional>(f)) {
       auto gc = hc->asGaussian();
-      if (!gc) throwRuntimeError("continuousElimination", gc);
+      if (!gc) throwRuntimeError("continuousElimination", hc->inner());
       gfg.push_back(gc);
     } else {
       throwRuntimeError("continuousElimination", f);
@@ -281,7 +284,7 @@ static DiscreteFactorGraph CollectDiscreteFactors(
       // TODO(dellaert): is this correct? If so explain here.
     } else if (auto hc = dynamic_pointer_cast<HybridConditional>(f)) {
       auto dc = hc->asDiscrete();
-      if (!dc) throwRuntimeError("discreteElimination", dc);
+      if (!dc) throwRuntimeError("discreteElimination", hc->inner());
 #if GTSAM_HYBRID_TIMING
       gttic_(ConvertConditionalToTableFactor);
 #endif
@@ -408,6 +411,29 @@ static std::shared_ptr<Factor> createHybridGaussianFactor(
 }
 
 /* *******************************************************************************/
+// Eliminate the continuous `keys` from one leaf of the product factor.
+static Result eliminateLeaf(const GaussianFactorGraphValuePair &leaf,
+                            const Ordering &keys) {
+  const auto &[graph, scalar] = leaf;
+
+  // Check if a factor is null
+  auto isNull = [](const GaussianFactor::shared_ptr &ptr) { return !ptr; };
+
+  // If any product contains a pruned factor, prune it here. Done here as it's
+  // non-trivial to do within collectProductFactor.
+  if (graph.empty() || std::any_of(graph.begin(), graph.end(), isNull)) {
+    return {nullptr, 0.0, nullptr, 0.0};
+  }
+
+  // Expensive elimination of product factor.
+  auto [conditional, factor] =
+      EliminatePreferCholesky(graph, keys);  /// <<<<<< MOST COMPUTE IS HERE
+
+  // We pass on the scalar unmodified.
+  return {conditional, conditional->negLogConstant(), factor, scalar};
+}
+
+/* *******************************************************************************/
 /// Get the discrete keys from the HybridGaussianFactorGraph as DiscreteKeys.
 static auto GetDiscreteKeys =
     [](const HybridGaussianFactorGraph &hfg) -> DiscreteKeys {
@@ -435,40 +461,25 @@ HybridGaussianFactorGraph::eliminate(const Ordering &keys) const {
   gttoc_(HybridCollectProductFactor);
 #endif
 
-  // Check if a factor is null
-  auto isNull = [](const GaussianFactor::shared_ptr &ptr) { return !ptr; };
-
-  // This is the elimination method on the leaf nodes
-  bool someContinuousLeft = false;
-  auto eliminate =
-      [&](const std::pair<GaussianFactorGraph, double> &pair) -> Result {
-    const auto &[graph, scalar] = pair;
-
-    // If any product contains a pruned factor, prune it here. Done here as it's
-    // non non-trivial to do within collectProductFactor.
-    if (graph.empty() || std::any_of(graph.begin(), graph.end(), isNull)) {
-      return {nullptr, 0.0, nullptr, 0.0};
-    }
-
-    // Expensive elimination of product factor.
-    auto [conditional, factor] =
-        EliminatePreferCholesky(graph, keys);  /// <<<<<< MOST COMPUTE IS HERE
-
-    // Record whether there any continuous variables left
-    someContinuousLeft |= !factor->empty();
-
-    // We pass on the scalar unmodified.
-    return {conditional, conditional->negLogConstant(), factor, scalar};
-  };
-
 #if GTSAM_HYBRID_TIMING
   gttic_(HybridEliminate);
 #endif
-  // Perform elimination!
-  const ResultTree eliminationResults(productFactor, eliminate);
+  // Perform elimination! Leaves are independent, so they can be eliminated in
+  // parallel.
+  const ResultTree eliminationResults =
+      productFactor.parallelMap([&](const GaussianFactorGraphValuePair &leaf) {
+        return eliminateLeaf(leaf, keys);
+      });
 #if GTSAM_HYBRID_TIMING
   gttoc_(HybridEliminate);
 #endif
+
+  // Record whether there are any continuous variables left
+  const bool someContinuousLeft = eliminationResults.fold(
+      [](const Result &result, bool someLeft) {
+        return someLeft || (result.factor && !result.factor->empty());
+      },
+      false);
 
   // If there are no more continuous parents we create a DiscreteFactor with the
   // error for each discrete choice. Otherwise, create a HybridGaussianFactor

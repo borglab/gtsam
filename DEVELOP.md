@@ -7,7 +7,18 @@ and [include direction diagram](ARCHITECTURE.md#include-direction-between-module
 
 Pull request CI uses [the repository's Clang-Tidy configuration](.clang-tidy)
 to check changed lines in C++ source files listed in the Linux compilation
-database. To opt in locally on Linux or macOS, configure a Makefiles or Ninja
+database. The narrowing check ignores conversions between types of equal
+width, such as `size_t` and `Eigen::Index` on 64-bit platforms. Check the
+value range when converting between signed and unsigned types.
+
+C++ tests, examples, and benchmarks under `timing/` can use `using namespace`
+and initialize data at namespace scope. Their directories inherit the
+repository checks and disable `google-build-using-namespace` and
+`bugprone-throwing-static-initialization`. Copy the
+[shared settings](examples/.clang-tidy) into new C++ test or example
+directories unless they already inherit these exceptions.
+
+To opt in locally on Linux or macOS, configure a Makefiles or Ninja
 build with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` and put Clang-Tidy on your `PATH`.
 The following setup uses the CI tool version and CMake feature options.
 
@@ -24,7 +35,7 @@ python -m pip install clang-tidy==23.1.4
 ```
 
 Run `clang-tidy -p build-tidy path/to/file.cpp` to inspect a translation unit.
-For a pre-commit check, run the following command from the repository root.
+For a one-off check, run the following command from the repository root.
 It checks changed lines in tracked C++ sources against the merge base with
 `origin/develop`. Stage new files first so Git includes them in the diff.
 
@@ -37,11 +48,43 @@ git diff --merge-base origin/develop --no-ext-diff --no-color --unified=0 \
     -regex '.*\.cpp' -only-check-in-db -warnings-as-errors '*'
 ```
 
+To run the same checks automatically on every commit instead, install the
+repository's pre-commit hook, which runs this on staged changes (and skips
+without blocking the commit if the above setup isn't present):
+
+```sh
+git config core.hooksPath scripts/hooks
+```
+
 ## Coding Conventions
 
 * Classes and types use `UpperCamelCase`; methods and functions use `lowerCamelCase`.
 * Apart from those naming conventions, we adopt Google C++ style.
 * Use meaningful variable names, e.g. `measurement` not `msm`, avoid abbreviations.
+
+### C++ comments and test dividers
+
+Document an API where readers find its declaration in a header. Use `///`
+for one line and `/** ... */` for a multiline description. Use ordinary
+`//` or `/* ... */` comments for implementation details, tests, examples,
+and timing benchmarks, including their helper headers.
+
+Decorative dividers such as `/*********/` and `/* ******* */` are allowed
+everywhere. A divider separates sections. Each `TEST()` or `TEST_F()` still
+needs a short `//` explanation immediately above it.
+
+```cpp
+/****************************************************************************/
+// Pruning retains the two most likely assignments.
+TEST(DiscreteFactor, Prune) {
+  // ...
+}
+```
+
+Run `python3 scripts/check_code_quality.py --diff --style` to check a change
+against `origin/develop`. The checker looks at added or edited comment
+openers and at tests whose declaration or preceding line changed. Leave
+unrelated legacy comments in place, including existing `@file` blocks.
 
 ### Eigen Fixed-Size and Dynamic Storage
 

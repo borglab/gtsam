@@ -12,6 +12,8 @@
 /**
  * @file CertifiableLocalizationExample.cpp
  * @brief Compare local and certifiable solutions to landmark localization.
+ * Syntax: ./CertifiableLocalizationExample [input.g2o]. Supply a known-landmark
+ * dataset with reference poses or use the bundled noisy example.
  * @author Avinash Subramanian
  * @author Frederike Dümbgen
  * @author Frank Dellaert
@@ -90,9 +92,13 @@ bool solveAndReportSdp(const std::string& name, SdpProblem& sdp,
 }  // namespace
 #endif
 
-int main() {
-  const auto problem = loadCertifiableLocalization(
-      findExampleDataFile("known_landmark_localization_20.g2o"));
+int main(int argc, char* argv[]) {
+  const bool useBundledDataset = argc == 1;
+  const std::string filename =
+      useBundledDataset
+          ? findExampleDataFile("known_landmark_localization_20.g2o")
+          : argv[1];
+  const auto problem = loadCertifiableLocalization(filename);
 
   GaussNewtonParams parameters;
   parameters.setMaxIterations(100);
@@ -115,9 +121,12 @@ int main() {
             << "Gauss-Newton maximum pose error: "
             << poseErrors.maximumPoseError << std::endl;
 
+  // Only the bundled noise realization is expected to beat the reference
+  // trajectory by a strict margin. An exact dataset can have zero error.
   constexpr double kMaximumPoseError = 0.05;
-  if (finalError >= initialError || finalError >= groundTruthError ||
-      poseErrors.maximumPoseError >= kMaximumPoseError) {
+  if (useBundledDataset &&
+      (finalError >= initialError || finalError >= groundTruthError ||
+       poseErrors.maximumPoseError >= kMaximumPoseError)) {
     std::cerr << "Certifiable localization did not improve the noisy "
                  "problem as expected."
               << std::endl;

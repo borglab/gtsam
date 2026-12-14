@@ -243,6 +243,9 @@ virtual class HybridBayesTree {
   gtsam::HybridValues optimize() const;
   gtsam::VectorValues optimize(const gtsam::DiscreteValues& assignment) const;
 
+  void prune(const size_t maxNumberLeaves,
+             gtsam::PruneTiePolicy tiePolicy = gtsam::PruneTiePolicy::Warn);
+
   gtsam::GaussianBayesTree choose(const gtsam::DiscreteValues& assignment) const;
   double error(const gtsam::HybridValues& values) const;
   gtsam::DiscreteValues mpe() const;
@@ -296,7 +299,8 @@ class HybridBayesNet {
   gtsam::HybridBayesNet prune(
       size_t maxNrLeaves,
       const std::optional<double>& marginalThreshold = std::nullopt,
-      gtsam::DiscreteValues@ fixedValues = nullptr) const;
+      gtsam::DiscreteValues@ fixedValues = nullptr,
+      gtsam::PruneTiePolicy tiePolicy = gtsam::PruneTiePolicy::Warn) const;
 
   void print(string s = "HybridBayesNet\n",
              const gtsam::KeyFormatter& keyFormatter =
@@ -540,7 +544,9 @@ class HybridNonlinearFactor : gtsam::HybridFactor {
 
 #include <gtsam/hybrid/HybridSmoother.h>
 class HybridSmoother {
-  HybridSmoother(const std::optional<double> marginalThreshold = std::nullopt);
+  HybridSmoother(
+      const std::optional<double> marginalThreshold = std::nullopt,
+      gtsam::PruneTiePolicy tiePolicy = gtsam::PruneTiePolicy::Warn);
 
   const gtsam::DiscreteValues& fixedValues() const;
   void reInitialize(gtsam::HybridBayesNet& hybridBayesNet);

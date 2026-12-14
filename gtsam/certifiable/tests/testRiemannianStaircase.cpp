@@ -25,12 +25,13 @@
 #include <gtsam/geometry/Rot2.h>
 #include <gtsam/geometry/Rot3.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/sam/QuadraticRangeFactor.h>
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/slam/FastSync.h>
 #include <gtsam/slam/FrobeniusFactor.h>
+#include <gtsam/slam/RelativeTranslationFactor.h>
 
 #include <Eigen/Eigenvalues>
-
 #include <array>
 #include <cmath>
 #include <limits>
@@ -89,6 +90,9 @@ class CountingFrobeniusBetweenFactor : public FrobeniusBetweenFactor<Rot2> {
                                  const std::shared_ptr<size_t>& buildCount)
       : Base(key1, key2, measured, noise), buildCount_(buildCount) {}
 
+  // Only the count changes. The coefficients still come from Base.
+  bool isRankIndependent() const override { return true; }
+
   void qcqpFactors(NonlinearFactorGraph& costs,
                    NonlinearEqualityConstraints& constraints,
                    QcqpVariableConstraints& variableConstraints,
@@ -101,8 +105,7 @@ class CountingFrobeniusBetweenFactor : public FrobeniusBetweenFactor<Rot2> {
   std::shared_ptr<size_t> buildCount_;
 };
 
-// The constructor's pMin QCQP is reused, and each subsequently visited rank
-// lowers every source factor exactly once.
+// Every matrix rank shares one lowering, including the saddle merit graph.
 TEST(RiemannianStaircase, ReusesCachedPMinQcqp) {
   constexpr size_t kNumPoses = 5;
   constexpr double kDelta = 2.0 * kPi / static_cast<double>(kNumPoses);
@@ -119,6 +122,7 @@ TEST(RiemannianStaircase, ReusesCachedPMinQcqp) {
   params.pMin = 2;
   params.pMax = 3;
   params.eta = -1.0;
+  params.useSaddleLineSearch = true;
   params.almParams = RingFixture::DefaultAlmParams();
   const Values initial = RingFixture::RingQcqpValuesD2(kNumPoses, kDelta, 0.01);
 
@@ -127,7 +131,7 @@ TEST(RiemannianStaircase, ReusesCachedPMinQcqp) {
   const auto result = optimizer.optimize();
 
   EXPECT_LONGS_EQUAL(2, result.ranksVisited.size());
-  EXPECT_LONGS_EQUAL(kNumPoses * result.ranksVisited.size(), *buildCount);
+  EXPECT_LONGS_EQUAL(kNumPoses, *buildCount);
   EXPECT_LONGS_EQUAL(result.ranksVisited.size(),
                      result.qcqpBuildTimePerLevel.size());
   EXPECT_LONGS_EQUAL(result.ranksVisited.size(), result.nlpTimePerLevel.size());
@@ -145,6 +149,111 @@ TEST(RiemannianStaircase, ReusesCachedPMinQcqp) {
                      result.nlpTimePerLevel[i] + result.verifyTimePerLevel[i];
   }
   EXPECT(result.totalTime >= accountedTime);
+}
+
+class RankLimitedFactor : public FrobeniusBetweenFactor<Rot2> {
+ public:
+  using FrobeniusBetweenFactor<Rot2>::FrobeniusBetweenFactor;
+
+  void qcqpFactors(NonlinearFactorGraph& costs,
+                   NonlinearEqualityConstraints& constraints,
+                   QcqpVariableConstraints& variableConstraints,
+                   size_t columnDimension) const override {
+    if (columnDimension > 2) throw std::invalid_argument("Unsupported rank");
+    FrobeniusBetweenFactor<Rot2>::qcqpFactors(
+        costs, constraints, variableConstraints, columnDimension);
+  }
+};
+
+// An existing subclass must see the higher rank without explicitly opting out.
+TEST(RiemannianStaircase, PreservesRankSpecificErrors) {
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<RankLimitedFactor>(Symbol('x', 0), Symbol('x', 1),
+                                          Rot2(), noiseModel::Unit::Create(1));
+  EXPECT(!QcqpProblem(graph, 2).isRankIndependent());
+  RiemannianStaircaseParams params;
+  params.pMax = 3;
+  params.eta = -1.0;
+  params.verificationMethod =
+      RiemannianStaircaseParams::VerificationMethod::DenseEigen;
+  const RiemannianStaircaseOptimizer optimizer(
+      graph, RingFixture::RingQcqpValuesD2(2, 0.0, 0.0), params);
+  CHECK_EXCEPTION(optimizer.optimize(), std::invalid_argument);
+}
+
+// Compare a rotation graph and a range-aided pose graph at two higher ranks.
+// Nonzero extra columns exercise the entire expanded Gaussian representation.
+TEST(RiemannianStaircase, SharedRankViewsMatchFreshLowering) {
+  using Staircase = RiemannianStaircaseOptimizer;
+  for (bool rangeAided : {false, true}) {
+    auto graph = RingFixture::RingGraph(3, 0.4);
+    auto initial = RingFixture::RingQcqpValuesD2(3, 0.4, 0.1);
+    if (rangeAided) {
+      graph.emplace_shared<RelativeTranslationFactor<2>>(
+          Symbol('x', 0), 7, 8, Vector2{2.0, 1.0}, 0.7);
+      graph.emplace_shared<QuadraticRangeFactor<2>>(7, 8, 9, 2.2, 0.8);
+      initial.insert(7, Matrix{{0.2, 0.3}});
+      initial.insert(8, Matrix{{1.5, 0.9}});
+      insertQcqpValue<Rot2, 2>(9, Rot2(), &initial);
+    }
+    const QcqpProblem base(graph, 2);
+    EXPECT(base.isRankIndependent());
+    CHECK_EXCEPTION(base.withColumnDimension(1), std::invalid_argument);
+    const auto layout = Staircase::Layout::From(initial);
+    const auto Q = Staircase::buildDataMatrix(base, layout);
+    for (int rank : {3, 5}) {
+      const auto view = base.withColumnDimension(rank);
+      const QcqpProblem fresh(graph, rank);
+      const Matrix Y =
+          Matrix::Random(static_cast<DenseIndex>(layout.totalDim), rank);
+      const Values values = layout.unstack(Y);
+      EXPECT_LONGS_EQUAL(fresh.costs().size(), view->costs().size());
+      for (size_t i = 0; i < fresh.costs().size(); ++i) {
+        const auto& original = dynamic_cast<const QpCost&>(*base.costs()[i]);
+        const auto& cost = dynamic_cast<const QpCost&>(*view->costs()[i]);
+        EXPECT(original.rowSpace() && original.rowSpace() == cost.rowSpace());
+        EXPECT(cost.linearize(values)->equals(
+            *fresh.costs()[i]->linearize(values)));
+      }
+      EXPECT_DOUBLES_EQUAL(0.5 * Y.cwiseProduct(Q * Y).sum(),
+                           view->costs().error(values), 1e-10);
+      EXPECT_LONGS_EQUAL(fresh.eConstraints().size(),
+                         view->eConstraints().size());
+      std::vector<Vector> lambda;
+      for (size_t i = 0; i < fresh.eConstraints().size(); ++i) {
+        EXPECT(view->eConstraints()[i] == base.eConstraints()[i]);
+        lambda.emplace_back(Vector1(0.1 * static_cast<double>(i + 1)));
+      }
+      EXPECT(assert_equal(fresh.eConstraints().violationVector(values),
+                          view->eConstraints().violationVector(values)));
+      EXPECT(assert_equal(
+          Matrix(Staircase::buildCertificate(fresh, layout, lambda)),
+          Matrix(Staircase::buildCertificate(*view, layout, lambda, Q))));
+    }
+  }
+}
+
+// Three half turns on orthogonal axes sum to -I. A proper 3D rotation
+// cannot reach the reflected optimum continuously without a lift.
+TEST(RiemannianStaircase, EscapesReflectionAtRankFour) {
+  NonlinearFactorGraph graph;
+  const auto noise = noiseModel::Isotropic::Sigma(3, 1.0);
+  for (const auto& rotation : {Rot3::Rx(kPi), Rot3::Ry(kPi), Rot3::Rz(kPi)}) {
+    graph.emplace_shared<FrobeniusBetweenFactor<Rot3>>(0, 1, rotation, noise);
+  }
+  Values initial;
+  insertQcqpValue<Rot3, 3>(0, Rot3(), &initial);
+  insertQcqpValue<Rot3, 3>(1, Rot3::Rx(kPi), &initial);
+  RiemannianStaircaseParams params;
+  params.pMin = 3;
+  params.pMax = 4;
+  params.almParams = RingFixture::DefaultAlmParams();
+  const auto result =
+      RiemannianStaircaseOptimizer(graph, initial, params).optimize();
+  EXPECT(result.certified);
+  EXPECT_LONGS_EQUAL(4, result.finalRank);
+  EXPECT_DOUBLES_EQUAL(8.0, result.costPerLevel.front(), 1e-5);
+  EXPECT_DOUBLES_EQUAL(6.0, result.costPerLevel.back(), 1e-4);
 }
 
 }  // namespace CachedQcqpFixture
@@ -1119,6 +1228,67 @@ TEST(RiemannianStaircase, InnerSolveReportsFinalPenalty) {
       RiemannianStaircaseOptimizer::runLocalSolver(qcqp, initial, almParams);
   EXPECT(inner.penalty > 0.0);
   EXPECT(inner.penalty >= almParams->bclInitialPenalty);
+}
+
+// At Y=0 both the objective gradient and recovered multipliers vanish.
+// Q is PSD, but no block satisfies its unit-norm constraints.
+TEST(RiemannianStaircase, RejectsInfeasibleStationaryPoint) {
+  Values zero;
+  for (size_t i = 0; i < kNumPoses; ++i) {
+    zero.insert(Symbol('x', i), Matrix(Matrix::Zero(2, 2)));
+  }
+  RiemannianStaircaseParams params;
+  params.pMax = 2;
+  params.almParams->maxIterations = 1;
+  const auto result =
+      RiemannianStaircaseOptimizer(RingGraph(kNumPoses, kDelta), zero, params)
+          .optimize();
+  EXPECT(!result.certified);
+  EXPECT(!result.hasRoundedSolution());
+}
+
+// A loose PSD threshold cannot compensate for a failed local solve.
+TEST(RiemannianStaircase, RejectsFeasibleNonstationaryPoint) {
+  RiemannianStaircaseParams params;
+  params.pMax = 2;
+  params.eta = 10.0;
+  params.almParams->lmParams.maxIterations = 0;
+  const auto result = RiemannianStaircaseOptimizer(
+                          RingGraph(kNumPoses, kDelta),
+                          RingQcqpValuesD2(kNumPoses, kDelta, 0.2), params)
+                          .optimize();
+  EXPECT(!result.certified);
+  EXPECT(!result.hasRoundedSolution());
+}
+
+// Certificates and least-squares recovery must see the same symmetric part.
+TEST(RiemannianStaircase, SymmetrizesConstraintInCertificate) {
+  Values values;
+  values.insert(0, Matrix(Matrix::Identity(2, 2)));
+  QcqpProblem problem;
+  problem.addConstraint(
+      QuadraticConstraint::Equal(0, Matrix{{0.0, 3.0}, {-1.0, 0.0}}, 0.0, 4.0));
+  const auto S = RiemannianStaircaseOptimizer::buildCertificate(
+      problem, RiemannianStaircaseOptimizer::Layout::From(values),
+      {Vector1(2.0)});
+  EXPECT(assert_equal(Matrix{{0.0, 1.0}, {1.0, 0.0}}, Matrix(S)));
+}
+
+// The Gram certificate has no term for an affine part of a quadratic.
+TEST(RiemannianStaircase, RejectsAffineCertificateTerms) {
+  Values values;
+  values.insert(0, Matrix{{1.0}});
+  const auto layout = RiemannianStaircaseOptimizer::Layout::From(values);
+  QcqpProblem problem;
+  problem.addConstraint(
+      QuadraticConstraint::Equal(0, Matrix{{1.0}}, Vector1(1.0), 0.0));
+  CHECK_EXCEPTION(RiemannianStaircaseOptimizer::buildMultiplierMatrix(
+                      problem, layout, {Vector1(1.0)}),
+                  std::runtime_error);
+  problem.addCost(QpCost(HessianFactor(0, Matrix{{1.0}}, Vector1(1.0), 0.0)));
+  CHECK_EXCEPTION(
+      RiemannianStaircaseOptimizer::buildDataMatrix(problem, layout),
+      std::runtime_error);
 }
 
 // A null almParams means "use the defaults" to runLocalSolver, so it must mean

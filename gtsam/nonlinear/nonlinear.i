@@ -227,6 +227,31 @@ class Gradients {
   void print(string prefix = "Gradients: ") const;
 };
 
+#include <gtsam/nonlinear/BatchedGradients.h>
+
+class BatchGradientContributions {
+  std::vector<std::optional<gtsam::Vector>> parameters;
+  std::vector<std::optional<gtsam::Vector>> noise;
+};
+
+class BatchedGradients {
+  BatchedGradients(const std::vector<gtsam::NonlinearFactorGraph>& graphs,
+                   const std::vector<gtsam::Values>& solutions,
+                   gtsam::Gradients::Factorization factorization =
+                       gtsam::Gradients::Factorization::CHOLESKY);
+  std::vector<gtsam::VectorValues> adjoint(const std::vector<gtsam::VectorValues>& seeds) const;
+  std::vector<gtsam::Errors> pullback(const std::vector<gtsam::VectorValues>& seeds) const;
+  std::vector<gtsam::VectorValues> pushforward(const std::vector<gtsam::Errors>& directions) const;
+  std::vector<std::optional<gtsam::Vector>> parameterGradient(
+      const std::vector<gtsam::VectorValues>& seeds, const gtsam::ParameterTag& parameter) const;
+  std::vector<std::optional<gtsam::Vector>> noiseGradient(
+      const std::vector<gtsam::VectorValues>& seeds, const gtsam::SharedNoiseModel& model) const;
+  std::vector<gtsam::BatchGradientContributions> backward(
+      const std::vector<gtsam::VectorValues>& seeds,
+      const std::vector<gtsam::ParameterTag>& parameterTags,
+      const std::vector<gtsam::SharedNoiseModel>& noiseModels) const;
+};
+
 #include <gtsam/nonlinear/LinearContainerFactor.h>
 virtual class LinearContainerFactor : gtsam::NonlinearFactor {
   LinearContainerFactor(

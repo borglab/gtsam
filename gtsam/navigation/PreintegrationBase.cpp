@@ -26,6 +26,7 @@
 
 #include <cassert>
 #include <stdexcept>
+#include <string>
 
 using namespace std;
 
@@ -116,17 +117,36 @@ void PreintegrationBase::integrateMeasurement(const Vector3& measuredAcc,
 }
 
 //------------------------------------------------------------------------------
-void PreintegrationBase::integrateMeasurements(const Matrix& measuredAccs,
-                                               const Matrix& measuredOmegas,
-                                               const Matrix& dts) {
-  assert(measuredAccs.rows() == 3 && measuredOmegas.rows() == 3 &&
-         dts.rows() == 1);
-  assert(dts.cols() >= 1);
-  assert(measuredAccs.cols() == dts.cols());
-  assert(measuredOmegas.cols() == dts.cols());
-  size_t n = static_cast<size_t>(dts.cols());
-  for (size_t j = 0; j < n; j++) {
-    integrateMeasurement(measuredAccs.col(j), measuredOmegas.col(j), dts(0, j));
+void PreintegrationBase::integrateMeasurements(ConstMatrixView measuredAccs,
+                                               ConstMatrixView measuredOmegas,
+                                               ConstMatrixView dts) {
+  // Validate the whole batch first, so that a failed check integrates nothing.
+  const Eigen::Index count = measuredAccs.cols();
+  const bool timeStepsAreVector = dts.rows() == 1 || dts.cols() == 1;
+  if (measuredAccs.rows() != 3 || measuredOmegas.rows() != 3 ||
+      measuredOmegas.cols() != count || !timeStepsAreVector ||
+      dts.size() != count) {
+    const auto shape = [](const ConstMatrixView& matrix) {
+      return std::to_string(matrix.rows()) + " x " +
+             std::to_string(matrix.cols());
+    };
+    throw std::invalid_argument(
+        "PreintegrationBase::integrateMeasurements: expected 3 x n "
+        "accelerations, 3 x n angular velocities, and n time steps, got " +
+        shape(measuredAccs) + ", " + shape(measuredOmegas) + ", and " +
+        shape(dts));
+  }
+  // Same exception type as integrateMeasurement for dt <= 0; NaN and infinite
+  // time steps are rejected as well.
+  if (!dts.allFinite() || !(dts.array() > 0.0).all()) {
+    throw std::runtime_error(
+        "PreintegrationBase::integrateMeasurements: time steps must be "
+        "positive and finite");
+  }
+  // A dynamically strided view has no linear indexing, so use two indices.
+  for (Eigen::Index j = 0; j < count; ++j) {
+    const double dt = dts.rows() == 1 ? dts(0, j) : dts(j, 0);
+    integrateMeasurement(measuredAccs.col(j), measuredOmegas.col(j), dt);
   }
 }
 

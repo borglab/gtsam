@@ -166,6 +166,30 @@ TEST(ClusterTree, MergeChildrenSiblingsWithGrandchildren) {
 }
 
 /* ************************************************************************* */
+// Merged children hand their factors over to the parent, in child order.
+TEST(ClusterTree, MergeChildrenMovesFactors) {
+  using Cluster = SymbolicJunctionTree::Cluster;
+  const SymbolicFactorGraph& graph = simpleTestGraph1;
+  auto parent = std::make_shared<Cluster>(0, SymbolicFactorGraph{graph[0]});
+  auto child1 =
+      std::make_shared<Cluster>(1, SymbolicFactorGraph{graph[1], graph[2]});
+  auto child2 = std::make_shared<Cluster>(2, SymbolicFactorGraph{graph[3]});
+  auto child3 = std::make_shared<Cluster>(3, SymbolicFactorGraph{graph[4]});
+
+  parent->addChild(child1);
+  parent->addChild(child2);
+  parent->addChild(child3);
+
+  parent->mergeChildren({true, false, true});
+
+  const SymbolicFactorGraph expected{graph[0], graph[1], graph[2], graph[4]};
+  EXPECT(assert_equal(expected, parent->factors));
+  EXPECT(child1->factors.empty());
+  EXPECT(child3->factors.empty());
+  EXPECT_LONGS_EQUAL(1, child2->factors.size());
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

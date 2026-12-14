@@ -158,6 +158,194 @@ class TestParameterGradients(unittest.TestCase):
                       - loss(calibration, scale - step)) / (2 * step)
             self.assertAlmostEqual(expected_scale, finite, places=8)
 
+    def test_batch_rejects_topology_before_callbacks(self):
+        a, b = X(1), X(2)
+        calls = []
+        def residual(factor, values, jacobians):
+            calls.append(factor.keys())
+            raise AssertionError("topology validation evaluated a residual")
+
+        def graph(keys=(a, b), rows=1):
+            result = gtsam.NonlinearFactorGraph()
+            result.add(gtsam.CustomFactor(gtsam.noiseModel.Unit.Create(rows),
+                                          list(keys), residual))
+            return result
+
+        reference = graph()
+        solution = gtsam.Values()
+        solution.insert(a, 0.)
+        solution.insert(b, 1.)
+        bad_dim = gtsam.Values(solution)
+        bad_dim.erase(b)
+        bad_dim.insert(b, np.zeros(2))
+        empty_slot = gtsam.NonlinearFactorGraph(reference)
+        empty_slot.remove(0)
+        native = gtsam.NonlinearFactorGraph()
+        native.add(gtsam.BetweenFactorDouble(a, b, 1., gtsam.noiseModel.Unit.Create(1)))
+        cases = [
+            (graph((b, a)), solution, r"factor\[0\].*key\[0\]"),
+            (graph((a, a)), solution, r"factor\[0\].*key\[1\]"),
+            (graph((a,)), solution, r"factor\[0\].*keys"),
+            (graph(rows=2), solution, r"factor\[0\].*residual rows"),
+            (native, solution, r"factor\[0\].*caller-thread"),
+            (empty_slot, solution, r"factor\[0\].*empty slot"),
+            (gtsam.NonlinearFactorGraph(), solution, r"factor slots"),
+            (reference, bad_dim, r"dimension"),
+            (reference, gtsam.Values(), r"missing key"),
+        ]
+        for other, values, detail in cases:
+            with self.subTest(detail=detail):
+                pattern = r"batch\[1\].*" + detail
+                with self.assertRaisesRegex(ValueError, pattern):
+                    gtsam.BatchedGradients([reference, other], [solution, values])
+                if hasattr(gtsam, "cuda"):
+                    with self.assertRaisesRegex(ValueError, pattern):
+                        gtsam.cuda.optimizeBatch([reference, other], [solution, values],
+                                                 gtsam.cuda.SparseLevenbergMarquardtParams())
+        self.assertEqual(calls, [])
+        self.assertEqual(gtsam.BatchedGradients([], []).backward([], [], []), [])
+
+    def test_batch_shares_residual_pullbacks(self):
+        graphs, solutions = zip(*(problem(np.array([0.3, -0.2]), scale)
+                                  for scale in [0.8, 1.1]))
+        seed = gtsam.VectorValues()
+        seed.insert(KEY, STATE_COTANGENT)
+        seeds = [seed, gtsam.VectorValues()]
+        unused = gtsam.ParameterTag("unused")
+        model = graphs[0].at(0).noiseModel()
+        for method in (gtsam.Gradients.Factorization.CHOLESKY,
+                       gtsam.Gradients.Factorization.QR):
+            batch = gtsam.BatchedGradients(graphs, solutions, method)
+            results = batch.backward(seeds, [CALIBRATION, SCALE, unused], [model])
+            for i, result in enumerate(results):
+                scalar = gtsam.Gradients(graphs[i], solutions[i], method)
+                for j, tag in enumerate([CALIBRATION, SCALE]):
+                    expected = scalar.parameterGradient(seeds[i], tag)
+                    np.testing.assert_allclose(result.parameters[j], expected)
+                    np.testing.assert_allclose(batch.parameterGradient(seeds, tag)[i], expected)
+                self.assertIsNone(result.parameters[2])
+                expected = scalar.noiseGradient(seeds[i], model)
+                if expected is None:
+                    self.assertIsNone(result.noise[0])
+                else:
+                    np.testing.assert_allclose(result.noise[0], expected)
+                    np.testing.assert_allclose(batch.noiseGradient(seeds, model)[i], expected)
+
+    def test_batch_shared_parameter_dimension(self):
+        solution = gtsam.Values()
+        solution.insert(KEY, np.zeros(2))
+        seed = gtsam.VectorValues()
+        seed.insert(KEY, STATE_COTANGENT)
+        graphs = []
+        for size in (None, 2, None, 1):
+            def vjp(this, values, tag, cotangent, size=size):
+                if tag == SCALE and size is not None:
+                    return np.zeros(size)
+                return None
+
+            graph = gtsam.NonlinearFactorGraph()
+            graph.add(vector_factor(vjp))
+            graphs.append(graph)
+
+        # Only the second graph contributes to this prefix of the batch.
+        prefix = gtsam.BatchedGradients(graphs[:3], [solution] * 3)
+        single = prefix.parameterGradient([seed] * 3, SCALE)
+        combined = prefix.backward([seed] * 3, [CALIBRATION, SCALE], [])
+        for results in (single, [item.parameters[1] for item in combined]):
+            self.assertIsNone(results[0])
+            np.testing.assert_array_equal(results[1], np.zeros(2))
+            self.assertIsNone(results[2])
+
+        batch = gtsam.BatchedGradients(graphs, [solution] * 4)
+        with self.assertRaisesRegex(
+            ValueError, r"batch\[3\].*parameter\[0\].*expected dimension 2, got 1"
+        ):
+            batch.parameterGradient([seed] * 4, SCALE)
+        with self.assertRaisesRegex(
+            ValueError, r"batch\[3\].*parameter\[1\].*expected dimension 2, got 1"
+        ):
+            batch.backward([seed] * 4, [CALIBRATION, SCALE], [])
+
+    def test_batch_calibration_for_weighted_loss(self):
+        calibration = np.array([0.3, -0.2])
+        scales = [0.8, 1.1]
+        weights = [0.25, 0.75]
+        graphs, solutions = zip(*(problem(calibration, scale) for scale in scales))
+        seeds = []
+        for weight in weights:
+            seed = gtsam.VectorValues()
+            seed.insert(KEY, weight * STATE_COTANGENT)
+            seeds.append(seed)
+
+        results = gtsam.BatchedGradients(graphs, solutions).backward(seeds, [CALIBRATION], [])
+        gradient = sum(result.parameters[0] for result in results)
+
+        def loss(parameter):
+            return sum(weight * (STATE_COTANGENT @ problem(parameter, scale)[1].atPoint2(KEY))
+                       for weight, scale in zip(weights, scales))
+
+        for i in range(calibration.size):
+            step = np.eye(2)[i] * 1e-5
+            finite = (loss(calibration + step) - loss(calibration - step)) / 2e-5
+            self.assertAlmostEqual(gradient[i], finite, places=8)
+
+    def test_batch_noise_gradient_matches_weighted_mean_derivative(self):
+        cold = gtsam.noiseModel.Isotropic.Sigma(1, 0.1, False)
+        hot = gtsam.noiseModel.Isotropic.Sigma(1, 0.3, False)
+        graphs, solutions, seeds = [], [], []
+        for observation in (0.7, 2.0):
+            graph = gtsam.NonlinearFactorGraph()
+            graph.add(gtsam.PriorFactorDouble(KEY, 0., cold))
+            graph.add(gtsam.PriorFactorDouble(KEY, observation, hot))
+            initial = gtsam.Values()
+            initial.insert(KEY, 0.)
+            solution = gtsam.GaussNewtonOptimizer(graph, initial).optimize()
+            self.assertAlmostEqual(solution.atDouble(KEY), observation * 0.1)
+            seed = gtsam.VectorValues()
+            seed.insert(KEY, np.ones(1))
+            graphs.append(graph)
+            solutions.append(solution)
+            seeds.append(seed)
+        gradients = gtsam.BatchedGradients(graphs, solutions)
+        for obs, result in zip((0.7, 2.), gradients.backward(seeds, [], [hot])):
+            def mean(sigma):
+                return obs * 0.1**2 / (0.1**2 + sigma**2)
+            finite_difference = (mean(0.300001) - mean(0.299999)) / 2e-6
+            self.assertAlmostEqual(result.noise[0][0], finite_difference, places=8)
+
+    @unittest.skipUnless(hasattr(gtsam, "cuda"), "requires a CUDA build")
+    def test_cuda_batch_to_bayes_tree_backward(self):
+        graphs, reference = zip(*(problem(np.array([0.3, -0.2]), scale)
+                                  for scale in [0.8, 1.1]))
+        initial = gtsam.Values()
+        initial.insert(KEY, np.zeros(2))
+        params = gtsam.cuda.SparseLevenbergMarquardtParams()
+        options = gtsam.cuda.LinearSolverOptions()
+        options.backend = gtsam.cuda.LinearSolverType.Pcg
+        params.linear = options
+        # The default CPU fallback keeps this test usable on CUDA build hosts
+        # without an attached GPU. Check device use in the GPU benchmarks.
+        result = gtsam.cuda.optimizeBatch(graphs, [initial, initial], params)
+
+        def loss_seed(solution):
+            # Gradient of half the squared norm at this graph's solution.
+            seed = gtsam.VectorValues()
+            seed.insert(KEY, solution.atPoint2(KEY))
+            return seed
+
+        solutions = result.values
+        self.assertEqual(len(solutions), len(reference))
+        for actual, expected in zip(solutions, reference):
+            np.testing.assert_allclose(
+                actual.atPoint2(KEY), expected.atPoint2(KEY), atol=1e-7
+            )
+        gradients = gtsam.BatchedGradients(graphs, solutions)
+        seeds = [loss_seed(solution) for solution in solutions]
+        for i, item in enumerate(gradients.backward(seeds, [SCALE], [])):
+            expected = gtsam.Gradients(graphs[i], reference[i])
+            expected_gradient = expected.parameterGradient(loss_seed(reference[i]), SCALE)
+            np.testing.assert_allclose(item.parameters[0], expected_gradient, atol=1e-7)
+
     def test_callback_and_tag_lifetimes(self):
         tag = gtsam.ParameterTag("temporary")
         retained_tags, observed_states = [], []

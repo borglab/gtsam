@@ -81,6 +81,21 @@ class GTSAM_EXPORT RedundantQcqpProvider {
       size_t columnDimension, QcqpVariableConstraints& constraints) const = 0;
 };
 
+/**
+ * Opt in to reusing a matrix QCQP lowering at every larger rank. For
+ * columnDimension > 1, all costs must be row-space QpCosts and all
+ * constraints must be affine in the Gram matrix, with identical
+ * coefficients, keys and order across ranks. Vector lifts are independent.
+ * Check the concrete factor type so subclasses that override qcqpFactors
+ * must explicitly opt in to reuse.
+ */
+class GTSAM_EXPORT RankIndependentQcqpProvider {
+ public:
+  virtual ~RankIndependentQcqpProvider() = default;
+  /// Whether the matrix lowering is valid unchanged at larger ranks.
+  virtual bool isRankIndependent() const = 0;
+};
+
 namespace internal {
 
 template <typename T, int D, typename = void>
@@ -263,14 +278,32 @@ class GTSAM_EXPORT QcqpProblem : public ConstrainedOptProblem {
                        size_t columnDimension = 1,
                        bool useRedundantConstraints = false);
 
+  /// True when all source factors support sharing a matrix lowering.
+  bool isRankIndependent() const { return minimumRank_ != 0; }
+
+  /**
+   * Make a new rank view of a matrix QCQP with rank-independent coefficients.
+   * Requires isRankIndependent() and at least the original column count.
+   * Shares the row-space cost matrices and constraint factors in their
+   * original order. Rank-specific Gaussian factors are expanded on demand.
+   */
+  shared_ptr withColumnDimension(size_t columnDim) const;
+
   /** Add a quadratic cost. */
-  void addCost(const QpCost& cost) { costs_.emplace_shared<QpCost>(cost); }
+  void addCost(const QpCost& cost) {
+    costs_.emplace_shared<QpCost>(cost);
+    minimumRank_ = 0;
+  }
 
   /** Add a linear constraint. */
   void addConstraint(const LinearConstraint& constraint);
 
   /** Add a quadratic constraint. */
   void addConstraint(const QuadraticConstraint& constraint);
+
+ private:
+  /// Only an unmodified, opted-in matrix lowering supports larger ranks.
+  size_t minimumRank_ = 0;
 };
 
 }  // namespace gtsam

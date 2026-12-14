@@ -175,6 +175,32 @@ TEST(EliminationTree, Create2) {
 }
 
 /* ************************************************************************* */
+// The factor on 0 and 4 is reached after the factor on 0 and 3 has already
+// walked up the chain, so its walk has to go through a shortcut.
+TEST(EliminationTree, PathCompression) {
+  SymbolicFactorGraph graph;
+  graph.emplace_shared<SymbolicFactor>(0, 1);
+  graph.emplace_shared<SymbolicFactor>(1, 2);
+  graph.emplace_shared<SymbolicFactor>(2, 3);
+  graph.emplace_shared<SymbolicFactor>(0, 3);
+  graph.emplace_shared<SymbolicFactor>(0, 4);
+
+  // The tree is the chain 4 - 3 - 2 - 1 - 0.
+  sharedNode node = Leaf(0, {graph[0], graph[3], graph[4]});
+  node = Node(1, {graph[1]}, ChildNodes(node));
+  node = Node(2, {graph[2]}, ChildNodes(node));
+  node = Node(3, {}, ChildNodes(node));
+  node = Node(4, {}, ChildNodes(node));
+  SymbolicEliminationTree expected =
+      EliminationTreeTester::MakeTree(ChildNodes(node));
+
+  const Ordering order{0, 1, 2, 3, 4};
+  SymbolicEliminationTree actual(graph, order);
+
+  EXPECT(assert_equal(expected, actual));
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

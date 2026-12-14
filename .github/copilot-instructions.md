@@ -37,11 +37,15 @@ useful API or infrastructure redesigns in separate PRs.
 
 ## Public C++ APIs
 
-* All functions in header files should have Doxygen-style API documentation
-  using `/** */`, except small functions such as getters, which can use a
-  single-line `///` comment. There is no need for `@brief`, `@param`, or similar
-  tags when the prose is already clear.
-* Use `///` for single-line documentation comments rather than `/** */`.
+* Document public functions at their declarations in API headers. Use `///`
+  for single-line Doxygen comments and `/** ... */` for multiline comments.
+  There is no need for `@brief`, `@param`, or similar tags when the prose
+  is already clear.
+* Use ordinary `//` or `/* ... */` comments for implementation details and
+  throughout tests, examples, and timing benchmarks, including helper headers.
+  Leave unrelated legacy Doxygen comments in place. Run
+  `python3 scripts/check_code_quality.py --diff --style` to check new comments.
+  See [C++ comments and test dividers](../DEVELOP.md#c-comments-and-test-dividers).
 * Use meaningful variable names, for example `measurement` rather than `msm`;
   avoid abbreviations.
 * On Windows, externally accessible library APIs must be explicitly exported.
@@ -277,12 +281,11 @@ class belongs in the same file as its derived classes or in an earlier file.
 * Avoid one large anonymous namespace collecting every helper at the top of a
   test file. Prefer small, named fixture-style namespaces containing both the
   helpers and tests that use them.
-* Put at least one short `//` comment immediately above every `TEST()` explaining
-  the behavior being verified.
-* When using `/* ************************************************************************* */`
-  dividers, put one immediately before each fixture namespace and one
-  immediately after it closes. Do not put dividers between tests in the same
-  fixture namespace:
+* Put a short `//` comment immediately above every `TEST()` and `TEST_F()`
+  explaining the behavior being verified. A divider alone does not qualify.
+* Decorative dividers such as `/*********/` and `/* ******* */` are allowed
+  everywhere. When grouping tests in a fixture namespace, prefer dividers
+  immediately before and after the namespace.
 
   ```cpp
   /* ************************************************************************* */
