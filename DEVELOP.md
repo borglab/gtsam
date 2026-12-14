@@ -11,13 +11,12 @@ database. The narrowing check ignores conversions between types of equal
 width, such as `size_t` and `Eigen::Index` on 64-bit platforms. Check the
 value range when converting between signed and unsigned types.
 
-C++ tests and benchmarks under `timing/` can share fixture names with
-`using namespace` and initialize fixture data at namespace scope. The
-[test](tests/.clang-tidy) and [timing](timing/.clang-tidy) configurations
-inherit the repository checks and disable `google-build-using-namespace`
-and `bugprone-throwing-static-initialization`. Examples retain both checks.
-Copy the test configuration into new C++ `tests/` directories unless they
-already inherit these exceptions.
+C++ tests, examples, and benchmarks under `timing/` can use `using namespace`
+and initialize data at namespace scope. Their directories inherit the
+repository checks and disable `google-build-using-namespace` and
+`bugprone-throwing-static-initialization`. Copy the
+[shared settings](examples/.clang-tidy) into new C++ test or example
+directories unless they already inherit these exceptions.
 
 To opt in locally on Linux or macOS, configure a Makefiles or Ninja
 build with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` and put Clang-Tidy on your `PATH`.
