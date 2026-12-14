@@ -62,6 +62,30 @@ git config core.hooksPath scripts/hooks
 * Apart from those naming conventions, we adopt Google C++ style.
 * Use meaningful variable names, e.g. `measurement` not `msm`, avoid abbreviations.
 
+### C++ comments and test dividers
+
+Document an API where readers find its declaration in a header. Use `///`
+for one line and `/** ... */` for a multiline description. Use ordinary
+`//` or `/* ... */` comments for implementation details, tests, examples,
+and timing benchmarks, including their helper headers.
+
+Decorative dividers such as `/*********/` and `/* ******* */` are allowed
+everywhere. A divider separates sections. Each `TEST()` or `TEST_F()` still
+needs a short `//` explanation immediately above it.
+
+```cpp
+/****************************************************************************/
+// Pruning retains the two most likely assignments.
+TEST(DiscreteFactor, Prune) {
+  // ...
+}
+```
+
+Run `python3 scripts/check_code_quality.py --diff --style` to check a change
+against `origin/develop`. The checker looks at added or edited comment
+openers and at tests whose declaration or preceding line changed. Leave
+unrelated legacy comments in place, including existing `@file` blocks.
+
 ### Eigen Fixed-Size and Dynamic Storage
 
 Use fixed-size types such as `Matrix3`, `Matrix23`, and `Vector6` when
