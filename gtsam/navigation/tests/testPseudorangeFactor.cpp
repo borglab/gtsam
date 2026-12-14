@@ -965,6 +965,30 @@ TEST(DoubleDifferencePseudorangeFactorArm, BatchedJacobians) {
   EXPECT_CORRECT_FACTOR_JACOBIANS(localFactor, values, 1e-3, 1e-5);
 }
 
+// A default-constructed batch has no reference for its noise model.
+TEST(DoubleDifferencePseudorangeFactor, MissingReference) {
+  const gnss::DoubleDifferencePseudoranges batch;
+  CHECK_EXCEPTION(batch.makeNoiseModel(nullptr), std::logic_error);
+}
+
+// Rejecting a target must leave the cached sigma and scalar model unchanged.
+TEST(DoubleDifferencePseudorangeFactor, RejectedScalarExtension) {
+  auto [reference, first, second] = Observations{};
+  reference.sigma = 0.0;
+  gnss::DoubleDifferencePseudoranges batch(dd::kBasePos, reference, {first});
+  const auto before = batch.makeNoiseModel(nullptr);
+  const auto scalar = noiseModel::Isotropic::Sigma(1, 3.0);
+  SharedNoiseModel model = scalar;
+  auto invalid = second;
+  invalid.sigma = 0.0;
+  CHECK_EXCEPTION(batch.add(invalid, model), std::invalid_argument);
+  CHECK(model == scalar);
+  CHECK(before->equals(*batch.makeNoiseModel(nullptr)));
+
+  batch.add(second, model);
+  EXPECT(assert_equal(Vector2(3.0, second.sigma), model->sigmas()));
+}
+
 // Only the reference can have zero variance.
 TEST(DoubleDifferencePseudorangeFactor, InvalidWeights) {
   THROWS_EXCEPTION(Measurement(1, 2, dd::kSatRefRov, dd::kSatRefBase, -1));

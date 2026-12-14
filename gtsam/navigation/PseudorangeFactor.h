@@ -818,8 +818,12 @@ class GTSAM_EXPORT DoubleDifferencePseudoranges {
  * Group observations by epoch, constellation and frequency. For independent
  * single differences, the DD covariance is diag(target variances) plus the
  * reference variance in every entry. To reproduce independent scalar factors,
- * use zero reference sigma and supply each DD sigma on its target. A robust
- * model uses its configured block or scalar scheme on the whitened residuals.
+ * use zero reference sigma and supply each DD sigma on its target.
+ *
+ * For robust estimation with nonzero reference sigma, prefer
+ * ReweightScheme::Block because whitening mixes residuals across targets.
+ * Use ReweightScheme::Scalar only with zero reference sigma, when each
+ * whitened residual corresponds to a single target.
  *
  * Each row uses the same sign and observation times as the scalar constructor.
  * The factor computes geometric distances with Sagnac correction.

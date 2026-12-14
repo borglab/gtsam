@@ -664,6 +664,9 @@ void DoubleDifferencePseudoranges::append(
 
 SharedNoiseModel DoubleDifferencePseudoranges::makeNoiseModel(
     const noiseModel::mEstimator::Base::shared_ptr& robust) const {
+  if (satellites_.empty()) {
+    throw std::logic_error("Missing DD reference satellite");
+  }
   const auto n = static_cast<Eigen::Index>(satellites_.size() - 1);
   Vector sigmas(n);
   for (Eigen::Index i = 0; i < n; ++i) sigmas(i) = satellites_[i + 1].sigma;
@@ -698,19 +701,21 @@ void DoubleDifferencePseudoranges::add(
     throw std::logic_error("A DD target requires a reference satellite");
   }
   noiseModel::mEstimator::Base::shared_ptr robust;
-  if (satellites_.size() == 2 && satellites_.front().sigma == 0.0) {
+  const bool extendScalar =
+      satellites_.size() == 2 && satellites_.front().sigma == 0.0;
+  double sigma = 1.0;
+  if (extendScalar) {
     // A scalar constructor stores its original 1-D noise model verbatim.
-    double sigma;
     extractScalarNoiseModel(model, sigma, robust);
     if (!(sigma > 0.0) || !std::isfinite(sigma)) {
       throw std::invalid_argument("Cannot extend a constrained DD observation");
     }
-    satellites_[1].sigma = sigma;
   } else if (const auto wrapper =
                  std::dynamic_pointer_cast<noiseModel::Robust>(model)) {
     robust = wrapper->robust();
   }
   append(target);
+  if (extendScalar) satellites_[1].sigma = sigma;
   model = makeNoiseModel(robust);
 }
 
