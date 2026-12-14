@@ -160,7 +160,7 @@ std::map<size_t, T> parseToMap(const std::string &filename, Parser<std::pair<siz
 template <typename T>
 static std::vector<T> parseToVector(const std::string &filename, Parser<T> parse) {
   std::vector<T> result;
-  Parser<T> add = [&result, parse](std::istream &is, const std::string &tag) {
+  Parser<T> add = [&result, &parse](std::istream &is, const std::string &tag) {
     if (auto t = parse(is, tag))
       result.push_back(*t);
     return std::nullopt;

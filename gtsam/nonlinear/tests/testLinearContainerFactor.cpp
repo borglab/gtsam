@@ -184,9 +184,9 @@ TEST(TestLinearContainerFactor, hessian_factor_withlinpoints) {
   EXPECT(!actFactor.isJacobian());
   EXPECT(actFactor.isHessian());
 
-  EXPECT(actFactor.hasLinearizationPoint());
-  Values actLinPoint = *actFactor.linearizationPoint();
-  EXPECT(assert_equal(expLinPoints, actLinPoint));
+  const auto& actLinPoint = actFactor.linearizationPoint();
+  CHECK(actLinPoint);
+  EXPECT(assert_equal(expLinPoints, *actLinPoint));
 
   // Create delta
   Vector delta_l1 = Vector2(1.0, 2.0);

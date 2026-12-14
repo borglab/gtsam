@@ -32,8 +32,6 @@ namespace gtsam {
 /** instantiate concept checks */
 GTSAM_CONCEPT_POSE_INST(Pose2)
 
-static const Rot2 R_PI_2(Rot2::fromCosSin(0., 1.));
-
 /* ************************************************************************* */
 Matrix3 Pose2::matrix() const {
   Matrix2 R = r_.matrix();
@@ -92,7 +90,7 @@ Pose2 Pose2::Expmap(const Vector3& xi, OptionalJacobian<3, 3> H) {
     return Pose2(xi[0], xi[1], xi[2]);
   else {
     const Rot2 R(Rot2::fromAngle(w));
-    const Point2 v_ortho = R_PI_2 * v; // points towards rot center
+    const Point2 v_ortho = Rot2::fromCosSin(0., 1.) * v; // points towards rot center
     const Point2 t = (v_ortho - R.rotate(v_ortho)) / w;
     return Pose2(R, t);
   }
@@ -109,7 +107,7 @@ Vector3 Pose2::Logmap(const Pose2& p, OptionalJacobian<3, 3> H) {
   else {
     double c_1 = R.c()-1.0, s = R.s();
     double det = c_1*c_1 + s*s;
-    Point2 p = R_PI_2 * (R.unrotate(t) - t);
+    Point2 p = Rot2::fromCosSin(0., 1.) * (R.unrotate(t) - t);
     Point2 v = (w/det) * p;
     return Vector3(v.x(), v.y(), w);
   }

@@ -268,7 +268,8 @@ bool checkConvergence(double relativeErrorThreshold,
       cout << "relativeDecrease: " << setprecision(12) << relativeDecrease
            << " >= " << relativeErrorThreshold << endl;
   }
-  bool converged = (relativeErrorThreshold && (relativeDecrease <= relativeErrorThreshold)) ||
+  bool converged = (relativeErrorThreshold != 0.0 &&
+                    relativeDecrease <= relativeErrorThreshold) ||
                    (absoluteDecrease <= absoluteErrorThreshold);
   if (verbosity >= NonlinearOptimizerParams::TERMINATION && converged) {
     if (absoluteDecrease >= 0.0)

@@ -31,6 +31,20 @@ using namespace gtsam;
 using symbol_shorthand::M;
 
 /* ************************************************************************* */
+// Default ordering uses COLAMD with or without a precomputed variable index.
+TEST(DiscreteFactorGraph, DefaultOrdering) {
+  DiscreteFactorGraph graph;
+  graph.add(DiscreteKey(0, 2), "0.4 0.6");
+  using Traits = EliminationTraits<DiscreteFactorGraph>;
+  const VariableIndex index(graph);
+  const Ordering expected = Ordering::Colamd(graph);
+  EXPECT(
+      assert_equal(expected, Traits::DefaultOrderingFunc(graph, std::nullopt)));
+  EXPECT(assert_equal(expected,
+                      Traits::DefaultOrderingFunc(graph, std::cref(index))));
+}
+
+/* ************************************************************************* */
 TEST_UNSAFE(DiscreteFactorGraph, debugScheduler) {
   DiscreteKey PC(0, 4), ME(1, 4), AI(2, 4), A(3, 3);
 

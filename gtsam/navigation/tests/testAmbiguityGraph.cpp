@@ -110,12 +110,11 @@ TEST(AmbiguityGraph, MultiRoverDualFreqAndCycleSlipOrthogonality) {
   edges.emplace_back(1, 2, 0, N(edges.size()));
 
   const AmbiguityGraph ambGraph(edges);
-  const long expectedCycles = static_cast<long>(F * (R - 1) * (S - 1) + 1);
-  const long expectedCuts = static_cast<long>(F * (R + S - 1));
+  const Eigen::Index expectedCycles = F * (R - 1) * (S - 1) + 1;
+  const Eigen::Index expectedCuts = F * (R + S - 1);
   LONGS_EQUAL(expectedCycles, ambGraph.cycleBasis().rows());
   LONGS_EQUAL(expectedCuts, ambGraph.cutBasis().rows());
-  LONGS_EQUAL(expectedCuts,
-              static_cast<long>(ambGraph.treeEdgeIndices().size()));
+  LONGS_EQUAL(expectedCuts, ambGraph.treeEdgeIndices().size());
 
   const Matrix zeroOrth = Matrix::Zero(expectedCycles, expectedCuts);
   const Matrix orthProd =
@@ -123,7 +122,7 @@ TEST(AmbiguityGraph, MultiRoverDualFreqAndCycleSlipOrthogonality) {
   EXPECT(assert_equal(zeroOrth, orthProd, 1e-12));
 
   const NonlinearFactorGraph cutFactors = ambGraph.cutSpaceFactors(1.0);
-  LONGS_EQUAL(expectedCuts, static_cast<long>(cutFactors.size()));
+  LONGS_EQUAL(expectedCuts, cutFactors.size());
 }
 
 /* ************************************************************************* */

@@ -177,7 +177,7 @@ class ForestTraversal {
                         parallelThreshold,
                         &state,
                         leafAggregationProblemSize};
-        frame.bottomUpAsync([] {});
+        frame.bottomUpAsync(nullptr);
       }
     });
   }
@@ -255,7 +255,9 @@ class ForestTraversal {
       }
     }
   };
-  using DoneFn = std::function<void()>;
+  // Sibling tasks share one continuation. Copying a nested std::function
+  // into each task would recursively copy the chain of parent callbacks.
+  using DoneFn = std::shared_ptr<const std::function<void()>>;
 
   /// RAII guard: marks one scheduled task as finished on scope exit.
   struct MaybeFinish {
@@ -334,6 +336,17 @@ class ForestTraversal {
       }
     }
 
+    /// Only the last child to finish completes this node.
+    DoneFn childCompletion(const std::shared_ptr<std::atomic<size_t>>& remaining,
+                           const DoneFn& onDone) const {
+      return std::make_shared<const std::function<void()>>(
+          [frame = *this, remaining, onDone] {
+            if (remaining->fetch_sub(1, std::memory_order_acq_rel) == 1) {
+              frame.completeBottomUpNode(onDone);
+            }
+          });
+    }
+
     /// Recurse children; complete this node after the last child finishes.
     inline void bottomUpAsync(const DoneFn& onDone) const {
       auto&& children = getChildren();
@@ -348,13 +361,8 @@ class ForestTraversal {
 
       // The sentinel prevents inline child completions from finishing this
       // node before every sibling unit has been dispatched.
-      auto remaining = std::make_shared<std::atomic<int> >(1);
-      std::function<void()> childDone = [frame = *this, remaining,
-                                         onDone]() mutable {
-        if (remaining->fetch_sub(1, std::memory_order_relaxed) == 1) {
-          frame.completeBottomUpNode(onDone);
-        }
-      };
+      auto remaining = std::make_shared<std::atomic<size_t>>(1);
+      const auto childDone = childCompletion(remaining, onDone);
 
       for (size_t begin = 0; begin < children.size();) {
         const auto& child = children[begin];
@@ -379,20 +387,14 @@ class ForestTraversal {
         begin = end;
       }
 
-      childDone();  // Release the dispatch sentinel.
+      (*childDone)();  // Release the dispatch sentinel.
     }
 
     /// Preserve one continuation per child when aggregation is disabled.
     template <typename Children>
     void bottomUpUnaggregated(Children& children, const DoneFn& onDone) const {
-      auto remaining = std::make_shared<std::atomic<int> >(
-          static_cast<int>(children.size()));
-      std::function<void()> childDone = [frame = *this, remaining,
-                                         onDone]() mutable {
-        if (remaining->fetch_sub(1, std::memory_order_relaxed) == 1) {
-          frame.completeBottomUpNode(onDone);
-        }
-      };
+      const auto childDone = childCompletion(
+          std::make_shared<std::atomic<size_t>>(children.size()), onDone);
 
       for (const auto& child : children) {
         assert(child);
@@ -500,7 +502,7 @@ class ForestTraversal {
     /// Invoke an `onDone` callback and record any exception it throws.
     void callOnDone(const DoneFn& onDone) const {
       try {
-        onDone();
+        if (onDone) (*onDone)();
       } catch (...) {
         state->recordException(std::current_exception());
       }

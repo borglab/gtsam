@@ -237,7 +237,8 @@ TEST(SO3, ExpmapDerivative4) {
   // We define a function R
   auto R = [w](double t) { return SO3::Expmap(w(t)); };
 
-  for (double t = -2.0; t < 2.0; t += 0.3) {
+  for (int tick = -20; tick < 20; tick += 3) {
+    const double t = tick / 10.0;
     const Matrix expected = numericalDerivative11<SO3, double>(R, t);
     const Matrix actual = SO3::ExpmapDerivative(w(t)) * w_dot(t);
     CHECK(assert_equal(expected, actual, 1e-7));
@@ -253,7 +254,8 @@ TEST(SO3, ExpmapDerivative5) {
   const SO3 R0 = SO3::Expmap(Vector3(0.1, 0.4, 0.2));
   auto R = [R0, w](double t) { return R0.expmap(w(t)); };
 
-  for (double t = -2.0; t < 2.0; t += 0.3) {
+  for (int tick = -20; tick < 20; tick += 3) {
+    const double t = tick / 10.0;
     const Matrix expected = numericalDerivative11<SO3, double>(R, t);
     const Matrix actual = SO3::ExpmapDerivative(w(t)) * w_dot(t);
     CHECK(assert_equal(expected, actual, 1e-7));

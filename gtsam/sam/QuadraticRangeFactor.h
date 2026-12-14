@@ -213,7 +213,8 @@ class QuadraticRangeFactor
     Matrix B = Matrix::Zero(d, 2 * kPointDim + kDirectionDim);
     B.block(0, 0, d, d) = -sw * Matrix::Identity(d, d);
     B.block(0, kPointDim, d, d) = sw * Matrix::Identity(d, d);
-    B.block(0, 2 * kPointDim, d, d) = -sw * range_ * Matrix::Identity(d, d);
+    B.block(0, 2 * Eigen::Index{kPointDim}, d, d) =
+        -sw * range_ * Matrix::Identity(d, d);
 
     variableConstraints.add(
         this->key1(), traits<Point>::template QcqpConstraints<1>);

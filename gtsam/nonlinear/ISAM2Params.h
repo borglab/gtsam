@@ -410,9 +410,8 @@ struct GTSAM_EXPORT ISAM2Params {
   }
 
   GaussianFactorGraph::Eliminate getEliminationFunction() const {
-    return factorization == CHOLESKY
-               ? (GaussianFactorGraph::Eliminate)EliminatePreferCholesky
-               : (GaussianFactorGraph::Eliminate)EliminateQR;
+    if (factorization == CHOLESKY) return EliminatePreferCholesky;
+    return EliminateQR;
   }
 
   /// @}

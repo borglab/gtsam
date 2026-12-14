@@ -11,11 +11,11 @@ database. The narrowing check ignores conversions between types of equal
 width, such as `size_t` and `Eigen::Index` on 64-bit platforms. Check the
 value range when converting between signed and unsigned types.
 
-C++ tests, examples, and benchmarks under `timing/` can use `using namespace`
-and initialize data at namespace scope. Their directories inherit the
-repository checks and disable `google-build-using-namespace` and
-`bugprone-throwing-static-initialization`. Copy the
-[shared settings](examples/.clang-tidy) into new C++ test or example
+C++ tests, examples, and benchmarks under `timing/` and `gtsam_unstable/timing/`
+can use `using namespace` and initialize data at namespace scope. Their
+directories inherit the repository checks and disable
+`google-build-using-namespace` and `bugprone-throwing-static-initialization`. Copy the
+[shared settings](examples/.clang-tidy) into new C++ test, example, or benchmark
 directories unless they already inherit these exceptions.
 
 To opt in locally on Linux or macOS, configure a Makefiles or Ninja

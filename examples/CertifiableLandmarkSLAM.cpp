@@ -139,13 +139,14 @@ Dataset<d> readLandmarkG2o(const std::string& path) {
         edge.measured =
             Pose3(Rot3(Quaternion(qw, qx, qy, qz)), Point3(x, y, z));
       }
-      for (int r = 0; r < dim; ++r)
+      for (int r = 0; r < dim; ++r) {
         for (int c = r; c < dim; ++c) {
           double v = 0.0;
           if (!(stream >> v)) v = (r == c) ? 1.0 : 0.0;
           information(r, c) = v;
           information(c, r) = v;
         }
+      }
       // Isotropic reduction of each block, in the file's
       // (translation, rotation) order.
       if constexpr (d == 2) {
@@ -275,9 +276,10 @@ int runCertifiableLandmarkSLAM(const std::string& path,
     // fastSync consumes the isotropic rotation edges; translations and
     // landmarks are unconstrained by it and still need a guess.
     NonlinearFactorGraph rotationGraph;
-    for (const auto& factor : graph)
+    for (const auto& factor : graph) {
       if (std::dynamic_pointer_cast<FrobeniusBetweenFactor<RotT>>(factor))
         rotationGraph.push_back(factor);
+    }
     for (const auto& [key, rotation] :
          fastSync<RotT>(rotationGraph).template extract<RotT>()) {
       insertQcqpValue<RotT, d>(key, rotation, &initial);

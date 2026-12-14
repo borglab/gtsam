@@ -287,7 +287,7 @@ class AugmentedLagrangianEngine {
     state.iteration = previous.iteration + 1;
     state.totalUnconstrainedIterations =
         previous.totalUnconstrainedIterations + state.unconstrainedIterations;
-    state.cost = point_->cost;
+    state.cost = currentPoint().cost;
     std::vector<Vector> lambdaEqPlus;
     std::vector<double> lambdaIneqPlus;
     diagnostics(&state, &lambdaEqPlus, &lambdaIneqPlus);
@@ -338,6 +338,12 @@ class AugmentedLagrangianEngine {
   const AugmentedLagrangianParams& params_;
   AugmentedLagrangianStatistics statistics_;
   std::optional<AlmPoint> point_;
+
+  const AlmPoint& currentPoint() const {
+    if (!point_) throw std::logic_error("Missing augmented Lagrangian evaluation");
+    return *point_;
+  }
+
   GaussianFactorGraph graph_;
   std::unique_ptr<NonlinearMultifrontalSolver> solver_;
   VectorValues gradient_, hessianDelta_;
@@ -436,30 +442,31 @@ class AugmentedLagrangianEngine {
   void assemble(const Primal& values, const State& state) {
     {
       AlmTimer timer(params_.enableProfiling, &statistics_.assemblySeconds);
-      const auto& costs = model_.linearizeCosts(values, *point_);
-      graph_.resize(costs.size() + point_->equalityRows.size() +
-                    point_->inequalityRows.size());
+      const auto& point = currentPoint();
+      const auto& costs = model_.linearizeCosts(values, point);
+      graph_.resize(costs.size() + point.equalityRows.size() +
+                    point.inequalityRows.size());
       for (size_t i = 0; i < costs.size(); ++i) graph_[i] = costs[i];
-      equalities_.resize(point_->equalityRows.size());
-      inequalities_.resize(point_->inequalityRows.size());
+      equalities_.resize(point.equalityRows.size());
+      inequalities_.resize(point.inequalityRows.size());
       if (inequalityScales_.size() != inequalities_.size())
         inequalityScales_.assign(inequalities_.size(), -1.);
       const double scale = std::sqrt(state.muEq);
       size_t slot = costs.size();
       for (size_t i = 0; i < equalities_.size(); ++i) {
-        updateRow(*point_->equalityRows[i], scale,
+        updateRow(*point.equalityRows[i], scale,
                   !model_.fixedCoefficients() || equalityScale_ != scale,
                   &equalities_[i]);
         equalities_[i]->getb() =
-            -scale * (point_->equalities[i] + state.lambdaEq[i] / state.muEq);
+            -scale * (point.equalities[i] + state.lambdaEq[i] / state.muEq);
         graph_[slot++] = equalities_[i];
       }
       equalityScale_ = scale;
       for (size_t i = 0; i < inequalities_.size(); ++i) {
         auto [residual, rowScale] = AlmPhrResidual(
-            point_->inequalities[i], state.lambdaIneq[i], state.muIneq);
+            point.inequalities[i], state.lambdaIneq[i], state.muIneq);
         updateRow(
-            *point_->inequalityRows[i], rowScale,
+            *point.inequalityRows[i], rowScale,
             !model_.fixedCoefficients() || inequalityScales_[i] != rowScale,
             &inequalities_[i]);
         inequalities_[i]->getb()(0) = -residual;
@@ -571,9 +578,10 @@ class AugmentedLagrangianEngine {
     while (true) {
       if (!point_ || !point_->derivatives)
         point_ = evaluate(state->values, true);
+      const auto& point = currentPoint();
       state->augmentedLagrangianStationarity =
-          gradientAt(state->values, *point_, *state, &gradient_);
-      const double error = merit(*point_, *state);
+          gradientAt(state->values, point, *state, &gradient_);
+      const double error = merit(point, *state);
       if (!std::isfinite(error) ||
           !std::isfinite(state->augmentedLagrangianStationarity)) {
         state->status = AugmentedLagrangianStatus::NumericalFailure;
@@ -603,11 +611,12 @@ class AugmentedLagrangianEngine {
   void diagnostics(State* state, std::vector<Vector>* equalityPlus,
                    std::vector<double>* inequalityPlus) {
     AlmTimer timer(params_.enableProfiling, &statistics_.diagnosticsSeconds);
+    const auto& point = currentPoint();
     double equalitySquared = 0, inequalitySquared = 0;
     state->generalizedConstraintViolation = 0;
     state->primalInequalityViolation = state->complementarity = 0;
-    for (size_t i = 0; i < point_->equalities.size(); ++i) {
-      const Vector& residual = point_->equalities[i];
+    for (size_t i = 0; i < point.equalities.size(); ++i) {
+      const Vector& residual = point.equalities[i];
       equalitySquared += residual.squaredNorm();
       if (residual.size())
         state->generalizedConstraintViolation =
@@ -615,8 +624,8 @@ class AugmentedLagrangianEngine {
                      residual.cwiseAbs().maxCoeff());
       equalityPlus->push_back(state->lambdaEq[i] + state->muEq * residual);
     }
-    for (size_t i = 0; i < point_->inequalities.size(); ++i) {
-      const double residual = point_->inequalities[i],
+    for (size_t i = 0; i < point.inequalities.size(); ++i) {
+      const double residual = point.inequalities[i],
                    lambda = state->lambdaIneq[i];
       const double next = std::max(0., lambda + state->muIneq * residual);
       inequalityPlus->push_back(next);
@@ -636,7 +645,7 @@ class AugmentedLagrangianEngine {
 
   /// Aggressive dual ascent uses the same original residuals as BCL.
   void aggressiveMultipliers(State* state) const {
-    UpdateAggressiveAlmMultipliers(params_, *point_, state);
+    UpdateAggressiveAlmMultipliers(params_, currentPoint(), state);
   }
 
   /// One progress/logging implementation for both public state types.

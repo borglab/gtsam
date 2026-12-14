@@ -112,7 +112,7 @@ TEST(SubgraphPreconditioner, system) {
   const auto [A2, b2] = Ab2.jacobian(ordering);
   Matrix R1 = Rc1.matrix(ordering).first;
   Matrix Abar(13 * 2, 9 * 2);
-  Abar.topRows(9 * 2) = Matrix::Identity(9 * 2, 9 * 2);
+  Abar.topRows(18) = Matrix::Identity(18, 18);
   Abar.bottomRows(8) = A2.topRows(8) * R1.inverse();
 
   // Helper function to vectorize in correct order, which is the order in which
@@ -154,8 +154,8 @@ TEST(SubgraphPreconditioner, system) {
     e2.push_back(i >= 9 ? Vector2(1, 1) : Vector2(0, 0));
   }
   Vector ee1(13 * 2), ee2(13 * 2);
-  ee1 << Vector::Ones(9 * 2), Vector::Zero(4 * 2);
-  ee2 << Vector::Zero(9 * 2), Vector::Ones(4 * 2);
+  ee1 << Vector::Ones(18), Vector::Zero(8);
+  ee2 << Vector::Zero(18), Vector::Ones(8);
 
   // Check transposeMultiplyAdd for e1
   VectorValues y = system.zero();

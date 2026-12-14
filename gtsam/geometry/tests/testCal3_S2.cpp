@@ -26,17 +26,17 @@ using namespace gtsam;
 GTSAM_CONCEPT_TESTABLE_INST(Cal3_S2)
 GTSAM_CONCEPT_MANIFOLD_INST(Cal3_S2)
 
-static Cal3_S2 K(500, 500, 0.1, 640 / 2, 480 / 2);
+static Cal3_S2 K(500, 500, 0.1, 640.0 / 2, 480.0 / 2);
 static Point2 p(1, -2);
 static Point2 p_uv(1320.3, 1740);
 static Point2 p_xy(2, 3);
 
 /* ************************************************************************* */
 TEST(Cal3_S2, Constructor) {
-  Cal3_S2 expected(554.256, 554.256, 0, 640 / 2, 480 / 2);
+  Cal3_S2 expected(554.256, 554.256, 0, 640.0 / 2, 480.0 / 2);
 
   double fov = 60;  // degrees
-  size_t w = 640, h = 480;
+  constexpr int w = 640, h = 480;
   Cal3_S2 actual(fov, w, h);
 
   CHECK(assert_equal(expected, actual, 1e-3));
@@ -104,13 +104,13 @@ TEST(Cal3_S2, Dcalibrate2) {
 TEST(Cal3_S2, Equal) {
   CHECK(assert_equal(K, K, 1e-9));
 
-  Cal3_S2 K1(500, 500, 0.1, 640 / 2, 480 / 2);
+  Cal3_S2 K1(500, 500, 0.1, 640.0 / 2, 480.0 / 2);
   CHECK(assert_equal(K, K1, 1e-9));
 }
 
 /* ************************************************************************* */
 TEST(Cal3_S2, Retract) {
-  Cal3_S2 expected(500 + 1, 500 + 2, 0.1 + 3, 640 / 2 + 4, 480 / 2 + 5);
+  Cal3_S2 expected(500 + 1, 500 + 2, 0.1 + 3, 640.0 / 2 + 4, 480.0 / 2 + 5);
 
   EXPECT_LONGS_EQUAL(Cal3_S2::Dim(), 5);
   EXPECT_LONGS_EQUAL(expected.dim(), 5);

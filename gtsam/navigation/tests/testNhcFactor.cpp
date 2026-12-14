@@ -118,7 +118,8 @@ const Vector3 kImuOffset(1.3, 0.4, 0.5);
 // With the IMU offset from the reference point, the IMU itself moves sideways
 // during the turn, but the lever-arm correction makes the error vanish.
 TEST(NhcFactor, LeverArmCompensatesTurn) {
-  for (double t = 0.0; t < 4.0; t += 0.5) {
+  for (int tick = 0; tick < 8; ++tick) {
+    const double t = 0.5 * tick;
     const Vector3 omega = kScenario.omega_b(t);
     const NhcFactor factor(X(0), V(0), omega, -kImuOffset,
                            noiseModel::Isotropic::Sigma(2, 0.05));
@@ -140,7 +141,8 @@ TEST(NhcFactor, VerticalLeverArmCompensatesRoll) {
   const Vector3 roofImuOffset(1.3, 0.4, 1.2);
   const Vector3 horizontalImuOffset(1.3, 0.4, 0.0);
   const SharedNoiseModel model = noiseModel::Isotropic::Sigma(2, 0.05);
-  for (double t = 0.0; t < 4.0; t += 0.5) {
+  for (int tick = 0; tick < 8; ++tick) {
+    const double t = 0.5 * tick;
     const Vector3 omega = rollingScenario.omega_b(t);
     const Pose3 vehiclePose = rollingScenario.pose(t);
     const Pose3 imuPose = vehiclePose * Pose3(Rot3(), roofImuOffset);

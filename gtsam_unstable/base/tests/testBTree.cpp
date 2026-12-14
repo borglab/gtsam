@@ -35,7 +35,7 @@ KeyInt p1(x1, 1), p2(x2, 2), p3(x3, 3), p4(x4, 4), p5(x5, 5);
 
 /* ************************************************************************* */
 int f(const string& key, const Range& range) {
-  return range.first;
+  return static_cast<int>(range.first);
 }
 
 void g(const string& key, int i) {
@@ -173,7 +173,7 @@ TEST( BTree, stress )
   list<RangeTree::value_type> expected;
   int N = 128;
   for (int i = 1; i <= N; i++) {
-    string key('a', i);
+    string key(static_cast<size_t>(i), 'a');
     Range value(i - 1, i);
     tree = tree.add(key, value);
     LONGS_EQUAL(i,tree.size())
@@ -191,7 +191,7 @@ TEST( BTree, stress )
 
   // deconstruct the tree
   for (int i = N; i >= N; i--) {
-    string key('a', i);
+    string key(static_cast<size_t>(i), 'a');
     tree = tree.remove(key);
     LONGS_EQUAL(i-1,tree.size())
     CHECK(!tree.mem(key))

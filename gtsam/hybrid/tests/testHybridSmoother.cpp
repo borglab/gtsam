@@ -44,6 +44,29 @@ using symbol_shorthand::X;
 using symbol_shorthand::Z;
 
 /****************************************************************************/
+// Both marginals equal the strict threshold with all four assignments.
+// Keeping just one assignment fixes both modes regardless of the tie winner.
+TEST(HybridSmoother, JointPruneTie) {
+  using symbol_shorthand::M;
+  HybridNonlinearFactorGraph graph;
+  for (size_t i = 0; i < 2; ++i) {
+    const auto prior =
+        make_shared<JacobianFactor>(X(0), Matrix::Identity(1, 1), Vector1(0.0));
+    graph.emplace_shared<HybridGaussianFactor>(
+        DiscreteKey{M(i), 2}, vector<GaussianFactor::shared_ptr>{prior, prior});
+  }
+  HybridSmoother strict(0.5, PruneTiePolicy::Throw);
+  CHECK_EXCEPTION(strict.update(graph, Values{}, 2), std::runtime_error);
+  HybridSmoother smoother(0.5, PruneTiePolicy::Ignore);
+  smoother.update(graph, Values{}, 4);
+  EXPECT(smoother.fixedValues().empty());
+  HybridSmoother pruned(0.5, PruneTiePolicy::Ignore);
+  pruned.update(graph, Values{}, 1);
+  EXPECT_LONGS_EQUAL(2, pruned.fixedValues().size());
+  EXPECT(pruned.hybridBayesNet().discreteMarginal().empty());
+}
+
+/****************************************************************************/
 // Test error computation.
 TEST(HybridSmoother, Error) {
   using namespace estimation_fixture;

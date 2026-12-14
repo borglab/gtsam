@@ -11,6 +11,8 @@
 #include <gtsam/slam/SmartProjectionPoseFactor.h>
 
 #include <iostream>
+#include <memory>
+#include <optional>
 #include <vector>
 
 using namespace std;
@@ -22,7 +24,7 @@ using symbol_shorthand::X;
 typedef SmartProjectionPoseFactor<Cal3_S2> SmartFactor;
 
 int main(int argc, char* argv[]) {
-  Cal3_S2::shared_ptr K(new Cal3_S2(50.0, 50.0, 0.0, 50.0, 50.0));
+  auto K = std::make_shared<Cal3_S2>(50.0, 50.0, 0.0, 50.0, 50.0);
 
   auto measurementNoise =
       noiseModel::Isotropic::Sigma(2, 1.0);  // one pixel in u and v
@@ -61,12 +63,14 @@ int main(int argc, char* argv[]) {
   initialEstimate.insert(X(0), poses[0].compose(delta));
 
   // Create smart factor with measurement from first pose only
-  SmartFactor::shared_ptr smartFactor(new SmartFactor(measurementNoise, K));
+  auto smartFactor = std::make_shared<SmartFactor>(measurementNoise, K);
   smartFactor->add(PinholePose<Cal3_S2>(poses[0], K).project(point), X(0));
+  const size_t smartFactorSlot = graph.size();
   graph.push_back(smartFactor);
+  std::optional<FactorIndex> smartFactorIndex;
 
   // loop over remaining poses
-  for (size_t i = 1; i < 5; i++) {
+  for (size_t i = 1; i < poses.size(); ++i) {
     cout << "****************************************************" << endl;
     cout << "i = " << i << endl;
 
@@ -82,23 +86,33 @@ int main(int argc, char* argv[]) {
     // Add measurement to smart factor
     smartFactor->add(measurement, X(i));
 
-    // Update iSAM2
-    ISAM2Result result = isam.update(graph, initialEstimate);
+    // After insertion, tell iSAM2 which new key the existing factor observes.
+    ISAM2UpdateParams updateParams;
+    if (smartFactorIndex) {
+      updateParams.newAffectedKeys.emplace()[*smartFactorIndex].insert(X(i));
+    }
+    const ISAM2Result result = isam.update(graph, initialEstimate, updateParams);
+    if (!smartFactorIndex) {
+      smartFactorIndex = result.newFactorsIndices.at(smartFactorSlot);
+    }
     result.print();
 
-    cout << "Detailed results:" << endl;
-    for (auto& [key, status] : result.detail->variableStatus) {
-      PrintKey(key);
-      cout << " {" << endl;
-      cout << "reeliminated: " << status.isReeliminated << endl;
-      cout << "relinearized above thresh: " << status.isAboveRelinThreshold
-           << endl;
-      cout << "relinearized involved: " << status.isRelinearizeInvolved << endl;
-      cout << "relinearized: " << status.isRelinearized << endl;
-      cout << "observed: " << status.isObserved << endl;
-      cout << "new: " << status.isNew << endl;
-      cout << "in the root clique: " << status.inRootClique << endl;
-      cout << "}" << endl;
+    if (result.detail) {
+      cout << "Detailed results:" << endl;
+      for (const auto& [key, status] : result.detail->variableStatus) {
+        PrintKey(key);
+        cout << " {" << endl;
+        cout << "reeliminated: " << status.isReeliminated << endl;
+        cout << "relinearized above thresh: " << status.isAboveRelinThreshold
+             << endl;
+        cout << "relinearized involved: " << status.isRelinearizeInvolved
+             << endl;
+        cout << "relinearized: " << status.isRelinearized << endl;
+        cout << "observed: " << status.isObserved << endl;
+        cout << "new: " << status.isNew << endl;
+        cout << "in the root clique: " << status.inRootClique << endl;
+        cout << "}" << endl;
+      }
     }
 
     Values currentEstimate = isam.calculateEstimate();

@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include <limits>
 #include <stdexcept>
 #include <iostream>
 #include <string>
@@ -149,11 +150,15 @@ namespace gtsam { namespace partition {
 
     // set up dictionary
     std::vector<int>& dictionary = workspace.dictionary;
+    if (keys.size() > static_cast<size_t>(std::numeric_limits<int>::max()) ||
+        keys.size() > static_cast<size_t>(std::numeric_limits<idx_t>::max())) {
+      throw std::overflow_error("Too many keys for METIS partitioning");
+    }
     workspace.prepareDictionary(keys);
 
     // prepare for {adjacencyMap}, a pair of neighbor indices and the correponding edge weights
-    int numNodes = keys.size();
-    int numEdges = 0;
+    const size_t numNodes = keys.size();
+    size_t numEdges = 0;
     std::vector<NeighborsInfo> adjacencyMap;
     adjacencyMap.resize(numNodes);
     std::cout << "Number of nodes: " << adjacencyMap.size() << std::endl;
@@ -181,15 +186,18 @@ namespace gtsam { namespace partition {
     }
 
     // prepare for {xadj}, {adjncy}, and {adjwgt}
+    if (numEdges > static_cast<size_t>(std::numeric_limits<idx_t>::max()) / 2) {
+      throw std::overflow_error("Too many adjacency entries for METIS");
+    }
     *ptr_xadj   = sharedInts(new idx_t[numNodes+1]);
     *ptr_adjncy = sharedInts(new idx_t[numEdges*2]);
     *ptr_adjwgt = sharedInts(new idx_t[numEdges*2]);
     sharedInts& xadj = *ptr_xadj;
     sharedInts& adjncy = *ptr_adjncy;
     sharedInts& adjwgt = *ptr_adjwgt;
-    int ind_xadj = 0, ind_adjncy = 0;
+    size_t ind_xadj = 0, ind_adjncy = 0;
     for(const NeighborsInfo& info: adjacencyMap) {
-      *(xadj.get() + ind_xadj) = ind_adjncy;
+      xadj[ind_xadj] = static_cast<idx_t>(ind_adjncy);
       std::copy(info.first .begin(), info.first .end(), adjncy.get() + ind_adjncy);
       std::copy(info.second.begin(), info.second.end(), adjwgt.get() + ind_adjncy);
       assert(info.first.size() == info.second.size());
@@ -197,7 +205,7 @@ namespace gtsam { namespace partition {
       ind_xadj ++;
     }
     if (ind_xadj != numNodes) throw std::runtime_error("prepareMetisGraph_: ind_xadj != numNodes");
-    *(xadj.get() + ind_xadj) = ind_adjncy;
+    xadj[ind_xadj] = static_cast<idx_t>(ind_adjncy);
   }
 
   /* ************************************************************************* */
@@ -214,7 +222,8 @@ namespace gtsam { namespace partition {
     prepareMetisGraph<GenericGraph>(graph, keys, workspace, &xadj, &adjncy, &adjwgt);
 
     // run ND on the graph
-    const auto [sepsize, part] = separatorMetis(numKeys, xadj, adjncy, adjwgt, verbose);
+    const auto [sepsize, part] = separatorMetis(static_cast<idx_t>(numKeys),
+                                                xadj, adjncy, adjwgt, verbose);
     if (!sepsize)  return std::optional<MetisResult>();
 
     // convert the 0-1-2 from Metis to 1-2-0, so that the separator is 0, as later
@@ -272,7 +281,8 @@ namespace gtsam { namespace partition {
     prepareMetisGraph<GenericGraph>(graph, keys, workspace, &xadj, &adjncy, &adjwgt);
 
     // run metis on the graph
-    const auto [edgecut, part] = edgeMetis(numKeys, xadj, adjncy, adjwgt, verbose);
+    const auto [edgecut, part] =
+        edgeMetis(static_cast<idx_t>(numKeys), xadj, adjncy, adjwgt, verbose);
 
     // convert the 0-1-2 from Metis to 1-2-0, so that the separator is 0, as later we will have more submaps
     MetisResult result;
@@ -458,6 +468,8 @@ namespace gtsam { namespace partition {
     std::optional<MetisResult> result = findPartitoning(graph, keys, workspace,
       verbose, int2symbol, reduceGraph);
 
+    if (!result) return 0;
+
     // find the island in A and B, and make them separated submaps
     typedef std::vector<size_t> Island;
     std::list<Island> islands;
@@ -522,7 +534,7 @@ namespace gtsam { namespace partition {
       }
     }
 
-    return islands.size();
+    return idx;
   }
 
 }} //namespace

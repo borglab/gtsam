@@ -193,17 +193,18 @@ namespace gtsam { namespace partition {
   }
 
   /* ************************************************************************* */
-  void findSingularCamerasLandmarks(const GenericGraph3D& graph, const WorkSpace& workspace,
+  void findSingularCamerasLandmarks(
+      const GenericGraph3D& graph, const WorkSpace& workspace,
       const vector<bool>& isCamera, const vector<bool>& isLandmark,
-      set<size_t>& singularCameras, set<size_t>& singularLandmarks,  vector<int>& nrConstraints,
-      bool& foundSingularCamera, bool& foundSingularLandmark,
-      const int minNrConstraintsPerCamera, const int minNrConstraintsPerLandmark) {
-
+      set<size_t>& singularCameras, set<size_t>& singularLandmarks,
+      vector<size_t>& nrConstraints, bool& foundSingularCamera,
+      bool& foundSingularLandmark, const size_t minNrConstraintsPerCamera,
+      const size_t minNrConstraintsPerLandmark) {
     // compute the constraint number per camera
     std::fill(nrConstraints.begin(),  nrConstraints.end(),    0);
     for(const sharedGenericFactor3D& factor_: graph) {
-      const int& key1 = factor_->key1.index;
-      const int& key2 = factor_->key2.index;
+      const size_t key1 = factor_->key1.index;
+      const size_t key2 = factor_->key2.index;
       if (workspace.dictionary[key1] != -1 &&  workspace.dictionary[key2] != -1 &&
           !isSingular(singularCameras, singularLandmarks, factor_->key1) &&
           !isSingular(singularCameras, singularLandmarks, factor_->key2)) {
@@ -271,7 +272,7 @@ namespace gtsam { namespace partition {
             }
     }
 
-    vector<int> nrConstraints(workspace.dictionary.size(), 0);
+    vector<size_t> nrConstraints(workspace.dictionary.size(), 0);
     // iterate until all singular variables have been removed. Removing a singular variable
     // can cause another to become singular, so this will probably run several times
     while (foundSingularCamera || foundSingularLandmark) {
@@ -356,8 +357,8 @@ namespace gtsam { namespace partition {
     typedef size_t LandmarkKey;
     // get a mapping from each landmark to its connected cameras
     vector<vector<LandmarkKey> > cameraToLandmarks(dictionary.size());
-    // for odometry xi-xj where i<j, we always store cameraToCamera[i] = j, otherwise equal to -1 if no odometry
-    vector<int> cameraToCamera(dictionary.size(), -1);
+    // Store j for odometry from i to j (i < j). The sentinel is outside the dictionary.
+    vector<size_t> cameraToCamera(dictionary.size(), dictionary.size());
     size_t key_i, key_j;
     for(const sharedGenericFactor3D& factor_: graph) {
       if (factor_->key1.type == NODE_POSE_3D) {
@@ -386,9 +387,10 @@ namespace gtsam { namespace partition {
     // generate the reduced graph
     reducedGraph.clear();
     int factorIndex = 0;
-    int camera1, camera2, nrTotalConstraints;
+    size_t camera1, camera2;
+    int nrTotalConstraints;
     bool hasOdometry;
-    for (size_t i1=0; i1<cameraKeys.size()-1; ++i1) {
+    for (size_t i1=0; i1 + 1 < cameraKeys.size(); ++i1) {
       for (size_t i2=i1+1; i2<cameraKeys.size(); ++i2) {
         camera1 = cameraKeys[i1];
         camera2 = cameraKeys[i2];

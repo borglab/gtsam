@@ -50,6 +50,7 @@
 #include <boost/program_options.hpp>
 #include <boost/range/algorithm/set_algorithm.hpp>
 
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <random>
@@ -75,12 +76,11 @@ double chi2_red(const gtsam::NonlinearFactorGraph& graph, const gtsam::Values& c
   // Compute degrees of freedom (observations - variables)
   // In ocaml, +1 was added to the observations to account for the prior, but
   // the factor graph already includes a factor for the prior/equality constraint.
-  //  double dof = graph.size() - config.size();
-  int graph_dim = 0;
-  for(const std::shared_ptr<gtsam::NonlinearFactor>& nlf: graph) {
-    graph_dim += (int)nlf->dim();
+  size_t graphDim = 0;
+  for (const auto& factor : graph) {
+    if (factor) graphDim += factor->dim();
   }
-  double dof = double(graph_dim) - double(config.dim()); // kaess: changed to dim
+  const double dof = static_cast<double>(graphDim) - static_cast<double>(config.dim());
   return 2. * graph.error(config) / dof; // kaess: added factor 2, graph.error returns half of actual error
 }
 
@@ -139,7 +139,7 @@ int main(int argc, char *argv[]) {
   compare = (vm.count("compare") > 0);
   perturb = (vm.count("perturb") > 0);
   stats = (vm.count("stats") > 0);
-  const int modesSpecified = int(batch) + int(compare) + int(perturb) + int(stats);
+  const int modesSpecified = batch + compare + perturb + stats;
   incremental = (vm.count("incremental") > 0 || modesSpecified == 0);
   dogleg = (vm.count("dogleg") > 0);
   if(compare) {
@@ -221,16 +221,17 @@ int main(int argc, char *argv[]) {
   tg.run_and_wait([&]{
 #endif
   // Run mode
-  if(incremental)
+  if (incremental) {
     runIncremental();
-  else if(batch)
+  } else if (batch) {
     runBatch();
-  else if(compare)
+  } else if (compare) {
     runCompare();
-  else if(perturb)
+  } else if (perturb) {
     runPerturb();
-  else if(stats)
+  } else if (stats) {
     runStats();
+  }
 #ifdef GTSAM_USE_TBB
   });
   });
@@ -251,6 +252,7 @@ void runIncremental()
 
   // Look for the first measurement to use
   cout << "Looking for first measurement from step " << firstStep << endl;
+  const Key minimumStep = static_cast<Key>(std::max(0, firstStep));
   size_t nextMeasurement = 0;
   bool havePreviousPose = false;
   Key firstPose = 0;
@@ -259,16 +261,12 @@ void runIncremental()
     if(BetweenFactor<Pose>::shared_ptr factor =
       std::dynamic_pointer_cast<BetweenFactor<Pose> >(datasetMeasurements[nextMeasurement]))
     {
-      Key key1 = factor->key<1>(), key2 = factor->key<2>();
-      if(((int)key1 >= firstStep && key1 < key2) || ((int)key2 >= firstStep && key2 < key1)) {
-        // We found an odometry starting at firstStep
-        firstPose = std::min(key1, key2);
-        break;
-      }
-      if(((int)key2 >= firstStep && key1 < key2) || ((int)key1 >= firstStep && key2 < key1)) {
-        // We found an odometry joining firstStep with a previous pose
-        havePreviousPose = true;
-        firstPose = std::max(key1, key2);
+      const Key key1 = factor->key<1>(), key2 = factor->key<2>();
+      const auto [earlier, later] = std::minmax(key1, key2);
+      if (earlier != later && later >= minimumStep) {
+        // An edge crossing the start of the requested interval supplies a prior pose.
+        havePreviousPose = earlier < minimumStep;
+        firstPose = havePreviousPose ? later : earlier;
         break;
       }
     }
@@ -294,10 +292,11 @@ void runIncremental()
 
   cout << "Playing forward time steps..." << endl;
 
-  for (size_t step = firstPose;
-      nextMeasurement < datasetMeasurements.size() && (lastStep == -1 || (int)step <= lastStep);
-      ++step)
-  {
+  for (Key step = firstPose; nextMeasurement < datasetMeasurements.size();
+       ++step) {
+    if (lastStep != -1 && (lastStep < 0 || step > static_cast<Key>(lastStep))) {
+      break;
+    }
     Values newVariables;
     NonlinearFactorGraph newFactors;
 
@@ -325,18 +324,18 @@ void runIncremental()
         // Initialize the new variable
         if(factor->key<1>() > factor->key<2>()) {
           if(!newVariables.exists(factor->key<1>())) { // Only need to check newVariables since loop closures come after odometry
-            if(step == 1)
+            if (step == 1) {
               newVariables.insert(factor->key<1>(), measured.inverse());
-            else {
+            } else {
               Pose prevPose = isam2.calculateEstimate<Pose>(factor->key<2>());
               newVariables.insert(factor->key<1>(), prevPose * measured.inverse());
             }
           }
         } else {
           if(!newVariables.exists(factor->key<2>())) { // Only need to check newVariables since loop closures come after odometry
-            if(step == 1)
+            if (step == 1) {
               newVariables.insert(factor->key<2>(), measured);
-            else {
+            } else {
               Pose prevPose = isam2.calculateEstimate<Pose>(factor->key<1>());
               newVariables.insert(factor->key<2>(), prevPose * measured);
             }
@@ -359,10 +358,11 @@ void runIncremental()
         if(!isam2.getLinearizationPoint().exists(lmKey))
         {
           Pose pose;
-          if(isam2.getLinearizationPoint().exists(poseKey))
+          if (isam2.getLinearizationPoint().exists(poseKey)) {
             pose = isam2.calculateEstimate<Pose>(poseKey);
-          else
+          } else {
             pose = newVariables.at<Pose>(poseKey);
+          }
           const auto& measured = factor->measured();
           Rot2 measuredBearing = measured.bearing();
           double measuredRange = measured.range();

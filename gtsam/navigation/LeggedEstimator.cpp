@@ -767,9 +767,10 @@ ExtendedPose3d LeggedFixedLagSmoother::estimate() const {
   const Values values = smoother_.calculateEstimate();
   Matrix footholds = zeroFootholds(numFeet_);
   for (size_t foot = 0; foot < numFeet_; ++foot) {
-    if (activeFootKeys_[foot] && values.exists(*activeFootKeys_[foot])) {
+    const auto& key = activeFootKeys_[foot];
+    if (key && values.exists(*key)) {
       footholds.col(static_cast<Eigen::Index>(foot)) =
-          values.at<Point3>(*activeFootKeys_[foot]);
+          values.at<Point3>(*key);
     }
   }
   return MakeEstimate(deadReckonedState_, footholds);
@@ -863,13 +864,14 @@ void LeggedFixedLagSmoother::processContacts(
       robustContactNoiseModel(params_, params_.contactCovariance);
 
   for (const ContactMeasurement& contact : sortedContacts) {
-    if (contact.touchdown || !activeFootKeys_[contact.foot]) {
+    auto& activeKey = activeFootKeys_[contact.foot];
+    if (contact.touchdown || !activeKey) {
       // A new touchdown starts a fresh landmark episode with its own smoother
       // key.
       ++footEpisodes_[contact.foot];
       const Key footKey =
           MakeFootKey(contact.foot, footEpisodes_[contact.foot]);
-      activeFootKeys_[contact.foot] = footKey;
+      activeKey = footKey;
       initialized_[contact.foot] = true;
       const Point3 foothold = footholdFromMeasurement(
           params_.body_P_imu, baseState, contact.bodyPoint);
@@ -883,7 +885,7 @@ void LeggedFixedLagSmoother::processContacts(
 
     // Tie the current base state to the active foot episode through a contact
     // factor.
-    const Key footKey = *activeFootKeys_[contact.foot];
+    const Key footKey = *activeKey;
     factors.emplace_shared<NavStatePointContactFactor>(
         baseKey, footKey, imuMeasurement(params_.body_P_imu, contact.bodyPoint),
         contactNoise);
@@ -1060,9 +1062,10 @@ ExtendedPose3d LeggedCombinedFixedLagSmoother::estimate() const {
   const Values values = smoother_.calculateEstimate();
   Matrix footholds = zeroFootholds(numFeet_);
   for (size_t foot = 0; foot < numFeet_; ++foot) {
-    if (activeFootKeys_[foot] && values.exists(*activeFootKeys_[foot])) {
+    const auto& key = activeFootKeys_[foot];
+    if (key && values.exists(*key)) {
       footholds.col(static_cast<Eigen::Index>(foot)) =
-          values.at<Point3>(*activeFootKeys_[foot]);
+          values.at<Point3>(*key);
     }
   }
   return MakeEstimate(deadReckonedState_, footholds);
@@ -1161,13 +1164,14 @@ void LeggedCombinedFixedLagSmoother::processContacts(
       robustContactNoiseModel(params_, params_.contactCovariance);
 
   for (const ContactMeasurement& contact : sortedContacts) {
-    if (contact.touchdown || !activeFootKeys_[contact.foot]) {
+    auto& activeKey = activeFootKeys_[contact.foot];
+    if (contact.touchdown || !activeKey) {
       // A new touchdown starts a fresh landmark episode with its own smoother
       // key.
       ++footEpisodes_[contact.foot];
       const Key footKey =
           MakeFootKey(contact.foot, footEpisodes_[contact.foot]);
-      activeFootKeys_[contact.foot] = footKey;
+      activeKey = footKey;
       initialized_[contact.foot] = true;
       const Point3 foothold = footholdFromMeasurement(
           params_.body_P_imu, baseState, contact.bodyPoint);
@@ -1180,7 +1184,7 @@ void LeggedCombinedFixedLagSmoother::processContacts(
 
     // Tie the current pose estimate to the active foot episode through a
     // contact factor.
-    const Key footKey = *activeFootKeys_[contact.foot];
+    const Key footKey = *activeKey;
     factors.emplace_shared<Pose3PointContactFactor>(
         poseKey, footKey, imuMeasurement(params_.body_P_imu, contact.bodyPoint),
         contactNoise);

@@ -58,7 +58,7 @@ struct Options {
 size_t parsePositiveSize(const char* option, const char* value) {
   size_t consumed = 0;
   const std::string text(value);
-  const unsigned long long parsed = std::stoull(text, &consumed);
+  const auto parsed = std::stoull(text, &consumed);
   if (consumed != text.size() || parsed == 0) {
     throw std::invalid_argument(std::string(option) +
                                 " requires a positive integer");
@@ -213,10 +213,10 @@ void runBALBenchmark(MultifrontalSolver::Parameters params) {
 }
 
 void runChainBenchmark(MultifrontalSolver::Parameters params) {
-  const std::vector<size_t> T_values = {10, 50, 100, 500, 1000, 5000};
+  const std::vector<int> T_values = {10, 50, 100, 500, 1000, 5000};
   const size_t iterations = 500;
 
-  for (size_t T : T_values) {
+  for (int T : T_values) {
     cout << "\nBenchmark (T=" << T << ", iterations=" << iterations
          << "):" << std::endl;
     GaussianFactorGraph smoother = createSmoother(T);

@@ -298,6 +298,7 @@ TEST(triangulation, fourPoses) {
   Point2Vector measurements = kMeasurements;
   std::optional<Point3> actual =
       triangulatePoint3<Cal3_S2>(poses, kSharedCal, measurements);
+  CHECK(actual.has_value());
   EXPECT(assert_equal(kLandmark, *actual, 1e-2));
 
   // 2. Add some noise and try again: result should be ~ (4.995,
@@ -354,6 +355,7 @@ TEST(triangulation, threePoses_robustNoiseModel) {
   // noise free, so should give exactly the landmark
   std::optional<Point3> actual =
       triangulatePoint3<Cal3_S2>(poses, kSharedCal, measurements);
+  CHECK(actual.has_value());
   EXPECT(assert_equal(kLandmark, *actual, 1e-2));
 
   // Add outlier
@@ -395,6 +397,7 @@ TEST(triangulation, fourPoses_robustNoiseModel) {
   // noise free, so should give exactly the landmark
   std::optional<Point3> actual =
       triangulatePoint3<Cal3_S2>(poses, kSharedCal, measurements);
+  CHECK(actual.has_value());
   EXPECT(assert_equal(kLandmark, *actual, 1e-2));
 
   // Add outlier
@@ -445,6 +448,7 @@ TEST(triangulation, fourPoses_distinct_Ks) {
 
   std::optional<Point3> actual =  //
       triangulatePoint3<Cal3_S2>(cameras, measurements);
+  CHECK(actual.has_value());
   EXPECT(assert_equal(kLandmark, *actual, 1e-2));
 
   // 2. Add some noise and try again: result should be ~ (4.995,
@@ -508,6 +512,7 @@ TEST(triangulation, fourPoses_distinct_Ks_distortion) {
 
   std::optional<Point3> actual =  //
           triangulatePoint3<Cal3DS2>(cameras, measurements);
+  CHECK(actual.has_value());
   EXPECT(assert_equal(kLandmark, *actual, 1e-2));
 }
 
@@ -533,6 +538,7 @@ TEST(triangulation, outliersAndFarLandmarks) {
       1.0, false, landmarkDistanceThreshold);  // all default except
                                                // landmarkDistanceThreshold
   TriangulationResult actual = triangulateSafe(cameras, measurements, params);
+  CHECK(actual.has_value());
   EXPECT(assert_equal(kLandmark, *actual, 1e-2));
   EXPECT(actual.valid());
 

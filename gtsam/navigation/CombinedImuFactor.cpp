@@ -223,8 +223,8 @@ void propagateCombinedCovariance(Matrix15* covariance, const Matrix9& A,
   covariance->block<3, 3>(9, 9).noalias() += dt * params.biasAccCovariance;
   covariance->block<3, 3>(12, 12).noalias() += dt * params.biasOmegaCovariance;
 
-  for (int row = 1; row < 5; ++row) {
-    for (int column = 0; column < row; ++column) {
+  for (Eigen::Index row = 1; row < 5; ++row) {
+    for (Eigen::Index column = 0; column < row; ++column) {
       covariance->block<3, 3>(3 * column, 3 * row) =
           covariance->block<3, 3>(3 * row, 3 * column).transpose();
     }

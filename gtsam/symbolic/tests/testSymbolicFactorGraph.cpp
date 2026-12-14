@@ -29,6 +29,19 @@ using namespace std;
 using namespace gtsam;
 
 /* ************************************************************************* */
+// Default ordering uses COLAMD with or without a precomputed variable index.
+TEST(SymbolicFactorGraph, DefaultOrdering) {
+  const auto& graph = simpleTestGraph1;
+  using Traits = EliminationTraits<SymbolicFactorGraph>;
+  const VariableIndex index(graph);
+  const Ordering expected = Ordering::Colamd(graph);
+  EXPECT(
+      assert_equal(expected, Traits::DefaultOrderingFunc(graph, std::nullopt)));
+  EXPECT(assert_equal(expected,
+                      Traits::DefaultOrderingFunc(graph, std::cref(index))));
+}
+
+/* ************************************************************************* */
 TEST(SymbolicFactorGraph, keys1) {
   KeySet expected{0, 1, 2, 3, 4};
   KeySet actual = simpleTestGraph1.keys();

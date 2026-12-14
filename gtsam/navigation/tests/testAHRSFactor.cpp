@@ -136,8 +136,9 @@ TEST(AHRSFactor, PreintegratedAhrsMeasurementsConstructor) {
       deltaRij, delRdelBiasOmega, preintMeasCov);
   EXPECT(assert_equal(gyroscopeCovariance,
                       actualPim.p().getGyroscopeCovariance(), 1e-6));
-  EXPECT(
-      assert_equal(omegaCoriolis, *(actualPim.p().getOmegaCoriolis()), 1e-6));
+  const auto actualOmega = actualPim.p().getOmegaCoriolis();
+  CHECK(actualOmega);
+  EXPECT(assert_equal(omegaCoriolis, *actualOmega, 1e-6));
   EXPECT(assert_equal(bias, actualPim.biasHat(), 1e-6));
   DOUBLES_EQUAL(deltaTij, actualPim.deltaTij(), 1e-6);
   EXPECT(assert_equal(deltaRij, Rot3(actualPim.deltaRij()), 1e-6));

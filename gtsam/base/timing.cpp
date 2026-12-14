@@ -43,9 +43,13 @@ using ChildOrder = FastMap<size_t, std::shared_ptr<TimingOutline>>;
 // a static shared_ptr to TimingOutline with nullptr as the pointer
 const static std::shared_ptr<TimingOutline> nullTimingOutline;
 
-GTSAM_EXPORT std::shared_ptr<TimingOutline> gTimingRoot(
-    new TimingOutline("Total", getTicTocID("Total")));
-GTSAM_EXPORT std::weak_ptr<TimingOutline> gCurrentTimer(gTimingRoot);
+TimingState& timingState() {
+  static TimingState state = [] {
+    auto root = std::make_shared<TimingOutline>("Total", getTicTocID("Total"));
+    return TimingState{root, root};
+  }();
+  return state;
+}
 
 /* ************************************************************************* */
 // Implementation of TimingOutline
@@ -166,7 +170,7 @@ void TimingOutline::print2(const std::string& outline,
     std::cout << label << std::fixed << std::setprecision(precision)
         << childTotal << " seconds" << std::endl;
   } else {
-    std::cout << std::setw(w1 + outline.length()) << label;
+    std::cout << std::setw(w1 + static_cast<int>(outline.length())) << label;
     std::cout << std::setiosflags(std::ios::right) << std::setw(w2) << n_
         << " (times), " << std::setiosflags(std::ios::right) << std::fixed
         << std::setw(w3) << std::setprecision(precision) << selfMean
@@ -329,30 +333,31 @@ size_t getTicTocID(const char *descriptionC) {
 /* ************************************************************************* */
 void tic(size_t id, const char *labelC) {
   const std::string label(labelC);
-  std::shared_ptr<TimingOutline> node = //
-      gCurrentTimer.lock()->child(id, label, gCurrentTimer);
-  gCurrentTimer = node;
+  auto& current = timingState().current;
+  auto node = current.lock()->child(id, label, current);
+  current = node;
   node->tic();
 }
 
 /* ************************************************************************* */
 void toc(size_t id, const char *labelC) {
   const std::string label(labelC);
-  std::shared_ptr<TimingOutline> current(gCurrentTimer.lock());
+  auto& state = timingState();
+  auto current = state.current.lock();
   if (id != current->id_) {
-    gTimingRoot->print();
+    state.root->print();
     throw std::invalid_argument(
         "gtsam timing:  Mismatched tic/toc: gttoc(\"" + label +
         "\") called when last tic was \"" + current->label_ + "\".");
   }
   if (!current->parent_.lock()) {
-    gTimingRoot->print();
+    state.root->print();
     throw std::invalid_argument(
         "gtsam timing:  Mismatched tic/toc: extra gttoc(\"" + label +
         "\"), already at the root");
   }
   current->toc();
-  gCurrentTimer = current->parent_;
+  state.current = current->parent_;
 }
 
 } // namespace internal

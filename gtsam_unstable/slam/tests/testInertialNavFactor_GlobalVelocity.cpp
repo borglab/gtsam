@@ -57,7 +57,22 @@ Vector predictionErrorVel(const Pose3& p1, const Vector3& v1,
   return factor.evaluateError(p1, v1, b1, p2, v2).tail(3);
 }
 
-/* ************************************************************************* */TEST( InertialNavFactor_GlobalVelocity, Constructor) {
+// A 10 km northward offset from 45 degrees exercises both curvature terms.
+TEST(InertialNavFactor_GlobalVelocity, FarFromEquator) {
+  using Factor = InertialNavFactor_GlobalVelocity<Pose3, Vector3,
+                                                  imuBias::ConstantBias>;
+  Vector gravity, transportRate, earthRate;
+  Factor::Calc_g_rho_omega_earth_ENU(
+      Vector3{0, 10000, 0}, Vector3{0, 10, 0}, Vector3{M_PI / 4, 0, 0},
+      Vector3::Zero(), gravity, transportRate, earthRate);
+  // Up component of Earth rotation and east component of transport, in rad/s.
+  EXPECT_DOUBLES_EQUAL(5.164395260032738e-5, earthRate(2), 1e-13);
+  EXPECT_DOUBLES_EQUAL(-1.570479368756399e-6, transportRate(0), 1e-13);
+}
+
+/* ************************************************************************* */
+// Construct the factor from a single accelerometer and gyroscope sample.
+TEST(InertialNavFactor_GlobalVelocity, Constructor) {
   Key Pose1(11);
   Key Pose2(12);
   Key Vel1(21);

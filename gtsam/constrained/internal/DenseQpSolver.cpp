@@ -727,7 +727,10 @@ Vector DenseQpSolver::solveDual(const Vector& center, const Vector& forcing) {
     return value;
   }
   const auto* projection = impl.projection ? &*impl.projection : nullptr;
-  if (impl.data.linear.size() == 0) return projection->point;
+  if (impl.data.linear.size() == 0) {
+    // Only a fully constrained problem has a fixed point to recover.
+    return projection ? projection->point : Vector();
+  }
   const Vector reducedCenter = projection
       ? Vector(projection->nullspace.transpose() * (center - projection->point))
       : center;

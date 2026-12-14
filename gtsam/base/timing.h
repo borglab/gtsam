@@ -139,10 +139,10 @@ namespace gtsam {
     // Generate/retrieve a unique global ID number that will be used to look up tic/toc statements
     GTSAM_EXPORT size_t getTicTocID(const char *description);
 
-    // Create new TimingOutline child for gCurrentTimer, make it gCurrentTimer, and call tic method
+    // Start a child of the current timer.
     GTSAM_EXPORT void tic(size_t id, const char *label);
 
-    // Call toc on gCurrentTimer and then set gCurrentTimer to the parent of gCurrentTimer
+    // Stop the current timer and return to its parent.
     GTSAM_EXPORT void toc(size_t id, const char *label);
 
     /**
@@ -261,8 +261,13 @@ namespace gtsam {
       }
     };
 
-    GTSAM_EXTERN_EXPORT std::shared_ptr<TimingOutline> gTimingRoot;
-    GTSAM_EXTERN_EXPORT std::weak_ptr<TimingOutline> gCurrentTimer;
+    struct TimingState {
+      std::shared_ptr<TimingOutline> root;
+      std::weak_ptr<TimingOutline> current;
+    };
+
+    /// Create the timing tree on first use, when allocation failures can propagate.
+    GTSAM_EXPORT TimingState& timingState();
   }
 
 // Tic and toc functions that are always active (whether or not ENABLE_TIMING is defined)
@@ -292,34 +297,38 @@ namespace gtsam {
 
 // indicate iteration is finished
 inline void tictoc_finishedIteration_() {
-  ::gtsam::internal::gTimingRoot->finishedIteration(); }
+  ::gtsam::internal::timingState().root->finishedIteration(); }
 
 // print
 inline void tictoc_print_() {
-  ::gtsam::internal::gTimingRoot->print(); }
+  ::gtsam::internal::timingState().root->print(); }
 
 // print timing in CSV format
 inline void tictoc_printCsv_(bool displayHeader = false) {
   if (displayHeader) {
-    ::gtsam::internal::gTimingRoot->printCsvHeader(true);
+    ::gtsam::internal::timingState().root->printCsvHeader(true);
   }
-  ::gtsam::internal::gTimingRoot->printCsv(true);
+  ::gtsam::internal::timingState().root->printCsv(true);
 }
 
 // print mean and standard deviation
 inline void tictoc_print2_() {
-  ::gtsam::internal::gTimingRoot->print2(); }
+  ::gtsam::internal::timingState().root->print2(); }
 
 // get a node by label and assign it to variable
 #define tictoc_getNode(variable, label) \
   static const size_t label##_id_getnode = ::gtsam::internal::getTicTocID(#label); \
   const std::shared_ptr<const ::gtsam::internal::TimingOutline> variable = \
-  ::gtsam::internal::gCurrentTimer.lock()->child(label##_id_getnode, #label, ::gtsam::internal::gCurrentTimer);
+      ::gtsam::internal::timingState().current.lock()->child( \
+          label##_id_getnode, #label, ::gtsam::internal::timingState().current);
 
 // reset
 inline void tictoc_reset_() {
-  ::gtsam::internal::gTimingRoot.reset(new ::gtsam::internal::TimingOutline("Total", ::gtsam::internal::getTicTocID("Total")));
-  ::gtsam::internal::gCurrentTimer = ::gtsam::internal::gTimingRoot; }
+  auto& state = ::gtsam::internal::timingState();
+  state.root = std::make_shared<::gtsam::internal::TimingOutline>(
+      "Total", ::gtsam::internal::getTicTocID("Total"));
+  state.current = state.root;
+}
 
 #ifdef ENABLE_TIMING
 #define gttic(label) gttic_(label)

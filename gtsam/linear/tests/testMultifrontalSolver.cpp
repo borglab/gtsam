@@ -751,7 +751,7 @@ TEST(MultifrontalSolver, CompactLeafMixedFallbackStorageReuse) {
   MultifrontalSolver solver(problem.graph, problem.fullOrdering,
                             problem.pointOrdering.size(), compactParams());
   MultifrontalClique* clique = compactClique(&solver);
-  EXPECT(clique != nullptr);
+  CHECK(clique != nullptr);
 
   solver.load(problem.graph);
   EXPECT_LONGS_EQUAL(1, clique->Ab().rows());
@@ -783,7 +783,7 @@ TEST(MultifrontalSolver, FusedStarBypassesCompactThreshold) {
                             problem.pointOrdering.size(), fusedStarParams());
   solver.load(problem.graph);
   MultifrontalClique* clique = compactClique(&solver);
-  EXPECT(clique != nullptr);
+  CHECK(clique != nullptr);
   EXPECT_LONGS_EQUAL(0, clique->info().nBlocks());
   EXPECT_LONGS_EQUAL(1, clique->Ab().rows());
 
@@ -805,7 +805,7 @@ TEST(MultifrontalSolver, AutoQrSingleBatchUsesFusedStar) {
   MultifrontalSolver solver(problem.graph, problem.fullOrdering,
                             noMergeParams());
   MultifrontalClique* leaf = pointLeaf(&solver);
-  EXPECT(leaf != nullptr);
+  CHECK(leaf != nullptr);
   EXPECT(leaf->useQR());
 
   solver.load(problem.graph);
@@ -831,7 +831,7 @@ TEST(MultifrontalSolver, AutoQrSingleJacobianRemainsQr) {
   MultifrontalSolver solver(problem.graph, problem.fullOrdering,
                             noMergeParams());
   MultifrontalClique* leaf = pointLeaf(&solver);
-  EXPECT(leaf != nullptr);
+  CHECK(leaf != nullptr);
   solver.load(problem.graph);
   EXPECT(leaf->useQR());
   solver.eliminateInPlace();
@@ -849,7 +849,7 @@ TEST(MultifrontalSolver, AutoQrIneligibleBatchRemainsQr) {
   params.qrAspectRatio = 1.0;
   MultifrontalSolver solver(problem.graph, problem.fullOrdering, params);
   MultifrontalClique* leaf = pointLeaf(&solver);
-  EXPECT(leaf != nullptr);
+  CHECK(leaf != nullptr);
   solver.load(problem.graph);
   EXPECT(leaf->useQR());
 }
@@ -861,7 +861,7 @@ TEST(MultifrontalSolver, AutoQrMultipleBatchFactorsRemainQr) {
   MultifrontalSolver solver(problem.graph, problem.fullOrdering,
                             noMergeParams());
   MultifrontalClique* leaf = pointLeaf(&solver);
-  EXPECT(leaf != nullptr);
+  CHECK(leaf != nullptr);
   solver.load(problem.graph);
   EXPECT(leaf->useQR());
 }
@@ -873,7 +873,7 @@ TEST(MultifrontalSolver, AutoQrMixedFactorsRemainQr) {
   MultifrontalSolver solver(problem.graph, problem.fullOrdering,
                             noMergeParams());
   MultifrontalClique* leaf = pointLeaf(&solver);
-  EXPECT(leaf != nullptr);
+  CHECK(leaf != nullptr);
   solver.load(problem.graph);
   EXPECT(leaf->useQR());
 }
@@ -886,7 +886,7 @@ TEST(MultifrontalSolver, ForcedQrSingleBatchRemainsQr) {
   params.qrMode = MultifrontalParameters::QRMode::Force;
   MultifrontalSolver solver(problem.graph, problem.fullOrdering, params);
   MultifrontalClique* leaf = pointLeaf(&solver);
-  EXPECT(leaf != nullptr);
+  CHECK(leaf != nullptr);
   solver.load(problem.graph);
   EXPECT(leaf->useQR());
 }
@@ -1053,13 +1053,14 @@ TEST(MultifrontalSolver, Constructor) {
   solver.load(chain);
 
   // Verify roots
-  EXPECT(solver.roots().size() == 1);
+  CHECK(solver.roots().size() == 1);
   auto root = solver.roots()[0];
-  EXPECT(root != nullptr);
+  CHECK(root != nullptr);
 
   // Root should have 1 child {x2, x1}
-  EXPECT_LONGS_EQUAL(1, root->children.size());
+  CHECK(root->children.size() == 1);
   auto childClique = root->children[0];
+  CHECK(childClique != nullptr);
 
   // Verify matrices in leaf (childClique)
   EXPECT_LONGS_EQUAL(4, childClique->info().nBlocks());
@@ -1084,13 +1085,14 @@ TEST(MultifrontalSolver, ConstructorPrecomputed) {
   solver.load(chain);
 
   // Verify roots
-  EXPECT(solver.roots().size() == 1);
+  CHECK(solver.roots().size() == 1);
   auto root = solver.roots()[0];
-  EXPECT(root != nullptr);
+  CHECK(root != nullptr);
 
   // Root should have 1 child {x2, x1}
-  EXPECT_LONGS_EQUAL(1, root->children.size());
+  CHECK(root->children.size() == 1);
   auto childClique = root->children[0];
+  CHECK(childClique != nullptr);
 
   // Verify matrices in leaf (childClique)
   CHECK(childClique->useQR() == false);

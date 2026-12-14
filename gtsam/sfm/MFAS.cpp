@@ -144,7 +144,7 @@ map<MFAS::KeyPair, double> MFAS::computeOutlierWeights() const {
 
   // Create a map from the node key to its position in the ordering. This makes
   // it easier to lookup positions of different nodes.
-  unordered_map<Key, int> orderingPositions;
+  unordered_map<Key, size_t> orderingPositions;
   for (size_t i = 0; i < ordering.size(); i++) {
     orderingPositions[ordering[i]] = i;
   }

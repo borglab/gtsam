@@ -22,6 +22,7 @@
 #include <gtsam/discrete/DecisionTree.h>
 #include <gtsam/discrete/DiscreteKey.h>
 #include <gtsam/discrete/DiscreteValues.h>
+#include <gtsam/discrete/TableFactor.h>
 #include <gtsam/hybrid/HybridConditional.h>
 #include <gtsam/hybrid/HybridGaussianConditional.h>
 #include <gtsam/hybrid/HybridGaussianFactor.h>
@@ -263,6 +264,28 @@ const HybridGaussianConditional::Conditionals conditionals(modes, gcs);
 const auto hgc =
     std::make_shared<HybridGaussianConditional>(modes, conditionals);
 }  // namespace two_mode_measurement
+
+/* ************************************************************************* */
+// Project past an extra key and retain a merged leaf reached only through
+// the second value of its omitted key.
+TEST(HybridGaussianConditional, SparseSupport) {
+  using namespace two_mode_measurement;
+  const HybridGaussianConditional::Conditionals repeated(
+      modes, std::vector<GaussianConditional::shared_ptr>{
+                 gcs[0], gcs[2], gcs[0], gcs[3]});
+  const HybridGaussianConditional conditional(modes, repeated);
+  const DiscreteKeys keys{{M(3), 3}, modes[1], modes[0]};
+  SparseVector entries(12);
+  entries.insert(2) = 0.0;
+  entries.insert(9) = 1.0;
+  const auto pruned = conditional.prune(
+      DiscreteConditional(keys.size(), TableFactor(keys, entries)));
+  CHECK(pruned);
+  EXPECT(pruned->choose({{M(1), 1}, {M(2), 0}}) == gcs[0]);
+  EXPECT(!pruned->choose({{M(1), 0}, {M(2), 1}}));
+  EXPECT_DOUBLES_EQUAL(gcs[0]->negLogConstant(), pruned->negLogConstant(),
+                       1e-9);
+}
 
 /* ************************************************************************* */
 // Test pruning a HybridGaussianConditional with two discrete keys, based on a

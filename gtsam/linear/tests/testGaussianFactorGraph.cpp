@@ -50,6 +50,21 @@ bool triplet_equal(SparseTriplet a, SparseTriplet b) {
 }
 
 /* ************************************************************************* */
+// Default ordering uses COLAMD with or without a precomputed variable index.
+TEST(GaussianFactorGraph, DefaultOrdering) {
+  GaussianFactorGraph graph;
+  graph.emplace_shared<JacobianFactor>(0, I_2x2, Vector2::Zero(),
+                                       noiseModel::Unit::Create(2));
+  using Traits = EliminationTraits<GaussianFactorGraph>;
+  const VariableIndex index(graph);
+  const Ordering expected = Ordering::Colamd(graph);
+  EXPECT(
+      assert_equal(expected, Traits::DefaultOrderingFunc(graph, std::nullopt)));
+  EXPECT(assert_equal(expected,
+                      Traits::DefaultOrderingFunc(graph, std::cref(index))));
+}
+
+/* ************************************************************************* */
 TEST(GaussianFactorGraph, initialization) {
   // Create empty graph
   GaussianFactorGraph fg;
