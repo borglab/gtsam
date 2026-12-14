@@ -51,6 +51,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <typeinfo>
 
 namespace gtsam {
 
@@ -150,6 +151,11 @@ class QuadraticRangeFactor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         gtsam::NonlinearFactor::shared_ptr(new QuadraticRangeFactor(*this)));
+  }
+
+  /// Derived factors may have their own rank-dependent lowering.
+  bool isRankIndependent() const override {
+    return typeid(*this) == typeid(QuadraticRangeFactor);
   }
 
   /// Add this range factor as a QCQP cost when traits exist.

@@ -86,13 +86,14 @@ class GTSAM_EXPORT RedundantQcqpProvider {
  * columnDimension > 1, all costs must be row-space QpCosts and all
  * constraints must be affine in the Gram matrix, with identical
  * coefficients, keys and order across ranks. Vector lifts are independent.
- * Subclasses changing this contract should override the predicate.
+ * Check the concrete factor type so subclasses that override qcqpFactors
+ * must explicitly opt in to reuse.
  */
 class GTSAM_EXPORT RankIndependentQcqpProvider {
  public:
   virtual ~RankIndependentQcqpProvider() = default;
   /// Whether the matrix lowering is valid unchanged at larger ranks.
-  virtual bool isRankIndependent() const { return true; }
+  virtual bool isRankIndependent() const = 0;
 };
 
 namespace internal {

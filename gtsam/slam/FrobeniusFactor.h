@@ -33,6 +33,7 @@
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
+#include <typeinfo>
 #include <vector>
 
 namespace gtsam {
@@ -408,6 +409,11 @@ class FrobeniusBetweenFactor : public FrobeniusBetweenFactorNL<T>,
                     traits<T>::Vec(T2hat, H1 ? &vec_H_T2hat : nullptr);
     if (H1) *H1 = -vec_H_T2hat * T2hat_H_T1_;
     return error;
+  }
+
+  /// Derived factors may have their own rank-dependent lowering.
+  bool isRankIndependent() const override {
+    return typeid(*this) == typeid(FrobeniusBetweenFactor);
   }
 
   /**

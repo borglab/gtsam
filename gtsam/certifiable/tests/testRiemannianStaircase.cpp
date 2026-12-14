@@ -90,6 +90,9 @@ class CountingFrobeniusBetweenFactor : public FrobeniusBetweenFactor<Rot2> {
                                  const std::shared_ptr<size_t>& buildCount)
       : Base(key1, key2, measured, noise), buildCount_(buildCount) {}
 
+  // Only the count changes. The coefficients still come from Base.
+  bool isRankIndependent() const override { return true; }
+
   void qcqpFactors(NonlinearFactorGraph& costs,
                    NonlinearEqualityConstraints& constraints,
                    QcqpVariableConstraints& variableConstraints,
@@ -152,8 +155,6 @@ class RankLimitedFactor : public FrobeniusBetweenFactor<Rot2> {
  public:
   using FrobeniusBetweenFactor<Rot2>::FrobeniusBetweenFactor;
 
-  bool isRankIndependent() const override { return false; }
-
   void qcqpFactors(NonlinearFactorGraph& costs,
                    NonlinearEqualityConstraints& constraints,
                    QcqpVariableConstraints& variableConstraints,
@@ -164,11 +165,12 @@ class RankLimitedFactor : public FrobeniusBetweenFactor<Rot2> {
   }
 };
 
-// A rank-dependent provider must still see a request for the higher rank.
+// An existing subclass must see the higher rank without explicitly opting out.
 TEST(RiemannianStaircase, PreservesRankSpecificErrors) {
   NonlinearFactorGraph graph;
   graph.emplace_shared<RankLimitedFactor>(Symbol('x', 0), Symbol('x', 1),
                                           Rot2(), noiseModel::Unit::Create(1));
+  EXPECT(!QcqpProblem(graph, 2).isRankIndependent());
   RiemannianStaircaseParams params;
   params.pMax = 3;
   params.eta = -1.0;
