@@ -539,7 +539,7 @@ TEST(HybridBayesTree, Dot) {
 /* ************************************************************************* */
 namespace prune_fixture {
 
-/**
+/*
  * Hybrid graph on x0 and binary modes m0, m1: a unit prior on x0, a unit
  * measurement of x0 whose mean is 2 when m0 = 0 and 0 when m0 = 1, and a joint
  * discrete factor on (m0, m1) given by `table`. Elimination gives a discrete
@@ -563,7 +563,7 @@ HybridGaussianFactorGraph GetGraph(const std::string& table) {
   return graph;
 }
 
-/// Probability the root clique assigns to (m0, m1) = (mode0, mode1).
+// Probability the root clique assigns to (m0, m1) = (mode0, mode1).
 double RootProbability(const HybridBayesTree& bayesTree, size_t mode0,
                        size_t mode1) {
   DiscreteValues assignment{{M(0), mode0}, {M(1), mode1}};

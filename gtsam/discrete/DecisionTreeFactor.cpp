@@ -405,7 +405,7 @@ namespace gtsam {
                           std::greater<WeightedValue>>;
 
   namespace {
-  /**
+  /*
    * Return how many assignments of the factor share the leaf at the end of
    * `path`.
    *
@@ -431,7 +431,7 @@ namespace gtsam {
     return nrAssignments;
   }
 
-  /**
+  /*
    * Build a tree over `keys[index:]` that is 1 for the first `count`
    * assignments and 0 for the rest.
    *
