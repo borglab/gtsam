@@ -195,14 +195,23 @@ std::shared_ptr<Factor> HybridConditional::restrict(
     return std::make_shared<HybridConditional>(hgc->choose(parentValues));
   }
 
-  // Case 3: Some live parents remain, build a new tree
+  // Case 3: Some live parents remain, build a new tree. The stored scalars are
+  // offsets from the original's minimum negLogConstant, so add that minimum
+  // back for the constructor to recover the minimum of the remaining
+  // components, and keep the pruned flag so the result is not pruned again.
   auto newTree = hgc->factors();
   for (const auto &[key, value] : parentValues) {
     newTree = newTree.choose(key, value);
   }
+  const double negLogConstant = hgc->negLogConstant();
+  auto addNegLogConstant = [negLogConstant](
+                               const GaussianFactorValuePair &pair) {
+    return GaussianFactorValuePair{pair.first, pair.second + negLogConstant};
+  };
   return std::make_shared<HybridConditional>(
       std::make_shared<HybridGaussianConditional>(
-          assignment.missingKeys(discreteKeys_), newTree));
+          assignment.missingKeys(discreteKeys_),
+          newTree.apply(addNegLogConstant), hgc->pruned()));
 }
 
 /* ************************************************************************ */
