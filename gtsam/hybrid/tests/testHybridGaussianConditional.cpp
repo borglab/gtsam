@@ -144,6 +144,15 @@ TEST(HybridGaussianConditional, Likelihood) {
 }
 
 /* ************************************************************************* */
+/// Check that likelihood rejects values missing a frontal variable.
+TEST(HybridGaussianConditional, LikelihoodMissingFrontal) {
+  using namespace equal_constants;
+  const VectorValues parentsOnly{{X(0), Vector1(5.0)}};
+  CHECK_EXCEPTION(hybrid_conditional.likelihood(parentsOnly),
+                  std::runtime_error);
+}
+
+/* ************************************************************************* */
 namespace mode_dependent_constants {
 // Create a HybridGaussianConditional with mode-dependent noise models.
 // 0 is low-noise, 1 is high-noise.

@@ -95,9 +95,11 @@ HybridNonlinearFactor::HybridNonlinearFactor(const DiscreteKeys& discreteKeys,
 /* *******************************************************************************/
 AlgebraicDecisionTree<Key> HybridNonlinearFactor::errorTree(
     const Values& continuousValues) const {
-  // functor to convert from sharedFactor to double error value.
+  // Functor to convert from sharedFactor to double error value.
+  // Capture `continuousValues` by reference so we don't perform expensive
+  // copies.
   auto errorFunc =
-      [continuousValues](const std::pair<sharedFactor, double>& f) {
+      [&continuousValues](const std::pair<sharedFactor, double>& f) {
         auto [factor, val] = f;
         return factor ? factor->error(continuousValues) + val
                       : std::numeric_limits<double>::infinity();
@@ -134,17 +136,18 @@ void HybridNonlinearFactor::print(const std::string& s,
   std::cout << (s.empty() ? "" : s + " ");
   Base::print("", keyFormatter);
   std::cout << "\nHybridNonlinearFactor\n";
-  auto valueFormatter = [&keyFormatter](const std::pair<sharedFactor, double>& v) {
-    auto [factor, val] = v;
-    if (factor) {
-      RedirectCout rd;
-      std::cout << "(val=" << val << ") ";
-      factor->print("", keyFormatter);
-      return rd.str();
-    } else {
-      return std::string("nullptr");
-    }
-  };
+  auto valueFormatter =
+      [&keyFormatter](const std::pair<sharedFactor, double>& v) {
+        auto [factor, val] = v;
+        if (factor) {
+          RedirectCout rd;
+          std::cout << "(val=" << val << ") ";
+          factor->print("", keyFormatter);
+          return rd.str();
+        } else {
+          return std::string("nullptr");
+        }
+      };
   factors_.print("", keyFormatter, valueFormatter);
 }
 
@@ -184,9 +187,10 @@ GaussianFactor::shared_ptr HybridNonlinearFactor::linearize(
 /* *******************************************************************************/
 std::shared_ptr<HybridGaussianFactor> HybridNonlinearFactor::linearize(
     const Values& continuousValues) const {
-  // functional to linearize each factor in the decision tree
+  // Functor to linearize each factor in the decision tree.
+  // Capture by reference to avoid copying `continuousValues` every time.
   auto linearizeDT =
-      [continuousValues](
+      [&continuousValues](
           const std::pair<sharedFactor, double>& f) -> GaussianFactorValuePair {
     auto [factor, val] = f;
     // Check if valid factor. If not, return null and infinite error.
@@ -217,8 +221,7 @@ HybridNonlinearFactor::shared_ptr HybridNonlinearFactor::prune(
     const DiscreteFactor& discreteProbs) const {
   // Find keys in discreteProbs.keys() but not in this->keys():
   KeySet mine(this->keys().begin(), this->keys().end());
-  KeySet theirs(discreteProbs.keys().begin(),
-                       discreteProbs.keys().end());
+  KeySet theirs(discreteProbs.keys().begin(), discreteProbs.keys().end());
   std::vector<Key> diff;
   std::set_difference(theirs.begin(), theirs.end(), mine.begin(), mine.end(),
                       std::back_inserter(diff));
@@ -245,7 +248,6 @@ HybridNonlinearFactor::shared_ptr HybridNonlinearFactor::prune(
 /* ************************************************************************ */
 std::shared_ptr<Factor> HybridNonlinearFactor::restrict(
     const DiscreteValues& assignment) const {
-  auto restrictedFactors = factors_.restrict(assignment);
   auto filtered = assignment.filter(discreteKeys_);
   if (filtered.size() == discreteKeys_.size()) {
     auto [nonlinearFactor, val] = factors_(filtered);

@@ -185,6 +185,9 @@ AlgebraicDecisionTree<Key> HybridNonlinearFactorGraph::errorTree(
 
   // Iterate over each factor.
   for (auto& factor : factors_) {
+    // Skip empty slots, e.g. left by remove(), as linearize does.
+    if (!factor) continue;
+
     if (auto hnf = std::dynamic_pointer_cast<HybridNonlinearFactor>(factor)) {
       // Compute factor error and add it.
       result = result + hnf->errorTree(values);
@@ -199,10 +202,11 @@ AlgebraicDecisionTree<Key> HybridNonlinearFactorGraph::errorTree(
       result = result + df->errorTree();
 
     } else {
+      auto& fr = *factor;  // dereference to avoid clang warning
       throw std::runtime_error(
           "HybridNonlinearFactorGraph::errorTree(Values) not implemented for "
           "factor type " +
-          demangle(typeid(factor).name()) + ".");
+          demangle(typeid(fr).name()) + ".");
     }
   }
 
