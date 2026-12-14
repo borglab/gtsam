@@ -828,6 +828,7 @@ double Lattice::bootstrappedSuccessRate(size_t startIndex) const {
     throw std::out_of_range(
         "Lattice::bootstrappedSuccessRate: startIndex exceeds dimension");
   }
+  // 1 / (2 * sqrt(2)) for 2*Phi(1/(2*sigma)) - 1 = erf(G3(i,i) / (2*sqrt(2))).
   constexpr double kInv2Sqrt2 = 0.35355339059327376220042218105242452;
   double prob = 1.0;
   for (size_t i = startIndex; i < n; ++i) {
