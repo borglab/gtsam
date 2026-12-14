@@ -38,7 +38,7 @@ static std::mt19937 rng(42);
 
 void PrintCovarianceStats(const Matrix& mat, const std::string& method) {
   Matrix centered = mat.rowwise() - mat.colwise().mean();
-  Matrix cov = (centered.adjoint() * centered) / double(mat.rows() - 1);
+  Matrix cov = (centered.adjoint() * centered) / static_cast<double>(mat.rows() - 1);
   std::cout << method << " covariance: " << std::endl;
   std::cout << cov << std::endl;
   std::cout << "Trace sqrt: " << sqrt(cov.trace()) << std::endl << std::endl;
@@ -116,7 +116,7 @@ int main(int argc, char* argv[]) {
   SharedNoiseModel measurementNoise =
       noiseModel::Isotropic::Sigma(2, measurementSigma);
 
-  const long int nrTrials = 1000;
+  constexpr int nrTrials = 1000;
   Matrix errorsDLT = Matrix::Zero(nrTrials, 3);
   Matrix errorsLOST = Matrix::Zero(nrTrials, 3);
   Matrix errorsDLTOpt = Matrix::Zero(nrTrials, 3);

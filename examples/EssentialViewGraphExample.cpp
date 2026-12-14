@@ -86,13 +86,10 @@ int main(int argc, char* argv[]) {
   }
 
   // Formatter for printing keys
-  auto formatter = [](Key key) {
-    if (Symbol(key).chr() == 'k') {
-      return (string)Symbol(key);
-    } else {
-      EdgeKey edge(key);
-      return (std::string)edge;
-    }
+  auto formatter = [](Key key) -> std::string {
+    const Symbol symbol(key);
+    if (symbol.chr() == 'k') return symbol;
+    return EdgeKey(key);
   };
 
   graph.print("Factor Graph:\n", formatter);
