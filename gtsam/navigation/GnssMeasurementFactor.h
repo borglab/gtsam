@@ -302,40 +302,42 @@ struct PoseReceiver {
  * The model takes the antenna position followed by these values, then one
  * optional Jacobian per argument in the same order.
  *
- * For the Undifferenced model the observable and receiver select the factor.
+ * The model and receiver select the scalar factor.
  *
- * | Observable | PointReceiver | PoseReceiver |
+ * | Model | PointReceiver | PoseReceiver |
  * | --- | --- | --- |
- * | Pseudorange | UndifferencedPseudorangeFactor | UndifferencedPseudorangeFactorArm |
- * | CarrierPhase | UndifferencedCarrierPhaseFactor | UndifferencedCarrierPhaseFactorArm |
+ * | Standalone phase | CarrierPhaseFactor | CarrierPhaseFactorArm |
+ * | PPP code | UndifferencedPseudorangeFactor | UndifferencedPseudorangeFactorArm |
+ * | PPP phase | UndifferencedCarrierPhaseFactor | UndifferencedCarrierPhaseFactorArm |
  *
  * The receiver maps the state @f$x@f$ to the ECEF antenna position @f$p@f$.
  * The model evaluates the residual there. Only the first Jacobian needs the
  * chain rule @f$H_x = H_p\,\partial p/\partial x@f$. All other Jacobians
- * pass through unchanged. NoiseModelFactorN handles whitening.
+ * pass through unchanged. NoiseModelFactorT handles whitening.
  *
  * @tparam Model Callable returning an unwhitened residual in meters and
  * the requested derivatives.
  * @tparam Receiver PointReceiver or PoseReceiver, defining the first key type.
+ * @tparam Output Vector or Vector1, matching the factor's typed error API.
  * @tparam Signature Tuple of additional variable types supplied by Model.
  */
-template <class Model, class Receiver,
+template <class Model, class Receiver, class Output = Vector,
           class Signature = typename Model::Variables>
 class MeasurementFactor;
 
 /**
- * Expand the model signature into a NoiseModelFactorN and its Jacobian blocks.
+ * Expand the model signature into a NoiseModelFactorT and its Jacobian blocks.
  *
  * The receiver state precedes the model variables in both the key list and
  * evaluateError(). The tuple supplies types at compile time. Evaluation
  * passes the individual values and requested Jacobians directly to the model.
  */
-template <class Model, class Receiver, class... Variables>
-class MeasurementFactor<Model, Receiver, std::tuple<Variables...>>
-    : public NoiseModelFactorN<typename Receiver::State, Variables...> {
+template <class Model, class Receiver, class Output, class... Variables>
+class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
+    : public NoiseModelFactorT<Output, typename Receiver::State, Variables...> {
  protected:
   using State = typename Receiver::State;
-  using Base = NoiseModelFactorN<State, Variables...>;
+  using Base = NoiseModelFactorT<Output, State, Variables...>;
 
   Model measurement_;
   Receiver receiver_;
@@ -361,7 +363,7 @@ class MeasurementFactor<Model, Receiver, std::tuple<Variables...>>
   using Base::evaluateError;
 
   /// Apply the receiver chain rule only when the state Jacobian is requested.
-  Vector evaluateError(const State& state, const Variables&... variables,
+  Output evaluateError(const State& state, const Variables&... variables,
                        Matrix* Hstate,
                        Jacobian<Variables>... Hvariables) const override {
     Eigen::Matrix<double, 3, traits<State>::dimension> Hreceiver;
@@ -369,7 +371,13 @@ class MeasurementFactor<Model, Receiver, std::tuple<Variables...>>
     Matrix13 Hantenna;
     const double error = measurement_(
         antenna, variables..., Hstate ? &Hantenna : nullptr, Hvariables...);
-    if (Hstate) *Hstate = Hantenna * Hreceiver;
+    if (Hstate) {
+      if constexpr (std::is_same_v<Receiver, PointReceiver>) {
+        *Hstate = Hantenna;
+      } else {
+        *Hstate = Hantenna * Hreceiver;
+      }
+    }
     return Vector1(error);
   }
 };

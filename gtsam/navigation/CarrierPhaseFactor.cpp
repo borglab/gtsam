@@ -17,11 +17,7 @@
 
 #include "CarrierPhaseFactor.h"
 
-#include <gtsam/base/MatrixConstants.h>
-
 namespace gtsam {
-
-using gnss::C_LIGHT;
 
 //***************************************************************************
 CarrierPhaseFactor::CarrierPhaseFactor(
@@ -29,17 +25,17 @@ CarrierPhaseFactor::CarrierPhaseFactor(
     const Key ambiguityKey, const double measuredCarrierPhaseMeters,
     const Point3& satellitePosition, const double satelliteClockBias,
     const SharedNoiseModel& model)
-    : Base(model, receiverPositionKey, receiverClockBiasKey, ambiguityKey),
-      CarrierPhaseBase{measuredCarrierPhaseMeters, satellitePosition,
-                       satelliteClockBias} {}
+    : Base(model, {receiverPositionKey, receiverClockBiasKey, ambiguityKey},
+           {{satellitePosition, satelliteClockBias}, measuredCarrierPhaseMeters}) {}
 
 //***************************************************************************
 void CarrierPhaseFactor::print(const std::string& s,
                                const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measurement_, "carrier phase (m): ");
-  gtsam::print(Vector(satPos_), "sat position (ECEF meters): ");
-  gtsam::print(satClkBias_, "sat clock bias (s): ");
+  gtsam::print(measurement_.measured, "carrier phase (m): ");
+  gtsam::print(Vector(measurement_.satellite.position),
+               "sat position (ECEF meters): ");
+  gtsam::print(measurement_.satellite.clockBias, "sat clock bias (s): ");
 }
 
 //***************************************************************************
@@ -47,42 +43,10 @@ bool CarrierPhaseFactor::equals(const NonlinearFactor& expected,
                                 double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
-         traits<double>::Equals(measurement_, e->measurement_, tol) &&
-         traits<Point3>::Equals(satPos_, e->satPos_, tol) &&
-         traits<double>::Equals(satClkBias_, e->satClkBias_, tol);
+         measurement_.equals(e->measurement_, tol);
 }
 
 //***************************************************************************
-Vector1 CarrierPhaseFactor::evaluateError(
-    const Point3& receiverPosition, const double& receiverClockBias,
-    const double& ambiguity, OptionalMatrixType HreceiverPos,
-    OptionalMatrixType HreceiverClockBias,
-    OptionalMatrixType Hambiguity) const {
-  // error = range + c*(dt_u - dt_s) + ambiguity - measurement
-  // Sagnac-corrected geodist keeps the geometry consistent with the DD factors.
-  Point3 e;
-  Matrix13 H_geo;
-  const double range =
-      gnss::geodist(satPos_, receiverPosition, e, HreceiverPos ? &H_geo : nullptr);
-  const double rho =
-      range + C_LIGHT * (receiverClockBias - satClkBias_) + ambiguity;
-  const double error = rho - measurement_;
-
-  if (HreceiverPos) {
-    *HreceiverPos = H_geo;
-  }
-
-  if (HreceiverClockBias) {
-    *HreceiverClockBias = I_1x1 * C_LIGHT;
-  }
-
-  if (Hambiguity) {
-    *Hambiguity = I_1x1;
-  }
-
-  return Vector1(error);
-}
-
 //***************************************************************************
 UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
     const Key receiverPositionKey, const Key receiverClockBiasKey,
@@ -187,10 +151,9 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
     const Point3& leverArm, const double satelliteClockBias,
     const SharedNoiseModel& model)
-    : Base(model, poseKey, receiverClockBiasKey, ambiguityKey),
-      CarrierPhaseBase{measuredCarrierPhaseMeters, satellitePosition,
-                       satelliteClockBias},
-      arm_(leverArm) {}
+    : Base(model, {poseKey, receiverClockBiasKey, ambiguityKey},
+           {{satellitePosition, satelliteClockBias}, measuredCarrierPhaseMeters},
+           {gnss::LeverArm(leverArm)}) {}
 
 //***************************************************************************
 CarrierPhaseFactorArm::CarrierPhaseFactorArm(
@@ -198,21 +161,21 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
     const Point3& leverArm, const Pose3& ecef_T_nav,
     const double satelliteClockBias, const SharedNoiseModel& model)
-    : Base(model, poseKey, receiverClockBiasKey, ambiguityKey),
-      CarrierPhaseBase{measuredCarrierPhaseMeters, satellitePosition,
-                       satelliteClockBias},
-      arm_(leverArm, ecef_T_nav) {}
+    : Base(model, {poseKey, receiverClockBiasKey, ambiguityKey},
+           {{satellitePosition, satelliteClockBias}, measuredCarrierPhaseMeters},
+           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 //***************************************************************************
 void CarrierPhaseFactorArm::print(const std::string& s,
                                   const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measurement_, "carrier phase (m): ");
-  gtsam::print(Vector(satPos_), "sat position (ECEF meters): ");
-  gtsam::print(satClkBias_, "sat clock bias (s): ");
-  gtsam::print(Vector(arm_.b), "lever arm (body frame meters): ");
-  if (arm_.ecef_T_nav) {
-    arm_.ecef_T_nav->print("ecef_T_nav:\n");
+  gtsam::print(measurement_.measured, "carrier phase (m): ");
+  gtsam::print(Vector(measurement_.satellite.position),
+               "sat position (ECEF meters): ");
+  gtsam::print(measurement_.satellite.clockBias, "sat clock bias (s): ");
+  gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");
+  if (receiver_.arm.ecef_T_nav) {
+    receiver_.arm.ecef_T_nav->print("ecef_T_nav:\n");
   }
 }
 
@@ -221,47 +184,11 @@ bool CarrierPhaseFactorArm::equals(const NonlinearFactor& expected,
                                    double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
-         traits<double>::Equals(measurement_, e->measurement_, tol) &&
-         traits<Point3>::Equals(satPos_, e->satPos_, tol) &&
-         traits<double>::Equals(satClkBias_, e->satClkBias_, tol) &&
-         arm_.equals(e->arm_, tol);
+         measurement_.equals(e->measurement_, tol) &&
+         receiver_.arm.equals(e->receiver_.arm, tol);
 }
 
 //***************************************************************************
-Vector1 CarrierPhaseFactorArm::evaluateError(
-    const Pose3& pose, const double& receiverClockBias,
-    const double& ambiguity, OptionalMatrixType H_pose,
-    OptionalMatrixType HreceiverClockBias,
-    OptionalMatrixType Hambiguity) const {
-  gnss::LeverArm::PoseFrame frame;
-  const Point3 antennaPos =
-      arm_.antennaPosition(pose, H_pose ? &frame : nullptr);
-
-  // error = range + c*(dt_u - dt_s) + ambiguity - measurement
-  // Sagnac-corrected geodist keeps the geometry consistent with the DD factors.
-  Point3 e;
-  Matrix13 H_antenna;
-  const double range =
-      gnss::geodist(satPos_, antennaPos, e, H_pose ? &H_antenna : nullptr);
-  const double rho =
-      range + C_LIGHT * (receiverClockBias - satClkBias_) + ambiguity;
-  const double error = rho - measurement_;
-
-  if (H_pose) {
-    *H_pose = arm_.antennaPoseJacobian(H_antenna, frame);
-  }
-
-  if (HreceiverClockBias) {
-    *HreceiverClockBias = I_1x1 * C_LIGHT;
-  }
-
-  if (Hambiguity) {
-    *Hambiguity = I_1x1;
-  }
-
-  return Vector1(error);
-}
-
 //***************************************************************************
 DoubleDifferenceCarrierPhaseFactor::DoubleDifferenceCarrierPhaseFactor(
     const Key positionKey, const Key ambRefKey, const Key ambTargetKey,

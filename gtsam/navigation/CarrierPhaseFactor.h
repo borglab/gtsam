@@ -29,9 +29,8 @@
 namespace gtsam {
 
 /**
- * Storage for CarrierPhaseFactor and CarrierPhaseFactorArm. The phase
- * observation is in meters, the satellite position is in ECEF meters and
- * the satellite clock bias is in seconds.
+ * Storage for a phase measurement in meters, satellite ECEF position
+ * in meters and satellite clock bias in seconds.
  */
 using CarrierPhaseBase = GnssMeasurementBase;
 
@@ -54,10 +53,10 @@ using CarrierPhaseBase = GnssMeasurementBase;
  * @ingroup navigation
  */
 class GTSAM_EXPORT CarrierPhaseFactor
-    : public NoiseModelFactorT<Vector1, Point3, double, double>,
-      private CarrierPhaseBase {
+    : public gnss::MeasurementFactor<gnss::Standalone<gnss::CarrierPhase>,
+                                     gnss::PointReceiver, Vector1> {
  private:
-  typedef NoiseModelFactorT<Vector1, Point3, double, double> Base;
+  using Base = MeasurementFactor;
 
  public:
   using Base::evaluateError;
@@ -66,8 +65,7 @@ class GTSAM_EXPORT CarrierPhaseFactor
   typedef CarrierPhaseFactor This;
 
   /** default constructor - only use for serialization */
-  CarrierPhaseFactor()
-      : CarrierPhaseBase{0.0, Point3(0, 0, 0), 0.0} {}
+  CarrierPhaseFactor() = default;
 
   virtual ~CarrierPhaseFactor() = default;
 
@@ -102,23 +100,16 @@ class GTSAM_EXPORT CarrierPhaseFactor
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  /// vector of errors
-  Vector1 evaluateError(const Point3& receiverPosition,
-                        const double& receiverClockBias,
-                        const double& ambiguity,
-                        OptionalMatrixType HreceiverPos,
-                        OptionalMatrixType HreceiverClockBias,
-                        OptionalMatrixType Hambiguity) const override;
-
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(measurement_);
-    ar& BOOST_SERIALIZATION_NVP(satPos_);
-    ar& BOOST_SERIALIZATION_NVP(satClkBias_);
+    Base::serializeBase(ar, *this);
+    using boost::serialization::make_nvp;
+    ar& make_nvp("measurement_", measurement_.measured);
+    ar& make_nvp("satPos_", measurement_.satellite.position);
+    ar& make_nvp("satClkBias_", measurement_.satellite.clockBias);
   }
 #endif
 };
@@ -328,12 +319,10 @@ struct traits<UndifferencedCarrierPhaseFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT CarrierPhaseFactorArm
-    : public NoiseModelFactorT<Vector1, Pose3, double, double>,
-      private CarrierPhaseBase {
+    : public gnss::MeasurementFactor<gnss::Standalone<gnss::CarrierPhase>,
+                                     gnss::PoseReceiver, Vector1> {
  private:
-  typedef NoiseModelFactorT<Vector1, Pose3, double, double> Base;
-
-  gnss::LeverArm arm_;
+  using Base = MeasurementFactor;
 
  public:
   using Base::evaluateError;
@@ -342,7 +331,7 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
   typedef CarrierPhaseFactorArm This;
 
   /** default constructor - only use for serialization */
-  CarrierPhaseFactorArm() : CarrierPhaseBase{0.0, Point3(0, 0, 0), 0.0} {}
+  CarrierPhaseFactorArm() = default;
 
   virtual ~CarrierPhaseFactorArm() = default;
 
@@ -379,31 +368,26 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  /// vector of errors
-  Vector1 evaluateError(const Pose3& pose,
-                        const double& receiverClockBias,
-                        const double& ambiguity,
-                        OptionalMatrixType H_pose,
-                        OptionalMatrixType HreceiverClockBias,
-                        OptionalMatrixType Hambiguity) const override;
-
   /// return the lever arm
-  inline const Point3& leverArm() const { return arm_.b; }
+  inline const Point3& leverArm() const { return receiver_.arm.b; }
 
   /// return the optional ecef_T_nav transform
-  inline const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
+  inline const std::optional<Pose3>& ecefTnav() const {
+    return receiver_.arm.ecef_T_nav;
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(measurement_);
-    ar& BOOST_SERIALIZATION_NVP(satPos_);
-    ar& BOOST_SERIALIZATION_NVP(satClkBias_);
-    ar& boost::serialization::make_nvp("bL_", arm_.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
+    Base::serializeBase(ar, *this);
+    using boost::serialization::make_nvp;
+    ar& make_nvp("measurement_", measurement_.measured);
+    ar& make_nvp("satPos_", measurement_.satellite.position);
+    ar& make_nvp("satClkBias_", measurement_.satellite.clockBias);
+    ar& make_nvp("bL_", receiver_.arm.b);
+    ar& make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
   }
 #endif
 };
