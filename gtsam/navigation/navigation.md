@@ -22,6 +22,19 @@ The `navigation` module in GTSAM provides specialized tools for inertial navigat
 - **[PreintegratedRotation](doc/PreintegratedRotation.ipynb)**: Handles gyroscope measurements to track rotation changes.
 - **[AHRSFactor](doc/AHRSFactor.ipynb)**: Attitude and Heading Reference System factor for orientation estimation.
 - **[AttitudeFactor](doc/AttitudeFactor.ipynb)**: Factors for attitude estimation from reference directions.
+- **[HeadingFactor](doc/HeadingFactor.ipynb)**: Heading-only factor for compass or dual-antenna GNSS headings, with `HeadingFactorCalib` for estimating a heading offset.
+
+Unary factors on a rotation, or on a state that contains one such as `Pose3` or `NavState`, differ in how many of its three degrees of freedom they constrain:
+
+| Factor | Constrains | DOF | Typical measurement |
+|---|---|---|---|
+| [`HeadingFactor`](doc/HeadingFactor.ipynb) | the azimuth of a body direction | 1 | compass; dual-antenna GNSS heading |
+| [`AttitudeFactor`](doc/AttitudeFactor.ipynb) | a body direction | 2 | gravity from an accelerometer; dual-antenna GNSS heading and tilt |
+| [`PriorFactor<Rot3>`](../nonlinear/doc/PriorFactor.ipynb) | the full rotation | 3 | attitude from an AHRS |
+
+`PriorFactor<Rot3>` applies to a `Rot3` variable; on a `Pose3`, `PoseRotationPrior` constrains the rotation alone.
+
+The constraints nest for a single direction: the heading is the azimuth part of the direction that `AttitudeFactor` constrains, and no factor constrains the elevation part alone. Factors on different directions complement each other: gravity through `AttitudeFactor` fixes roll and pitch, and a compass heading through `HeadingFactor` adds yaw, so together they constrain the full rotation unless the heading direction points straight up or down.
 
 ### IMU Preintegration (See also below)
 

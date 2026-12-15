@@ -31,6 +31,7 @@
 #include <gtsam/navigation/DopplerFactor.h>
 #include <gtsam/navigation/GPSFactor.h>
 #include <gtsam/navigation/GalileanImuFactor.h>
+#include <gtsam/navigation/HeadingFactor.h>
 #include <gtsam/navigation/ImuFactor.h>
 #include <gtsam/navigation/ImuFactorWithGravity.h>
 #include <gtsam/navigation/NhcFactor.h>
@@ -451,6 +452,43 @@ TEST(AttitudeFactorExtendedPose3d, Serialization) {
   Unit3 nDown(0, 0, -1);
   SharedNoiseModel model = noiseModel::Isotropic::Sigma(2, 0.25);
   AttitudeFactor<ExtendedPose3d> factor(0, nDown, model);
+
+  EXPECT(serializationTestHelpers::equalsObj(factor));
+  EXPECT(serializationTestHelpers::equalsXML(factor));
+  EXPECT(serializationTestHelpers::equalsBinary(factor));
+}
+
+/* ************************************************************************* */
+// The measured heading and all three directions survive a round-trip.
+TEST(HeadingFactorRot3, Serialization) {
+  SharedNoiseModel model = noiseModel::Isotropic::Sigma(1, 0.1);
+  HeadingFactor<Rot3> factor(0, 0.7, model, Unit3(0, 1, 0), Unit3(0, 1, 0),
+                             Unit3(0, 0, -1));
+
+  EXPECT(serializationTestHelpers::equalsObj(factor));
+  EXPECT(serializationTestHelpers::equalsXML(factor));
+  EXPECT(serializationTestHelpers::equalsBinary(factor));
+}
+
+/* ************************************************************************* */
+// A heading factor on a pose, with the default NED convention, survives a
+// round-trip.
+TEST(HeadingFactorPose3, Serialization) {
+  SharedNoiseModel model = noiseModel::Isotropic::Sigma(1, 0.1);
+  HeadingFactor<Pose3> factor(0, -2.1, model);
+
+  EXPECT(serializationTestHelpers::equalsObj(factor));
+  EXPECT(serializationTestHelpers::equalsXML(factor));
+  EXPECT(serializationTestHelpers::equalsBinary(factor));
+}
+
+/* ************************************************************************* */
+// A heading factor that estimates an offset keeps both keys, the measurement,
+// and the directions through a round-trip.
+TEST(HeadingFactorCalibPose3, Serialization) {
+  SharedNoiseModel model = noiseModel::Isotropic::Sigma(1, 0.1);
+  HeadingFactorCalib<Pose3> factor(0, 1, 0.4, model, Unit3(0, 1, 0),
+                                   Unit3(0, 1, 0), Unit3(0, 0, -1));
 
   EXPECT(serializationTestHelpers::equalsObj(factor));
   EXPECT(serializationTestHelpers::equalsXML(factor));
