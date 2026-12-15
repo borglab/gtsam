@@ -379,6 +379,21 @@ TEST(UndifferencedGnss, SharedAntenna) {
   EXPECT_DOUBLES_EQUAL(-mu, Hphase(0, 0), 1e-12);
   EXPECT_DOUBLES_EQUAL(kLambdaL1, Hambiguity(0, 0), 1e-12);
 
+  // Express the same antenna as an ECEF point using the two frame transforms.
+  // Changing the receiver representation must leave each residual unchanged.
+  const Point3 antenna = nav.transformFrom(pose.transformFrom(lever));
+  const UndifferencedPseudorangeFactor pointCode(
+      5, 1, 2, 3, sample::kPseudorange, sample::kSatPos, mapping, mu,
+      sample::kSatClkBias);
+  const UndifferencedCarrierPhaseFactor pointPhase(
+      5, 1, 2, 3, 4, sample::kPseudorange, sample::kSatPos, mapping, mu,
+      kLambdaL1, sample::kSatClkBias);
+  EXPECT_DOUBLES_EQUAL(
+      pr, pointCode.evaluateError(antenna, clock, wet, iono)[0], 1e-7);
+  EXPECT_DOUBLES_EQUAL(
+      cp, pointPhase.evaluateError(antenna, clock, wet, iono, ambiguity)[0],
+      1e-7);
+
   Values values;
   values.insert(0, pose);
   values.insert(1, clock);
