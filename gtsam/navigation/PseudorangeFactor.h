@@ -236,12 +236,11 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactor
-    : public gnss::detail::PppCodeFactor<gnss::detail::PointReceiver> {
- private:
-  using PppBase = gnss::detail::PppCodeFactor<gnss::detail::PointReceiver>;
-
+    : public gnss::detail::MeasurementFactor<
+          gnss::detail::Undifferenced<gnss::detail::Pseudorange>,
+          gnss::detail::PointReceiver> {
  public:
-  using PppBase::evaluateError;
+  using MeasurementFactor::evaluateError;
   typedef std::shared_ptr<UndifferencedPseudorangeFactor> shared_ptr;
   typedef UndifferencedPseudorangeFactor This;
 
@@ -279,13 +278,9 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
               double tol = 1e-9) const override;
 
   /// Fixed mapping from zenith wet delay to delay along the signal path.
-  inline double tropoMapping() const {
-    return measurement_.corrections.tropoMapping;
-  }
+  inline double tropoMapping() const { return measurement_.tropoMapping; }
   /// Frequency coefficient before the observable determines the sign.
-  inline double ionoCoefficient() const {
-    return measurement_.corrections.ionoCoefficient;
-  }
+  inline double ionoCoefficient() const { return measurement_.ionoCoefficient; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -321,12 +316,11 @@ struct traits<UndifferencedPseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
-    : public gnss::detail::PppCodeFactor<gnss::detail::PoseReceiver> {
- private:
-  using PppBase = gnss::detail::PppCodeFactor<gnss::detail::PoseReceiver>;
-
+    : public gnss::detail::MeasurementFactor<
+          gnss::detail::Undifferenced<gnss::detail::Pseudorange>,
+          gnss::detail::PoseReceiver> {
  public:
-  using PppBase::evaluateError;
+  using MeasurementFactor::evaluateError;
   typedef std::shared_ptr<UndifferencedPseudorangeFactorArm> shared_ptr;
   typedef UndifferencedPseudorangeFactorArm This;
 
@@ -368,13 +362,9 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
     return receiver_.arm.ecef_T_nav;
   }
   /// Fixed mapping from zenith wet delay to delay along the signal path.
-  inline double tropoMapping() const {
-    return measurement_.corrections.tropoMapping;
-  }
+  inline double tropoMapping() const { return measurement_.tropoMapping; }
   /// Frequency coefficient before the observable determines the sign.
-  inline double ionoCoefficient() const {
-    return measurement_.corrections.ionoCoefficient;
-  }
+  inline double ionoCoefficient() const { return measurement_.ionoCoefficient; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION

@@ -151,12 +151,11 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
-    : public gnss::detail::PppPhaseFactor<gnss::detail::PointReceiver> {
- private:
-  using PppBase = gnss::detail::PppPhaseFactor<gnss::detail::PointReceiver>;
-
+    : public gnss::detail::MeasurementFactor<
+          gnss::detail::Undifferenced<gnss::detail::CarrierPhase>,
+          gnss::detail::PointReceiver> {
  public:
-  using PppBase::evaluateError;
+  using MeasurementFactor::evaluateError;
   typedef std::shared_ptr<UndifferencedCarrierPhaseFactor> shared_ptr;
   typedef UndifferencedCarrierPhaseFactor This;
 
@@ -195,16 +194,12 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
               double tol = 1e-9) const override;
 
   /// Fixed mapping from zenith wet delay to delay along the signal path.
-  inline double tropoMapping() const {
-    return measurement_.corrections.tropoMapping;
-  }
+  inline double tropoMapping() const { return measurement_.tropoMapping; }
   /// Frequency coefficient before the observable determines the sign.
-  inline double ionoCoefficient() const {
-    return measurement_.corrections.ionoCoefficient;
-  }
+  inline double ionoCoefficient() const { return measurement_.ionoCoefficient; }
   /// Wavelength in meters per cycle of phase ambiguity.
   inline double wavelength() const {
-    return measurement_.corrections.wavelength;
+    return measurement_.observable.wavelength;
   }
 
  private:
@@ -241,12 +236,11 @@ struct traits<UndifferencedCarrierPhaseFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
-    : public gnss::detail::PppPhaseFactor<gnss::detail::PoseReceiver> {
- private:
-  using PppBase = gnss::detail::PppPhaseFactor<gnss::detail::PoseReceiver>;
-
+    : public gnss::detail::MeasurementFactor<
+          gnss::detail::Undifferenced<gnss::detail::CarrierPhase>,
+          gnss::detail::PoseReceiver> {
  public:
-  using PppBase::evaluateError;
+  using MeasurementFactor::evaluateError;
   typedef std::shared_ptr<UndifferencedCarrierPhaseFactorArm> shared_ptr;
   typedef UndifferencedCarrierPhaseFactorArm This;
 
@@ -288,16 +282,12 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
     return receiver_.arm.ecef_T_nav;
   }
   /// Fixed mapping from zenith wet delay to delay along the signal path.
-  inline double tropoMapping() const {
-    return measurement_.corrections.tropoMapping;
-  }
+  inline double tropoMapping() const { return measurement_.tropoMapping; }
   /// Frequency coefficient before the observable determines the sign.
-  inline double ionoCoefficient() const {
-    return measurement_.corrections.ionoCoefficient;
-  }
+  inline double ionoCoefficient() const { return measurement_.ionoCoefficient; }
   /// Wavelength in meters per cycle of phase ambiguity.
   inline double wavelength() const {
-    return measurement_.corrections.wavelength;
+    return measurement_.observable.wavelength;
   }
 
  private:

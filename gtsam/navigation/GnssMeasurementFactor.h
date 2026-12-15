@@ -13,11 +13,11 @@
  * @file GnssMeasurementFactor.h
  * Measurement models for precise point positioning (PPP).
  *
- * Choose the observable and receiver state independently. The observable
- * determines the atmospheric and ambiguity terms. The receiver maps the
- * first graph variable to an Earth-centered, Earth-fixed (ECEF) antenna
- * position. See gtsam::gnss::detail::MeasurementFactor for the four
- * combinations and their Jacobians.
+ * SatelliteRange supplies the geometry. Undifferenced combines it with
+ * atmospheric delays and a Pseudorange or CarrierPhase observation.
+ * Independently, the receiver maps the first key to the antenna position
+ * in Earth-centered, Earth-fixed (ECEF) coordinates. See
+ * gtsam::gnss::detail::MeasurementFactor for the four combinations.
  */
 #pragma once
 
@@ -45,7 +45,7 @@ using Jacobian = Matrix*;
  * @f]
  * Both clocks are in seconds. gnss::geodist supplies the geometric range
  * @f$\rho@f$ and its derivative with respect to the antenna position.
- * RangeMeasurement adds the signal-dependent terms and forms the residual.
+ * Undifferenced adds the signal-dependent terms and forms the residual.
  */
 struct SatelliteRange {
   Point3 position = Point3::Zero();  ///< Satellite ECEF position in meters.
@@ -61,118 +61,136 @@ struct SatelliteRange {
 };
 
 /**
- * Linear corrections for a precise point positioning (PPP) code observation.
+ * A code observation in meters, with no ambiguity key.
  *
- * The two scalar keys after the clock hold zenith wet delay @f$Z@f$ and
- * slant ionospheric delay @f$I@f$, both in meters. Code travels more slowly
- * through the ionosphere, so the correction is @f$m_w Z + \mu I@f$.
- * The wet mapping @f$m_w@f$ and frequency coefficient @f$\mu@f$ stay fixed
- * during linearization. PppPhase uses the same delay variables.
+ * The ionosphere delays the code. A model that estimates a slant
+ * ionospheric delay therefore adds its contribution to the prediction.
  */
-struct PppCode {
-  double tropoMapping = 0.0;
-  double ionoCoefficient = 1.0;
+struct Pseudorange {
+  using Ambiguities = std::tuple<>;
+  static constexpr double ionoSign = 1.0;
 
-  /// Derivatives with respect to wet and ionospheric delays, in key order.
-  std::array<double, 2> coefficients() const {
-    return {tropoMapping, ionoCoefficient};
+  double measured = 0.0;
+
+  /// Code contributes no phase ambiguity to the predicted range.
+  double ambiguity() const { return 0.0; }
+
+  /// Compare the observations in meters.
+  bool equals(const Pseudorange& other, double tol) const {
+    return traits<double>::Equals(measured, other.measured, tol);
   }
 };
 
 /**
- * Linear corrections for a PPP carrier-phase observation.
+ * A phase observation in meters with one ambiguity key in cycles.
  *
- * In key order the variables are zenith wet delay @f$Z@f$ in meters, slant
- * ionospheric delay @f$I@f$ in meters and ambiguity @f$N@f$ in cycles.
- * The ionosphere advances the phase, giving
- * @f$m_w Z - \mu I + \lambda N@f$. Pass the same positive @f$\mu@f$ as
- * for PppCode on this signal. The wavelength @f$\lambda@f$ converts cycles
- * to meters and is also the derivative with respect to the ambiguity.
+ * The ionosphere advances the phase. The same positive frequency
+ * coefficient used for Pseudorange therefore enters with a negative sign.
+ * The wavelength converts the ambiguity into a range in meters.
  */
-struct PppPhase {
-  double tropoMapping = 0.0;
-  double ionoCoefficient = 1.0;
-  double wavelength = 1.0;
+struct CarrierPhase {
+  using Ambiguities = std::tuple<double>;
+  static constexpr double ionoSign = -1.0;
 
-  /// Derivatives with respect to both delays and the ambiguity, in key order.
-  std::array<double, 3> coefficients() const {
-    return {tropoMapping, -ionoCoefficient, wavelength};
+  double measured = 0.0;
+  double wavelength = 1.0;  ///< Meters per cycle.
+
+  /// Convert the ambiguity to meters and optionally return its derivative.
+  double ambiguity(double cycles, Matrix* H) const {
+    if (H) *H = Matrix1::Constant(wavelength);
+    return wavelength * cycles;
+  }
+
+  /// Compare the phase observations and their wavelengths.
+  bool equals(const CarrierPhase& other, double tol) const {
+    return traits<double>::Equals(measured, other.measured, tol) &&
+           traits<double>::Equals(wavelength, other.wavelength, tol);
   }
 };
 
 /**
- * One scalar observation evaluated at the antenna phase center.
+ * Undifferenced observation of one satellite for precise point positioning.
  *
- * For an observation @f$z@f$ in meters, the unwhitened residual is
+ * SatelliteRange predicts the geometric range and clock term @f$g@f$.
+ * Both observables use receiver clock bias in seconds, zenith wet delay
+ * @f$Z@f$ and slant ionospheric delay @f$I@f$ in meters, in that order.
+ * The unwhitened residual in meters is
  * @f[
- *   e(p,dt_r,q) = g(p,dt_r) + a^{\mathsf{T}}q - z.
+ *   e = g(p,dt_r) + m_w Z + s \mu I + A - z.
  * @f]
- * SatelliteRange supplies @f$g@f$. The correction model supplies one
- * coefficient in @f$a@f$ for each variable in @f$q@f$. Because these terms
- * are linear, those same coefficients are the scalar Jacobians. The clock
- * Jacobian is the speed of light.
+ * Pseudorange supplies @f$s=+1@f$ and @f$A=0@f$. CarrierPhase supplies
+ * @f$s=-1@f$ and @f$A=\lambda N@f$, appending a key for @f$N@f$ in cycles.
+ * The wet mapping and frequency coefficient stay fixed during linearization.
  *
- * @tparam Corrections Provides `coefficients()` in the order of the scalar
- * keys after the clock. PppCode and PppPhase define the two PPP observables.
+ * @tparam Observable Supplies the measurement, ionospheric sign and
+ * ambiguity contribution, including the types of any extra variables.
+ * @tparam Ambiguities Tuple of ambiguity types supplied by the observable.
  */
-template <class Corrections, class... Terms>
-struct RangeMeasurement {
-  using Variables = std::tuple<double, Terms...>;
+template <class Observable,
+          class Ambiguities = typename Observable::Ambiguities>
+struct Undifferenced;
+
+/**
+ * Append the observable's ambiguity variables to the three shared PPP keys.
+ *
+ * Expanding the tuple gives the model its typed call operator. For code
+ * the ambiguity argument list is empty. For phase it contains one scalar
+ * and the caller can request its derivative independently of the others.
+ */
+template <class Observable, class... Ambiguities>
+struct Undifferenced<Observable, std::tuple<Ambiguities...>> {
+  using Variables = std::tuple<double, double, double, Ambiguities...>;
 
   SatelliteRange satellite;
-  double measured = 0.0;  ///< Code or phase observation in meters.
-  Corrections corrections;
+  Observable observable;
+  double tropoMapping = 0.0;
+  double ionoCoefficient = 1.0;
 
-  /// Evaluate the unwhitened residual and the requested derivatives.
-  double operator()(const Point3& antenna, double clock, Terms... terms,
+  /// Evaluate the residual and the requested derivatives in key order.
+  double operator()(const Point3& antenna, double clock, double wet,
+                    double iono, Ambiguities... ambiguities,
                     OptionalJacobian<1, 3> Hantenna, Matrix* Hclock,
-                    Jacobian<Terms>... derivatives) const {
-    constexpr size_t N = sizeof...(Terms);
-    const std::array<double, N> variables{terms...};
-    const std::array<Matrix*, N> Hvariables{derivatives...};
-    double prediction = satellite(antenna, clock, Hantenna);
+                    Matrix* Hwet, Matrix* Hiono,
+                    Jacobian<Ambiguities>... Hambiguities) const {
+    const double range = satellite(antenna, clock, Hantenna);
+    const double signedIono = Observable::ionoSign * ionoCoefficient;
     if (Hclock) *Hclock = Matrix1::Constant(C_LIGHT);
-    const std::array<double, N> coefficients = corrections.coefficients();
-    for (size_t i = 0; i < N; ++i) {
-      prediction += coefficients[i] * variables[i];
-      if (Hvariables[i]) *Hvariables[i] = Matrix1::Constant(coefficients[i]);
-    }
-    return prediction - measured;
+    if (Hwet) *Hwet = Matrix1::Constant(tropoMapping);
+    if (Hiono) *Hiono = Matrix1::Constant(signedIono);
+    return range + tropoMapping * wet + signedIono * iono +
+           observable.ambiguity(ambiguities..., Hambiguities...) -
+           observable.measured;
   }
 
-  /// Compare both the observation and its linear coefficients.
-  bool equals(const RangeMeasurement& other, double tol) const {
-    const auto a = corrections.coefficients();
-    const auto b = other.corrections.coefficients();
-    for (size_t i = 0; i < a.size(); ++i) {
-      if (!traits<double>::Equals(a[i], b[i], tol)) return false;
-    }
-    return traits<double>::Equals(measured, other.measured, tol) &&
+  /// Compare observations, fixed satellite data and atmospheric coefficients.
+  bool equals(const Undifferenced& other, double tol) const {
+    return observable.equals(other.observable, tol) &&
            traits<Point3>::Equals(satellite.position, other.satellite.position,
                                   tol) &&
            traits<double>::Equals(satellite.clockBias,
-                                  other.satellite.clockBias, tol);
+                                  other.satellite.clockBias, tol) &&
+           traits<double>::Equals(tropoMapping, other.tropoMapping, tol) &&
+           traits<double>::Equals(ionoCoefficient, other.ionoCoefficient, tol);
   }
 };
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 /// Serialize the PPP observation and optional antenna geometry as flat fields.
-template <class Archive, class Observable, class... Terms>
-void serializePpp(Archive& ar,
-                  RangeMeasurement<Observable, Terms...>& measurement,
+template <class Archive, class Observable>
+void serializePpp(Archive& ar, Undifferenced<Observable>& measurement,
                   LeverArm* arm = nullptr) {
   using boost::serialization::make_nvp;
-  ar& make_nvp("measurement_", measurement.measured);
+  ar& make_nvp("measurement_", measurement.observable.measured);
   ar& make_nvp("satPos_", measurement.satellite.position);
   ar& make_nvp("satClkBias_", measurement.satellite.clockBias);
   if (arm) {
     ar& make_nvp("bL_", arm->b);
     ar& make_nvp("ecef_T_nav_", arm->ecef_T_nav);
   }
-  ar& make_nvp("tropoMap_", measurement.corrections.tropoMapping);
-  ar& make_nvp("ionoCoeff_", measurement.corrections.ionoCoefficient);
-  if constexpr (std::is_same_v<Observable, PppPhase>) {
-    ar& make_nvp("lambda_", measurement.corrections.wavelength);
+  ar& make_nvp("tropoMap_", measurement.tropoMapping);
+  ar& make_nvp("ionoCoeff_", measurement.ionoCoefficient);
+  if constexpr (std::is_same_v<Observable, CarrierPhase>) {
+    ar& make_nvp("lambda_", measurement.observable.wavelength);
   }
 }
 #endif
@@ -232,10 +250,12 @@ struct PoseReceiver {
  * The model takes the antenna position followed by these values, then one
  * optional Jacobian per argument in the same order.
  *
+ * For the Undifferenced model the observable and receiver select the factor.
+ *
  * | Observable | PointReceiver | PoseReceiver |
  * | --- | --- | --- |
- * | PppCode | UndifferencedPseudorangeFactor | UndifferencedPseudorangeFactorArm |
- * | PppPhase | UndifferencedCarrierPhaseFactor | UndifferencedCarrierPhaseFactorArm |
+ * | Pseudorange | UndifferencedPseudorangeFactor | UndifferencedPseudorangeFactorArm |
+ * | CarrierPhase | UndifferencedCarrierPhaseFactor | UndifferencedCarrierPhaseFactorArm |
  *
  * The receiver maps the state @f$x@f$ to the ECEF antenna position @f$p@f$.
  * The model evaluates the residual there. Only the first Jacobian needs the
@@ -245,11 +265,19 @@ struct PoseReceiver {
  * @tparam Model Callable returning an unwhitened residual in meters and
  * the requested derivatives.
  * @tparam Receiver PointReceiver or PoseReceiver, defining the first key type.
+ * @tparam Signature Tuple of additional variable types supplied by Model.
  */
 template <class Model, class Receiver,
           class Signature = typename Model::Variables>
 class MeasurementFactor;
 
+/**
+ * Expand the model signature into a NoiseModelFactorN and its Jacobian blocks.
+ *
+ * The receiver state precedes the model variables in both the key list and
+ * evaluateError(). The tuple supplies types at compile time. Evaluation
+ * passes the individual values and requested Jacobians directly to the model.
+ */
 template <class Model, class Receiver, class... Variables>
 class MeasurementFactor<Model, Receiver, std::tuple<Variables...>>
     : public NoiseModelFactorN<typename Receiver::State, Variables...> {
@@ -283,16 +311,5 @@ class MeasurementFactor<Model, Receiver, std::tuple<Variables...>>
     return Vector1(error);
   }
 };
-
-/// PPP code keys after the receiver state are clock, wet delay and ionosphere.
-template <class Receiver>
-using PppCodeFactor =
-    MeasurementFactor<RangeMeasurement<PppCode, double, double>, Receiver>;
-
-/// PPP phase uses the same key order as code with a final ambiguity in cycles.
-template <class Receiver>
-using PppPhaseFactor =
-    MeasurementFactor<RangeMeasurement<PppPhase, double, double, double>,
-                      Receiver>;
 
 }  // namespace gtsam::gnss::detail
