@@ -93,6 +93,18 @@ useful API or infrastructure redesigns in separate PRs.
   [`Using-GTSAM-EXPORT.md`](../Using-GTSAM-EXPORT.md) for the applicable
   platform and template rules.
 
+## Copyright notices
+
+Add missing notices only to GTSAM C++ files and notebooks you create or edit.
+Standalone Markdown files need no notice. Preserve existing attribution and
+leave third-party and generated files alone.
+
+* **C++ headers and sources**, including tests, start with the copyright and
+  license block from [GPSFactor.h](../gtsam/navigation/GPSFactor.h), before
+  the file documentation or `#pragma once`.
+* **Notebooks** use a copyright Markdown cell tagged `remove-cell` immediately
+  after the opening cell. See the [notebook preamble](#notebooks).
+
 ## C++ style
 
 * Classes and types are `UpperCamelCase`; methods and functions are
