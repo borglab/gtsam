@@ -103,6 +103,16 @@ class TestHeadingFactor(GtsamTestCase):
             gtsam.HeadingFactorRot3(0, 0.0, self.MODEL, gtsam.Unit3(1, 0, 0),
                                     gtsam.Unit3(1, 0, 1), gtsam.Unit3(0, 0, 1))
 
+    def test_requires_measurement(self):
+        """No wrapped factor can be built without a key and a measurement."""
+        for name in ("HeadingFactor", "HeadingFactorCalib"):
+            for value in ("Rot3", "Pose3", "NavState", "Gal3", "Se23",
+                          "ExtendedPose3d"):
+                with self.subTest(name + value), self.assertRaises(TypeError):
+                    getattr(gtsam, name + value)()
+
+    @unittest.skipUnless(hasattr(gtsam.HeadingFactorPose3, "serialize"),
+                         "Serialization not enabled")
     def test_pickle(self):
         """Pickling preserves the measurement and all directions."""
         factor = gtsam.HeadingFactorPose3(3, 0.7, self.MODEL,
@@ -146,6 +156,9 @@ class TestHeadingFactor(GtsamTestCase):
         result = gtsam.LevenbergMarquardtOptimizer(graph, initial).optimize()
         self.assertAlmostEqual(result.atDouble(offset_key), 0.05, places=4)
 
+    @unittest.skipUnless(
+        hasattr(gtsam.HeadingFactorCalibNavState, "serialize"),
+        "Serialization not enabled")
     def test_calib_pickle(self):
         """Pickling preserves both keys and the measurement."""
         factor = gtsam.HeadingFactorCalibNavState(3, 4, 0.7, self.MODEL,

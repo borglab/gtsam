@@ -9,7 +9,7 @@
 
  * -------------------------------------------------------------------------- */
 
-/**
+/*
  * @file    testHeadingFactor.cpp
  * @brief   Unit tests for HeadingFactor
  * @date    October 2026
@@ -36,7 +36,7 @@
 using namespace gtsam;
 
 namespace {
-/// One-dimensional noise model shared by the heading tests.
+// One-dimensional noise model shared by the heading tests.
 SharedNoiseModel headingModel() { return noiseModel::Isotropic::Sigma(1, 0.1); }
 }  // namespace
 
@@ -113,9 +113,9 @@ TEST(HeadingFactor, EnuCompassHeading) {
 /* ************************************************************************* */
 namespace jacobians {
 
-/// Compare the analytic Jacobian of a heading factor on `value` with
-/// numerical derivatives, for a direction that is neither horizontal nor
-/// vertical.
+// Compare the analytic Jacobian of a heading factor on `value` with
+// numerical derivatives, for a direction that is neither horizontal nor
+// vertical.
 template <class VALUE, int N = traits<VALUE>::dimension>
 bool jacobianMatches(const VALUE& value) {
   // Measure a heading close to the prediction to stay away from the wrap.
@@ -184,14 +184,17 @@ TEST(HeadingFactor, NearVerticalJacobianMatchesNumericalDerivative) {
 /* ************************************************************************* */
 namespace degenerate {
 
-// A vertical body direction has no heading; the error stays finite and the
-// Jacobian is zero instead of infinite.
-TEST(HeadingFactor, VerticalDirectionHasZeroJacobian) {
+// A vertical body direction has no heading: the predicted heading is zero and
+// the Jacobian zero, also for two ways of building the same rotation whose
+// matrices differ by roundoff only.
+TEST(HeadingFactor, VerticalDirectionHasZeroHeadingAndJacobian) {
   const HeadingFactor<Rot3> factor(0, 0.3, headingModel());
-  Matrix H;
-  const Vector error = factor.evaluateError(Rot3::Pitch(M_PI / 2), H);
-  EXPECT(std::isfinite(error(0)));
-  EXPECT(assert_equal(Matrix13::Zero().eval(), Matrix13(H)));
+  for (const Rot3& nRb : {Rot3::Ypr(0, M_PI / 2, 0), Rot3::Ypr(1, M_PI / 2, 1),
+                          Rot3::Ypr(-2, -M_PI / 2, 0.5)}) {
+    Matrix H;
+    EXPECT(assert_equal(Vector1(-0.3), factor.evaluateError(nRb, H)));
+    EXPECT(assert_equal(Matrix13::Zero().eval(), Matrix13(H)));
+  }
 }
 
 // The zero-heading reference must be perpendicular to the heading axis.

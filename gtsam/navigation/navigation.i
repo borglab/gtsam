@@ -784,7 +784,6 @@ virtual class HeadingFactor : gtsam::NoiseModelFactor {
                 const gtsam::Unit3& bDirection);
   HeadingFactor(gtsam::Key key, double measured,
                 const gtsam::noiseModel::Base* model);
-  HeadingFactor();
   double measured() const;
   const gtsam::Unit3& bDirection() const;
   const gtsam::Unit3& nReference() const;
@@ -810,7 +809,6 @@ virtual class HeadingFactorCalib : gtsam::NoiseModelFactor {
                      const gtsam::Unit3& bDirection);
   HeadingFactorCalib(gtsam::Key key, gtsam::Key offsetKey, double measured,
                      const gtsam::noiseModel::Base* model);
-  HeadingFactorCalib();
   double measured() const;
   const gtsam::Unit3& bDirection() const;
   const gtsam::Unit3& nReference() const;

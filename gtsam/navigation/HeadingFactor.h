@@ -132,7 +132,11 @@ class HeadingFactorBase : public NoiseModelFactorN<VALUE, CALIBRATION...> {
 
   /**
    * Heading of the body direction for the body-to-navigation rotation `nRb`,
-   * in [-pi, pi], with an optional Jacobian with respect to `nRb`.
+   * in [-pi, pi], with an optional Jacobian with respect to `nRb`. The heading
+   * is undefined when the rotated direction is parallel to the heading axis.
+   * Within about 1.5e-8 rad of it, where the squared length of its horizontal
+   * projection is at most machine epsilon, this returns zero with a zero
+   * Jacobian, like Rot2::relativeBearing.
    */
   double heading(const Rot3& nRb, OptionalJacobian<1, 3> H = {}) const {
     const Point3 reference = nReference_.point3();
@@ -141,21 +145,24 @@ class HeadingFactorBase : public NoiseModelFactorN<VALUE, CALIBRATION...> {
     const Point3 nDirection = nRb.rotate(bDirection);
     const double alongReference = reference.dot(nDirection);
     const double alongQuarterTurn = quarterTurn.dot(nDirection);
+    const double horizontalSquared =
+        alongReference * alongReference + alongQuarterTurn * alongQuarterTurn;
+    // Without this check, atan2 would read the direction of the roundoff in a
+    // vertical direction, which depends on how nRb was computed rather than on
+    // the rotation itself. Just outside it, the Jacobian is already about 7e7.
+    if (horizontalSquared <= std::numeric_limits<double>::epsilon()) {
+      if (H) H->setZero();
+      return 0.0;
+    }
     if (H) {
-      const double horizontalSquared =
-          alongReference * alongReference + alongQuarterTurn * alongQuarterTurn;
-      if (horizontalSquared > std::numeric_limits<double>::epsilon()) {
-        // Gradient of the heading with respect to the rotated direction.
-        const Vector3 nGradient = (alongReference * quarterTurn -
-                                   alongQuarterTurn * reference) /
-                                  horizontalSquared;
-        // For nRb * Exp(omega), the rotated direction changes by
-        // -nRb [b]x omega, so the Jacobian is (b x nRb^T g)^T. This avoids
-        // forming the 3 x 3 Jacobian of the rotated direction.
-        *H = bDirection.cross(nRb.unrotate(nGradient)).transpose();
-      } else {
-        H->setZero();
-      }
+      // Gradient of the heading with respect to the rotated direction.
+      const Vector3 nGradient =
+          (alongReference * quarterTurn - alongQuarterTurn * reference) /
+          horizontalSquared;
+      // For nRb * Exp(omega), the rotated direction changes by
+      // -nRb [b]x omega, so the Jacobian is (b x nRb^T g)^T. This avoids
+      // forming the 3 x 3 Jacobian of the rotated direction.
+      *H = bDirection.cross(nRb.unrotate(nGradient)).transpose();
     }
     return std::atan2(alongQuarterTurn, alongReference);
   }
@@ -197,8 +204,16 @@ class HeadingFactorBase : public NoiseModelFactorN<VALUE, CALIBRATION...> {
  * The error is the predicted minus the measured heading, wrapped to
  * [-pi, pi]. It constrains only the azimuth of R b: rotating the body about b,
  * or tilting b within its vertical plane, leaves the error unchanged, so the
- * factor informs a single rotational degree of freedom at any attitude. The
- * heading is undefined when R b is parallel to a; the Jacobian is zero there.
+ * factor informs a single rotational degree of freedom at any attitude.
+ *
+ * The heading is undefined when R b is parallel to a, e.g., with the defaults,
+ * when the body x-axis points straight up or down. There, and within about
+ * 1.5e-8 rad of it, heading() returns zero with a zero Jacobian: the factor
+ * carries no information, but it still adds the cost of the error at zero
+ * heading to the graph error. Close to that
+ * attitude, the Jacobian grows like the inverse of the length of the
+ * horizontal projection of R b, and the linearization is poor. Leave out
+ * measurements taken when R b may be close to a.
  *
  * Among the factors that constrain a rotation, HeadingFactor informs one
  * degree of freedom, AttitudeFactor two, and PriorFactor<Rot3> all three. For
