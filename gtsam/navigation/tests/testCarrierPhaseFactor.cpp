@@ -333,8 +333,10 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, EcefTnavConsistency) {
 // The standalone phase ambiguity adds meters directly to the range.
 TEST(StandaloneGnss, CodeAndPhase) {
   const gnss::SatelliteRange satellite{sample::kSatPos, sample::kSatClkBias};
-  const gnss::Standalone<gnss::Pseudorange> code{satellite, sample::kPseudorange};
-  const gnss::Standalone<gnss::CarrierPhase> phase{satellite, sample::kPseudorange};
+  const gnss::Standalone<gnss::PseudorangeObservation> code{
+      satellite, sample::kPseudorange};
+  const gnss::Standalone<gnss::CarrierPhaseObservation> phase{
+      satellite, sample::kPseudorange};
   Matrix13 Hcode, Hphase;
   Matrix1 Hclock;
   Matrix Hambiguity;

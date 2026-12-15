@@ -37,7 +37,7 @@ namespace gtsam::gnss {
  * The ionosphere delays the code. A model that estimates a slant
  * ionospheric delay therefore adds its contribution to the prediction.
  */
-struct Pseudorange {
+struct PseudorangeObservation {
   using Ambiguities = std::tuple<>;
   static constexpr double ionoSign = 1.0;
 
@@ -50,7 +50,7 @@ struct Pseudorange {
   static double ambiguityFromCycles() { return 0.0; }
 
   /// Compare the observations in meters.
-  bool equals(const Pseudorange& other, double tol) const {
+  bool equals(const PseudorangeObservation& other, double tol) const {
     return traits<double>::Equals(measured, other.measured, tol);
   }
 };
@@ -59,11 +59,11 @@ struct Pseudorange {
  * A phase observation in meters with one ambiguity key.
  *
  * The ionosphere advances the phase. The same positive frequency
- * coefficient used for Pseudorange therefore enters with a negative sign.
+ * coefficient used for code therefore enters with a negative sign.
  * Standalone uses the ambiguity in meters. PPP uses the wavelength to
  * convert the estimated number of cycles to meters.
  */
-struct CarrierPhase {
+struct CarrierPhaseObservation {
   using Ambiguities = std::tuple<double>;
   static constexpr double ionoSign = -1.0;
 
@@ -83,7 +83,7 @@ struct CarrierPhase {
   }
 
   /// Compare the phase observations and their wavelengths.
-  bool equals(const CarrierPhase& other, double tol) const {
+  bool equals(const CarrierPhaseObservation& other, double tol) const {
     return traits<double>::Equals(measured, other.measured, tol) &&
            traits<double>::Equals(wavelength, other.wavelength, tol);
   }
@@ -140,8 +140,9 @@ struct Standalone<Observable, std::tuple<Ambiguities...>> {
  * @f[
  *   e = g(p,dt_r) + m_w Z + s \mu I + A - z.
  * @f]
- * Pseudorange supplies @f$s=+1@f$ and @f$A=0@f$. CarrierPhase supplies
- * @f$s=-1@f$ and @f$A=\lambda N@f$, appending a key for @f$N@f$ in cycles.
+ * PseudorangeObservation supplies @f$s=+1@f$ and @f$A=0@f$.
+ * CarrierPhaseObservation supplies @f$s=-1@f$ and @f$A=\lambda N@f$,
+ * appending a key for @f$N@f$ in cycles.
  * The wet mapping and frequency coefficient stay fixed during linearization.
  *
  * @tparam Observable Supplies the measurement, ionospheric sign and
@@ -211,7 +212,7 @@ void serializePpp(Archive& ar, Undifferenced<Observable>& measurement,
   }
   ar& make_nvp("tropoMap_", measurement.tropoMapping);
   ar& make_nvp("ionoCoeff_", measurement.ionoCoefficient);
-  if constexpr (std::is_same_v<Observable, CarrierPhase>) {
+  if constexpr (std::is_same_v<Observable, CarrierPhaseObservation>) {
     ar& make_nvp("lambda_", measurement.observable.wavelength);
   }
 }
@@ -229,8 +230,9 @@ struct Differential;
  * key without fixing either receiver position inside the model.
  */
 template <>
-struct Differential<Pseudorange> : Standalone<Pseudorange> {
-  using Base = Standalone<Pseudorange>;
+struct Differential<PseudorangeObservation>
+    : Standalone<PseudorangeObservation> {
+  using Base = Standalone<PseudorangeObservation>;
   using Variables = std::tuple<double, double>;
 
   Differential() = default;
@@ -260,7 +262,7 @@ struct DoubleDifference;
  * ambiguity difference to put both terms of the residual in meters.
  */
 template <>
-struct DoubleDifference<CarrierPhase> {
+struct DoubleDifference<CarrierPhaseObservation> {
   using Variables = std::tuple<double, double>;
 
   DoubleDifferenceData data;

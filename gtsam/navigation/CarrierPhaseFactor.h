@@ -60,8 +60,9 @@ using CarrierPhaseBase = GnssMeasurementBase;
  * @ingroup navigation
  */
 class GTSAM_EXPORT CarrierPhaseFactor
-    : public gnss::MeasurementFactor<gnss::Standalone<gnss::CarrierPhase>,
-                                     gnss::PointReceiver, Vector1> {
+    : public gnss::MeasurementFactor<
+          gnss::Standalone<gnss::CarrierPhaseObservation>, gnss::PointReceiver,
+          Vector1> {
  private:
   using Base = MeasurementFactor;
 
@@ -161,7 +162,7 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
     : public gnss::MeasurementFactor<
-          gnss::Undifferenced<gnss::CarrierPhase>,
+          gnss::Undifferenced<gnss::CarrierPhaseObservation>,
           gnss::PointReceiver> {
  private:
   using Base = MeasurementFactor;
@@ -247,7 +248,7 @@ struct traits<UndifferencedCarrierPhaseFactor>
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
     : public gnss::MeasurementFactor<
-          gnss::Undifferenced<gnss::CarrierPhase>,
+          gnss::Undifferenced<gnss::CarrierPhaseObservation>,
           gnss::PoseReceiver> {
  private:
   using Base = MeasurementFactor;
@@ -342,8 +343,9 @@ struct traits<UndifferencedCarrierPhaseFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT CarrierPhaseFactorArm
-    : public gnss::MeasurementFactor<gnss::Standalone<gnss::CarrierPhase>,
-                                     gnss::PoseReceiver, Vector1> {
+    : public gnss::MeasurementFactor<
+          gnss::Standalone<gnss::CarrierPhaseObservation>, gnss::PoseReceiver,
+          Vector1> {
  private:
   using Base = MeasurementFactor;
 
@@ -457,8 +459,9 @@ struct traits<CarrierPhaseFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
-    : public gnss::MeasurementFactor<gnss::DoubleDifference<gnss::CarrierPhase>,
-                                     gnss::PointReceiver, Vector1> {
+    : public gnss::MeasurementFactor<
+          gnss::DoubleDifference<gnss::CarrierPhaseObservation>,
+          gnss::PointReceiver, Vector1> {
  private:
   using Base = MeasurementFactor;
 
@@ -518,8 +521,9 @@ struct traits<DoubleDifferenceCarrierPhaseFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
-    : public gnss::MeasurementFactor<gnss::DoubleDifference<gnss::CarrierPhase>,
-                                     gnss::PoseReceiver, Vector1> {
+    : public gnss::MeasurementFactor<
+          gnss::DoubleDifference<gnss::CarrierPhaseObservation>,
+          gnss::PoseReceiver, Vector1> {
  private:
   using Base = MeasurementFactor;
 
