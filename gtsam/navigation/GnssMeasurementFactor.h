@@ -294,6 +294,19 @@ struct PoseReceiver {
   }
 };
 
+/// Map a range derivative at the antenna to the receiver's tangent space.
+template <class Receiver>
+auto receiverJacobian(
+    const Matrix13& Hantenna,
+    const Eigen::Matrix<double, 3, traits<typename Receiver::State>::dimension>&
+        Hreceiver) {
+  if constexpr (std::is_same_v<Receiver, PointReceiver>) {
+    return Hantenna;
+  } else {
+    return (Hantenna * Hreceiver).eval();
+  }
+}
+
 /**
  * Connect a scalar GNSS measurement at the antenna to typed graph variables.
  *
@@ -371,13 +384,7 @@ class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
     Matrix13 Hantenna;
     const double error = measurement_(
         antenna, variables..., Hstate ? &Hantenna : nullptr, Hvariables...);
-    if (Hstate) {
-      if constexpr (std::is_same_v<Receiver, PointReceiver>) {
-        *Hstate = Hantenna;
-      } else {
-        *Hstate = Hantenna * Hreceiver;
-      }
-    }
+    if (Hstate) *Hstate = receiverJacobian<Receiver>(Hantenna, Hreceiver);
     return Vector1(error);
   }
 };
