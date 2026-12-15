@@ -93,8 +93,9 @@ struct HybridAssignmentData {
   // The gaussian bayes tree that will be recursively created.
   GaussianBayesTree* gaussianbayesTree_;
   // Set when any clique's component for the assignment was pruned.
-  // Every clique's data points to this same flag
-  // thus being read by `choose` correctly.
+  // Every clique's data points to this one flag, owned by `choose`, because a
+  // clique can only mark its parent's data and `choose` reads only the root's.
+  // Atomic since sibling subtrees may be visited on different threads.
   std::atomic<bool>* pruned_;
 
   /**
