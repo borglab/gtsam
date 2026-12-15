@@ -785,9 +785,9 @@ virtual class HeadingFactor : gtsam::NoiseModelFactor {
   HeadingFactor(gtsam::Key key, double measured,
                 const gtsam::noiseModel::Base* model);
   double measured() const;
-  const gtsam::Unit3& bDirection() const;
-  const gtsam::Unit3& nReference() const;
-  const gtsam::Unit3& nAxis() const;
+  gtsam::Unit3 bDirection() const;
+  gtsam::Unit3 nReference() const;
+  gtsam::Unit3 nAxis() const;
   double heading(const gtsam::Rot3& nRb,
                  gtsam::OptionalJacobian<1, 3> H = nullptr) const;
   gtsam::Vector evaluateError(const VALUE& value) const;
@@ -810,9 +810,9 @@ virtual class HeadingFactorCalib : gtsam::NoiseModelFactor {
   HeadingFactorCalib(gtsam::Key key, gtsam::Key offsetKey, double measured,
                      const gtsam::noiseModel::Base* model);
   double measured() const;
-  const gtsam::Unit3& bDirection() const;
-  const gtsam::Unit3& nReference() const;
-  const gtsam::Unit3& nAxis() const;
+  gtsam::Unit3 bDirection() const;
+  gtsam::Unit3 nReference() const;
+  gtsam::Unit3 nAxis() const;
   double heading(const gtsam::Rot3& nRb,
                  gtsam::OptionalJacobian<1, 3> H = nullptr) const;
   gtsam::Vector evaluateError(const VALUE& value, const double& offset) const;

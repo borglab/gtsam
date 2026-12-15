@@ -45,10 +45,16 @@ class HeadingFactorBase : public NoiseModelFactorN<VALUE, CALIBRATION...> {
   typedef NoiseModelFactorN<VALUE, CALIBRATION...> Base;
 
  protected:
+  // The directions are stored as unit vectors rather than Unit3, which also
+  // caches a basis and a mutex: this keeps the factor small and avoids
+  // out-of-line calls when evaluating it.
   double measured_ = 0.0;  ///< Measured heading in radians.
-  Unit3 bDirection_;       ///< Body-frame direction whose heading is measured.
-  Unit3 nReference_;       ///< Navigation-frame direction of zero heading.
-  Unit3 nAxis_;            ///< Navigation-frame axis of positive heading.
+  /// Body-frame direction whose heading is measured, a unit vector.
+  Point3 bDirection_ = Point3::UnitX();
+  /// Navigation-frame direction of zero heading, a unit vector.
+  Point3 nReference_ = Point3::UnitX();
+  /// Navigation-frame axis of positive heading, a unit vector.
+  Point3 nAxis_ = Point3::UnitZ();
 
   /// Default constructor, only for serialization.
   HeadingFactorBase() = default;
@@ -63,9 +69,9 @@ class HeadingFactorBase : public NoiseModelFactorN<VALUE, CALIBRATION...> {
                     const Unit3& nAxis, KEYS... keys)
       : Base(model, keys...),
         measured_(measured),
-        bDirection_(bDirection),
-        nReference_(nReference),
-        nAxis_(nAxis) {
+        bDirection_(bDirection.point3()),
+        nReference_(nReference.point3()),
+        nAxis_(nAxis.point3()) {
     if (std::abs(nReference.dot(nAxis)) > 1e-9) {
       throw std::invalid_argument(
           "HeadingFactor: nReference must be perpendicular to nAxis");
@@ -99,12 +105,11 @@ class HeadingFactorBase : public NoiseModelFactorN<VALUE, CALIBRATION...> {
   /// Print the measurement and the directions that define it.
   void printMeasurement() const {
     std::cout << "  measured heading: " << measured_ << "\n";
-    std::cout << "  direction in body frame: "
-              << bDirection_.point3().transpose() << "\n";
+    std::cout << "  direction in body frame: " << bDirection_.transpose()
+              << "\n";
     std::cout << "  reference direction in nav frame: "
-              << nReference_.point3().transpose() << "\n";
-    std::cout << "  heading axis in nav frame: "
-              << nAxis_.point3().transpose() << "\n";
+              << nReference_.transpose() << "\n";
+    std::cout << "  heading axis in nav frame: " << nAxis_.transpose() << "\n";
     if (this->noiseModel_) this->noiseModel_->print("  noise model: ");
   }
 
@@ -113,9 +118,9 @@ class HeadingFactorBase : public NoiseModelFactorN<VALUE, CALIBRATION...> {
     return Base::equals(other, tol) &&
            std::abs(std::remainder(measured_ - other.measured_, 2.0 * M_PI)) <=
                tol &&
-           bDirection_.equals(other.bDirection_, tol) &&
-           nReference_.equals(other.nReference_, tol) &&
-           nAxis_.equals(other.nAxis_, tol);
+           equal_with_abs_tol(bDirection_, other.bDirection_, tol) &&
+           equal_with_abs_tol(nReference_, other.nReference_, tol) &&
+           equal_with_abs_tol(nAxis_, other.nAxis_, tol);
   }
 
  public:
@@ -124,11 +129,11 @@ class HeadingFactorBase : public NoiseModelFactorN<VALUE, CALIBRATION...> {
   /// Measured heading in radians.
   double measured() const { return measured_; }
   /// Body-frame direction whose heading is measured.
-  const Unit3& bDirection() const { return bDirection_; }
+  Unit3 bDirection() const { return Unit3(bDirection_); }
   /// Navigation-frame direction of zero heading.
-  const Unit3& nReference() const { return nReference_; }
+  Unit3 nReference() const { return Unit3(nReference_); }
   /// Navigation-frame axis of positive heading rotation.
-  const Unit3& nAxis() const { return nAxis_; }
+  Unit3 nAxis() const { return Unit3(nAxis_); }
 
   /**
    * Heading of the body direction for the body-to-navigation rotation `nRb`,
@@ -139,11 +144,9 @@ class HeadingFactorBase : public NoiseModelFactorN<VALUE, CALIBRATION...> {
    * Jacobian, like Rot2::relativeBearing.
    */
   double heading(const Rot3& nRb, OptionalJacobian<1, 3> H = {}) const {
-    const Point3 reference = nReference_.point3();
-    const Point3 quarterTurn = nAxis_.point3().cross(reference);
-    const Point3 bDirection = bDirection_.point3();
-    const Point3 nDirection = nRb.rotate(bDirection);
-    const double alongReference = reference.dot(nDirection);
+    const Point3 quarterTurn = nAxis_.cross(nReference_);
+    const Point3 nDirection = nRb.rotate(bDirection_);
+    const double alongReference = nReference_.dot(nDirection);
     const double alongQuarterTurn = quarterTurn.dot(nDirection);
     const double horizontalSquared =
         alongReference * alongReference + alongQuarterTurn * alongQuarterTurn;
@@ -157,12 +160,12 @@ class HeadingFactorBase : public NoiseModelFactorN<VALUE, CALIBRATION...> {
     if (H) {
       // Gradient of the heading with respect to the rotated direction.
       const Vector3 nGradient =
-          (alongReference * quarterTurn - alongQuarterTurn * reference) /
+          (alongReference * quarterTurn - alongQuarterTurn * nReference_) /
           horizontalSquared;
       // For nRb * Exp(omega), the rotated direction changes by
       // -nRb [b]x omega, so the Jacobian is (b x nRb^T g)^T. This avoids
       // forming the 3 x 3 Jacobian of the rotated direction.
-      *H = bDirection.cross(nRb.unrotate(nGradient)).transpose();
+      *H = bDirection_.cross(nRb.unrotate(nGradient)).transpose();
     }
     return std::atan2(alongQuarterTurn, alongReference);
   }
