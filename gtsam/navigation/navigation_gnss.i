@@ -688,18 +688,6 @@ class GnssAmbiguityResult {
   void print(string s = "") const;
 };
 
-class GnssPartialAmbiguityParams {
-  GnssPartialAmbiguityParams();
-  GnssPartialAmbiguityParams(
-      double minSuccessRate, double ratioThreshold = 3.0, size_t minFixed = 4,
-      gtsam::LatticeReduction reduction = gtsam::LatticeReduction::MLAMBDA);
-  double minSuccessRate;
-  double ratioThreshold;
-  size_t minFixed;
-  gtsam::LatticeReduction reduction;
-  void print(string s = "") const;
-};
-
 class GnssPartialAmbiguityResult {
   GnssPartialAmbiguityResult();
   bool fixed;

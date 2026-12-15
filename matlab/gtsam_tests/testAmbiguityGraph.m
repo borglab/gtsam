@@ -71,6 +71,29 @@ assert(abs(resBatchKZ.targetState(1) - 0.12) < 1e-12);
 assert(isfinite(resIsamLLL.secondSquaredDistance));
 assert(abs(resIsamLLL.targetState(1) - 0.12) < 1e-12);
 
+% GnssPartialAmbiguityParams LatticeReduction enum read/construct/assign and
+% both resolvePartial overloads (batch and ISAM2).
+parDefault = gtsam.GnssPartialAmbiguityParams();
+assert(parDefault.minFixed == 4);
+assert(parDefault.reduction == gtsam.LatticeReduction.MLAMBDA);
+
+parParams = gtsam.GnssPartialAmbiguityParams(0.0, 0.0, 1, gtsam.LatticeReduction.LLL);
+assert(parParams.reduction == gtsam.LatticeReduction.LLL);
+parParams.reduction = gtsam.LatticeReduction.MLAMBDA;
+assert(parParams.reduction == gtsam.LatticeReduction.MLAMBDA);
+
+parBatch = ambGraph.resolvePartial(graph, batchEst, targetKeys, parParams);
+parIsam = ambGraph.resolvePartial(isam, isamEst, targetKeys, parParams);
+assert(parBatch.fixed);
+assert(parBatch.numFixed == 1);
+assert(parBatch.numTotal == 1);
+assert(abs(parBatch.targetState(1) - 0.12) < 1e-12);
+assert(abs(parBatch.targetCovariance(1, 1) - 0.8) < 1e-12);
+assert(parIsam.fixed);
+assert(parIsam.numFixed == 1);
+assert(abs(parIsam.targetState(1) - 0.12) < 1e-12);
+assert(abs(parIsam.targetCovariance(1, 1) - 0.8) < 1e-12);
+
 % Verify result lifetime after clearing ambGraph and factor graph.
 clear ambGraph graph isam
 assert(abs(resBatchKZ.targetState(1) - 0.12) < 1e-12);

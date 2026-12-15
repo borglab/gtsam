@@ -10,10 +10,3 @@
  * with `PYBIND11_MAKE_OPAQUE` this allows the types to be modified with Python,
  * and saves one copy operation.
  */
-
-py::reinterpret_borrow<py::class_<
-    gtsam::GnssPartialAmbiguityParams,
-    std::shared_ptr<gtsam::GnssPartialAmbiguityParams>>>(
-    m_.attr("GnssPartialAmbiguityParams"))
-    .def_readwrite("ratioThresholdFn",
-                   &gtsam::GnssPartialAmbiguityParams::ratioThresholdFn);

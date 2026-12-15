@@ -20,6 +20,18 @@ namespace gtsam {
 
 enum class LatticeReduction { None, LLL, KZ, MLAMBDA };
 
+class GnssPartialAmbiguityParams {
+  GnssPartialAmbiguityParams();
+  GnssPartialAmbiguityParams(
+      double minSuccessRate, double ratioThreshold = 3.0, size_t minFixed = 4,
+      gtsam::LatticeReduction reduction = gtsam::LatticeReduction::MLAMBDA);
+  double minSuccessRate;
+  double ratioThreshold;
+  size_t minFixed;
+  gtsam::LatticeReduction reduction;
+  void print(string s = "") const;
+};
+
 class AmbiguityGraph {
   AmbiguityGraph();
   AmbiguityGraph(const std::vector<gtsam::AmbiguityEdge>& edges);

@@ -15,6 +15,18 @@ namespace gtsam {
 #include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
+class GnssPartialAmbiguityParams {
+  GnssPartialAmbiguityParams();
+  GnssPartialAmbiguityParams(
+      double minSuccessRate, double ratioThreshold = 3.0, size_t minFixed = 4,
+      gtsam::LatticeReduction reduction = gtsam::LatticeReduction::MLAMBDA);
+  double minSuccessRate;
+  double ratioThreshold;
+  size_t minFixed;
+  gtsam::LatticeReduction reduction;
+  void print(string s = "") const;
+};
+
 class GnssHybridAmbiguityResult {
   GnssHybridAmbiguityResult();
   gtsam::HybridBayesNet posterior;
