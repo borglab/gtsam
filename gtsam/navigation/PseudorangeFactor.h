@@ -89,10 +89,20 @@ template <>
 struct BatchTraits<Standalone<Pseudorange>> {
   using Measurement = PseudorangeMeasurement;
 
-  /// Leave the standard deviation with the batch for per-row whitening.
-  static Standalone<Pseudorange> model(const Measurement& row) {
-    return {{row.satellitePosition, row.satelliteClockBias},
-            row.measuredPseudorange};
+  using Clocks = std::tuple<double>;
+
+  /// The code model takes receiver bias in seconds with derivative c.
+  static auto clock(double bias) {
+    return std::make_pair(bias, std::array{C_LIGHT});
+  }
+
+  /// Evaluate one code observation before per-row whitening.
+  static double residual(const Measurement& row, const Point3& antenna,
+                         double bias, Matrix13* H) {
+    const Standalone<Pseudorange> model{
+        {row.satellitePosition, row.satelliteClockBias},
+        row.measuredPseudorange};
+    return model(antenna, bias, H, {});
   }
 };
 
@@ -186,7 +196,9 @@ class GTSAM_EXPORT PseudorangeFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    Base::serializeBatch(ar, *this);
+    Base::serializeBase(ar, *this);
+    ar& BOOST_SERIALIZATION_NVP(measurements_);
+    ar& BOOST_SERIALIZATION_NVP(robust_);
   }
 #endif
 };
@@ -532,7 +544,11 @@ class GTSAM_EXPORT PseudorangeFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    Base::serializeBatch(ar, *this);
+    Base::serializeBase(ar, *this);
+    ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
+    ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
+    ar& BOOST_SERIALIZATION_NVP(measurements_);
+    ar& BOOST_SERIALIZATION_NVP(robust_);
   }
 #endif
 };

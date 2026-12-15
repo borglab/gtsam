@@ -89,6 +89,12 @@ Matrix16 LeverArm::antennaPoseJacobian(const Matrix13& H_antenna,
 }
 
 //*****************************************************************************
+void LeverArm::print() const {
+  gtsam::print(Vector(b), "lever arm (body frame meters): ");
+  if (ecef_T_nav) ecef_T_nav->print("ecef_T_nav: ");
+}
+
+//*****************************************************************************
 bool LeverArm::equals(const LeverArm& other, double tol) const {
   if (!traits<Point3>::Equals(b, other.b, tol)) return false;
   if (ecef_T_nav.has_value() != other.ecef_T_nav.has_value()) return false;

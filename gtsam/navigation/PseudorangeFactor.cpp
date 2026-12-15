@@ -66,7 +66,7 @@ PseudorangeFactor::PseudorangeFactor(
     const Key receiverPositionKey, const Key receiverClockBiasKey,
     std::vector<PseudorangeMeasurement> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(receiverPositionKey, receiverClockBiasKey, std::move(measurements),
+    : Base({receiverPositionKey, receiverClockBiasKey}, std::move(measurements),
            robust) {}
 
 PseudorangeFactor::PseudorangeFactor(const Key receiverPositionKey,
@@ -132,14 +132,14 @@ PseudorangeFactorArm::PseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Point3& leverArm,
     std::vector<PseudorangeMeasurement> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(poseKey, receiverClockBiasKey, std::move(measurements), robust,
+    : Base({poseKey, receiverClockBiasKey}, std::move(measurements), robust,
            {gnss::LeverArm(leverArm)}) {}
 
 PseudorangeFactorArm::PseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Point3& leverArm,
     const Pose3& ecef_T_nav, std::vector<PseudorangeMeasurement> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(poseKey, receiverClockBiasKey, std::move(measurements), robust,
+    : Base({poseKey, receiverClockBiasKey}, std::move(measurements), robust,
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 PseudorangeFactorArm::PseudorangeFactorArm(const Key poseKey,

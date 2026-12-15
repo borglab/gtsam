@@ -11,117 +11,123 @@
 
 /**
  * @file GnssBatchedMeasurementFactor.h
- * Independent GNSS observations sharing a receiver and clock at one epoch.
+ * Independent GNSS observations sharing a receiver at one epoch.
  */
 #pragma once
 
 #include <gtsam/linear/JacobianFactor.h>
-#include <gtsam/navigation/GnssMeasurementFactor.h>
+#include <gtsam/navigation/GnssBatchNoise.h>
+#include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <array>
 #include <iostream>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace gtsam::gnss {
 
 /**
- * Connect a stored measurement record to its unwhitened model.
+ * Per-model interface between a stored observation and an independent batch.
  *
- * A specialization names the record type Measurement and provides model()
- * to build the corresponding model from one record. The standard deviation
- * stays in the record, separate from the range equation.
+ * Measurement names the stored row. Clocks lists its receiver clock variables.
+ * clock() maps their values to the clock term and its derivatives once per
+ * epoch. residual() evaluates one row with an optional antenna derivative.
+ * Traits and receivers with stored parameters supply print() and equals().
  */
 template <class Model>
 struct BatchTraits;
 
 /**
- * Evaluate independent satellite observations with a shared receiver and clock.
+ * Independent scalar observations of the same antenna position or velocity.
  *
- * The first key holds a point or body pose and the second a clock bias in
- * seconds. Each observation supplies one scalar residual. All rows use the
- * same antenna position and receiver Jacobian, computed once per evaluation.
+ * Receiver::States supplies the leading keys. BatchTraits<Model>::Clocks
+ * appends the clock keys. Each evaluation reads these values once and
+ * computes the antenna coordinates and clock term shared by the rows.
+ * A batch owns one observation vector. Each row retains its own standard
+ * deviation and optional robust weight.
  *
- * The factor stores the original measurement vector. error() sums the losses
- * without constructing a residual vector. linearize() writes the whitened
- * rows directly into one JacobianFactor. Each row uses its own standard
- * deviation and, when supplied, its own weight from the shared robust loss.
- *
- * @tparam Model A callable with one clock variable after the antenna position.
- * @tparam Receiver PointReceiver or PoseReceiver, defining the first key.
+ * @tparam Model The observation model supplying the batch traits.
+ * @tparam Receiver Maps graph variables to antenna coordinates in ECEF.
+ * @tparam States Tuple of receiver variable types in key order.
+ * @tparam Clocks Tuple of clock bias types following the receiver variables.
  */
-template <class Model, class Receiver>
-class BatchedMeasurementFactor : public NonlinearFactor {
+template <class Model, class Receiver, class States = typename Receiver::States,
+          class Clocks = typename BatchTraits<Model>::Clocks>
+class BatchedMeasurementFactor;
+
+/// Expand the receiver and clock signatures into one typed evaluation.
+template <class Model, class Receiver, class... States, class... Clocks>
+class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
+                               std::tuple<Clocks...>> : public NonlinearFactor {
  protected:
   using Base = NonlinearFactor;
-  using State = typename Receiver::State;
-  using Measurement = typename BatchTraits<Model>::Measurement;
+  using Traits = BatchTraits<Model>;
+  using Measurement = typename Traits::Measurement;
   using Robust = noiseModel::mEstimator::Base::shared_ptr;
-  static constexpr int kDim = traits<State>::dimension;
-  using ReceiverJacobian = Eigen::Matrix<double, 3, kDim>;
-
-  static_assert(std::is_same_v<typename Model::Variables, std::tuple<double>>,
-                "Each row must share just the receiver and clock keys.");
+  using Variables = std::tuple<States..., Clocks...>;
+  inline static constexpr std::array<int, sizeof...(States) + sizeof...(Clocks)>
+      widths{traits<States>::dimension..., traits<Clocks>::dimension...};
 
   Receiver receiver_;
+  Traits model_;
   std::vector<Measurement> measurements_;
   Robust robust_;
 
   BatchedMeasurementFactor() = default;
 
-  BatchedMeasurementFactor(Key stateKey, Key clockKey,
+  BatchedMeasurementFactor(const std::array<Key, widths.size()>& keys,
                            std::vector<Measurement> measurements,
-                           const Robust& robust, const Receiver& receiver = {})
-      : Base(KeyVector{stateKey, clockKey}),
+                           const Robust& robust, const Receiver& receiver = {},
+                           const Traits& model = {})
+      : Base(KeyVector(keys.begin(), keys.end())),
         receiver_(receiver),
+        model_(model),
         measurements_(std::move(measurements)),
         robust_(robust) {}
 
   /// Evaluate unwhitened rows in insertion order with optional Jacobian blocks.
-  Vector evaluateRows(const State& state, double clock, Matrix* Hstate,
-                      Matrix* Hclock) const {
+  Vector evaluateRows(const States&... states, const Clocks&... clocks,
+                      Jacobian<States>... Hstates,
+                      Jacobian<Clocks>... Hclocks) const {
     const auto n = static_cast<Eigen::Index>(dim());
     Vector errors(n);
-    if (Hstate) Hstate->resize(n, kDim);
-    if (Hclock) Hclock->resize(n, 1);
-    ReceiverJacobian Hreceiver;
-    const Point3 antenna = receiver_(state, Hstate ? &Hreceiver : nullptr);
-    for (Eigen::Index i = 0; i < n; ++i) {
-      const Model model = BatchTraits<Model>::model(measurements_[i]);
-      Matrix13 gradient;
-      Matrix1 derivative;
-      errors(i) = model(antenna, clock, Hstate ? &gradient : nullptr,
-                        Hclock ? &derivative : nullptr);
-      if (Hstate) {
-        Hstate->row(i) = receiverJacobian<Receiver>(gradient, Hreceiver);
-      }
-      if (Hclock) (*Hclock)(i, 0) = derivative(0, 0);
+    const std::array<Matrix*, widths.size()> blocks{Hstates..., Hclocks...};
+    for (size_t j = 0; j < blocks.size(); ++j) {
+      if (blocks[j]) blocks[j]->resize(n, widths[j]);
     }
+    const bool derivatives =
+        ((Hstates != nullptr) || ...) || ((Hclocks != nullptr) || ...);
+    evaluate(
+        states..., clocks..., derivatives,
+        [&](Eigen::Index i, double error) {
+          errors(i) = error;
+          return 1.0;
+        },
+        [&](Eigen::Index i, size_t j, const auto& row) {
+          if (blocks[j]) blocks[j]->row(i) = row;
+        });
     return errors;
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-  /// Store the nonlinear base and the original flat measurement fields.
+  /// Preserve the direct archive relationship to NonlinearFactor.
   template <class Archive, class Derived>
-  static void serializeBatch(Archive& ar, Derived& factor) {
-    using boost::serialization::make_nvp;
-    ar& make_nvp("Base", boost::serialization::base_object<Base>(factor));
-    if constexpr (std::is_same_v<Receiver, PoseReceiver>) {
-      ar& make_nvp("bL_", factor.receiver_.arm.b);
-      ar& make_nvp("ecef_T_nav_", factor.receiver_.arm.ecef_T_nav);
-    }
-    ar& make_nvp("measurements_", factor.measurements_);
-    ar& make_nvp("robust_", factor.robust_);
+  static void serializeBase(Archive& ar, Derived& factor) {
+    ar& boost::serialization::make_nvp(
+        "Base", boost::serialization::base_object<Base>(factor));
   }
 #endif
 
  public:
-  /// Append one satellite observation to this epoch.
+  /// Append an observation to the same receiver epoch.
   void add(const Measurement& measurement) {
     measurements_.push_back(measurement);
   }
 
-  /// Return the number of satellite observations.
+  /// Return the number of observations.
   size_t dim() const override { return measurements_.size(); }
 
   /// Return the measurements in residual order.
@@ -130,65 +136,104 @@ class BatchedMeasurementFactor : public NonlinearFactor {
   /// Return the optional estimator applied independently to each row.
   const Robust& robust() const { return robust_; }
 
-  /// Print the keys, measurements, antenna geometry and robust estimator.
+  /// Print the keys, measurement data and receiver configuration.
   void print(
       const std::string& s = "",
-      const KeyFormatter& keyFormatter = DefaultKeyFormatter) const override {
-    Base::print(s, keyFormatter);
+      const KeyFormatter& formatter = DefaultKeyFormatter) const override {
+    Base::print(s, formatter);
+    if constexpr (!std::is_empty_v<Traits>) model_.print();
+    if constexpr (!std::is_empty_v<Receiver>) receiver_.print();
     std::cout << "  measurements: " << dim() << '\n';
     for (const auto& row : measurements_) row.print();
-    if constexpr (std::is_same_v<Receiver, PoseReceiver>) {
-      const auto& arm = receiver_.arm;
-      gtsam::print(Vector(arm.b), "lever arm (body frame meters): ");
-      if (arm.ecef_T_nav) arm.ecef_T_nav->print("ecef_T_nav: ");
-    }
     if (robust_) robust_->print("  robust: ");
   }
 
-  /// Compare keys, receiver geometry, observations and noise.
+  /// Compare the keys, receiver, model and independent observations.
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override {
     const auto* other =
         dynamic_cast<const BatchedMeasurementFactor*>(&expected);
     if (!other || !Base::equals(*other, tol)) return false;
-    if constexpr (std::is_same_v<Receiver, PoseReceiver>) {
-      if (!receiver_.arm.equals(other->receiver_.arm, tol)) return false;
+    if constexpr (!std::is_empty_v<Traits>) {
+      if (!model_.equals(other->model_, tol)) return false;
+    }
+    if constexpr (!std::is_empty_v<Receiver>) {
+      if (!receiver_.equals(other->receiver_, tol)) return false;
     }
     return measurementsEqual(measurements_, other->measurements_, tol) &&
            robustEquals(robust_, other->robust_, tol);
   }
 
-  /// Sum the independent negative log likelihoods for this epoch.
+  /// Sum losses without constructing a residual vector.
   double error(const Values& values) const override {
     if (measurements_.empty()) return 0.0;
-    const Point3 antenna = receiver_(values.at<State>(keys_[0]), nullptr);
-    const double clock = values.at<double>(keys_[1]);
-    return batchedError(measurements_, robust_, [&](const Measurement& row) {
-      return BatchTraits<Model>::model(row)(antenna, clock, {}, {});
-    });
+    return withValues(
+        values,
+        [&](const States&... states, const Clocks&... clocks) {
+          const Vector3 antenna = receiver_(states..., nullptr);
+          const auto clock = model_.clock(clocks...);
+          return batchedError(
+              measurements_, robust_, [&](const Measurement& row) {
+                return model_.residual(row, antenna, clock.first, nullptr);
+              });
+        },
+        std::make_index_sequence<widths.size()>{});
   }
 
-  /// Assemble one whitened Jacobian factor, with one row per satellite.
+  /// Write the whitened rows directly into one Jacobian factor.
   GaussianFactor::shared_ptr linearize(const Values& values) const override {
     if (measurements_.empty()) return std::make_shared<JacobianFactor>();
-    ReceiverJacobian Hreceiver;
-    const Point3 antenna = receiver_(values.at<State>(keys_[0]), Hreceiver);
-    const double clock = values.at<double>(keys_[1]);
     const auto n = static_cast<Eigen::Index>(dim());
-    VerticalBlockMatrix Ab{std::array{kDim, 1}, n, true};
-    auto position = Ab(0), bias = Ab(1), b = Ab(2);
-    for (Eigen::Index i = 0; i < n; ++i) {
-      const auto& row = measurements_[i];
-      Matrix13 gradient;
-      Matrix1 derivative;
-      const Model model = BatchTraits<Model>::model(row);
-      const double residual = model(antenna, clock, gradient, derivative);
-      const double scale = whitenRow(residual, row.sigma, robust_, b(i, 0));
-      gradient *= scale;
-      position.row(i) = receiverJacobian<Receiver>(gradient, Hreceiver);
-      bias(i, 0) = scale * derivative(0, 0);
-    }
+    VerticalBlockMatrix Ab{widths, n, true};
+    auto b = Ab(widths.size());
+    withValues(
+        values,
+        [&](const States&... states, const Clocks&... clocks) {
+          evaluate(
+              states..., clocks..., true,
+              [&](Eigen::Index i, double residual) {
+                return whitenRow(residual, measurements_[i].sigma, robust_,
+                                 b(i, 0));
+              },
+              [&](Eigen::Index i, size_t j, const auto& row) {
+                Ab(j).row(i) = row;
+              });
+        },
+        std::make_index_sequence<widths.size()>{});
     return std::make_shared<JacobianFactor>(keys_, std::move(Ab), nullptr);
+  }
+
+ private:
+  template <class Function, size_t... I>
+  decltype(auto) withValues(const Values& values, Function function,
+                            std::index_sequence<I...>) const {
+    return function(values.at<std::tuple_element_t<I, Variables>>(keys_[I])...);
+  }
+
+  // Both evaluation paths use the same chain rule. The residual writer
+  // returns one for raw rows and the row scale for a linearization.
+  template <class Residual, class Block>
+  void evaluate(const States&... states, const Clocks&... clocks,
+                bool derivatives, Residual residual, Block block) const {
+    typename Receiver::Frame frame;
+    const Vector3 antenna =
+        receiver_(states..., derivatives ? &frame : nullptr);
+    const auto [term, coefficients] = model_.clock(clocks...);
+    const auto n = static_cast<Eigen::Index>(measurements_.size());
+    for (Eigen::Index i = 0; i < n; ++i) {
+      Matrix13 gradient;
+      const double error = model_.residual(measurements_[i], antenna, term,
+                                           derivatives ? &gradient : nullptr);
+      const double scale = residual(i, error);
+      if (!derivatives) continue;
+      size_t j = 0;
+      gradient *= scale;
+      receiver_.project(gradient, frame,
+                        [&](const auto& row) { block(i, j++, row); });
+      for (double coefficient : coefficients) {
+        block(i, j++, Matrix1::Constant(scale * coefficient));
+      }
+    }
   }
 };
 

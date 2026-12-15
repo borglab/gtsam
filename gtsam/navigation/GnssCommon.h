@@ -11,7 +11,12 @@
 
 /**
  *  @file   GnssCommon.h
- *  @brief  Satellite geometry and receiver coordinates shared by GNSS factors.
+ *  @brief  Geometry and receiver coordinates for GNSS observations.
+ *
+ *  SatelliteRange predicts a corrected range. Receiver models map graph
+ *  variables to ECEF antenna positions or velocities, then project each
+ *  observation derivative back to those variables in key order. The
+ *  observation equations and factor templates live in separate headers.
  *  @date   April 14, 2026
  **/
 #pragma once
@@ -23,14 +28,12 @@
 #include <gtsam/dllexport.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
-#include <gtsam/linear/LossFunctions.h>
-#include <gtsam/linear/NoiseModel.h>
+#include <gtsam/navigation/GnssBatchNoise.h>
 
 #include <cmath>
 #include <limits>
 #include <optional>
-#include <type_traits>
-#include <vector>
+#include <tuple>
 
 namespace gtsam {
 
@@ -49,6 +52,10 @@ struct GnssMeasurementBase {
 };
 
 namespace gnss {
+
+// Expand one optional derivative per typed graph variable.
+template <class>
+using Jacobian = Matrix*;
 
 /// Speed of light in a vacuum (m/s).
 constexpr double C_LIGHT = 299792458.0;
@@ -233,6 +240,10 @@ struct GTSAM_EXPORT LeverArm {
   Matrix16 antennaPoseJacobian(const Matrix13& H_antenna,
                                const PoseFrame& frame) const;
 
+  /// Print the body-frame offset and optional ECEF frame transformation.
+  void print() const;
+
+  /// Compare the offset and frame transformation.
   bool equals(const LeverArm& other, double tol) const;
 
  private:
@@ -256,6 +267,14 @@ struct GTSAM_EXPORT LeverArm {
  */
 struct PointReceiver {
   using State = Point3;
+  using States = std::tuple<State>;
+  using Frame = Matrix3;
+
+  /// The antenna and the graph variable have the same coordinates.
+  template <class Emit>
+  static void project(const Matrix13& gradient, const Frame&, Emit emit) {
+    emit(gradient);
+  }
 
   /// Return the antenna position and optional identity derivative.
   Point3 operator()(const Point3& point, OptionalJacobian<3, 3> H) const {
@@ -282,7 +301,23 @@ struct PointReceiver {
  */
 struct PoseReceiver {
   using State = Pose3;
+  using States = std::tuple<State>;
+  using Frame = Matrix36;
   LeverArm arm;
+
+  /// Print the fixed receiver geometry.
+  void print() const { arm.print(); }
+
+  /// Compare the fixed receiver geometry.
+  bool equals(const PoseReceiver& other, double tol) const {
+    return arm.equals(other.arm, tol);
+  }
+
+  /// Map a row at the antenna to the six pose tangent coordinates.
+  template <class Emit>
+  static void project(const Matrix13& gradient, const Frame& frame, Emit emit) {
+    emit(gradient * frame);
+  }
 
   /// Return the antenna position and optional pose derivative.
   Point3 operator()(const Pose3& pose, OptionalJacobian<3, 6> H) const {
@@ -293,80 +328,76 @@ struct PoseReceiver {
   }
 };
 
-/// Map a range derivative at the antenna to the receiver's tangent space.
-template <class Receiver>
-auto receiverJacobian(
-    const Matrix13& Hantenna,
-    const Eigen::Matrix<double, 3, traits<typename Receiver::State>::dimension>&
-        Hreceiver) {
-  if constexpr (std::is_same_v<Receiver, PointReceiver>) {
-    return Hantenna;
-  } else {
-    return (Hantenna * Hreceiver).eval();
-  }
-}
-
 /**
- * Extract a 1-D standard deviation and optional M-estimator from a
- * SharedNoiseModel for single-measurement compatibility constructors.
+ * Velocity of an antenna attached to a rotating body.
  *
- * Accepts nullptr (sigma = 1.0, robust = nullptr), Diagonal/Isotropic/Unit
- * (1-D), Gaussian (1-D), or Robust wrapping one of the above.
+ * The pose and linear velocity are expressed in the same frame. The body
+ * angular velocity and lever arm are fixed for the epoch. Only the rotation
+ * of the optional navigation-to-ECEF transform acts on velocities.
  */
-GTSAM_EXPORT void extractScalarNoiseModel(
-    const SharedNoiseModel& model, double& sigma,
-    noiseModel::mEstimator::Base::shared_ptr& robust);
+struct PoseVelocityReceiver {
+  using States = std::tuple<Pose3, Vector3>;
 
-/// Compare two optional M-estimator pointers for equality up to tolerance.
-GTSAM_EXPORT bool robustEquals(
-    const noiseModel::mEstimator::Base::shared_ptr& lhs,
-    const noiseModel::mEstimator::Base::shared_ptr& rhs, double tol = 1e-9);
+  /// Derivatives of the ECEF antenna velocity with respect to body rotation
+  /// and linear velocity. The translation derivative is identically zero.
+  struct Frame {
+    Matrix3 rotation;
+    Matrix3 velocity;
+  };
 
-/// Compare two vectors of GNSS measurements element-wise up to tolerance.
-template <typename Measurement>
-bool measurementsEqual(const std::vector<Measurement>& lhs,
-                       const std::vector<Measurement>& rhs, double tol = 1e-9) {
-  if (lhs.size() != rhs.size()) return false;
-  for (size_t i = 0; i < lhs.size(); ++i) {
-    if (!lhs[i].equals(rhs[i], tol)) return false;
+  LeverArm arm;
+  Vector3 leverVelocity = Vector3::Zero();
+
+  PoseVelocityReceiver() = default;
+
+  /// Cache the body-frame contribution from angular velocity.
+  PoseVelocityReceiver(const LeverArm& arm, const Vector3& angularVelocity)
+      : arm(arm), leverVelocity(angularVelocity.cross(arm.b)) {}
+
+  /// Print the receiver geometry and body-frame lever velocity.
+  void print() const {
+    arm.print();
+    gtsam::print(Vector(leverVelocity), "lever velocity omega x b (m/s): ");
   }
-  return true;
-}
 
-/// A one-row block uses its norm. Scalar estimators see the signed RHS.
-inline double robustArgument(const noiseModel::mEstimator::Base& robust,
-                             double rhs) {
-  return robust.reweightScheme() == noiseModel::mEstimator::Base::Block
-             ? std::abs(rhs)
-             : rhs;
-}
-
-/// Accumulate independent satellite losses without allocating a residual
-/// vector.
-template <typename Measurement, typename Residual>
-double batchedError(const std::vector<Measurement>& measurements,
-                    const noiseModel::mEstimator::Base::shared_ptr& robust,
-                    Residual residual) {
-  double total = 0.0;
-  for (const auto& measurement : measurements) {
-    const double rhs = -residual(measurement) / measurement.sigma;
-    total +=
-        robust ? robust->loss(robustArgument(*robust, rhs)) : 0.5 * rhs * rhs;
+  /// Compare the pose mapping and the rotational velocity contribution.
+  bool equals(const PoseVelocityReceiver& other, double tol) const {
+    return arm.equals(other.arm, tol) &&
+           traits<Vector3>::Equals(leverVelocity, other.leverVelocity, tol);
   }
-  return total;
-}
 
-/// Write one whitened right-hand side and return its Jacobian row scale.
-inline double whitenRow(double residual, double sigma,
-                        const noiseModel::mEstimator::Base::shared_ptr& robust,
-                        double& b) {
-  const double invSigma = 1.0 / sigma;
-  const double rhs = -residual * invSigma;
-  const double weight =
-      robust ? robust->sqrtWeight(robustArgument(*robust, rhs)) : 1.0;
-  b = weight * rhs;
-  return weight * invSigma;
-}
+  /// Compute the antenna velocity and optional derivatives once per epoch.
+  Vector3 operator()(const Pose3& pose, const Vector3& velocity,
+                     Frame* frame) const {
+    const Vector3 antenna =
+        velocity + pose.rotation().rotate(leverVelocity,
+                                          frame ? &frame->rotation : nullptr);
+    if (!arm.ecef_T_nav) return antenna;
+    const Matrix3 R = arm.ecef_T_nav->rotation().matrix();
+    if (frame) {
+      frame->rotation = R * frame->rotation;
+      frame->velocity = R;
+    }
+    return R * antenna;
+  }
+
+  /// Emit the pose and velocity Jacobian rows in graph key order.
+  template <class Emit>
+  void project(const Matrix13& gradient, const Frame& frame, Emit emit) const {
+    Matrix16 pose;
+    pose.head<3>() = gradient * frame.rotation;
+    pose.tail<3>().setZero();
+    emit(pose);
+    if (arm.ecef_T_nav) {
+      emit(gradient * frame.velocity);
+    } else {
+      emit(gradient);
+    }
+  }
+};
+
+/// A velocity key directly stores a three-vector in ECEF, like a point key.
+struct VelocityReceiver : PointReceiver {};
 
 }  // namespace gnss
 }  // namespace gtsam

@@ -31,10 +31,6 @@
 
 namespace gtsam::gnss {
 
-// Expand one optional Jacobian pointer for each typed graph variable.
-template <class>
-using Jacobian = Matrix*;
-
 /**
  * A code observation in meters, with no ambiguity key.
  *
@@ -377,7 +373,10 @@ class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
     Matrix13 Hantenna;
     const double error = measurement_(
         antenna, variables..., Hstate ? &Hantenna : nullptr, Hvariables...);
-    if (Hstate) *Hstate = receiverJacobian<Receiver>(Hantenna, Hreceiver);
+    if (Hstate) {
+      receiver_.project(Hantenna, Hreceiver,
+                        [&](const auto& row) { *Hstate = row; });
+    }
     return Vector1(error);
   }
 };
