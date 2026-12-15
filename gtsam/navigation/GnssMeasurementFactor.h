@@ -27,6 +27,7 @@
 #include <array>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 namespace gtsam::gnss {
 
@@ -378,6 +379,72 @@ class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
         antenna, variables..., Hstate ? &Hantenna : nullptr, Hvariables...);
     if (Hstate) *Hstate = receiverJacobian<Receiver>(Hantenna, Hreceiver);
     return Vector1(error);
+  }
+};
+
+/**
+ * One receiver key and a vector of observations with a joint noise model.
+ *
+ * Double-difference code observations share a reference satellite. A new
+ * target changes the covariance of the observation vector, so the model
+ * updates the joint whitener when a target is added. NoiseModelFactorN
+ * applies that whitener to the complete residual and Jacobian.
+ *
+ * The receiver maps the graph variable to the antenna once. For a pose,
+ * the model multiplies each row by the same antenna Jacobian as it fills
+ * the output, avoiding an intermediate matrix of position derivatives.
+ *
+ * @tparam Model A vector observation with evaluate(), add() and makeNoiseModel().
+ * @tparam Receiver PointReceiver or PoseReceiver.
+ */
+template <class Model, class Receiver>
+class JointMeasurementFactor : public NoiseModelFactorN<typename Receiver::State> {
+ protected:
+  using State = typename Receiver::State;
+  using Base = NoiseModelFactorN<State>;
+
+  Model measurement_;
+  Receiver receiver_;
+
+  JointMeasurementFactor() = default;
+
+  JointMeasurementFactor(const SharedNoiseModel& noise, Key key, Model model,
+                         const Receiver& receiver = {})
+      : Base(noise, key), measurement_(std::move(model)), receiver_(receiver) {}
+
+  JointMeasurementFactor(Key key, Model model,
+                         const noiseModel::mEstimator::Base::shared_ptr& robust,
+                         const Receiver& receiver = {})
+      : JointMeasurementFactor(nullptr, key, std::move(model), receiver) {
+    this->noiseModel_ = measurement_.makeNoiseModel(robust);
+  }
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  /// Register the concrete factor directly with its typed noise-model base.
+  template <class Archive, class Derived>
+  static void serializeBase(Archive& ar, Derived& factor) {
+    ar& boost::serialization::make_nvp(
+        "Base", boost::serialization::base_object<Base>(factor));
+  }
+#endif
+
+ public:
+  using Base::evaluateError;
+
+  /// Append a target and update the shared-reference noise model.
+  void add(const typename Model::Target& target) {
+    measurement_.add(target, this->noiseModel_);
+  }
+
+  /// Evaluate all unwhitened observations at the same antenna position.
+  Vector evaluateError(const State& state, Matrix* Hstate) const override {
+    if constexpr (std::is_same_v<Receiver, PointReceiver>) {
+      return measurement_.evaluate(state, Hstate);
+    } else {
+      Matrix36 Hpose;
+      const Point3 antenna = receiver_(state, Hstate ? &Hpose : nullptr);
+      return measurement_.evaluate(antenna, Hstate, Hstate ? &Hpose : nullptr);
+    }
   }
 };
 

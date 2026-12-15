@@ -689,6 +689,8 @@ namespace gnss {
  */
 class GTSAM_EXPORT DoubleDifferencePseudoranges {
  public:
+  using Target = SingleDifferencePseudorangeMeasurement;
+
   /// Default constructor for serialization.
   DoubleDifferencePseudoranges() = default;
 
@@ -777,15 +779,12 @@ class GTSAM_EXPORT DoubleDifferencePseudoranges {
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
-    : public NoiseModelFactorN<Point3> {
+    : public gnss::JointMeasurementFactor<gnss::DoubleDifferencePseudoranges,
+                                          gnss::PointReceiver> {
  private:
-  typedef NoiseModelFactorN<Point3> Base;
-
-  gnss::DoubleDifferencePseudoranges dd_;
+  using Base = JointMeasurementFactor;
 
  public:
-  // Expose the convenience evaluateError overloads from NoiseModelFactorN
-  // (e.g. the no-Jacobian and Matrix& variants used in tests).
   using Base::evaluateError;
   typedef std::shared_ptr<DoubleDifferencePseudorangeFactor> shared_ptr;
   typedef DoubleDifferencePseudorangeFactor This;
@@ -800,11 +799,6 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
       const SingleDifferencePseudorangeMeasurement& reference,
       const std::vector<SingleDifferencePseudorangeMeasurement>& targets = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
-  /// Append one target before inserting this factor into the graph.
-  void add(const SingleDifferencePseudorangeMeasurement& target) {
-    dd_.add(target, noiseModel_);
-  }
 
   /**
    * @param positionKey   Rover Point3 ECEF position.
@@ -839,16 +833,13 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  Vector evaluateError(const Point3& pos,
-                       OptionalMatrixType H) const override;
-
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(dd_);
+    Base::serializeBase(ar, *this);
+    ar& boost::serialization::make_nvp("dd_", measurement_);
   }
 #endif
 };
@@ -871,16 +862,12 @@ struct traits<DoubleDifferencePseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
-    : public NoiseModelFactorN<Pose3> {
+    : public gnss::JointMeasurementFactor<gnss::DoubleDifferencePseudoranges,
+                                          gnss::PoseReceiver> {
  private:
-  typedef NoiseModelFactorN<Pose3> Base;
-
-  gnss::DoubleDifferencePseudoranges dd_;
-  gnss::LeverArm arm_;
+  using Base = JointMeasurementFactor;
 
  public:
-  // Expose the convenience evaluateError overloads from NoiseModelFactorN
-  // (e.g. the no-Jacobian and Matrix& variants used in tests).
   using Base::evaluateError;
   typedef std::shared_ptr<DoubleDifferencePseudorangeFactorArm> shared_ptr;
   typedef DoubleDifferencePseudorangeFactorArm This;
@@ -902,11 +889,6 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
       const SingleDifferencePseudorangeMeasurement& reference,
       const std::vector<SingleDifferencePseudorangeMeasurement>& targets = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
-  /// Append one target before inserting this factor into the graph.
-  void add(const SingleDifferencePseudorangeMeasurement& target) {
-    dd_.add(target, noiseModel_);
-  }
 
   DoubleDifferencePseudorangeFactorArm(
       Key poseKey,
@@ -938,21 +920,20 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  Vector evaluateError(const Pose3& pose,
-                       OptionalMatrixType H_pose) const override;
-
-  inline const Point3& leverArm() const { return arm_.b; }
-  inline const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
+  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const std::optional<Pose3>& ecefTnav() const {
+    return receiver_.arm.ecef_T_nav;
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(dd_);
-    ar& boost::serialization::make_nvp("bL_", arm_.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
+    Base::serializeBase(ar, *this);
+    ar& boost::serialization::make_nvp("dd_", measurement_);
+    ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
+    ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
   }
 #endif
 };

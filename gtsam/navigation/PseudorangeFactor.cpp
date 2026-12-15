@@ -481,9 +481,7 @@ DoubleDifferencePseudorangeFactor::DoubleDifferencePseudorangeFactor(
     const SingleDifferencePseudorangeMeasurement& reference,
     const std::vector<SingleDifferencePseudorangeMeasurement>& targets,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(nullptr, positionKey), dd_(basePos, reference, targets) {
-  noiseModel_ = dd_.makeNoiseModel(robust);
-}
+    : Base(positionKey, {basePos, reference, targets}, robust) {}
 
 DoubleDifferencePseudorangeFactor::DoubleDifferencePseudorangeFactor(
     const Key positionKey, const double prRovRef, const double prBaseRef,
@@ -491,9 +489,10 @@ DoubleDifferencePseudorangeFactor::DoubleDifferencePseudorangeFactor(
     const Point3& satRefRov, const Point3& satTargetRov,
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const SharedNoiseModel& model)
-    : Base(model, positionKey),
-      dd_(basePos, {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
-          {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}}) {}
+    : Base(model, positionKey,
+           {basePos,
+            {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
+            {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}}}) {}
 
 //***************************************************************************
 void DoubleDifferencePseudorangeFactor::print(
@@ -507,13 +506,8 @@ void DoubleDifferencePseudorangeFactor::print(
 bool DoubleDifferencePseudorangeFactor::equals(const NonlinearFactor& expected,
                                                double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) && dd_.equals(e->dd_, tol);
-}
-
-//***************************************************************************
-Vector DoubleDifferencePseudorangeFactor::evaluateError(
-    const Point3& pos, OptionalMatrixType H) const {
-  return dd_.evaluate(pos, H);
+  return e != nullptr && Base::equals(*e, tol) &&
+         measurement_.equals(e->measurement_, tol);
 }
 
 //***************************************************************************
@@ -522,9 +516,8 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const SingleDifferencePseudorangeMeasurement& reference,
     const std::vector<SingleDifferencePseudorangeMeasurement>& targets,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(nullptr, poseKey), dd_(basePos, reference, targets), arm_(leverArm) {
-  noiseModel_ = dd_.makeNoiseModel(robust);
-}
+    : Base(poseKey, {basePos, reference, targets}, robust,
+           {gnss::LeverArm(leverArm)}) {}
 
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     Key poseKey, const Point3& basePos, const Point3& leverArm,
@@ -532,10 +525,8 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const SingleDifferencePseudorangeMeasurement& reference,
     const std::vector<SingleDifferencePseudorangeMeasurement>& targets,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : DoubleDifferencePseudorangeFactorArm(poseKey, basePos, leverArm,
-                                           reference, targets, robust) {
-  arm_.ecef_T_nav = ecef_T_nav;
-}
+    : Base(poseKey, {basePos, reference, targets}, robust,
+           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Key poseKey, const double prRovRef, const double prBaseRef,
@@ -544,10 +535,11 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const Point3& leverArm,
     const SharedNoiseModel& model)
-    : Base(model, poseKey),
-      dd_(basePos, {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
-          {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}}),
-      arm_(leverArm) {}
+    : Base(model, poseKey,
+           {basePos,
+            {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
+            {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}}},
+           {gnss::LeverArm(leverArm)}) {}
 
 //***************************************************************************
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
@@ -557,10 +549,11 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const Point3& leverArm, const Pose3& ecef_T_nav,
     const SharedNoiseModel& model)
-    : Base(model, poseKey),
-      dd_(basePos, {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
-          {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}}),
-      arm_(leverArm, ecef_T_nav) {}
+    : Base(model, poseKey,
+           {basePos,
+            {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
+            {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}}},
+           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 //***************************************************************************
 void DoubleDifferencePseudorangeFactorArm::print(
@@ -574,20 +567,9 @@ void DoubleDifferencePseudorangeFactorArm::print(
 bool DoubleDifferencePseudorangeFactorArm::equals(
     const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) && dd_.equals(e->dd_, tol) &&
-         arm_.equals(e->arm_, tol);
-}
-
-//***************************************************************************
-Vector DoubleDifferencePseudorangeFactorArm::evaluateError(
-    const Pose3& pose, OptionalMatrixType H_pose) const {
-  gnss::LeverArm::PoseFrame frame;
-  const Point3 antennaPos =
-      arm_.antennaPosition(pose, H_pose ? &frame : nullptr);
-
-  if (!H_pose) return dd_.evaluate(antennaPos, nullptr);
-  const Matrix36 Hpose = arm_.antennaPoseJacobian(frame);
-  return dd_.evaluate(antennaPos, H_pose, &Hpose);
+  return e != nullptr && Base::equals(*e, tol) &&
+         measurement_.equals(e->measurement_, tol) &&
+         receiver_.arm.equals(e->receiver_.arm, tol);
 }
 
 }  // namespace gtsam
