@@ -396,6 +396,35 @@ TEST(Lattice, BootstrappedSuccessRate) {
   EXPECT_DOUBLES_EQUAL(1.0, reduced.bootstrappedSuccessRate(3), 1e-12);
 }
 
+/* ************************************************************************* */
+TEST(Lattice, ReducedSuffixMatchesRebuiltSubLattice) {
+  Matrix3 cov;
+  cov << 1.5, 0.9, -0.4,
+         0.9, 0.8, -0.2,
+        -0.4, -0.2, 0.25;
+  const auto reduced = Lattice::FromCovariance(cov, LatticeReduction::MLAMBDA);
+  const Matrix& G3 = reduced.lowerTriangular();
+  Vector3 zHat;
+  zHat << 1.37, -2.42, 0.18;
+
+  for (size_t k = 0; k < 3; ++k) {
+    const auto m = static_cast<Eigen::Index>(3 - k);
+    const Lattice suffix = reduced.reducedSuffix(k);
+    const Lattice rebuilt(G3.bottomRightCorner(m, m), LatticeReduction::None);
+    EXPECT(assert_equal(rebuilt.lowerTriangular(), suffix.lowerTriangular(),
+                        1e-12));
+    EXPECT(assert_equal(rebuilt.inverseLowerTriangular(),
+                        suffix.inverseLowerTriangular(), 1e-12));
+    const Vector zTail = zHat.tail(m);
+    const auto kSuffix = suffix.kClosestIntegers(zTail, 2);
+    const auto kRebuilt = rebuilt.kClosestIntegers(zTail, 2);
+    EXPECT(assert_equal(kRebuilt.coordinates, kSuffix.coordinates, 1e-12));
+    EXPECT(assert_equal(kRebuilt.squaredDistances, kSuffix.squaredDistances,
+                        1e-12));
+  }
+  CHECK_EXCEPTION(reduced.reducedSuffix(3), std::out_of_range);
+}
+
 }  // namespace lattice_fixture
 /* ************************************************************************* */
 

@@ -839,6 +839,27 @@ double Lattice::bootstrappedSuccessRate(size_t startIndex) const {
   return prob;
 }
 
+Lattice Lattice::reducedSuffix(size_t startIndex) const {
+  const size_t n = dimension();
+  if (startIndex >= n) {
+    throw std::out_of_range(
+        "Lattice::reducedSuffix: startIndex must be less than dimension");
+  }
+  const auto m = static_cast<Eigen::Index>(n - startIndex);
+  Lattice suffix;
+  suffix.reduction_ = LatticeReduction::None;
+  suffix.lowerTriangular_ = lowerTriangular_.bottomRightCorner(m, m);
+  suffix.generator_ = suffix.lowerTriangular_;
+  suffix.reducedGenerator_ = suffix.lowerTriangular_;
+  suffix.unimodularTransform_ = Matrix::Identity(m, m);
+  suffix.rotation_ = Matrix::Identity(m, m);
+  // The trailing block of H_3 = G_3^{-1} is exactly G_{3,22}^{-1} because G_3
+  // is lower triangular.
+  suffix.inverseLowerTriangular_ =
+      inverseLowerTriangular_.bottomRightCorner(m, m);
+  return suffix;
+}
+
 bool Lattice::isLllReduced(double delta, double tol) const {
   const Eigen::Index n = lowerTriangular_.rows();
   // Condition (9): |v_{k, i}| <= |v_{i, i}| / 2 for all k > i

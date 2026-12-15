@@ -571,7 +571,7 @@ GnssPartialAmbiguityResult solvePartialFromPrepared(
     const auto m = static_cast<Eigen::Index>(n - k);
     const Matrix G3_22 = G3.bottomRightCorner(m, m);
     const Vector zHat2 = zHat.tail(m);
-    const Lattice subLattice(G3_22, LatticeReduction::None);
+    const Lattice subLattice = prep.lattice.reducedSuffix(k);
 
     const double threshold =
         params.ratioThresholdFn

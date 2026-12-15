@@ -139,6 +139,8 @@ class GTSAM_EXPORT Lattice {
   Matrix rotation_;              ///< Orthonormal n x m matrix Q (G_2 = G_3 Q).
   Matrix inverseLowerTriangular_;  ///< Cached n x n inverse H_3 = G_3^{-1}.
 
+  Lattice() = default;
+
   /// Reuse an available inverse generator for MLAMBDA, or pass an empty matrix.
   Lattice(const Matrix& generator, LatticeReduction reduction,
           Matrix inverseGenerator);
@@ -283,6 +285,18 @@ class GTSAM_EXPORT Lattice {
    * @return Bootstrapped success probability in [0, 1].
    */
   double bootstrappedSuccessRate(size_t startIndex = 0) const;
+
+  /**
+   * Return the reduced Z-space suffix sub-lattice on components
+   * `z[startIndex .. n-1]`, reusing the trailing lower-triangular blocks
+   * `G_3[k:, k:]` and `H_3[k:, k:]` directly without QR or matrix inversion.
+   *
+   * Equivalent to `Lattice(lowerTriangular().bottomRightCorner(m, m),
+   * LatticeReduction::None)` where `m = n - startIndex`.
+   *
+   * @param startIndex First reduced component included (0 <= startIndex < n).
+   */
+  Lattice reducedSuffix(size_t startIndex) const;
 
   /**
    * Verify whether the preprocessed basis G_3 satisfies the LLL reduction
