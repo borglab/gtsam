@@ -158,12 +158,22 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
                             const Values& initial,
                             std::optional<size_t> maxNrLeaves,
                             const std::optional<Ordering> given_ordering) {
-  HybridGaussianFactorGraph linearizedFactors = *newFactors.linearize(initial);
+  /* Only new keys take their values from `initial`. Existing keys keep the
+   * stored linearization point, because the Bayes net's conditionals on them
+   * are corrections from it; after relinearize it is no longer the caller's
+   * guess, and linearizing the new factors at that guess would combine
+   * corrections from different points.
+   */
+  for (const auto keyValue : initial) {
+    if (!linearizationPoint_.exists(keyValue.key)) {
+      linearizationPoint_.insert(keyValue.key, keyValue.value);
+    }
+  }
+  HybridGaussianFactorGraph linearizedFactors =
+      *newFactors.linearize(linearizationPoint_);
 
-  // Record the new nonlinear factors and
-  // linearization point for relinearization
+  // Record the new nonlinear factors for relinearization
   allFactors_.push_back(newFactors);
-  linearizationPoint_.insert_or_assign(initial);
 
   const KeySet originalNewFactorKeys = newFactors.keys();
 #ifdef DEBUG_SMOOTHER

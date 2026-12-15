@@ -78,6 +78,8 @@ class GTSAM_EXPORT HybridSmoother {
    * corresponding to the pruned choices.
    *
    * @param graph The new factors, should be linear only
+   * @param initial Initial values for the new variables. Variables the
+   * smoother already has keep their linearization point.
    * @param maxNrLeaves The maximum number of leaves in the new discrete factor,
    * if applicable
    * @param givenOrdering The (optional) ordering for elimination, only

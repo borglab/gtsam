@@ -218,6 +218,35 @@ TEST(HybridSmoother, RelinearizeKeepsEstimate) {
 }
 
 /****************************************************************************/
+// After relinearize, an update linearizes its factors at the smoother's point
+// for keys it already has, whatever guess the caller passes for them. A scalar
+// starts at 0 with a unit prior at 2; after relinearizing, an equally weighted
+// prior at 4 must give the mean 3, both when the caller resubmits the original
+// guess 0 and when it passes the refreshed point 2.
+TEST(HybridSmoother, UpdateAfterRelinearizeKeepsPoint) {
+  const auto unit = noiseModel::Isotropic::Sigma(1, 1.0);
+  Values original;
+  original.insert(X(0), 0.0);
+
+  for (const bool refreshed : {false, true}) {
+    HybridSmoother smoother;
+    HybridNonlinearFactorGraph first;
+    first.emplace_shared<PriorFactor<double>>(X(0), 2.0, unit);
+    smoother.update(first, original);
+    smoother.relinearize();
+
+    HybridNonlinearFactorGraph second;
+    second.emplace_shared<PriorFactor<double>>(X(0), 4.0, unit);
+    smoother.update(second,
+                    refreshed ? smoother.linearizationPoint() : original);
+
+    const Values estimate =
+        smoother.linearizationPoint().retract(smoother.optimize().continuous());
+    EXPECT_DOUBLES_EQUAL(3.0, estimate.at<double>(X(0)), 1e-9);
+  }
+}
+
+/****************************************************************************/
 // On a nonlinear problem each relinearization is a Gauss-Newton step from the
 // current estimate. So after the first update and i relinearizations, the
 // estimate is i + 1 Gauss-Newton iterations from the initial values, and it
