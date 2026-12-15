@@ -115,6 +115,9 @@ struct Standalone<Observable, std::tuple<Ambiguities...>> {
                     Ambiguities... ambiguities, OptionalJacobian<1, 3> Hantenna,
                     OptionalJacobian<1, 1> Hclock,
                     Jacobian<Ambiguities>... Hambiguities) const {
+    // For carrier phase:
+    // error = range + c*(dt_u - dt_s) + ambiguity - measurement
+    // Sagnac-corrected geodist keeps the geometry consistent with the DD factors.
     return satellite(antenna, clock, Hantenna, Hclock) +
            Observable::ambiguityMeters(ambiguities..., Hambiguities...) -
            measured;
@@ -171,6 +174,10 @@ struct Undifferenced<Observable, std::tuple<Ambiguities...>> {
                     OptionalJacobian<1, 3> Hantenna, Matrix* Hclock,
                     Matrix* Hwet, Matrix* Hiono,
                     Jacobian<Ambiguities>... Hambiguities) const {
+    // Undifferenced PPP pseudorange model:
+    //   rho = geodist(sat, rcv) + c*(dt_u - dt_s) + m_w*ZTD + mu_f*I_slant
+    // Undifferenced PPP carrier phase model (iono advanced, +lambda*N):
+    //   rho = geodist + c*(dt_u - dt_s) + m_w*ZTD - mu_f*I_slant + lambda*N
     const double range = satellite(antenna, clock, Hantenna, Hclock);
     const double signedIono = Observable::ionoSign * ionoCoefficient;
     if (Hwet) *Hwet = Matrix1::Constant(tropoMapping);
