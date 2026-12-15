@@ -68,6 +68,20 @@ namespace gtsam {
     VectorValues optimize() const;
 
     /**
+     * Throw IndeterminateSystemException if any unconstrained frontal pivot in
+     * the Bayes tree is negligible relative to the factor graph that was
+     * eliminated. Elimination compares each pivot with the diagonal that
+     * reaches its clique, which misses a dependency revealed in an earlier
+     * clique.
+     * Return the minimum normalized squared pivot, or infinity if none.
+     */
+    double checkPivots(const GaussianFactorGraph& eliminated,
+                       double tolerance) const;
+
+    /// Check against a precomputed diagonal and return the same minimum.
+    double checkPivots(const VectorValues& diagonal, double tolerance) const;
+
+    /**
      * Solve U x = rhs in a root-to-leaf traversal, where U is the upper
      * triangular operator formed by the whitened conditional R and S blocks.
      * The stored conditional right-hand sides are ignored. Missing variable

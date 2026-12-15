@@ -256,6 +256,14 @@ class GTSAM_EXPORT MultifrontalClique {
   /// Access the last new error computed during updateSolution().
   double lastNewError() const { return lastNewError_; }
 
+  /**
+   * Throw IndeterminateSystemException if any frontal pivot in RSd_ is
+   * negligible relative to the original unconstrained Hessian diagonal
+   * plus the damping applied to this clique. Return the minimum squared
+   * ratio, or infinity if no pivots were checked.
+   */
+  double checkPivots(const VectorValues& originalDiagonal) const;
+
   /// Return the constant error term for this clique (nonzero for roots).
   double constantTermError() const;
   /// @}
@@ -507,6 +515,8 @@ class GTSAM_EXPORT MultifrontalClique {
   mutable SymmetricBlockMatrix info_;
 
   // Elimination-time state.
+  double identityDamping_ = 0.0;
+  Vector diagonalDamping_;  ///< Actual increments in frontal scalar order.
   bool RSdReady_ = false;
   bool infoReady_ = false;
 

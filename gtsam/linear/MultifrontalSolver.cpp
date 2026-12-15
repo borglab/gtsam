@@ -28,6 +28,7 @@
 #include <gtsam/linear/MultifrontalClique.h>
 #include <gtsam/linear/MultifrontalSolver.h>
 #include <gtsam/linear/NoiseModel.h>
+#include <gtsam/linear/internal/PivotCheck.h>
 #include <gtsam/symbolic/IndexedJunctionTree.h>
 #include <gtsam/symbolic/SymbolicJunctionTree.h>
 
@@ -36,6 +37,7 @@
 #include <cassert>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -764,6 +766,28 @@ void MultifrontalSolver::eliminateInPlace(const GaussianFactorGraph& graph) {
   loaded_ = true;
   eliminated_ = true;
   hasDeltaError_ = false;
+}
+
+/* ************************************************************************* */
+double MultifrontalSolver::checkPivots(const GaussianFactorGraph& eliminated,
+                                       double /*lambda*/) const {
+  return checkPivots(internal::unconstrainedHessianDiagonal(eliminated));
+}
+
+double MultifrontalSolver::checkPivots(
+    const VectorValues& originalDiagonal) const {
+  if (!eliminated_) {
+    throw std::runtime_error(
+        "MultifrontalSolver::checkPivots: eliminateInPlace() must be called "
+        "before checkPivots().");
+  }
+  double minimum = std::numeric_limits<double>::infinity();
+  for (const auto& clique : cliques_) {
+    if (clique) {
+      minimum = std::min(minimum, clique->checkPivots(originalDiagonal));
+    }
+  }
+  return minimum;
 }
 
 /* ************************************************************************* */

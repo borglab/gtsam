@@ -249,14 +249,20 @@ class belongs in the same file as its derived classes or in an earlier file.
 * Treat `nearbyVariable()` as the key where elimination detected the problem,
   not necessarily its source; the reported key depends on graph structure and
   elimination ordering.
-* Remember that the exception also protects against nearly indeterminate
-  systems. A mathematically full-rank graph can trigger it when elimination
-  produces a Cholesky pivot that is very small relative to its original
-  diagonal entry. This test is invariant to diagonal changes of variable units
-  but still depends on elimination ordering. For example, a very strong finite
-  prior combined with much looser measurement noise can expose a weakly
-  observed direction, although the raw weight ratio alone may only reflect
-  different variable units and is not sufficient evidence.
+* A small normalized pivot can trigger the exception even on full-rank
+  systems. Local Cholesky checks use the diagonal entering each elimination
+  step. Batch Gauss-Newton, Dogleg, and Levenberg-Marquardt (LM) also check
+  their sequential and multifrontal factors against the original system
+  diagonal, including any applied damping. The batch fixed-lag smoother
+  checks its damped system too. iSAM2 checks newly eliminated frontals
+  against original rows unless an orphan boundary and disabled linear
+  factor caching leave only local information.
+  Normalization removes diagonal changes of variable units, but pivot sizes
+  still depend on elimination order. With widely varying weights, roundoff
+  can also make a singular graph pass. Check the Jacobian to diagnose rank.
+* LM retries indeterminate solves with increased damping. It can return the
+  last accepted estimate when damping is exhausted. Enable termination
+  verbosity to distinguish this case from an ordinary rejected step.
 * Preserve the failing nonlinear graph, values, and ordering. Linearize at
   those values, request the Jacobian with an explicit ordering, and inspect its
   singular spectrum and null space. Prefer Jacobian rank analysis over a

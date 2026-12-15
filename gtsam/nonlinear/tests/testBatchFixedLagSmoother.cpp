@@ -26,6 +26,7 @@
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
+#include <gtsam/linear/linearExceptions.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/slam/BetweenFactor.h>
@@ -875,5 +876,39 @@ TEST(BatchFixedLagSmoother, RetainKeyWhileBothNeighborsExpire) {
 }  // namespace retention
 /* ************************************************************************* */
 
+// A very tight edge needs more damping before Cholesky can take a step.
+// QR accepts the initial trial, and an exhausted Cholesky search still throws.
+TEST(BatchFixedLagSmoother, RetryIndeterminateSolve) {
+  NonlinearFactorGraph graph;
+  graph.addPrior(0, 0.0, noiseModel::Unit::Create(1));
+  graph.emplace_shared<BetweenFactor<double>>(
+      0, 1, 1.0, noiseModel::Isotropic::Sigma(1, 1e-6));
+  Values values;
+  values.insert(0, 0.0);
+  values.insert(1, 0.0);
+  const FixedLagSmoother::KeyTimestampMap times{{0, 0.0}, {1, 1.0}};
+  LevenbergMarquardtParams params;
+  params.maxIterations = 1;
+  params.lambdaInitial = 0.1;
+  params.lambdaFactor = 10;
+  params.lambdaUpperBound = 1;
+  BatchFixedLagSmoother exhausted(3.0, params);
+  CHECK_EXCEPTION(exhausted.update(graph, values, times),
+                  IndeterminateSystemException);
+  params.lambdaUpperBound = 100;
+  for (const auto solver : {"MULTIFRONTAL_CHOLESKY", "MULTIFRONTAL_QR"}) {
+    params.setLinearSolverType(solver);
+    BatchFixedLagSmoother smoother(3.0, params);
+    const auto result = smoother.update(graph, values, times);
+    EXPECT(result.error < 1.0);
+    LONGS_EQUAL(
+        params.linearSolverType == NonlinearOptimizerParams::MULTIFRONTAL_QR
+            ? 1
+            : 3,
+        result.intermediateSteps);
+  }
+}
+
+/* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr);}
 /* ************************************************************************* */

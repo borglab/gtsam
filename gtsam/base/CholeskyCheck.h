@@ -15,27 +15,38 @@
 
 namespace gtsam::internal {
 
-/** Shared, dimensionless safeguard for normal-equation Cholesky pivots. */
+/// Shared, dimensionless pivot safeguards for Cholesky and QR elimination.
 struct CholeskyCheck {
-  // Empirical safeguard, not a rank or condition-number estimate. This admits
-  // the usable ~1e-8 pivots in #2856 while rejecting the ~2e-10 regression in
-  // #2653. Keep this value shared by every Cholesky implementation.
-  static constexpr double minimumNormalizedPivotSquared = 0x1p-28;
+  // Empirical safeguard shared by Cholesky kernels. The ratio depends on
+  // elimination order, and roundoff in singular systems with widely varying
+  // weights can exceed this threshold. Passing does not establish full rank.
+  // iSAM2 also checks new frontals globally when original rows are available.
+  static constexpr double minimumNormalizedPivotSquared = 0x1p-36;
 
-  /** Test a squared pivot against its diagonal at entry to this factorization. */
+  // Local roundoff safeguard for whitened QR pivots |R(i,i)| / sqrt(D(i)).
+  static constexpr double qrMinimumNormalizedPivot =
+      64.0 * std::numeric_limits<double>::epsilon();
+
+  // Squared QR safeguard for comparisons against Hessian diagonal entries D(i).
+  static constexpr double qrMinimumNormalizedPivotSquared =
+      qrMinimumNormalizedPivot * qrMinimumNormalizedPivot;
+
+  /// Test a squared pivot against its diagonal at entry to this factorization.
   GTSAM_CHOLESKY_HOST_DEVICE static bool acceptSquared(
-      double pivotSquared, double referenceDiagonal) {
+      double pivotSquared, double referenceDiagonal,
+      double tolerance = minimumNormalizedPivotSquared) {
     return positiveFinite(referenceDiagonal) && positiveFinite(pivotSquared) &&
-           pivotSquared >= minimumNormalizedPivotSquared * referenceDiagonal;
+           pivotSquared >= tolerance * referenceDiagonal;
   }
 
-  /** Test a Cholesky diagonal without overflowing when squaring it. */
-  GTSAM_CHOLESKY_HOST_DEVICE static bool accept(double pivot,
-                     double referenceDiagonal) {
+  /// Test a positive Cholesky diagonal without overflowing when squaring it.
+  GTSAM_CHOLESKY_HOST_DEVICE static bool accept(
+      double pivot, double referenceDiagonal,
+      double tolerance = minimumNormalizedPivotSquared) {
     if (!positiveFinite(pivot) || !positiveFinite(referenceDiagonal))
       return false;
     // Division before multiplication also handles very small valid systems.
-    return (pivot / referenceDiagonal) * pivot >= minimumNormalizedPivotSquared;
+    return (pivot / referenceDiagonal) * pivot >= tolerance;
   }
 
  private:
