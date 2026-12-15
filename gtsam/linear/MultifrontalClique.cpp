@@ -1032,10 +1032,11 @@ void MultifrontalClique::applyDampingQR(
   assert(materializedRows_ == factorRows_);
   const DenseIndex dampRows = static_cast<DenseIndex>(frontalDim);
   assert(Ab_.matrix().rows() >= baseRows + dampRows);
-  if (dampingParams.diagonalDamping)
+  if (dampingParams.diagonalDamping) {
     diagonalDamping_.resize(dampRows);
-  else
+  } else {
     identityDamping_ = lambda;
+  }
   DenseIndex rowOffset = baseRows;
   for (size_t j = 0; j < numFrontals(); ++j) {
     const DenseIndex blockIndex = static_cast<DenseIndex>(j);
@@ -1823,8 +1824,9 @@ double MultifrontalClique::checkPivots(
       continue;
     }
     const Vector& diagonal = entry->second;
-    if (diagonal.size() != dim)
+    if (diagonal.size() != dim) {
       throw std::invalid_argument("Pivot reference dimension mismatch");
+    }
     for (DenseIndex i = 0; i < dim; ++i, ++row) {
       const double pivot = std::abs(R(row, row));
       const double damping =

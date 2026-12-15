@@ -152,10 +152,11 @@ bool LevenbergMarquardtOptimizer::tryLambda(const GaussianFactorGraph& linear,
     // ============ This is where most computation happens !! =================
     if (nonlinearMultifrontalSolver_) {
       nonlinearMultifrontalSolver_->eliminateInPlace(currentState->lambda);
-      if (pivotReference_ && &pivotReference_->linear == &linear)
+      if (pivotReference_ && &pivotReference_->linear == &linear) {
         nonlinearMultifrontalSolver_->checkPivots(pivotReference_->diagonal);
-      else
+      } else {
         nonlinearMultifrontalSolver_->checkPivots(linear);
+      }
       delta = nonlinearMultifrontalSolver_->updateSolution();
     } else {
       // Build damped system for this lambda (adds prior factors that make it

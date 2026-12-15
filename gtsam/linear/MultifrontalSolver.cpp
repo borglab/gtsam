@@ -783,8 +783,9 @@ double MultifrontalSolver::checkPivots(
   }
   double minimum = std::numeric_limits<double>::infinity();
   for (const auto& clique : cliques_) {
-    if (clique)
+    if (clique) {
       minimum = std::min(minimum, clique->checkPivots(originalDiagonal));
+    }
   }
   return minimum;
 }

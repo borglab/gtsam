@@ -313,6 +313,9 @@ void ISAM2::recalculateIncremental(const ISAM2UpdateParams& updateParams,
   affectedAndNewKeys.insert(affectedAndNewKeys.end(),
                             result->observedKeys.begin(),
                             result->observedKeys.end());
+  // Cached factors that connect affected keys to orphan subtrees contribute
+  // to the original diagonal for pivot checks only. Adding them to the solve
+  // would double-count their contribution through the cached Schur complements.
   GaussianFactorGraph crossingFactors;
   GaussianFactorGraph factors = relinearizeAffectedFactors(
       updateParams, affectedAndNewKeys, relinKeys, &crossingFactors);
@@ -415,9 +418,10 @@ void ISAM2::recalculateIncremental(const ISAM2UpdateParams& updateParams,
                        .eliminate(params_.getEliminationFunction())
                        .first;
   // The new tree's node index excludes the reattached orphan subtrees.
-  if (checkOriginal)
+  if (checkOriginal) {
     internal::checkTreePivots(*bayesTree, originalDiagonal,
                               pivotTolerance(params_), &hardColumns);
+  }
   gttoc(reorder_and_eliminate);
 
   gttic(reassemble);
