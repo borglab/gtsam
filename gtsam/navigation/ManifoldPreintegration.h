@@ -125,13 +125,10 @@ public:
                             OptionalJacobian<9, 3> G1 = {},
                             OptionalJacobian<9, 3> G2 = {});
 
-  /** Update accumulated bias Jacobians after applying one IMU increment. */
-  virtual void updateBiasJacobians(const Rot3& oldRotation,
-                                   const Vector3& bodyAcceleration,
-                                   const Vector3& bodyOmega, double dt,
-                                   const Matrix9& stateTransition,
-                                   const Matrix93& accelerationJacobian,
-                                   const Matrix93& omegaJacobian);
+  /// Accumulate bias derivatives using the sensor-frame step Jacobians.
+  void updateBiasJacobians(double dt, const Matrix9& stateTransition,
+                           const Matrix93& accelerationJacobian,
+                           const Matrix93& omegaJacobian);
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
