@@ -22,7 +22,6 @@
 
 #include <gtsam/base/Matrix.h>
 #include <gtsam/base/OptionalJacobian.h>
-#include <gtsam/base/Testable.h>
 #include <gtsam/geometry/Point3.h>
 
 #include <cmath>
@@ -38,65 +37,6 @@ inline constexpr double C_LIGHT = 299792458.0;
 inline constexpr double OMGE = 7.2921151467e-5;
 
 /**
- * Sagnac-corrected range and clock offset for one satellite.
- *
- * The satellite position and clock bias are fixed for an observation. Given
- * the ECEF antenna position @f$p@f$ and receiver clock bias @f$dt_r@f$, the
- * predicted range in meters is
- * @f[
- *   g(p,dt_r) = \rho(p) + c(dt_r - dt_s).
- * @f]
- * Both clocks are in seconds. geometricRange() supplies the range
- * @f$\rho@f$ and its derivative with respect to the antenna position.
- */
-struct SatelliteRange {
-  Point3 position = Point3::Zero();  ///< Satellite ECEF position in meters.
-  double clockBias = 0.0;            ///< Satellite clock bias in seconds.
-
-  /**
-   * Return the Sagnac-corrected distance to the ECEF receiver in meters.
-   * Optionally compute its receiver Jacobian and the unit vector from
-   * receiver to satellite. At coincident positions both outputs are zero.
-   */
-  double geometricRange(const Point3& rcv, OptionalJacobian<1, 3> H_rcv = {},
-                        Point3* direction = nullptr) const {
-    const Point3 dr = position - rcv;
-    const double r = dr.norm();
-    const double sagnac =
-        OMGE * (position.x() * rcv.y() - position.y() * rcv.x()) / C_LIGHT;
-    if (r < std::numeric_limits<double>::epsilon()) {
-      if (direction) *direction = Point3::Zero();
-      if (H_rcv) H_rcv->setZero();
-      return sagnac;
-    }
-    if (!direction && !H_rcv) return r + sagnac;
-    const Point3 e = dr / r;
-    if (direction) *direction = e;
-    if (H_rcv) {
-      // The range gradient is -e plus the Sagnac correction.
-      (*H_rcv)(0, 0) = -e.x() - OMGE * position.y() / C_LIGHT;
-      (*H_rcv)(0, 1) = -e.y() + OMGE * position.x() / C_LIGHT;
-      (*H_rcv)(0, 2) = -e.z();
-    }
-    return r + sagnac;
-  }
-
-  /// Predict the range including the receiver and satellite clocks.
-  double operator()(const Point3& antenna, double receiverClock,
-                    OptionalJacobian<1, 3> H = {},
-                    OptionalJacobian<1, 1> Hclock = {}) const {
-    if (Hclock) (*Hclock)(0, 0) = C_LIGHT;
-    return geometricRange(antenna, H) + C_LIGHT * (receiverClock - clockBias);
-  }
-
-  /// Compare the fixed satellite data for two observations.
-  bool equals(const SatelliteRange& other, double tol) const {
-    return traits<Point3>::Equals(position, other.position, tol) &&
-           traits<double>::Equals(clockBias, other.clockBias, tol);
-  }
-};
-
-/**
  * Geometric distance with Sagnac correction.
  *
  * Computes the Euclidean distance between a satellite and a receiver in ECEF,
@@ -107,14 +47,39 @@ struct SatelliteRange {
  *
  * @param[in]  sat   Satellite ECEF position (m).
  * @param[in]  rcv   Receiver ECEF position (m).
- * @param[out] e     Unit vector from receiver to satellite.
  * @param[out] H_rcv Optional Jacobian of the returned range w.r.t. rcv (1x3).
  *                   Includes the contribution from the Sagnac term.
+ * @param[out] direction Optional unit vector from receiver to satellite.
  * @return     Geometric range with Sagnac correction (m).
  */
+inline double geodist(const Point3& sat, const Point3& rcv,
+                      OptionalJacobian<1, 3> H_rcv = {},
+                      Point3* direction = nullptr) {
+  const Point3 dr = sat - rcv;
+  const double r = dr.norm();
+  const double sagnac =
+      OMGE * (sat.x() * rcv.y() - sat.y() * rcv.x()) / C_LIGHT;
+  if (r < std::numeric_limits<double>::epsilon()) {
+    if (direction) *direction = Point3::Zero();
+    if (H_rcv) H_rcv->setZero();
+    return sagnac;
+  }
+  if (!direction && !H_rcv) return r + sagnac;
+  const Point3 e = dr / r;
+  if (direction) *direction = e;
+  if (H_rcv) {
+    // The range gradient is -e plus the Sagnac correction.
+    (*H_rcv)(0, 0) = -e.x() - OMGE * sat.y() / C_LIGHT;
+    (*H_rcv)(0, 1) = -e.y() + OMGE * sat.x() / C_LIGHT;
+    (*H_rcv)(0, 2) = -e.z();
+  }
+  return r + sagnac;
+}
+
+/// Return the corrected range and the receiver-to-satellite unit vector.
 inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,
                       OptionalJacobian<1, 3> H_rcv = {}) {
-  return SatelliteRange{sat}.geometricRange(rcv, H_rcv, &e);
+  return geodist(sat, rcv, H_rcv, &e);
 }
 
 /// Validate the signal wavelength in meters per cycle.
@@ -138,17 +103,21 @@ class Pseudorange {
  public:
   /// Fix the satellite position in ECEF and satellite clock bias in seconds.
   Pseudorange(const Point3& satellitePosition, double satelliteClockBias)
-      : satellite_{satellitePosition, satelliteClockBias} {}
+      : satellitePosition_(satellitePosition),
+        satelliteClockBias_(satelliteClockBias) {}
 
   /// Predict the pseudorange in meters at the receiver antenna.
   double operator()(const Point3& position, double clockBias,
                     OptionalJacobian<1, 3> Hposition = {},
                     OptionalJacobian<1, 1> Hclock = {}) const {
-    return satellite_(position, clockBias, Hposition, Hclock);
+    if (Hclock) (*Hclock)(0, 0) = C_LIGHT;
+    return geodist(satellitePosition_, position, Hposition) +
+           C_LIGHT * (clockBias - satelliteClockBias_);
   }
 
  private:
-  SatelliteRange satellite_;
+  Point3 satellitePosition_;
+  double satelliteClockBias_;
 };
 
 /**
@@ -252,16 +221,14 @@ class DifferentialPseudorange {
                           const Point3& satelliteAtBase,
                           const Point3& basePosition)
       : satelliteAtRover_(satelliteAtRover),
-        baseRange_(
-            SatelliteRange{satelliteAtBase}.geometricRange(basePosition)) {}
+        baseRange_(geodist(satelliteAtBase, basePosition)) {}
 
   /// Predict the code difference in meters at the rover position.
   double operator()(const Point3& position, double differentialClockBias,
                     OptionalJacobian<1, 3> Hposition = {},
                     OptionalJacobian<1, 1> Hclock = {}) const {
     if (Hclock) (*Hclock)(0, 0) = C_LIGHT;
-    const double roverRange =
-        SatelliteRange{satelliteAtRover_}.geometricRange(position, Hposition);
+    const double roverRange = geodist(satelliteAtRover_, position, Hposition);
     return (roverRange - baseRange_) + C_LIGHT * differentialClockBias;
   }
 

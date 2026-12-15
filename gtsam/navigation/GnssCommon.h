@@ -56,6 +56,47 @@ template <class>
 using Jacobian = Matrix*;
 
 /**
+ * Sagnac-corrected range and clock offset for one satellite.
+ *
+ * The satellite position and clock bias are fixed for an observation. Given
+ * the ECEF antenna position @f$p@f$ and receiver clock bias @f$dt_r@f$, the
+ * predicted range in meters is
+ * @f[
+ *   g(p,dt_r) = \rho(p) + c(dt_r - dt_s).
+ * @f]
+ * Both clocks are in seconds. geometricRange() supplies the range
+ * @f$\rho@f$ and its derivative with respect to the antenna position.
+ */
+struct SatelliteRange {
+  Point3 position = Point3::Zero();  ///< Satellite ECEF position in meters.
+  double clockBias = 0.0;            ///< Satellite clock bias in seconds.
+
+  /**
+   * Return the Sagnac-corrected distance to the ECEF receiver in meters.
+   * Optionally compute its receiver Jacobian and the unit vector from
+   * receiver to satellite. At coincident positions both outputs are zero.
+   */
+  double geometricRange(const Point3& rcv, OptionalJacobian<1, 3> H_rcv = {},
+                        Point3* direction = nullptr) const {
+    return geodist(position, rcv, H_rcv, direction);
+  }
+
+  /// Predict the range including the receiver and satellite clocks.
+  double operator()(const Point3& antenna, double receiverClock,
+                    OptionalJacobian<1, 3> H = {},
+                    OptionalJacobian<1, 1> Hclock = {}) const {
+    if (Hclock) (*Hclock)(0, 0) = C_LIGHT;
+    return geometricRange(antenna, H) + C_LIGHT * (receiverClock - clockBias);
+  }
+
+  /// Compare the fixed satellite data for two observations.
+  bool equals(const SatelliteRange& other, double tol) const {
+    return traits<Point3>::Equals(position, other.position, tol) &&
+           traits<double>::Equals(clockBias, other.clockBias, tol);
+  }
+};
+
+/**
  * Shared geometry data for double-difference factors.
  *
  * Holds the four undifferenced observations (rover/base, ref/target satellite),

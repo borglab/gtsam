@@ -37,6 +37,20 @@ const Point3 kSatellite(15525000.0, 12000000.0, 19050000.0);
 const Vector3 kSatelliteVelocity(-1200.0, 2400.0, 800.0);
 const Point3 kBase(-3962100.0, 3349350.0, 3698180.0);
 
+// Requesting the line of sight must leave the range and Jacobian unchanged.
+TEST(GnssGeometry, Geodist) {
+  Point3 direction;
+  Matrix13 H, HwithDirection;
+  const double range = gnss::geodist(kSatellite, kReceiver);
+  EXPECT_DOUBLES_EQUAL(range, gnss::geodist(kSatellite, kReceiver, H), 1e-9);
+  EXPECT_DOUBLES_EQUAL(
+      range, gnss::geodist(kSatellite, kReceiver, direction, HwithDirection),
+      1e-9);
+  EXPECT(assert_equal(Point3((kSatellite - kReceiver).normalized()), direction,
+                      1e-12));
+  EXPECT(assert_equal(H, HwithDirection, 1e-12));
+}
+
 // Check both clock signs and the Earth-rotation term against the range
 // equation.
 TEST(GnssGeometry, Pseudorange) {
