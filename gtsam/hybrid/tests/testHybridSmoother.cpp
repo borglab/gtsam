@@ -21,6 +21,7 @@
 #include <gtsam/hybrid/HybridNonlinearISAM.h>
 #include <gtsam/hybrid/HybridSmoother.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/inference/inferenceExceptions.h>
 #include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/GaussianBayesTree.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
@@ -244,6 +245,38 @@ TEST(HybridSmoother, UpdateAfterRelinearizeKeepsPoint) {
         smoother.linearizationPoint().retract(smoother.optimize().continuous());
     EXPECT_DOUBLES_EQUAL(3.0, estimate.at<double>(X(0)), 1e-9);
   }
+}
+
+/****************************************************************************/
+// A relinearization whose elimination fails must leave the smoother as it was,
+// with the old point still paired with the old Bayes net. Two independent
+// scalars start at 0 with unit priors at 2 and 1; an ordering without the
+// second makes elimination throw, and a full ordering then still gives 2.
+TEST(HybridSmoother, FailedRelinearizeKeepsState) {
+  const auto unit = noiseModel::Isotropic::Sigma(1, 1.0);
+  HybridNonlinearFactorGraph graph;
+  graph.emplace_shared<PriorFactor<double>>(X(0), 2.0, unit);
+  graph.emplace_shared<PriorFactor<double>>(X(1), 1.0, unit);
+  Values initial;
+  initial.insert(X(0), 0.0);
+  initial.insert(X(1), 0.0);
+
+  HybridSmoother smoother;
+  smoother.update(graph, initial);
+  auto estimate = [&smoother]() {
+    return smoother.linearizationPoint().retract(
+        smoother.optimize().continuous());
+  };
+  const Values point = smoother.linearizationPoint();
+  const Values before = estimate();
+
+  CHECK_EXCEPTION(smoother.relinearize(Ordering(KeyVector{X(0)})),
+                  InconsistentEliminationRequested);
+  EXPECT(assert_equal(point, smoother.linearizationPoint()));
+  EXPECT(assert_equal(before, estimate()));
+
+  smoother.relinearize(Ordering(KeyVector{X(0), X(1)}));
+  EXPECT_DOUBLES_EQUAL(2.0, estimate().at<double>(X(0)), 1e-9);
 }
 
 /****************************************************************************/

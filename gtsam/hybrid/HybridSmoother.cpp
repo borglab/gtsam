@@ -391,17 +391,23 @@ void HybridSmoother::relinearize(const std::optional<Ordering> givenOrdering) {
    * leaves the two out of step: later updates combine it with factors
    * linearized at the new point, and its solution would be added again.
    */
-  linearizationPoint_ = linearizationPoint_.retract(optimize().continuous());
+  Values point = linearizationPoint_.retract(optimize().continuous());
 
-  allFactors_ = allFactors_.restrict(fixedValues_);
-  HybridGaussianFactorGraph::shared_ptr linearized =
-      allFactors_.linearize(linearizationPoint_);
+  // Build the new state in locals and install it only once elimination
+  // succeeds, so a failure leaves the old point and Bayes net in step.
+  HybridNonlinearFactorGraph factors = allFactors_.restrict(fixedValues_);
+  HybridGaussianFactorGraph::shared_ptr linearized = factors.linearize(point);
 
   // Compute ordering if not given
   Ordering ordering = this->maybeComputeOrdering(*linearized, givenOrdering);
 
   HybridBayesNet::shared_ptr bayesNet =
       linearized->eliminateSequential(ordering);
+
+  // Assign linearization point and all factors after elimination succeeds.
+  linearizationPoint_ = std::move(point);
+  allFactors_ = std::move(factors);
+
   reInitialize(*bayesNet);
 }
 
