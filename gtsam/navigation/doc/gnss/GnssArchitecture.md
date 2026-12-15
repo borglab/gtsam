@@ -17,7 +17,7 @@ Batching is a separate choice. A batch can evaluate several observations togethe
 
 ## From graph keys to a residual
 
-The standalone, differential and PPP rows of Table 1 share a range prediction. [`gnss::SatelliteRange`](../../GnssCommon.h) stores satellite position and clock bias. Given the antenna position $p$ in Earth-centered, Earth-fixed (ECEF) coordinates and receiver clock bias $dt_r$, it predicts
+The standalone, differential and PPP rows of Table 1 share a range prediction. [`gnss::SatelliteRange`](../../GnssGeometry.h) stores satellite position and clock bias. Given the antenna position $p$ in Earth-centered, Earth-fixed (ECEF) coordinates and receiver clock bias $dt_r$, it predicts
 
 $$
 g(p,dt_r) = \rho(p) + c(dt_r - dt_s).
@@ -144,7 +144,8 @@ $$
 
 ## Where to make a change
 
-- [GnssCommon.h](../../GnssCommon.h) contains shared geometry and receiver mappings. Put changes to satellite range, the antenna frame or the receiver chain rule here.
+- [GnssGeometry.h](../../GnssGeometry.h) defines the physical constants, Sagnac-corrected range and five prediction functions. Their constructors take known quantities. Calling a prediction with the estimated state returns the predicted observation and optionally its Jacobians.
+- [GnssCommon.h](../../GnssCommon.h) maps receiver states to the antenna frame and applies the receiver chain rule.
 - [GnssMeasurementFactor.h](../../GnssMeasurementFactor.h) defines scalar prediction models, their variable signatures and the scalar and joint factor templates. The observable headers define public constructors, stored batch records and their traits.
 - [GnssBatchNoise.h](../../GnssBatchNoise.h) holds scalar noise conversion and independent row weighting. The shared-reference covariance belongs to the double-difference code model.
 

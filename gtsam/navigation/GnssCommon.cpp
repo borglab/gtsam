@@ -25,11 +25,6 @@
 namespace gtsam {
 namespace gnss {
 
-double geodist(const Point3& sat, const Point3& rcv, Point3& e,
-               OptionalJacobian<1, 3> H_rcv) {
-  return SatelliteRange{sat}.geometricRange(rcv, H_rcv, &e);
-}
-
 //*****************************************************************************
 double DoubleDifferenceData::model(const Point3& rcv,
                                    OptionalJacobian<1, 3> H_rcv) const {
