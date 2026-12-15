@@ -232,13 +232,13 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
  * ionospheric delay key. Its ionospheric term has the opposite sign.
  * Use UndifferencedPseudorangeFactorArm with a body pose.
  *
- * @see gnss::detail::MeasurementFactor for the receiver and observable models.
+ * @see gnss::MeasurementFactor for the receiver and observable models.
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactor
-    : public gnss::detail::MeasurementFactor<
-          gnss::detail::Undifferenced<gnss::detail::Pseudorange>,
-          gnss::detail::PointReceiver> {
+    : public gnss::MeasurementFactor<
+          gnss::Undifferenced<gnss::Pseudorange>,
+          gnss::PointReceiver> {
  private:
   using Base = MeasurementFactor;
 
@@ -291,7 +291,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::detail::serializePpp(ar, measurement_);
+    gnss::serializePpp(ar, measurement_);
   }
 #endif
 };
@@ -315,13 +315,13 @@ struct traits<UndifferencedPseudorangeFactor>
  * UndifferencedCarrierPhaseFactorArm can use the same four keys and adds
  * one ambiguity key.
  *
- * @see gnss::detail::MeasurementFactor for the receiver and observable models.
+ * @see gnss::MeasurementFactor for the receiver and observable models.
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
-    : public gnss::detail::MeasurementFactor<
-          gnss::detail::Undifferenced<gnss::detail::Pseudorange>,
-          gnss::detail::PoseReceiver> {
+    : public gnss::MeasurementFactor<
+          gnss::Undifferenced<gnss::Pseudorange>,
+          gnss::PoseReceiver> {
  private:
   using Base = MeasurementFactor;
 
@@ -378,7 +378,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::detail::serializePpp(ar, measurement_, &receiver_.arm);
+    gnss::serializePpp(ar, measurement_, &receiver_.arm);
   }
 #endif
 };

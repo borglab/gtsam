@@ -329,6 +329,26 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, EcefTnavConsistency) {
 }
 
 // *************************************************************************
+// Both standalone observables use the same range and clock derivatives.
+// The standalone phase ambiguity adds meters directly to the range.
+TEST(StandaloneGnss, CodeAndPhase) {
+  const gnss::SatelliteRange satellite{sample::kSatPos, sample::kSatClkBias};
+  const gnss::Standalone<gnss::Pseudorange> code{satellite, sample::kPseudorange};
+  const gnss::Standalone<gnss::CarrierPhase> phase{satellite, sample::kPseudorange};
+  Matrix13 Hcode, Hphase;
+  Matrix1 Hclock;
+  Matrix Hambiguity;
+  const double c = code(sample::kReceiverPos, sample::kReceiverClock, Hcode,
+                        Hclock);
+  const double p = phase(sample::kReceiverPos, sample::kReceiverClock, 5.25,
+                         Hphase, {}, &Hambiguity);
+  EXPECT_DOUBLES_EQUAL(5.25, p - c, 1e-8);
+  EXPECT_DOUBLES_EQUAL(gnss::C_LIGHT, Hclock(0, 0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(1.0, Hambiguity(0, 0), 1e-12);
+  EXPECT(assert_equal(Hcode, Hphase));
+}
+
+// *************************************************************************
 // A clock-free model has only the receiver key and its Jacobian.
 TEST(GnssMeasurementFactor, ReceiverOnly) {
   struct Range {
@@ -338,7 +358,7 @@ TEST(GnssMeasurementFactor, ReceiverOnly) {
     }
   };
   struct RangeFactor
-      : gnss::detail::MeasurementFactor<Range, gnss::detail::PointReceiver> {
+      : gnss::MeasurementFactor<Range, gnss::PointReceiver> {
     using Base = MeasurementFactor;
     RangeFactor() : Base(noiseModel::Unit::Create(1), {7}, Range{}) {}
   };

@@ -11,13 +11,13 @@
 
 /**
  * @file GnssMeasurementFactor.h
- * Measurement models for precise point positioning (PPP).
+ * Measurement models for standalone and precise point positioning (PPP).
  *
- * SatelliteRange supplies the geometry. Undifferenced combines it with
- * atmospheric delays and a Pseudorange or CarrierPhase observation.
+ * SatelliteRange supplies geometry and clock corrections. Standalone and
+ * Undifferenced combine these with a code or phase observation.
  * Independently, the receiver maps the first key to the antenna position
  * in Earth-centered, Earth-fixed (ECEF) coordinates. See
- * gtsam::gnss::detail::MeasurementFactor for the four combinations.
+ * gtsam::gnss::MeasurementFactor.
  */
 #pragma once
 
@@ -28,7 +28,7 @@
 #include <tuple>
 #include <type_traits>
 
-namespace gtsam::gnss::detail {
+namespace gtsam::gnss {
 
 // Expand one optional Jacobian pointer for each typed graph variable.
 template <class>
@@ -45,7 +45,7 @@ using Jacobian = Matrix*;
  * @f]
  * Both clocks are in seconds. gnss::geodist supplies the geometric range
  * @f$\rho@f$ and its derivative with respect to the antenna position.
- * Undifferenced adds the signal-dependent terms and forms the residual.
+ * Standalone and Undifferenced add the signal-dependent terms.
  */
 struct SatelliteRange {
   Point3 position = Point3::Zero();  ///< Satellite ECEF position in meters.
@@ -53,10 +53,18 @@ struct SatelliteRange {
 
   /// Predict the range including the receiver and satellite clocks.
   double operator()(const Point3& antenna, double receiverClock,
-                    OptionalJacobian<1, 3> H = {}) const {
+                    OptionalJacobian<1, 3> H = {},
+                    OptionalJacobian<1, 1> Hclock = {}) const {
+    if (Hclock) (*Hclock)(0, 0) = C_LIGHT;
     Point3 direction;
     return geodist(position, antenna, direction, H) +
            C_LIGHT * (receiverClock - clockBias);
+  }
+
+  /// Compare the fixed satellite data for two observations.
+  bool equals(const SatelliteRange& other, double tol) const {
+    return traits<Point3>::Equals(position, other.position, tol) &&
+           traits<double>::Equals(clockBias, other.clockBias, tol);
   }
 };
 
@@ -73,7 +81,10 @@ struct Pseudorange {
   double measured = 0.0;
 
   /// Code contributes no phase ambiguity to the predicted range.
-  double ambiguity() const { return 0.0; }
+  static double ambiguityMeters() { return 0.0; }
+
+  /// Code has no ambiguity in the PPP model either.
+  static double ambiguityFromCycles() { return 0.0; }
 
   /// Compare the observations in meters.
   bool equals(const Pseudorange& other, double tol) const {
@@ -82,11 +93,12 @@ struct Pseudorange {
 };
 
 /**
- * A phase observation in meters with one ambiguity key in cycles.
+ * A phase observation in meters with one ambiguity key.
  *
  * The ionosphere advances the phase. The same positive frequency
  * coefficient used for Pseudorange therefore enters with a negative sign.
- * The wavelength converts the ambiguity into a range in meters.
+ * Standalone uses the ambiguity in meters. PPP uses the wavelength to
+ * convert the estimated number of cycles to meters.
  */
 struct CarrierPhase {
   using Ambiguities = std::tuple<double>;
@@ -95,8 +107,14 @@ struct CarrierPhase {
   double measured = 0.0;
   double wavelength = 1.0;  ///< Meters per cycle.
 
-  /// Convert the ambiguity to meters and optionally return its derivative.
-  double ambiguity(double cycles, Matrix* H) const {
+  /// A standalone ambiguity is already a range in meters.
+  static double ambiguityMeters(double meters, Matrix* H) {
+    if (H) *H = Matrix1::Identity();
+    return meters;
+  }
+
+  /// Convert the PPP ambiguity from cycles to meters.
+  double ambiguityFromCycles(double cycles, Matrix* H) const {
     if (H) *H = Matrix1::Constant(wavelength);
     return wavelength * cycles;
   }
@@ -105,6 +123,44 @@ struct CarrierPhase {
   bool equals(const CarrierPhase& other, double tol) const {
     return traits<double>::Equals(measured, other.measured, tol) &&
            traits<double>::Equals(wavelength, other.wavelength, tol);
+  }
+};
+
+/**
+ * One standalone range observation without estimated atmospheric delays.
+ *
+ * The receiver supplies the ECEF antenna position. The other keys are the
+ * receiver clock bias in seconds and, for phase only, an ambiguity in
+ * meters. The residual is @f$g(p,dt_r) + A - z@f$ with @f$A=0@f$ for code.
+ * The observable selects the key signature. Both the observation and the
+ * ambiguity are in meters, so the model needs no wavelength.
+ */
+template <class Observable,
+          class Ambiguities = typename Observable::Ambiguities>
+struct Standalone;
+
+/// Expand the optional phase ambiguity after the shared receiver clock.
+template <class Observable, class... Ambiguities>
+struct Standalone<Observable, std::tuple<Ambiguities...>> {
+  using Variables = std::tuple<double, Ambiguities...>;
+
+  SatelliteRange satellite;
+  double measured = 0.0;
+
+  /// Evaluate one unwhitened residual and its requested derivatives.
+  double operator()(const Point3& antenna, double clock,
+                    Ambiguities... ambiguities, OptionalJacobian<1, 3> Hantenna,
+                    OptionalJacobian<1, 1> Hclock,
+                    Jacobian<Ambiguities>... Hambiguities) const {
+    return satellite(antenna, clock, Hantenna, Hclock) +
+           Observable::ambiguityMeters(ambiguities..., Hambiguities...) -
+           measured;
+  }
+
+  /// Compare the observation and the fixed satellite data.
+  bool equals(const Standalone& other, double tol) const {
+    return satellite.equals(other.satellite, tol) &&
+           traits<double>::Equals(measured, other.measured, tol);
   }
 };
 
@@ -152,23 +208,19 @@ struct Undifferenced<Observable, std::tuple<Ambiguities...>> {
                     OptionalJacobian<1, 3> Hantenna, Matrix* Hclock,
                     Matrix* Hwet, Matrix* Hiono,
                     Jacobian<Ambiguities>... Hambiguities) const {
-    const double range = satellite(antenna, clock, Hantenna);
+    const double range = satellite(antenna, clock, Hantenna, Hclock);
     const double signedIono = Observable::ionoSign * ionoCoefficient;
-    if (Hclock) *Hclock = Matrix1::Constant(C_LIGHT);
     if (Hwet) *Hwet = Matrix1::Constant(tropoMapping);
     if (Hiono) *Hiono = Matrix1::Constant(signedIono);
     return range + tropoMapping * wet + signedIono * iono +
-           observable.ambiguity(ambiguities..., Hambiguities...) -
+           observable.ambiguityFromCycles(ambiguities..., Hambiguities...) -
            observable.measured;
   }
 
   /// Compare observations, fixed satellite data and atmospheric coefficients.
   bool equals(const Undifferenced& other, double tol) const {
     return observable.equals(other.observable, tol) &&
-           traits<Point3>::Equals(satellite.position, other.satellite.position,
-                                  tol) &&
-           traits<double>::Equals(satellite.clockBias,
-                                  other.satellite.clockBias, tol) &&
+           satellite.equals(other.satellite, tol) &&
            traits<double>::Equals(tropoMapping, other.tropoMapping, tol) &&
            traits<double>::Equals(ionoCoefficient, other.ionoCoefficient, tol);
   }
@@ -322,4 +374,4 @@ class MeasurementFactor<Model, Receiver, std::tuple<Variables...>>
   }
 };
 
-}  // namespace gtsam::gnss::detail
+}  // namespace gtsam::gnss

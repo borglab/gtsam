@@ -147,13 +147,13 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  * so the factor applies the minus sign. The graph estimates a continuous
  * ambiguity. Integer resolution is a separate step.
  *
- * @see gnss::detail::MeasurementFactor for the receiver and observable models.
+ * @see gnss::MeasurementFactor for the receiver and observable models.
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
-    : public gnss::detail::MeasurementFactor<
-          gnss::detail::Undifferenced<gnss::detail::CarrierPhase>,
-          gnss::detail::PointReceiver> {
+    : public gnss::MeasurementFactor<
+          gnss::Undifferenced<gnss::CarrierPhase>,
+          gnss::PointReceiver> {
  private:
   using Base = MeasurementFactor;
 
@@ -211,7 +211,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::detail::serializePpp(ar, measurement_);
+    gnss::serializePpp(ar, measurement_);
   }
 #endif
 };
@@ -235,13 +235,13 @@ struct traits<UndifferencedCarrierPhaseFactor>
  * antenna position. The pose derivative uses the same antenna Jacobian
  * as UndifferencedPseudorangeFactorArm.
  *
- * @see gnss::detail::MeasurementFactor for the receiver and observable models.
+ * @see gnss::MeasurementFactor for the receiver and observable models.
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
-    : public gnss::detail::MeasurementFactor<
-          gnss::detail::Undifferenced<gnss::detail::CarrierPhase>,
-          gnss::detail::PoseReceiver> {
+    : public gnss::MeasurementFactor<
+          gnss::Undifferenced<gnss::CarrierPhase>,
+          gnss::PoseReceiver> {
  private:
   using Base = MeasurementFactor;
 
@@ -302,7 +302,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::detail::serializePpp(ar, measurement_, &receiver_.arm);
+    gnss::serializePpp(ar, measurement_, &receiver_.arm);
   }
 #endif
 };
