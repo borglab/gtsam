@@ -627,6 +627,21 @@ TEST(HybridBayesTree, PruneTiePolicy) {
       1, (*bayesTree)[X(0)]->conditional()->asHybrid()->nrComponents());
 }
 
+// Pruning to 2 removes the m0 = 0 component of x0 | m0, so optimizing under
+// m0 = 0 must throw rather than return an incomplete estimate. Under m0 = 1,
+// x0 has a unit prior and a unit measurement both at 0, so its estimate is 0.
+TEST(HybridBayesTree, OptimizePrunedAssignment) {
+  HybridBayesTree::shared_ptr bayesTree =
+      GetGraph("1 2 3 4").eliminateMultifrontal();
+  bayesTree->prune(2, PruneTiePolicy::Throw);
+
+  CHECK_EXCEPTION(bayesTree->optimize(DiscreteValues{{M(0), 0}, {M(1), 0}}),
+                  std::runtime_error);
+  const VectorValues expected{{X(0), Vector1(0.0)}};
+  EXPECT(assert_equal(
+      expected, bayesTree->optimize(DiscreteValues{{M(0), 1}, {M(1), 0}})));
+}
+
 }  // namespace prune_fixture
 /* ************************************************************************* */
 

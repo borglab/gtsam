@@ -81,7 +81,8 @@ class GTSAM_EXPORT HybridBayesTree : public BayesTree<HybridBayesTreeClique> {
    * value assignment.
    *
    * @param assignment The discrete value assignment for the discrete keys.
-   * @return GaussianBayesTree
+   * @return GaussianBayesTree, empty if the assignment selects a component
+   * that pruning removed.
    */
   GaussianBayesTree choose(const DiscreteValues& assignment) const;
 
@@ -103,6 +104,8 @@ class GTSAM_EXPORT HybridBayesTree : public BayesTree<HybridBayesTreeClique> {
    * @param assignment The discrete values assignment to select
    * the hybrid conditional.
    * @return VectorValues
+   * @throws std::runtime_error if the assignment selects a component that
+   * pruning removed.
    */
   VectorValues optimize(const DiscreteValues& assignment) const;
 

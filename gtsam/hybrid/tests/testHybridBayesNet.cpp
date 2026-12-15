@@ -422,6 +422,24 @@ TEST(HybridBayesNet, Prune) {
 }
 
 /* ****************************************************************************/
+// Pruning to the single most probable mode assignment removes the components
+// of every other assignment, so optimizing under one of them must throw rather
+// than return an empty estimate, while the kept assignment still solves.
+TEST(HybridBayesNet, OptimizePrunedAssignment) {
+  Switching s(3);
+  const HybridBayesNet pruned =
+      s.linearizedFactorGraph().eliminateSequential()->prune(
+          1, {}, nullptr, PruneTiePolicy::Throw);
+
+  const DiscreteValues mpe = pruned.mpe();
+  EXPECT(assert_equal(pruned.choose(mpe).optimize(), pruned.optimize(mpe)));
+
+  DiscreteValues other = mpe;
+  other[M(0)] = 1 - mpe.at(M(0));
+  CHECK_EXCEPTION(pruned.optimize(other), std::runtime_error);
+}
+
+/* ****************************************************************************/
 // Test Bayes net pruning and dead node removal
 TEST(HybridBayesNet, RemoveDeadNodes) {
   Switching s(3);

@@ -368,11 +368,8 @@ HybridValues HybridSmoother::optimize() const {
   mpe.insert(fixedValues_);
 
   // Given the MPE, compute the optimal continuous values.
-  GaussianBayesNet gbn = hybridBayesNet_.choose(mpe);
-  const VectorValues continuous = gbn.optimize();
-  if (std::find(gbn.begin(), gbn.end(), nullptr) != gbn.end()) {
-    throw std::runtime_error("At least one nullptr factor in hybridBayesNet_");
-  }
+  const VectorValues continuous = hybridBayesNet_.optimize(mpe);
+
   return HybridValues(continuous, mpe);
 }
 

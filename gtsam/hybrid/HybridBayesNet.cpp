@@ -169,11 +169,12 @@ HybridValues HybridBayesNet::optimize() const {
 VectorValues HybridBayesNet::optimize(const DiscreteValues &assignment) const {
   GaussianBayesNet gbn = choose(assignment);
 
-  // Check if there exists a nullptr in the GaussianBayesNet
-  // If yes, return an empty VectorValues
+  // A pruned component is a nullptr, so no estimate to return.
   if (std::find(gbn.begin(), gbn.end(), nullptr) != gbn.end()) {
-    return VectorValues();
+    throw std::runtime_error(
+        "HybridBayesNet::optimize: the assignment selects a pruned component");
   }
+
   return gbn.optimize();
 }
 

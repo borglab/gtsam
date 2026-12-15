@@ -29,6 +29,7 @@
 #include <gtsam/linear/GaussianJunctionTree.h>
 
 #include <memory>
+#include <stdexcept>
 
 namespace gtsam {
 
@@ -181,14 +182,14 @@ double HybridBayesTree::error(const HybridValues& values) const {
 /* ************************************************************************* */
 VectorValues HybridBayesTree::optimize(const DiscreteValues& assignment) const {
   GaussianBayesTree gbt = this->choose(assignment);
-  // If empty GaussianBayesTree, means a clique is pruned hence invalid
+  // An empty GaussianBayesTree means the assignment selects a pruned
+  // component, so we throw.
   if (gbt.size() == 0) {
-    return VectorValues();
+    throw std::runtime_error(
+        "HybridBayesTree::optimize: the assignment selects a pruned component");
   }
-  VectorValues result = gbt.optimize();
 
-  // Return the optimized bayes net result.
-  return result;
+  return gbt.optimize();
 }
 
 /* ************************************************************************* */
