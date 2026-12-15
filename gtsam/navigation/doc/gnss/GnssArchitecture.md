@@ -17,7 +17,7 @@ Batching is a separate choice. A batch can evaluate several observations togethe
 
 ## From graph keys to a residual
 
-The standalone and PPP rows of Table 1 share a range prediction. [`gnss::SatelliteRange`](../../GnssCommon.h) stores satellite position and clock bias. Given the antenna position $p$ in Earth-centered, Earth-fixed (ECEF) coordinates and receiver clock bias $dt_r$, it predicts
+The standalone, differential and PPP rows of Table 1 share a range prediction. [`gnss::SatelliteRange`](../../GnssCommon.h) stores satellite position and clock bias. Given the antenna position $p$ in Earth-centered, Earth-fixed (ECEF) coordinates and receiver clock bias $dt_r$, it predicts
 
 $$
 g(p,dt_r) = \rho(p) + c(dt_r - dt_s).
@@ -31,8 +31,11 @@ The [measurement models](../../GnssMeasurementFactor.h) compute prediction minus
 | --- | --- | --- |
 | `Standalone<Pseudorange>` | $dt_r$ | $g-P$ |
 | `Standalone<CarrierPhase>` | $dt_r,A$ | $g+A-L$ |
+| `Differential<Pseudorange>` | $dt_r,\delta_s$ | $g-\delta_s-P$ |
 | `Undifferenced<Pseudorange>` | $dt_r,Z,I$ | $g+m_w Z+\mu I-P$ |
 | `Undifferenced<CarrierPhase>` | $dt_r,Z,I,N$ | $g+m_w Z-\mu I+\lambda N-L$ |
+
+In differential code, a base and rover can share the same satellite correction $\delta_s$ in meters. Each receiver has its own position and clock. The correction derivative is $-1$.
 
 At one epoch, satellites can share the receiver state, clock and zenith wet delay $Z$. Paired code and phase observations for a satellite can also share its slant ionospheric delay $I$. Both delays are in meters. The wet mapping $m_w$, positive ionospheric coefficient $\mu$ and wavelength $\lambda$ in meters per cycle are fixed inputs.
 
@@ -40,7 +43,7 @@ At one epoch, satellites can share the receiver state, clock and zenith wet dela
 
 ## How the C++ pieces fit together
 
-The concrete factors in [PseudorangeFactor.h](../../PseudorangeFactor.h) and [CarrierPhaseFactor.h](../../CarrierPhaseFactor.h) expose the constructors used in C++, Python and MATLAB. The components in `gtsam::gnss` separate the range equation from the receiver coordinates and noise model.
+The concrete factors in [PseudorangeFactor.h](../../PseudorangeFactor.h), [CarrierPhaseFactor.h](../../CarrierPhaseFactor.h) and [DopplerFactor.h](../../DopplerFactor.h) expose the constructors used in C++, Python and MATLAB. The components in `gtsam::gnss` separate the range equation from the receiver coordinates and noise model.
 
 | Public factor | Model | Factor template |
 | --- | --- | --- |
@@ -48,8 +51,13 @@ The concrete factors in [PseudorangeFactor.h](../../PseudorangeFactor.h) and [Ca
 | `CarrierPhaseFactor` | `Standalone<CarrierPhase>` | `MeasurementFactor` |
 | `UndifferencedPseudorangeFactor` | `Undifferenced<Pseudorange>` | `MeasurementFactor` |
 | `UndifferencedCarrierPhaseFactor` | `Undifferenced<CarrierPhase>` | `MeasurementFactor` |
+| `DifferentialPseudorangeFactor` | `Differential<Pseudorange>` | `MeasurementFactor` |
+| `DopplerFactor` | `DopplerMeasurement` | `BatchedMeasurementFactor` |
+| `SingleDifferenceDopplerFactor` | `SingleDifferenceDopplerMeasurement` | `BatchedMeasurementFactor` |
+| `DoubleDifferencePseudorangeFactor` | `DoubleDifferencePseudoranges` | `JointMeasurementFactor` |
+| `DoubleDifferenceCarrierPhaseFactor` | `DoubleDifference<CarrierPhase>` | `MeasurementFactor` |
 
-Each entry has a corresponding `Arm` class. The ordinary class uses `PointReceiver` and the `Arm` class uses `PoseReceiver`. For example, the immediate base of `UndifferencedCarrierPhaseFactorArm` is
+Each entry has a corresponding `Arm` class. Range observations use `PointReceiver` or `PoseReceiver`. Doppler observations use `VelocityReceiver` or `PoseVelocityReceiver`. For example, the immediate base of `UndifferencedCarrierPhaseFactorArm` is
 
 ```cpp
 using Base = gtsam::gnss::MeasurementFactor<
@@ -57,7 +65,7 @@ using Base = gtsam::gnss::MeasurementFactor<
     gtsam::gnss::PoseReceiver>;
 ```
 
-The receiver supplies the first key type. The model supplies the remaining types as `Model::Variables`. The factor expands this tuple into a typed `NoiseModelFactorT`. During evaluation it converts the receiver state to an antenna position, calls the model with the other values and forwards the requested Jacobians. For a scalar Gaussian observation, the noise model whitens the residual and its derivatives by dividing them by the standard deviation.
+For a scalar observation, the receiver supplies the first key type. The model supplies the remaining types as `Model::Variables`. The factor expands this tuple into a typed `NoiseModelFactorT`. During evaluation it converts the receiver state to an antenna position, calls the model with the other values and forwards the requested Jacobians. For a scalar Gaussian observation, the noise model whitens the residual and its derivatives by dividing them by the standard deviation.
 
 ### Antenna coordinates and the chain rule
 
@@ -69,7 +77,15 @@ $$
 
 The body pose $T_{NB}$ is the graph variable. The lever arm $b$ locates the antenna on the body. The optional `ecef_T_nav` is the fixed frame transform $T_{EN}$ that places the local navigation frame in ECEF. An ECEF pose needs only the lever arm.
 
-Only the first Jacobian block changes with the receiver representation. The model returns a $1\times3$ antenna derivative $H_p$. For a pose key the factor multiplies it by the $3\times6$ antenna derivative to obtain $H_T=H_p\,\partial p_E/\partial T_{NB}$. The clock, atmosphere and ambiguity derivatives pass through unchanged.
+For range observations, only the first Jacobian block changes with the receiver representation. The model returns a $1\times3$ antenna derivative $H_p$. For a pose key the factor multiplies it by the $3\times6$ antenna derivative to obtain $H_T=H_p\,\partial p_E/\partial T_{NB}$. The clock, atmosphere and ambiguity derivatives pass through unchanged.
+
+For [Doppler](DopplerFactors.ipynb), a `VelocityReceiver` reads ECEF velocity directly. A `PoseVelocityReceiver` takes two keys, body pose and linear velocity. Given a fixed body angular velocity $\omega$, the antenna velocity is
+
+$$
+v_E = R_{EN}\bigl(v_N + R_{NB}(\omega \times b)\bigr).
+$$
+
+Only rotations enter this expression. The pose Jacobian has three zero translation columns. The velocity Jacobian projects the ECEF derivative through $R_{EN}$, which is the identity for an ECEF state.
 
 ### A numerical example
 
@@ -91,22 +107,47 @@ const Vector residual = phase.evaluateError(body, 0.0, 0.1, 3.0, 10.0);
 
 The atmosphere contributes $0.1-3.0=-2.9$ meters. Ten cycles add $0.19\times10=1.9$ meters. The prediction is $20199999$ meters, so the residual is **$+0.5$ meters**. Replacing the pose and arm with the antenna point gives the same residual. See the [PPP notebook](UndifferencedGnssFactors.ipynb) for both receiver representations.
 
-## How a batch is weighted
+## Choosing how to weight observations
 
-[`BatchedMeasurementFactor`](../../GnssBatchedMeasurementFactor.h) stores one vector of `PseudorangeMeasurement` records. Each record carries a measurement, satellite position, satellite clock bias and standard deviation $\sigma_i$. `BatchTraits` constructs the standalone model for a row. The receiver and clock keys are common to the whole epoch.
+The three factor templates correspond to the noise structure. A scalar observation can use `MeasurementFactor`. For several rows, the choice depends on whether the observations share noise.
+
+### Independent rows
+
+[`BatchedMeasurementFactor`](../../GnssBatchedMeasurementFactor.h) stores a vector of records. Each record has its own standard deviation $\sigma_i$. The leading keys come from `Receiver::States`. The model's `BatchTraits` appends the clock keys in `Clocks` and computes the common clock term once per epoch.
+
+| Record | Clock keys in seconds | Receiver clock term |
+| --- | --- | --- |
+| `PseudorangeMeasurement` | Current bias | $c\,dt_r$ in meters |
+| `DopplerMeasurement` | Previous and current biases | $c(dt_k-dt_{k-1})/\Delta t$ in meters per second |
+| `SingleDifferenceDopplerMeasurement` | None | Cancels in target minus reference |
+
+Doppler records convert a frequency $f_D$ in hertz to $-\lambda f_D$ in meters per second and fix the line of sight at the supplied receiver position. [Single-difference Doppler](SingleDifferenceDopplerFactors.ipynb) subtracts the reference range rate after converting each satellite's observation. The batch treats pairs independently, even when they reuse a reference.
 
 - `evaluateError` returns the unwhitened residuals in insertion order, with optional Jacobian blocks.
 - `error` uses `batchedError` to accumulate losses without allocating a residual vector. With Gaussian noise the cost is $\tfrac12\sum_i(e_i/\sigma_i)^2$.
-- `linearize` computes the antenna position and its derivative once. `whitenRow` scales each Jacobian row and its right-hand side $-e_i$ by the same noise and robust weight. The result is one `JacobianFactor`.
+- `linearize` computes the antenna position or velocity and its derivative once. `whitenRow` scales each Jacobian row and its right-hand side $-e_i$ by the same noise and robust weight. The result is one `JacobianFactor`.
 
-A large residual can therefore reduce the weight of one satellite independently of its neighbors. The [standalone notebook](GnssFactors.ipynb) shows how to supply a vector. You can also append observations with `add()`. The single-satellite constructor creates a one-row batch.
+A large residual can therefore reduce the weight of one satellite independently of its neighbors. The [standalone notebook](GnssFactors.ipynb) shows how to supply a vector. You can also append observations with `add()`. The single-observation constructor creates a one-row batch.
 
-## Where the other factors fit
+### A shared reference in double differences
 
-The tables describe modeling choices across the module. The two templates above implement the standalone and PPP rows of Table 1. Other models have different key or covariance structures.
+[Table 3](DoubleDifferenceGnssFactors.ipynb) fixes the base position. First subtract base from rover for each satellite, then subtract each target from the reference. Both receiver clocks cancel. For phase, each scalar factor retains the reference and target ambiguities in cycles, in that order. Their contribution is $\lambda(N_{\rm ref}-N_i)$.
 
-- **Table 1, differential code.** `DifferentialPseudorangeFactor` subtracts a satellite-specific correction in meters. A base and rover can share its key, with each receiver supplying its own position and clock.
-- **Table 2, velocity.** [Doppler](DopplerFactors.ipynb) uses range rates and consecutive clock biases. [Single-difference Doppler](SingleDifferenceDopplerFactors.ipynb) cancels receiver clock drift by differencing satellites. The arm variants also account for antenna velocity from body rotation.
-- **Table 3, known base.** [Double differences](DoubleDifferenceGnssFactors.ipynb) cancel clock terms using two receivers and two satellites. Reusing a reference satellite correlates the code residuals, so the factor uses their joint covariance. [AmbiguityGraph](AmbiguityGraph.ipynb) handles integer ambiguity resolution separately.
+For code, each row contains the same noisy reference observation. If the single differences are independent, the covariance of the double differences is
 
-When extending the models, check the key order, units and correlations first. [The phase tests](../../tests/testCarrierPhaseFactor.cpp) compare the two rows at zero atmospheric delay and check the receiver chain rule. [The code tests](../../tests/testPseudorangeFactor.cpp) compare the weighted batch with independently whitened scalar factors.
+$$
+\Sigma = \operatorname{diag}(\sigma_1^2,\ldots,\sigma_n^2)
+       + \sigma_{\rm ref}^2 \mathbf{1}\mathbf{1}^{\mathsf T}.
+$$
+
+`DoubleDifferencePseudoranges` supplies this covariance to `JointMeasurementFactor`. Adding a target updates the joint noise model. GTSAM whitens the whole residual vector and its Jacobian together. With zero reference sigma the covariance is diagonal.
+
+## Where to make a change
+
+- [GnssCommon.h](../../GnssCommon.h) contains shared geometry and receiver mappings. Put changes to satellite range, the antenna frame or the receiver chain rule here.
+- [GnssMeasurementFactor.h](../../GnssMeasurementFactor.h) defines scalar prediction models, their variable signatures and the scalar and joint factor templates. The observable headers define public constructors, stored batch records and their traits.
+- [GnssBatchNoise.h](../../GnssBatchNoise.h) holds scalar noise conversion and independent row weighting. The shared-reference covariance belongs to the double-difference code model.
+
+Check the key order, units and correlations when extending a model. [Phase tests](../../tests/testCarrierPhaseFactor.cpp) compare the standalone and PPP rows at zero atmospheric delay. [Code tests](../../tests/testPseudorangeFactor.cpp) check independent and correlated batches. [Doppler tests](../../tests/testDopplerFactor.cpp) exercise both clock signatures and receiver frames.
+
+[GPS fixes](../GPSFactor.ipynb) and the [ambiguity graph](AmbiguityGraph.ipynb) operate on position estimates and ambiguity constraints respectively. They have their own factor implementations.
