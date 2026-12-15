@@ -45,9 +45,7 @@ The `navigation` module in GTSAM provides specialized tools for inertial navigat
 
 - **[GPSFactor](doc/GPSFactor.ipynb)**: Factor for incorporating GPS position measurements.
 - **[BarometricFactor](doc/BarometricFactor.ipynb)**: Incorporates barometric altitude measurements.
-- **[PseudorangeFactor](doc/PseudorangeFactor.ipynb)**: Precise GNSS positioning.
-- **[DopplerFactor](doc/DopplerFactor.ipynb)**: GNSS range-rate measurements for velocity and clock-drift estimation.
-- **[SingleDifferenceDopplerFactor](doc/SingleDifferenceDopplerFactor.ipynb)**: Clock-free between-satellite single-difference GNSS Doppler factors.
+- [Raw GNSS observations](#gnss) cover pseudorange, carrier phase and Doppler.
 
 ### Magnetic Field Integration
 
@@ -292,3 +290,44 @@ The key components are:
   `n_gravity`.
 - Using the combined IMU factor is not recommended. Typically biases evolve slowly, and hence a separate, lower frequency Markov chain on the bias is more appropriate.
 - For short-duration experiments it is even recommended to use a single constant bias. Bias estimation is notoriously hard to tune/debug, and also acts as a "sink" for any modeling errors. Hence, starting with a constant bias is a good idea to get the rest of the pipeline working.
+
+## GNSS
+
+Use [GPSFactor](doc/GPSFactor.ipynb) when the receiver supplies a position fix. For raw observations, choose a **table** by the state you want to estimate and the availability of a known base station. Choose a **row** by how the model handles shared errors and a **column** by the observable. Append `Arm` to the class name when the antenna is offset from the body origin.
+
+For position factors, the receiver state is the antenna position (`Point3`) in Earth-centered, Earth-fixed (ECEF) coordinates. The `Arm` variants use a body pose (`Pose3`) and a known body-frame offset $b$. The antenna position is $p=t+Rb$. Supply `ecef_T_nav` when the body pose is in a local navigation frame. The same measurement equation applies in either case.
+
+### 1. Position without a known base station
+
+All factors in this table estimate receiver position and receiver clock bias in **seconds**. For each satellite, supply its ECEF position, its clock bias in seconds and a measurement in **meters**. The common prediction is $g(p)=\rho(p)+c(dt_r-dt_s)$, where $\rho$ includes the Sagnac correction. Each residual is the prediction minus the measurement.
+
+| Model | Pseudorange | Carrier phase |
+| --- | --- | --- |
+| [Standalone](doc/gnss/GnssFactors.ipynb) | `PseudorangeFactor` batches satellites at one epoch. | `CarrierPhaseFactor` adds an ambiguity in **meters** for one satellite. |
+| [Undifferenced (PPP)](doc/gnss/UndifferencedGnssFactors.ipynb) | `UndifferencedPseudorangeFactor` adds $m_w Z+\mu I$. | `UndifferencedCarrierPhaseFactor` adds $m_w Z-\mu I+\lambda N$. |
+| [Differential](../../python/gtsam/examples/navigation/DifferentialPseudorangeExample.ipynb) | `DifferentialPseudorangeFactor` subtracts an estimated correction in meters for one satellite. A base and rover can share its key. | — |
+
+In precise point positioning (PPP), code and phase share a zenith wet delay $Z$ and a satellite-specific slant ionospheric delay $I$, both in meters. The wet mapping $m_w$, ionospheric coefficient $\mu$ and wavelength $\lambda$ are known. The phase ambiguity $N$ is in **cycles**. A code and phase pair can share the same clock and delay keys.
+
+This gives all four PPP factors the same structure. The coefficients of the clock, wet delay and ionospheric delay are also their Jacobians. For phase, the ambiguity Jacobian is $\lambda$. Only the position Jacobian needs the chain rule through the antenna offset.
+
+### 2. Velocity from Doppler
+
+Both factors estimate receiver velocity in m/s and batch observations by epoch. Each observation uses a nominal receiver position, satellite position and velocity, satellite clock drift and wavelength. A Doppler shift $D$ in Hz corresponds to a measured range rate $-\lambda D$ in m/s.
+
+| Model | Doppler | Clock treatment |
+| --- | --- | --- |
+| [Standalone](doc/gnss/DopplerFactors.ipynb) | `DopplerFactor` | Estimate two consecutive clock biases in seconds. Their difference gives the range-rate term $c(dt_k-dt_{k-1})/\Delta t$. |
+| [Single difference](doc/gnss/SingleDifferenceDopplerFactors.ipynb) | `SingleDifferenceDopplerFactor` | Difference two satellites observed by one receiver to cancel its clock drift. |
+
+The `Arm` variants also use a pose key and a known body angular velocity $\omega$ to account for the antenna velocity contributed by $R(\omega\times b)$.
+
+### 3. Position with a known base station
+
+Supply the base position, observations and satellite positions at both receivers. First subtract base from rover for each satellite. Then subtract the target satellite's single difference from the reference satellite's. This removes receiver and satellite clock terms, leaving the rover position and any phase ambiguities to estimate.
+
+| Model | Pseudorange | Carrier phase |
+| --- | --- | --- |
+| [Double difference](doc/gnss/DoubleDifferenceGnssFactors.ipynb) | `DoubleDifferencePseudorangeFactor` batches targets and accounts for the covariance induced by the shared reference. | `DoubleDifferenceCarrierPhaseFactor` uses one pair and adds $\lambda(N_{ref}-N_{target})$ with ambiguities in cycles. |
+
+See [AmbiguityGraph](doc/gnss/AmbiguityGraph.ipynb) for integer ambiguity resolution and the [RTK and PPP example](../../python/gtsam/examples/navigation/RtkAndPppExample.ipynb) for complete graphs.
