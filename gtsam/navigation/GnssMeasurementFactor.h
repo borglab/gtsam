@@ -295,6 +295,16 @@ class MeasurementFactor<Model, Receiver, std::tuple<Variables...>>
                     const Model& measurement, const Receiver& receiver = {})
       : Base(noise, keys), measurement_(measurement), receiver_(receiver) {}
 
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  // The archive stores the typed noise-model base and the measurement fields
+  // side by side. Register the cast directly from the concrete factor.
+  template <class Archive, class Derived>
+  static void serializeBase(Archive& ar, Derived& factor) {
+    ar& boost::serialization::make_nvp(
+        "Base", boost::serialization::base_object<Base>(factor));
+  }
+#endif
+
  public:
   using Base::evaluateError;
 

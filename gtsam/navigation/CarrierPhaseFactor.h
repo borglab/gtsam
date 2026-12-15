@@ -154,8 +154,11 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
     : public gnss::detail::MeasurementFactor<
           gnss::detail::Undifferenced<gnss::detail::CarrierPhase>,
           gnss::detail::PointReceiver> {
+ private:
+  using Base = MeasurementFactor;
+
  public:
-  using MeasurementFactor::evaluateError;
+  using Base::evaluateError;
   typedef std::shared_ptr<UndifferencedCarrierPhaseFactor> shared_ptr;
   typedef UndifferencedCarrierPhaseFactor This;
 
@@ -207,7 +210,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
+    Base::serializeBase(ar, *this);
     gnss::detail::serializePpp(ar, measurement_);
   }
 #endif
@@ -239,8 +242,11 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
     : public gnss::detail::MeasurementFactor<
           gnss::detail::Undifferenced<gnss::detail::CarrierPhase>,
           gnss::detail::PoseReceiver> {
+ private:
+  using Base = MeasurementFactor;
+
  public:
-  using MeasurementFactor::evaluateError;
+  using Base::evaluateError;
   typedef std::shared_ptr<UndifferencedCarrierPhaseFactorArm> shared_ptr;
   typedef UndifferencedCarrierPhaseFactorArm This;
 
@@ -295,7 +301,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
+    Base::serializeBase(ar, *this);
     gnss::detail::serializePpp(ar, measurement_, &receiver_.arm);
   }
 #endif

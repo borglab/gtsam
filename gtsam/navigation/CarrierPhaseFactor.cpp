@@ -91,13 +91,13 @@ UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
     const double tropoWetMapping, const double ionoCoefficient,
     const double lambda_, const double satelliteClockBias,
     const SharedNoiseModel& model)
-    : MeasurementFactor(model,
-                        {receiverPositionKey, receiverClockBiasKey,
-                         tropoZenithWetKey, slantIonoKey, ambiguityKey},
-                        {{satellitePosition, satelliteClockBias},
-                         {measuredCarrierPhaseMeters, lambda_},
-                         tropoWetMapping,
-                         ionoCoefficient}) {}
+    : Base(model,
+           {receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey,
+            slantIonoKey, ambiguityKey},
+           {{satellitePosition, satelliteClockBias},
+            {measuredCarrierPhaseMeters, lambda_},
+            tropoWetMapping,
+            ionoCoefficient}) {}
 
 //***************************************************************************
 void UndifferencedCarrierPhaseFactor::print(
@@ -128,14 +128,14 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     const Point3& leverArm, const double tropoWetMapping,
     const double ionoCoefficient, const double lambda_,
     const double satelliteClockBias, const SharedNoiseModel& model)
-    : MeasurementFactor(model,
-                        {poseKey, receiverClockBiasKey, tropoZenithWetKey,
-                         slantIonoKey, ambiguityKey},
-                        {{satellitePosition, satelliteClockBias},
-                         {measuredCarrierPhaseMeters, lambda_},
-                         tropoWetMapping,
-                         ionoCoefficient},
-                        {gnss::LeverArm(leverArm)}) {}
+    : Base(model,
+           {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
+            ambiguityKey},
+           {{satellitePosition, satelliteClockBias},
+            {measuredCarrierPhaseMeters, lambda_},
+            tropoWetMapping,
+            ionoCoefficient},
+           {gnss::LeverArm(leverArm)}) {}
 
 //***************************************************************************
 UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
@@ -146,14 +146,14 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     const double tropoWetMapping, const double ionoCoefficient,
     const double lambda_, const double satelliteClockBias,
     const SharedNoiseModel& model)
-    : MeasurementFactor(model,
-                        {poseKey, receiverClockBiasKey, tropoZenithWetKey,
-                         slantIonoKey, ambiguityKey},
-                        {{satellitePosition, satelliteClockBias},
-                         {measuredCarrierPhaseMeters, lambda_},
-                         tropoWetMapping,
-                         ionoCoefficient},
-                        {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
+    : Base(model,
+           {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
+            ambiguityKey},
+           {{satellitePosition, satelliteClockBias},
+            {measuredCarrierPhaseMeters, lambda_},
+            tropoWetMapping,
+            ionoCoefficient},
+           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 //***************************************************************************
 void UndifferencedCarrierPhaseFactorArm::print(

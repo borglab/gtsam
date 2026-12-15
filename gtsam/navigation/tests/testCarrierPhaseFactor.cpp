@@ -337,10 +337,10 @@ TEST(GnssMeasurementFactor, ReceiverOnly) {
       return norm3(antenna, H) - 4.0;
     }
   };
-  using RangeBase =
-      gnss::detail::MeasurementFactor<Range, gnss::detail::PointReceiver>;
-  struct RangeFactor : RangeBase {
-    RangeFactor() : RangeBase(noiseModel::Unit::Create(1), {7}, Range{}) {}
+  struct RangeFactor
+      : gnss::detail::MeasurementFactor<Range, gnss::detail::PointReceiver> {
+    using Base = MeasurementFactor;
+    RangeFactor() : Base(noiseModel::Unit::Create(1), {7}, Range{}) {}
   };
 
   const RangeFactor factor;
