@@ -43,9 +43,9 @@ The `navigation` module in GTSAM provides specialized tools for inertial navigat
 
 ### GNSS Integration
 
+- [GNSS factor architecture](doc/gnss/GnssArchitecture.md) connects the [raw observation tables](#gnss) to the C++ factors.
 - **[GPSFactor](doc/GPSFactor.ipynb)**: Factor for incorporating GPS position measurements.
 - **[BarometricFactor](doc/BarometricFactor.ipynb)**: Incorporates barometric altitude measurements.
-- [Raw GNSS observations](#gnss) cover pseudorange, carrier phase and Doppler.
 
 ### Magnetic Field Integration
 
@@ -293,6 +293,8 @@ The key components are:
 
 ## GNSS
 
+[GNSS factor architecture](doc/gnss/GnssArchitecture.md) explains how the three tables map to C++ measurement models, receiver coordinates and noise handling.
+
 Use [GPSFactor](doc/GPSFactor.ipynb) when the receiver supplies a position fix. For raw observations, choose a **table** by the state you want to estimate and the availability of a known base station. Choose a **row** by how the model handles shared errors and a **column** by the observable. Append `Arm` to the class name when the antenna is offset from the body origin.
 
 For position factors, the receiver state is the antenna position (`Point3`) in Earth-centered, Earth-fixed (ECEF) coordinates. The `Arm` variants use a body pose (`Pose3`) and a known body-frame offset $b$. The antenna position is $p=t+Rb$. Supply `ecef_T_nav` when the body pose is in a local navigation frame. The same measurement equation applies in either case.
@@ -310,10 +312,6 @@ All factors in this table estimate receiver position and receiver clock bias in 
 In precise point positioning (PPP), code and phase share a zenith wet delay $Z$ and a satellite-specific slant ionospheric delay $I$, both in meters. The wet mapping $m_w$, ionospheric coefficient $\mu$ and wavelength $\lambda$ are known. The phase ambiguity $N$ is in **cycles**. A code and phase pair can share the same clock and delay keys.
 
 The standalone and PPP rows use the same receiver geometry. With $Z=I=0$ and standalone ambiguity $A=\lambda N$, the two rows predict identical code and phase residuals. Their phase ambiguity derivatives reflect the units of the corresponding keys. The derivative is $1$ for $A$ in meters and $\lambda$ for $N$ in cycles.
-
-In C++, [Standalone and Undifferenced](GnssMeasurementFactor.h) select the row, and `Pseudorange` or `CarrierPhase` selects the observable. `PointReceiver` and `PoseReceiver` map a point or body pose to the antenna position. Only the receiver Jacobian needs the chain rule through this mapping.
-
-`MeasurementFactor` evaluates one satellite using the factor's noise model. [BatchedMeasurementFactor](GnssBatchedMeasurementFactor.h) evaluates standalone code observations that share a receiver and clock. The batch computes the antenna position once and applies each satellite's standard deviation and robust weight independently. The single-satellite constructor of `PseudorangeFactor` creates a batch with one row.
 
 ### 2. Velocity from Doppler
 
