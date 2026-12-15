@@ -186,8 +186,13 @@ double HybridBayesTree::error(const HybridValues& values) const {
 
 /* ************************************************************************* */
 VectorValues HybridBayesTree::optimize(const DiscreteValues& assignment) const {
+  // An empty tree has nothing to solve and nothing pruning could remove.
+  if (roots_.empty()) {
+    return VectorValues();
+  }
+
   GaussianBayesTree gbt = this->choose(assignment);
-  // An empty GaussianBayesTree means the assignment selects a pruned
+  // Otherwise, an empty GaussianBayesTree means the assignment selects a pruned
   // component, so we throw.
   if (gbt.size() == 0) {
     throw std::runtime_error(

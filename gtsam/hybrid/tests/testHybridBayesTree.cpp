@@ -493,6 +493,14 @@ TEST(HybridBayesTree, Choose) {
 }
 
 /* ************************************************************************* */
+// An empty tree has no cliques that pruning could remove, so optimizing it
+// under an explicit assignment returns empty values instead of throwing.
+TEST(HybridBayesTree, OptimizeEmptyTree) {
+  EXPECT(assert_equal(VectorValues(),
+                      HybridBayesTree().optimize(DiscreteValues())));
+}
+
+/* ************************************************************************* */
 TEST(HybridBayesTree, Dot) {
   // Create a HybridGaussianFactorGraph
   HybridGaussianFactorGraph hgfg;
