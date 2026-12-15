@@ -196,18 +196,11 @@ VectorValues NonlinearOptimizer::solve(const GaussianFactorGraph& gfg,
                                             params.getEliminationFunction());
     }
     // Each clique only sees what earlier cliques left behind, so check
-    // frontal pivots against the original system as well.
-    const bool qr =
-        params.linearSolverType == NonlinearOptimizerParams::MULTIFRONTAL_QR;
-    const VectorValues diagonal = pivotDiagonal();
-    const double minimumPivot = bayesTree->checkPivots(
-        diagonal, qr ? GaussianBayesNet::qrPivotTolerance
-                     : GaussianBayesNet::choleskyPivotTolerance);
-    // Every pivot can pass on a singular system.
-    internal::checkScaledSmallestEigenvalue(
-        *bayesTree, diagonal, minimumPivot,
-        qr ? internal::ScaledEigenvalueCheck::qrTolerance
-           : internal::ScaledEigenvalueCheck::choleskyTolerance);
+    // frontal pivots against the original system as well, then the smallest
+    // eigenvalue, since every pivot can pass on a singular system.
+    internal::checkFactorization(
+        *bayesTree, pivotDiagonal(),
+        params.linearSolverType == NonlinearOptimizerParams::MULTIFRONTAL_QR);
     delta = bayesTree->optimize();
   } else if (params.isSequential()) {
     // Sequential QR or Cholesky (decided by params.getEliminationFunction())
@@ -218,18 +211,11 @@ VectorValues NonlinearOptimizer::solve(const GaussianFactorGraph& gfg,
             : gfg.eliminateSequential(params.orderingType,
                                       params.getEliminationFunction());
     // Each sequential step only sees what earlier steps left behind, so check
-    // the pivots against the original system as well.
-    const bool qr =
-        params.linearSolverType == NonlinearOptimizerParams::SEQUENTIAL_QR;
-    const VectorValues diagonal = pivotDiagonal();
-    const double minimumPivot = bayesNet->checkPivots(
-        diagonal, qr ? GaussianBayesNet::qrPivotTolerance
-                     : GaussianBayesNet::choleskyPivotTolerance);
-    // Every pivot can pass on a singular system.
-    internal::checkScaledSmallestEigenvalue(
-        *bayesNet, diagonal, minimumPivot,
-        qr ? internal::ScaledEigenvalueCheck::qrTolerance
-           : internal::ScaledEigenvalueCheck::choleskyTolerance);
+    // the pivots against the original system as well, then the smallest
+    // eigenvalue, since every pivot can pass on a singular system.
+    internal::checkFactorization(
+        *bayesNet, pivotDiagonal(),
+        params.linearSolverType == NonlinearOptimizerParams::SEQUENTIAL_QR);
     delta = bayesNet->optimize();
   } else if (params.isIterative()) {
     // Conjugate Gradient -> needs params.iterativeParams

@@ -1555,14 +1555,17 @@ TEST(NonlinearOptimizer, ScaledEigenvalueSeparatesEqualPivots) {
                          1e-12);
     EXPECT_DOUBLES_EQUAL(1e-8, bayesTree->checkPivots(diagonal, tolerance),
                          1e-12);
-    const size_t iterations = internal::ScaledEigenvalueCheck::iterations;
+    const double eigenvalueTolerance =
+        internal::ScaledEigenvalueCheck::choleskyTolerance;
     EXPECT_DOUBLES_EQUAL(reference,
                          internal::scaledSmallestEigenvalueBound(
-                             *bayesNet, diagonal, iterations),
+                             *bayesNet, diagonal, eigenvalueTolerance)
+                             .bound,
                          1e-6 * reference);
     EXPECT_DOUBLES_EQUAL(reference,
                          internal::scaledSmallestEigenvalueBound(
-                             *bayesTree, diagonal, iterations),
+                             *bayesTree, diagonal, eigenvalueTolerance)
+                             .bound,
                          1e-6 * reference);
 
     GaussNewtonParams gaussNewtonParams;
@@ -1591,7 +1594,8 @@ TEST(NonlinearOptimizer, ScaledEigenvalueSeparatesEqualPivots) {
     }
   }
 
-  // The bound is only computed below the trigger.
+  // At the pivot trigger nothing is computed, since no diagonal entry is a
+  // tiny share of the sum (the smallest is 5e-9 of it).
   const auto linear = mixedWeightChain(1e4).linearize(initial);
   const VectorValues diagonal = internal::unconstrainedHessianDiagonal(*linear);
   const auto bayesNet =
@@ -1628,14 +1632,17 @@ TEST(NonlinearOptimizer, ScaledEigenvalueBoundsQRFactors) {
     const double tolerance = GaussianBayesNet::qrPivotTolerance;
     EXPECT(bayesNet->checkPivots(diagonal, tolerance) > 1e6 * tolerance);
     EXPECT(bayesTree->checkPivots(diagonal, tolerance) > 1e6 * tolerance);
-    const size_t iterations = internal::ScaledEigenvalueCheck::iterations;
+    const double eigenvalueTolerance =
+        internal::ScaledEigenvalueCheck::qrTolerance;
     EXPECT_DOUBLES_EQUAL(reference,
                          internal::scaledSmallestEigenvalueBound(
-                             *bayesNet, diagonal, iterations),
+                             *bayesNet, diagonal, eigenvalueTolerance)
+                             .bound,
                          1e-3 * reference);
     EXPECT_DOUBLES_EQUAL(reference,
                          internal::scaledSmallestEigenvalueBound(
-                             *bayesTree, diagonal, iterations),
+                             *bayesTree, diagonal, eigenvalueTolerance)
+                             .bound,
                          1e-3 * reference);
 
     GaussNewtonParams gaussNewtonParams;
@@ -1703,40 +1710,10 @@ TEST(NonlinearOptimizer, MixedWeightTreeRejectedNearItsLinearizationPoint) {
   }
 }
 
-// Same inverse iteration as scaledSmallestEigenvalueBound, through the
-// backSubstitute and backSubstituteTranspose of the Bayes net or tree.
-template <class FACTORIZATION>
-double boundThroughBackSubstitution(const FACTORIZATION& factorization,
-                                    const VectorValues& diagonal,
-                                    size_t iterations) {
-  VectorValues roots, iterate;
-  for (const auto& [key, value] : factorization.optimize()) {
-    roots.emplace(key, Vector(diagonal.at(key).cwiseSqrt()));
-    Vector start(value.size());
-    for (DenseIndex i = 0; i < start.size(); ++i)
-      start(i) = internal::inverseIterationStart(key, i);
-    iterate.emplace(key, start);
-  }
-  const auto scaled = [&roots](const VectorValues& values) {
-    VectorValues result;
-    for (const auto& [key, value] : values)
-      result.emplace(key, Vector(value.cwiseProduct(roots.at(key))));
-    return result;
-  };
-  double bound = 0.0;
-  for (size_t step = 0; step < iterations; ++step) {
-    iterate.scaleInPlace(1.0 / iterate.norm());
-    const VectorValues transposed =
-        factorization.backSubstituteTranspose(scaled(iterate));
-    bound = 1.0 / transposed.dot(transposed);
-    if (step + 1 < iterations)
-      iterate = scaled(factorization.backSubstitute(transposed));
-  }
-  return bound;
-}
-
 // The flat triangular solves behind the bound agree with Bayes net and Bayes
 // tree back-substitution on a mixed-weight Pose2 loop with several cliques.
+// Each estimate is an upper bound on lambda_min(S), and the Rayleigh-Ritz
+// estimate, forced here with an infinite margin, is at least as tight.
 TEST(NonlinearOptimizer, ScaledEigenvalueSolvesMatchBackSubstitution) {
   NonlinearFactorGraph graph;
   Values initial;
@@ -1758,36 +1735,56 @@ TEST(NonlinearOptimizer, ScaledEigenvalueSolvesMatchBackSubstitution) {
       linear->eliminateSequential(ordering, EliminatePreferCholesky);
   const auto bayesTree =
       linear->eliminateMultifrontal(ordering, EliminatePreferCholesky);
-  for (const size_t iterations : {size_t{1}, size_t{2}, size_t{5}}) {
-    const double expected =
-        boundThroughBackSubstitution(*bayesNet, diagonal, iterations);
-    EXPECT_DOUBLES_EQUAL(
-        expected,
-        boundThroughBackSubstitution(*bayesTree, diagonal, iterations),
-        1e-9 * expected);
-    EXPECT_DOUBLES_EQUAL(expected,
-                         internal::scaledSmallestEigenvalueBound(
-                             *bayesNet, diagonal, iterations),
-                         1e-9 * expected);
-    EXPECT_DOUBLES_EQUAL(expected,
-                         internal::scaledSmallestEigenvalueBound(
-                             *bayesTree, diagonal, iterations),
-                         1e-9 * expected);
-  }
-
-  // More iterations only lower the bound, which stays above lambda_min(S).
   const double reference = columnNormalizedSigmaMin2(*linear, ordering);
-  double previous = std::numeric_limits<double>::infinity();
-  for (size_t iterations = 1; iterations <= 6; ++iterations) {
-    const double bound = internal::scaledSmallestEigenvalueBound(
-        *bayesTree, diagonal, iterations);
-    EXPECT(bound <= previous * (1.0 + 1e-12));
-    EXPECT(bound >= reference * (1.0 - 1e-9));
-    previous = bound;
-  }
+  const double tolerance = internal::ScaledEigenvalueCheck::choleskyTolerance;
+
+  const auto check = [&](const auto& factorization) {
+    const internal::ScaledFactor factor(
+        internal::eliminationOrder(factorization), diagonal);
+    LONGS_EQUAL(1, factor.componentCount);
+    VectorValues values;
+    Vector flat(factor.sqrtDiagonal.size());
+    factor.forEachVariable(
+        [&](Key key, DenseIndex offset, DenseIndex dimension, size_t) {
+          Vector value(dimension);
+          for (DenseIndex i = 0; i < dimension; ++i)
+            value(i) = internal::inverseIterationStart(key, i);
+          values.emplace(key, value);
+          flat.segment(offset, dimension) = value;
+        });
+    Vector transposed = flat, solved = flat;
+    factor.solveTranspose(transposed);
+    factor.solve(solved);
+    const VectorValues expectedTransposed =
+        factorization.backSubstituteTranspose(values);
+    const VectorValues expectedSolved = factorization.backSubstitute(values);
+    Vector flatTransposed(flat.size()), flatSolved(flat.size());
+    factor.forEachVariable([&](Key key, DenseIndex offset, DenseIndex dimension,
+                               size_t) {
+      flatTransposed.segment(offset, dimension) = expectedTransposed.at(key);
+      flatSolved.segment(offset, dimension) = expectedSolved.at(key);
+    });
+    EXPECT((transposed - flatTransposed).norm() <=
+           1e-9 * flatTransposed.norm());
+    EXPECT((solved - flatSolved).norm() <= 1e-9 * flatSolved.norm());
+
+    const double twoSteps = internal::scaledSmallestEigenvalueBound(
+                                factorization, diagonal, tolerance)
+                                .bound;
+    const double refined = internal::scaledSmallestEigenvalueBound(
+                               factorization, diagonal, tolerance,
+                               std::numeric_limits<double>::infinity())
+                               .bound;
+    EXPECT(twoSteps >= reference * (1.0 - 1e-9));
+    EXPECT(refined >= reference * (1.0 - 1e-9));
+    EXPECT(refined <= twoSteps * (1.0 + 1e-12));
+  };
+  check(*bayesNet);
+  check(*bayesTree);
 }
 
-// Hard constraints leave the scaled system undefined, so the bound is skipped.
+// A hard constraint leaves its component's scaled system undefined, so the
+// estimate skips that component, here the whole graph.
 TEST(NonlinearOptimizer, ScaledEigenvalueSkipsHardConstraints) {
   GaussianFactorGraph linear;
   linear.add(B(0), I_1x1, Vector1(0.0), noiseModel::Constrained::All(1));
@@ -1796,8 +1793,149 @@ TEST(NonlinearOptimizer, ScaledEigenvalueSkipsHardConstraints) {
   const VectorValues diagonal = internal::unconstrainedHessianDiagonal(linear);
   const auto bayesNet =
       linear.eliminateSequential(Ordering{B(0), B(1)}, EliminatePreferCholesky);
-  EXPECT(std::isinf(
-      internal::scaledSmallestEigenvalueBound(*bayesNet, diagonal, 2)));
+  EXPECT(std::isinf(internal::scaledSmallestEigenvalueBound(
+                        *bayesNet, diagonal,
+                        internal::ScaledEigenvalueCheck::choleskyTolerance)
+                        .bound));
+}
+
+// Scalar chain keys[0] - keys[1] - ... with one measurement of 1 per edge.
+void addScalarChain(NonlinearFactorGraph& graph, Values& initial,
+                    const std::vector<Key>& keys,
+                    const std::vector<double>& sigmas) {
+  const double starts[] = {0.1, -0.2, 0.7, 1.3};
+  for (size_t i = 0; i < keys.size(); ++i)
+    if (!initial.exists(keys[i])) initial.insert(keys[i], starts[i % 4]);
+  for (size_t i = 0; i + 1 < keys.size(); ++i) {
+    graph.emplace_shared<BetweenFactor<double>>(
+        keys[i], keys[i + 1], 1.0, noiseModel::Isotropic::Sigma(1, sigmas[i]));
+  }
+}
+
+// How many of Gauss-Newton and Dogleg, with sequential and multifrontal
+// Cholesky, accept the graph.
+size_t choleskyAccepts(const NonlinearFactorGraph& graph, const Values& initial,
+                       const Ordering& ordering) {
+  size_t accepted = 0;
+  GaussNewtonParams gaussNewtonParams;
+  gaussNewtonParams.setOrdering(ordering);
+  DoglegParams doglegParams;
+  doglegParams.setOrdering(ordering);
+  for (const auto solver : {"SEQUENTIAL_CHOLESKY", "MULTIFRONTAL_CHOLESKY"}) {
+    gaussNewtonParams.setLinearSolverType(solver);
+    doglegParams.setLinearSolverType(solver);
+    try {
+      GaussNewtonOptimizer(graph, initial, gaussNewtonParams).iterate();
+      ++accepted;
+    } catch (const IndeterminateSystemException&) {
+    }
+    try {
+      DoglegOptimizer(graph, initial, doglegParams).iterate();
+      ++accepted;
+    } catch (const IndeterminateSystemException&) {
+    }
+  }
+  return accepted;
+}
+
+// The estimate for a sequential Cholesky factor of the graph at initial.
+internal::ScaledEigenvalueBound sequentialBound(
+    const NonlinearFactorGraph& graph, const Values& initial,
+    const Ordering& ordering) {
+  const auto linear = graph.linearize(initial);
+  return internal::scaledSmallestEigenvalueBound(
+      *linear->eliminateSequential(ordering, EliminatePreferCholesky),
+      internal::unconstrainedHessianDiagonal(*linear),
+      internal::ScaledEigenvalueCheck::choleskyTolerance);
+}
+
+// Two independent scalar chains eliminated in the order 9, k, 2, 3, 4, 5. The
+// first is anchored only by a prior with sigma 1e4, so its scaled smallest
+// eigenvalue is 5e-17; the second's is 1.2e-15, just above the tolerance. One
+// estimate over both components let the second hide the first for some names
+// k (four of these with GCC 13 on x86-64), so each component is now estimated
+// on its own, and the weak chain's estimate is the same with or without the
+// second chain.
+TEST(NonlinearOptimizer, ScaledEigenvalueIgnoresVariableNames) {
+  for (Key k = 1; k <= 400; ++k) {
+    if (k == 2 || k == 3 || k == 4 || k == 5 || k == 9) continue;
+    NonlinearFactorGraph weak;
+    Values weakInitial;
+    addScalarChain(weak, weakInitial, {9, k, 2}, {1e-4, 1.0});
+    weak.addPrior(Key{2}, 0.3, noiseModel::Isotropic::Sigma(1, 1e4));
+    NonlinearFactorGraph both = weak;
+    Values initial = weakInitial;
+    addScalarChain(both, initial, {3, 4, 5}, {1e-4, 1.0});
+    both.addPrior(Key{5}, 0.3, noiseModel::Isotropic::Sigma(1, 2000.0));
+    LONGS_EQUAL(0, choleskyAccepts(both, initial, Ordering{9, k, 2, 3, 4, 5}));
+    if (k == 1 || k == 11)
+      LONGS_EQUAL(0, choleskyAccepts(weak, weakInitial, Ordering{9, k, 2}));
+    const auto alone = sequentialBound(weak, weakInitial, Ordering{9, k, 2});
+    const auto together =
+        sequentialBound(both, initial, Ordering{9, k, 2, 3, 4, 5});
+    EXPECT(together.bound == alone.bound);
+    EXPECT(together.weakest == alone.weakest);
+  }
+}
+
+// The same two modes within one connected graph: the chains are joined by an
+// edge with sigma 2000 and nothing is anchored, so the graph translates freely
+// and the chains move against each other at a scaled eigenvalue near 1.2e-15.
+// Two inverse-iteration steps settled on that second mode for some names (10
+// of these with GCC 13 on x86-64); the Rayleigh-Ritz estimate that runs near
+// the tolerance finds the free translation.
+TEST(NonlinearOptimizer, ScaledEigenvalueFindsFreeModeNextToBorderlineMode) {
+  for (Key k = 1; k <= 400; ++k) {
+    if (k == 2 || k == 3 || k == 4 || k == 5 || k == 9) continue;
+    NonlinearFactorGraph graph;
+    Values initial;
+    addScalarChain(graph, initial, {9, k, 2}, {1.0 / 8192, 1.0});
+    graph.emplace_shared<BetweenFactor<double>>(
+        9, k, 1.0, noiseModel::Isotropic::Sigma(1, 1.0 / 8192));
+    addScalarChain(graph, initial, {3, 4, 5}, {1e-4, 1.0});
+    graph.emplace_shared<BetweenFactor<double>>(
+        2, 3, 1.0, noiseModel::Isotropic::Sigma(1, 2000.0));
+    LONGS_EQUAL(0, choleskyAccepts(graph, initial, Ordering{9, k, 2, 3, 4, 5}));
+  }
+}
+
+// A hard constraint leaves only its own component out of the estimate.
+TEST(NonlinearOptimizer, ScaledEigenvalueIgnoresUnrelatedHardConstraint) {
+  NonlinearFactorGraph graph;
+  Values initial;
+  addScalarChain(graph, initial, {9, 1, 2}, {1e-4, 1.0});
+  graph.addPrior(Key{2}, 0.3, noiseModel::Isotropic::Sigma(1, 1e4));
+  graph.addPrior(Key{100}, 0.0, noiseModel::Constrained::All(1));
+  initial.insert(Key{100}, 0.0);
+  const Ordering ordering{9, 1, 2, 100};
+  LONGS_EQUAL(0, choleskyAccepts(graph, initial, ordering));
+
+  const auto linear = graph.linearize(initial);
+  const auto bayesNet =
+      linear->eliminateSequential(ordering, EliminatePreferCholesky);
+  const VectorValues diagonal = internal::unconstrainedHessianDiagonal(*linear);
+  const internal::ScaledFactor factor(internal::eliminationOrder(*bayesNet),
+                                      diagonal);
+  LONGS_EQUAL(1, factor.componentCount);
+  LONGS_EQUAL(3, factor.sqrtDiagonal.size());
+}
+
+// A four-position chain without a prior whose normalized pivots all stay
+// above the pivot trigger (4.7e-6 with GCC 13 on x86-64) because its weights
+// span ten orders of magnitude. Its smallest diagonal entry is 1.4e-11 of the
+// diagonal's sum, so the share trigger runs the check. The sigmas come from a
+// random search and need full precision to reproduce those pivots.
+TEST(NonlinearOptimizer, ScaledEigenvalueRunsForWideDiagonalSpread) {
+  NonlinearFactorGraph graph;
+  Values initial;
+  addScalarChain(
+      graph, initial, {0, 1, 2, 3},
+      {0.6436241922483306, 0.0013906438992575892, 3.359544475521208e-06});
+  const VectorValues diagonal =
+      internal::unconstrainedHessianDiagonal(*graph.linearize(initial));
+  EXPECT(internal::smallestDiagonalShare(diagonal) <
+         internal::ScaledEigenvalueCheck::diagonalShareTrigger);
+  LONGS_EQUAL(0, choleskyAccepts(graph, initial, Ordering{2, 3, 1, 0}));
 }
 
 }  // namespace scaled_eigenvalue_check
