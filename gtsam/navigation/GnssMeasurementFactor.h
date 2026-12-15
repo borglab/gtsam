@@ -25,9 +25,14 @@
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 
 #include <array>
+#include <tuple>
 #include <type_traits>
 
 namespace gtsam::gnss::detail {
+
+// Expand one optional Jacobian pointer for each typed graph variable.
+template <class>
+using Jacobian = Matrix*;
 
 /**
  * Sagnac-corrected range and clock offset for one satellite.
@@ -110,18 +115,21 @@ struct PppPhase {
  * @tparam Corrections Provides `coefficients()` in the order of the scalar
  * keys after the clock. PppCode and PppPhase define the two PPP observables.
  */
-template <class Corrections>
+template <class Corrections, class... Terms>
 struct RangeMeasurement {
+  using Variables = std::tuple<double, Terms...>;
+
   SatelliteRange satellite;
   double measured = 0.0;  ///< Code or phase observation in meters.
   Corrections corrections;
 
   /// Evaluate the unwhitened residual and the requested derivatives.
-  template <size_t N>
-  double operator()(const Point3& antenna, double clock,
-                    const std::array<double, N>& variables,
+  double operator()(const Point3& antenna, double clock, Terms... terms,
                     OptionalJacobian<1, 3> Hantenna, Matrix* Hclock,
-                    const std::array<Matrix*, N>& Hvariables) const {
+                    Jacobian<Terms>... derivatives) const {
+    constexpr size_t N = sizeof...(Terms);
+    const std::array<double, N> variables{terms...};
+    const std::array<Matrix*, N> Hvariables{derivatives...};
     double prediction = satellite(antenna, clock, Hantenna);
     if (Hclock) *Hclock = Matrix1::Constant(C_LIGHT);
     const std::array<double, N> coefficients = corrections.coefficients();
@@ -149,8 +157,9 @@ struct RangeMeasurement {
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 /// Serialize the PPP observation and optional antenna geometry as flat fields.
-template <class Archive, class Observable>
-void serializePpp(Archive& ar, RangeMeasurement<Observable>& measurement,
+template <class Archive, class Observable, class... Terms>
+void serializePpp(Archive& ar,
+                  RangeMeasurement<Observable, Terms...>& measurement,
                   LeverArm* arm = nullptr) {
   using boost::serialization::make_nvp;
   ar& make_nvp("measurement_", measurement.measured);
@@ -218,9 +227,10 @@ struct PoseReceiver {
 /**
  * Connect a scalar GNSS measurement at the antenna to typed graph variables.
  *
- * The first key determines the antenna position. The second holds receiver
- * clock bias in seconds. For PPP, wet delay and slant ionospheric delay
- * follow in that order. Phase adds a final ambiguity key in cycles.
+ * The receiver determines the first key. Model::Variables is a tuple of
+ * the remaining key types in order. An empty tuple gives a unary factor.
+ * The model takes the antenna position followed by these values, then one
+ * optional Jacobian per argument in the same order.
  *
  * | Observable | PointReceiver | PoseReceiver |
  * | --- | --- | --- |
@@ -229,22 +239,23 @@ struct PoseReceiver {
  *
  * The receiver maps the state @f$x@f$ to the ECEF antenna position @f$p@f$.
  * The model evaluates the residual there. Only the first Jacobian needs the
- * chain rule @f$H_x = H_p\,\partial p/\partial x@f$. The clock and correction
- * Jacobians pass through unchanged. NoiseModelFactorN handles whitening.
+ * chain rule @f$H_x = H_p\,\partial p/\partial x@f$. All other Jacobians
+ * pass through unchanged. NoiseModelFactorN handles whitening.
  *
  * @tparam Model Callable returning an unwhitened residual in meters and
- * the requested antenna, clock and correction derivatives.
+ * the requested derivatives.
  * @tparam Receiver PointReceiver or PoseReceiver, defining the first key type.
- * @tparam Variables One `double` per correction, in coefficient order.
  */
+template <class Model, class Receiver,
+          class Signature = typename Model::Variables>
+class MeasurementFactor;
+
 template <class Model, class Receiver, class... Variables>
-class MeasurementFactor
-    : public NoiseModelFactorN<typename Receiver::State, double, Variables...> {
+class MeasurementFactor<Model, Receiver, std::tuple<Variables...>>
+    : public NoiseModelFactorN<typename Receiver::State, Variables...> {
  protected:
   using State = typename Receiver::State;
-  using Base = NoiseModelFactorN<State, double, Variables...>;
-  template <class>
-  using Jacobian = Matrix*;
+  using Base = NoiseModelFactorN<State, Variables...>;
 
   Model measurement_;
   Receiver receiver_;
@@ -260,17 +271,14 @@ class MeasurementFactor
   using Base::evaluateError;
 
   /// Apply the receiver chain rule only when the state Jacobian is requested.
-  Vector evaluateError(const State& state, const double& clock,
-                       const Variables&... variables, Matrix* Hstate,
-                       Matrix* Hclock,
+  Vector evaluateError(const State& state, const Variables&... variables,
+                       Matrix* Hstate,
                        Jacobian<Variables>... Hvariables) const override {
     Eigen::Matrix<double, 3, traits<State>::dimension> Hreceiver;
     const Point3 antenna = receiver_(state, Hstate ? &Hreceiver : nullptr);
     Matrix13 Hantenna;
     const double error = measurement_(
-        antenna, clock, std::array<double, sizeof...(Variables)>{variables...},
-        Hstate ? &Hantenna : nullptr, Hclock,
-        std::array<Matrix*, sizeof...(Variables)>{Hvariables...});
+        antenna, variables..., Hstate ? &Hantenna : nullptr, Hvariables...);
     if (Hstate) *Hstate = Hantenna * Hreceiver;
     return Vector1(error);
   }
@@ -279,11 +287,12 @@ class MeasurementFactor
 /// PPP code keys after the receiver state are clock, wet delay and ionosphere.
 template <class Receiver>
 using PppCodeFactor =
-    MeasurementFactor<RangeMeasurement<PppCode>, Receiver, double, double>;
+    MeasurementFactor<RangeMeasurement<PppCode, double, double>, Receiver>;
 
 /// PPP phase uses the same key order as code with a final ambiguity in cycles.
 template <class Receiver>
-using PppPhaseFactor = MeasurementFactor<RangeMeasurement<PppPhase>, Receiver,
-                                         double, double, double>;
+using PppPhaseFactor =
+    MeasurementFactor<RangeMeasurement<PppPhase, double, double, double>,
+                      Receiver>;
 
 }  // namespace gtsam::gnss::detail

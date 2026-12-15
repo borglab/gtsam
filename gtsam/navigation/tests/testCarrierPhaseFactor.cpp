@@ -329,6 +329,29 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, EcefTnavConsistency) {
 }
 
 // *************************************************************************
+// A clock-free model has only the receiver key and its Jacobian.
+TEST(GnssMeasurementFactor, ReceiverOnly) {
+  struct Range {
+    using Variables = std::tuple<>;
+    double operator()(const Point3& antenna, OptionalJacobian<1, 3> H) const {
+      return norm3(antenna, H) - 4.0;
+    }
+  };
+  using RangeBase =
+      gnss::detail::MeasurementFactor<Range, gnss::detail::PointReceiver>;
+  struct RangeFactor : RangeBase {
+    RangeFactor() : RangeBase(noiseModel::Unit::Create(1), {7}, Range{}) {}
+  };
+
+  const RangeFactor factor;
+  static_assert(RangeFactor::N == 1);
+  Matrix H;
+  const double error = factor.evaluateError(Point3(3, 4, 0), &H)[0];
+  EXPECT_DOUBLES_EQUAL(1.0, error, 1e-12);
+  EXPECT(assert_equal(Matrix13{0.6, 0.8, 0.0}, H));
+}
+
+// *************************************************************************
 // Code and phase share geometry in a local frame but have opposite ionosphere
 // derivatives. Request only selected blocks to exercise optional Jacobians.
 TEST(UndifferencedGnss, SharedAntenna) {
