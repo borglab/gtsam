@@ -8,6 +8,7 @@
 #include <gtsam/base/TestableAssertions.h>
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/navigation/CarrierPhaseFactor.h>
+#include <gtsam/navigation/PseudorangeFactor.h>
 #include <gtsam/navigation/tests/gnssTestHelpers.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
@@ -314,6 +315,44 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, EcefTnavConsistency) {
   const double eNav = fNav.evaluateError(
       nav_T_body, sample::kReceiverClock, 0.1, 3.0, 100.0)[0];
   EXPECT_DOUBLES_EQUAL(eEcef, eNav, 1e-6);
+}
+
+// *************************************************************************
+// Code and phase share geometry in a local frame but have opposite ionosphere
+// derivatives. Request only selected blocks to exercise optional Jacobians.
+TEST(UndifferencedGnss, SharedAntenna) {
+  const Pose3 nav = tokyo::ecefTnav();
+  const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3(10, 20, 5));
+  const Point3 lever(0.31, 0.0, 0.55);
+  const double mapping = 2.7, mu = 1.28;
+  const UndifferencedPseudorangeFactorArm code(
+      0, 1, 2, 3, sample::kPseudorange, sample::kSatPos, lever, nav, mapping,
+      mu, sample::kSatClkBias);
+  const UndifferencedCarrierPhaseFactorArm phase(
+      0, 1, 2, 3, 4, sample::kPseudorange, sample::kSatPos, lever, nav, mapping,
+      mu, kLambdaL1, sample::kSatClkBias);
+
+  Matrix Hcode, Hphase, Hambiguity;
+  const double clock = sample::kReceiverClock, wet = 0.12, iono = 3.5;
+  const double ambiguity = 42.0;
+  const double pr = code.evaluateError(pose, clock, wet, iono, nullptr, nullptr,
+                                       nullptr, &Hcode)[0];
+  const double cp =
+      phase.evaluateError(pose, clock, wet, iono, ambiguity, nullptr, nullptr,
+                          nullptr, &Hphase, &Hambiguity)[0];
+  EXPECT_DOUBLES_EQUAL(kLambdaL1 * ambiguity - 2 * mu * iono, cp - pr, 1e-7);
+  EXPECT_DOUBLES_EQUAL(mu, Hcode(0, 0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(-mu, Hphase(0, 0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(kLambdaL1, Hambiguity(0, 0), 1e-12);
+
+  Values values;
+  values.insert(0, pose);
+  values.insert(1, clock);
+  values.insert(2, wet);
+  values.insert(3, iono);
+  values.insert(4, ambiguity);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(code, values, 1e-3, 1e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(phase, values, 1e-3, 1e-5);
 }
 
 // *************************************************************************

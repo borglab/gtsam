@@ -19,6 +19,7 @@
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/navigation/GnssMeasurementFactor.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
@@ -156,20 +157,16 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
-    : public NoiseModelFactorN<Point3, double, double, double, double>,
-      private CarrierPhaseBase {
+    : public gnss::detail::PppPhaseFactor<gnss::detail::PointReceiver> {
  private:
-  typedef NoiseModelFactorN<Point3, double, double, double, double> Base;
-  double tropoMap_ = 0.0;   ///< Tropospheric wet mapping function (constant).
-  double ionoCoeff_ = 1.0;  ///< Slant-iono coefficient mu_f (constant).
-  double lambda_ = 1.0;     ///< Wavelength [m/cycle] for the ambiguity term.
+  using PppBase = gnss::detail::PppPhaseFactor<gnss::detail::PointReceiver>;
 
  public:
-  using Base::evaluateError;
+  using PppBase::evaluateError;
   typedef std::shared_ptr<UndifferencedCarrierPhaseFactor> shared_ptr;
   typedef UndifferencedCarrierPhaseFactor This;
 
-  UndifferencedCarrierPhaseFactor() : CarrierPhaseBase{0.0, Point3(0, 0, 0), 0.0} {}
+  UndifferencedCarrierPhaseFactor() = default;
   virtual ~UndifferencedCarrierPhaseFactor() = default;
 
   /**
@@ -203,18 +200,15 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  Vector evaluateError(const Point3& receiverPosition,
-                       const double& receiverClockBias,
-                       const double& tropoZenithWet, const double& slantIono,
-                       const double& ambiguity, OptionalMatrixType HreceiverPos,
-                       OptionalMatrixType HreceiverClockBias,
-                       OptionalMatrixType HtropoZenithWet,
-                       OptionalMatrixType HslantIono,
-                       OptionalMatrixType Hambiguity) const override;
-
-  inline double tropoMapping() const { return tropoMap_; }
-  inline double ionoCoefficient() const { return ionoCoeff_; }
-  inline double wavelength() const { return lambda_; }
+  inline double tropoMapping() const {
+    return measurement_.corrections.tropoMapping;
+  }
+  inline double ionoCoefficient() const {
+    return measurement_.corrections.ionoCoefficient;
+  }
+  inline double wavelength() const {
+    return measurement_.corrections.wavelength;
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -222,12 +216,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(measurement_);
-    ar& BOOST_SERIALIZATION_NVP(satPos_);
-    ar& BOOST_SERIALIZATION_NVP(satClkBias_);
-    ar& BOOST_SERIALIZATION_NVP(tropoMap_);
-    ar& BOOST_SERIALIZATION_NVP(ionoCoeff_);
-    ar& BOOST_SERIALIZATION_NVP(lambda_);
+    gnss::detail::serializePpp(ar, measurement_);
   }
 #endif
 };
@@ -247,22 +236,16 @@ struct traits<UndifferencedCarrierPhaseFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
-    : public NoiseModelFactorN<Pose3, double, double, double, double>,
-      private CarrierPhaseBase {
+    : public gnss::detail::PppPhaseFactor<gnss::detail::PoseReceiver> {
  private:
-  typedef NoiseModelFactorN<Pose3, double, double, double, double> Base;
-  gnss::LeverArm arm_;
-  double tropoMap_ = 0.0;
-  double ionoCoeff_ = 1.0;
-  double lambda_ = 1.0;
+  using PppBase = gnss::detail::PppPhaseFactor<gnss::detail::PoseReceiver>;
 
  public:
-  using Base::evaluateError;
+  using PppBase::evaluateError;
   typedef std::shared_ptr<UndifferencedCarrierPhaseFactorArm> shared_ptr;
   typedef UndifferencedCarrierPhaseFactorArm This;
 
-  UndifferencedCarrierPhaseFactorArm()
-      : CarrierPhaseBase{0.0, Point3(0, 0, 0), 0.0} {}
+  UndifferencedCarrierPhaseFactorArm() = default;
   virtual ~UndifferencedCarrierPhaseFactorArm() = default;
 
   /// Construct with an ECEF pose key.
@@ -293,19 +276,19 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  Vector evaluateError(const Pose3& pose, const double& receiverClockBias,
-                       const double& tropoZenithWet, const double& slantIono,
-                       const double& ambiguity, OptionalMatrixType H_pose,
-                       OptionalMatrixType HreceiverClockBias,
-                       OptionalMatrixType HtropoZenithWet,
-                       OptionalMatrixType HslantIono,
-                       OptionalMatrixType Hambiguity) const override;
-
-  inline const Point3& leverArm() const { return arm_.b; }
-  inline const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
-  inline double tropoMapping() const { return tropoMap_; }
-  inline double ionoCoefficient() const { return ionoCoeff_; }
-  inline double wavelength() const { return lambda_; }
+  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const std::optional<Pose3>& ecefTnav() const {
+    return receiver_.arm.ecef_T_nav;
+  }
+  inline double tropoMapping() const {
+    return measurement_.corrections.tropoMapping;
+  }
+  inline double ionoCoefficient() const {
+    return measurement_.corrections.ionoCoefficient;
+  }
+  inline double wavelength() const {
+    return measurement_.corrections.wavelength;
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -313,14 +296,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(measurement_);
-    ar& BOOST_SERIALIZATION_NVP(satPos_);
-    ar& BOOST_SERIALIZATION_NVP(satClkBias_);
-    ar& boost::serialization::make_nvp("bL_", arm_.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
-    ar& BOOST_SERIALIZATION_NVP(tropoMap_);
-    ar& BOOST_SERIALIZATION_NVP(ionoCoeff_);
-    ar& BOOST_SERIALIZATION_NVP(lambda_);
+    gnss::detail::serializePpp(ar, measurement_, &receiver_.arm);
   }
 #endif
 };

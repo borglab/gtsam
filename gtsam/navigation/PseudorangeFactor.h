@@ -22,6 +22,7 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/linear/LossFunctions.h>
 #include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/navigation/GnssMeasurementFactor.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
@@ -238,15 +239,12 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactor
-    : public NoiseModelFactorN<Point3, double, double, double>,
-      private PseudorangeBase {
+    : public gnss::detail::PppCodeFactor<gnss::detail::PointReceiver> {
  private:
-  typedef NoiseModelFactorN<Point3, double, double, double> Base;
-  double tropoMap_ = 0.0;   ///< Tropospheric wet mapping function (constant).
-  double ionoCoeff_ = 1.0;  ///< Slant-iono coefficient mu_f (constant).
+  using PppBase = gnss::detail::PppCodeFactor<gnss::detail::PointReceiver>;
 
  public:
-  using Base::evaluateError;
+  using PppBase::evaluateError;
   typedef std::shared_ptr<UndifferencedPseudorangeFactor> shared_ptr;
   typedef UndifferencedPseudorangeFactor This;
 
@@ -283,17 +281,12 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  Vector evaluateError(const Point3& receiverPosition,
-                       const double& receiverClockBias,
-                       const double& tropoZenithWet,
-                       const double& slantIono,
-                       OptionalMatrixType HreceiverPos,
-                       OptionalMatrixType HreceiverClockBias,
-                       OptionalMatrixType HtropoZenithWet,
-                       OptionalMatrixType HslantIono) const override;
-
-  inline double tropoMapping() const { return tropoMap_; }
-  inline double ionoCoefficient() const { return ionoCoeff_; }
+  inline double tropoMapping() const {
+    return measurement_.corrections.tropoMapping;
+  }
+  inline double ionoCoefficient() const {
+    return measurement_.corrections.ionoCoefficient;
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -301,11 +294,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(measurement_);
-    ar& BOOST_SERIALIZATION_NVP(satPos_);
-    ar& BOOST_SERIALIZATION_NVP(satClkBias_);
-    ar& BOOST_SERIALIZATION_NVP(tropoMap_);
-    ar& BOOST_SERIALIZATION_NVP(ionoCoeff_);
+    gnss::detail::serializePpp(ar, measurement_);
   }
 #endif
 };
@@ -326,21 +315,16 @@ struct traits<UndifferencedPseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
-    : public NoiseModelFactorN<Pose3, double, double, double>,
-      private PseudorangeBase {
+    : public gnss::detail::PppCodeFactor<gnss::detail::PoseReceiver> {
  private:
-  typedef NoiseModelFactorN<Pose3, double, double, double> Base;
-  gnss::LeverArm arm_;
-  double tropoMap_ = 0.0;
-  double ionoCoeff_ = 1.0;
+  using PppBase = gnss::detail::PppCodeFactor<gnss::detail::PoseReceiver>;
 
  public:
-  using Base::evaluateError;
+  using PppBase::evaluateError;
   typedef std::shared_ptr<UndifferencedPseudorangeFactorArm> shared_ptr;
   typedef UndifferencedPseudorangeFactorArm This;
 
-  UndifferencedPseudorangeFactorArm()
-      : PseudorangeBase{0.0, Point3(0, 0, 0), 0.0} {}
+  UndifferencedPseudorangeFactorArm() = default;
   virtual ~UndifferencedPseudorangeFactorArm() = default;
 
   /// Construct with an ECEF pose key.
@@ -371,17 +355,16 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  Vector evaluateError(const Pose3& pose, const double& receiverClockBias,
-                       const double& tropoZenithWet, const double& slantIono,
-                       OptionalMatrixType H_pose,
-                       OptionalMatrixType HreceiverClockBias,
-                       OptionalMatrixType HtropoZenithWet,
-                       OptionalMatrixType HslantIono) const override;
-
-  inline const Point3& leverArm() const { return arm_.b; }
-  inline const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
-  inline double tropoMapping() const { return tropoMap_; }
-  inline double ionoCoefficient() const { return ionoCoeff_; }
+  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const std::optional<Pose3>& ecefTnav() const {
+    return receiver_.arm.ecef_T_nav;
+  }
+  inline double tropoMapping() const {
+    return measurement_.corrections.tropoMapping;
+  }
+  inline double ionoCoefficient() const {
+    return measurement_.corrections.ionoCoefficient;
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -389,13 +372,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(measurement_);
-    ar& BOOST_SERIALIZATION_NVP(satPos_);
-    ar& BOOST_SERIALIZATION_NVP(satClkBias_);
-    ar& boost::serialization::make_nvp("bL_", arm_.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
-    ar& BOOST_SERIALIZATION_NVP(tropoMap_);
-    ar& BOOST_SERIALIZATION_NVP(ionoCoeff_);
+    gnss::detail::serializePpp(ar, measurement_, &receiver_.arm);
   }
 #endif
 };
