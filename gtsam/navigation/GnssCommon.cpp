@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /**
  *  @file   GnssCommon.cpp
  *  @brief  Implementation of shared GNSS utilities.
@@ -9,7 +20,6 @@
 #include <gtsam/base/Testable.h>
 
 #include <cmath>
-#include <limits>
 #include <stdexcept>
 
 namespace gtsam {
@@ -17,24 +27,7 @@ namespace gnss {
 
 double geodist(const Point3& sat, const Point3& rcv, Point3& e,
                OptionalJacobian<1, 3> H_rcv) {
-  const Point3 dr = sat - rcv;
-  const double r = dr.norm();
-  const double sagnac =
-      OMGE * (sat.x() * rcv.y() - sat.y() * rcv.x()) / C_LIGHT;
-  if (r < std::numeric_limits<double>::epsilon()) {
-    e = Point3::Zero();
-    if (H_rcv) H_rcv->setZero();
-    return sagnac;
-  }
-  e = dr / r;
-  if (H_rcv) {
-    // d(||sat - rcv||)/d(rcv) = -e^T (1x3)
-    // d(sagnac)/d(rcv)        = OMGE / C_LIGHT * [-sat.y(), sat.x(), 0]
-    (*H_rcv)(0, 0) = -e.x() - OMGE * sat.y() / C_LIGHT;
-    (*H_rcv)(0, 1) = -e.y() + OMGE * sat.x() / C_LIGHT;
-    (*H_rcv)(0, 2) = -e.z();
-  }
-  return r + sagnac;
+  return SatelliteRange{sat}.geometricRange(rcv, H_rcv, &e);
 }
 
 //*****************************************************************************

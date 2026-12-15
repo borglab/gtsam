@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /**
  *  @file   GnssCommon.h
  *  @brief  Shared constants and utilities for GNSS factors.
@@ -7,6 +18,7 @@
 
 #include <gtsam/base/Matrix.h>
 #include <gtsam/base/OptionalJacobian.h>
+#include <gtsam/base/Testable.h>
 #include <gtsam/base/std_optional_serialization.h>
 #include <gtsam/dllexport.h>
 #include <gtsam/geometry/Point3.h>
@@ -15,6 +27,7 @@
 #include <gtsam/linear/NoiseModel.h>
 
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -43,6 +56,67 @@ constexpr double C_LIGHT = 299792458.0;
 
 /// WGS-84 Earth rotation rate (rad/s).
 constexpr double OMGE = 7.2921151467e-5;
+
+/**
+ * Sagnac-corrected range and clock offset for one satellite.
+ *
+ * The satellite position and clock bias are fixed for an observation. Given
+ * the ECEF antenna position @f$p@f$ and receiver clock bias @f$dt_r@f$, the
+ * predicted range in meters is
+ * @f[
+ *   g(p,dt_r) = \rho(p) + c(dt_r - dt_s).
+ * @f]
+ * Both clocks are in seconds. geometricRange() supplies the range
+ * @f$\rho@f$ and its derivative with respect to the antenna position.
+ * Standalone and Undifferenced add the signal-dependent terms.
+ */
+struct SatelliteRange {
+  Point3 position = Point3::Zero();  ///< Satellite ECEF position in meters.
+  double clockBias = 0.0;            ///< Satellite clock bias in seconds.
+
+  /**
+   * Return the Sagnac-corrected distance to the ECEF receiver in meters.
+   * Optionally compute its receiver Jacobian and the unit vector from
+   * receiver to satellite. At coincident positions both outputs are zero.
+   */
+  double geometricRange(const Point3& rcv, OptionalJacobian<1, 3> H_rcv = {},
+                        Point3* direction = nullptr) const {
+    const Point3 dr = position - rcv;
+    const double r = dr.norm();
+    const double sagnac =
+        OMGE * (position.x() * rcv.y() - position.y() * rcv.x()) / C_LIGHT;
+    if (r < std::numeric_limits<double>::epsilon()) {
+      if (direction) *direction = Point3::Zero();
+      if (H_rcv) H_rcv->setZero();
+      return sagnac;
+    }
+    if (!direction && !H_rcv) return r + sagnac;
+    const Point3 e = dr / r;
+    if (direction) *direction = e;
+    if (H_rcv) {
+      // The range gradient is -e plus the Sagnac correction.
+      (*H_rcv)(0, 0) = -e.x() - OMGE * position.y() / C_LIGHT;
+      (*H_rcv)(0, 1) = -e.y() + OMGE * position.x() / C_LIGHT;
+      (*H_rcv)(0, 2) = -e.z();
+    }
+    return r + sagnac;
+  }
+
+  /// Predict the range including the receiver and satellite clocks.
+  double operator()(const Point3& antenna, double receiverClock,
+                    OptionalJacobian<1, 3> H = {},
+                    OptionalJacobian<1, 1> Hclock = {}) const {
+    if (Hclock) (*Hclock)(0, 0) = C_LIGHT;
+    return geometricRange(antenna, H) +
+           C_LIGHT * (receiverClock - clockBias);
+  }
+
+  /// Compare the fixed satellite data for two observations.
+  bool equals(const SatelliteRange& other, double tol) const {
+    return traits<Point3>::Equals(position, other.position, tol) &&
+           traits<double>::Equals(clockBias, other.clockBias, tol);
+  }
+};
 
 /**
  * Geometric distance with Sagnac correction.
