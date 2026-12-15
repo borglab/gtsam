@@ -9,4 +9,3 @@ py::reinterpret_borrow<py::class_<
     m_.attr("GnssPartialAmbiguityParams"))
     .def_readwrite("ratioThresholdFn",
                    &gtsam::GnssPartialAmbiguityParams::ratioThresholdFn);
-

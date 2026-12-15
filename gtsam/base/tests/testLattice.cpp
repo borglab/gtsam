@@ -397,6 +397,7 @@ TEST(Lattice, BootstrappedSuccessRate) {
 }
 
 /* ************************************************************************* */
+// Verify cached suffixes match rebuilt lattices in factors and search results.
 TEST(Lattice, ReducedSuffixMatchesRebuiltSubLattice) {
   Matrix3 cov;
   cov << 1.5, 0.9, -0.4,
