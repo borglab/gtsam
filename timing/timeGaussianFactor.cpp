@@ -89,7 +89,7 @@ int main()
 
   // time eliminate
   JacobianFactor combined(_x2_, Ax2,  _l1_, Al1, _x1_, Ax1, b2, noiseModel::Isotropic::Sigma(8,1));
-  long timeLog = clock();
+  const auto timeLog = clock();
   int n = 1000000;
   GaussianConditional::shared_ptr conditional;
   JacobianFactor::shared_ptr factor;
@@ -98,7 +98,7 @@ int main()
     std::tie(conditional, factor) =
         JacobianFactor(combined).eliminate(Ordering{_x2_});
 
-  long timeLog2 = clock();
+  const auto timeLog2 = clock();
   double seconds = (double)(timeLog2-timeLog)/CLOCKS_PER_SEC;
   cout << "Single Eliminate Timing:" << endl;
   cout << seconds << " seconds" << endl;

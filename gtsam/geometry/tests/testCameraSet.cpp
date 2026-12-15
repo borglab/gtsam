@@ -212,7 +212,7 @@ TEST(CameraSet, SchurComplementAndRearrangeBlocks) {
     Matrix actualAugmentedHessian = augmentedHessianBM.selfadjointView();
 
     // Expected
-    Matrix F = Matrix::Zero(6, 3 * 12);
+    Matrix F = Matrix::Zero(6, 36);
     F.block<2, 12>(0, 0) = 1 * Matrix::Ones(2, 12);
     F.block<2, 12>(2, 12) = 2 * Matrix::Ones(2, 12);
     F.block<2, 12>(4, 24) = 3 * Matrix::Ones(2, 12);

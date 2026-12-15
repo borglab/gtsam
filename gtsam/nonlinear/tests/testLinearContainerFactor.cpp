@@ -184,9 +184,9 @@ TEST(TestLinearContainerFactor, hessian_factor_withlinpoints) {
   EXPECT(!actFactor.isJacobian());
   EXPECT(actFactor.isHessian());
 
-  EXPECT(actFactor.hasLinearizationPoint());
-  Values actLinPoint = *actFactor.linearizationPoint();
-  EXPECT(assert_equal(expLinPoints, actLinPoint));
+  const auto& actLinPoint = actFactor.linearizationPoint();
+  CHECK(actLinPoint);
+  EXPECT(assert_equal(expLinPoints, *actLinPoint));
 
   // Create delta
   Vector delta_l1 = Vector2(1.0, 2.0);
@@ -335,7 +335,7 @@ TEST(TestLinearContainerFactor, Rekey) {
   key_map[gtsam::Symbol('x', 0)] = gtsam::Symbol('x', 4);
   key_map[gtsam::Symbol('l', 0)] = gtsam::Symbol('l', 4);
 
-  // Rekey (Calls NonlinearFactor::rekey() which should probably be overriden)
+  // Rekey (Calls NonlinearFactor::rekey() which should probably be overridden)
   // This of type boost_ptr<NonlinearFactor>
   auto lcf_factor_rekeyed = lcf_factor.rekey(key_map);
 

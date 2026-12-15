@@ -98,7 +98,7 @@ Point3 triangulateLOST(const std::vector<Pose3>& poses,
   for (size_t i = 0; i < m; i++) {
     const Pose3& wTi = poses[i];
     // TODO(akshay-krishnan): are there better ways to select j?
-    int j = (i + 1) % m;
+    size_t j = (i + 1) % m;
     const Pose3& wTj = poses[j];
 
     Point3 d_ij = wTj.translation() - wTi.translation();

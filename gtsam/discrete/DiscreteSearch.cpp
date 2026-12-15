@@ -49,7 +49,6 @@ struct SearchNode {
   };
 
   // Checks if the node represents a complete assignment.
-  inline bool isComplete() const { return !next; }
 
   // Expands the node by assigning the next variable(s).
   SearchNode expand(const DiscreteValues& fa, const Slot& slot,
@@ -244,7 +243,7 @@ std::vector<Solution> DiscreteSearch::run(size_t K) const {
     }
 
     // Check if we have a complete assignment
-    if (current.isComplete()) {
+    if (!current.next) {
       solutions.maybeAdd(current.error, current.assignment);
       continue;
     }

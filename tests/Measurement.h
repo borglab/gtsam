@@ -11,7 +11,7 @@ namespace gtsam {
 class Measurement {
  public:
   size_t dt;    ///< Time since the last message of this type (nanoseconds).
-  size_t time;  ///< ROS time message recieved (nanoseconds).
+  size_t time;  // ROS time message received (nanoseconds).
   ///< The type of message (to enable dynamic/static casting).
   std::string type;
 

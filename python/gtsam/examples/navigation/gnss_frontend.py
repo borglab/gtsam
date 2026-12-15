@@ -97,8 +97,9 @@ def load_rtk(n_epochs=60):
 def dd_observations(frame, data):
     """Yield ready-to-use double differences for one epoch.
 
-    Each item carries the integer-ambiguity bookkeeping plus argument tuples to
-    splat straight into the GTSAM factors:
+    For batched pseudoranges, group by (ref, f) and pass pr_ref and pr_target
+    to SingleDifferencePseudorangeMeasurement. The scalar factors still accept
+    the complete observation tuples:
       ``DoubleDifferencePseudorangeFactor(pos, *pr_args, noise)``
       ``DoubleDifferenceCarrierPhaseFactor(pos, ambRef, ambTgt, *cp_args, lam, noise)``
     """
@@ -118,7 +119,10 @@ def dd_observations(frame, data):
             cp_br = obsb.L[dd.ir[ridx], f] * lam
             if 0.0 in (pr_rr, pr_br, cp_rr, cp_br):
                 continue
-            rs_ref, rsb_ref = dd.rs[dd.iu[ridx], :3], dd.rsb[dd.ir[ridx], :3]
+            rs_ref = _P3(dd.rs[dd.iu[ridx], :3])
+            rsb_ref = _P3(dd.rsb[dd.ir[ridx], :3])
+            pr_ref = (pr_rr, pr_br, rs_ref, rsb_ref)
+            w_ref = 1.0 / max(np.sin(dd.el[ridx]), 0.1)
             sd_ref = ((cp_rr - cp_br) - (pr_rr - pr_br)) / lam
             for k in ks:
                 if k == ridx:
@@ -129,13 +133,14 @@ def dd_observations(frame, data):
                 cp_tb = obsb.L[dd.ir[k], f] * lam
                 if 0.0 in (pr_tr, pr_tb, cp_tr, cp_tb):
                     continue
-                rs_j, rsb_j = dd.rs[dd.iu[k], :3], dd.rsb[dd.ir[k], :3]
-                w = 1.0 / max(np.sin(min(dd.el[k], dd.el[ridx])), 0.1)
-                geom = (_P3(rs_ref), _P3(rs_j), _P3(rsb_ref), _P3(rsb_j),
-                        _P3(data.rb))
+                rs_j, rsb_j = _P3(dd.rs[dd.iu[k], :3]), _P3(dd.rsb[dd.ir[k], :3])
+                w_target = 1.0 / max(np.sin(dd.el[k]), 0.1)
+                geom = (rs_ref, rs_j, rsb_ref, rsb_j, _P3(data.rb))
                 yield SimpleNamespace(
-                    ref=ref, tgt=tgt, f=f, lam=lam, w=w,
+                    ref=ref, tgt=tgt, f=f, lam=lam, w=max(w_ref, w_target),
+                    w_ref=w_ref, w_target=w_target,
                     sd_ref=sd_ref, sd_tgt=((cp_tr - cp_tb) - (pr_tr - pr_tb)) / lam,
+                    pr_ref=pr_ref, pr_target=(pr_tr, pr_tb, rs_j, rsb_j),
                     pr_args=(pr_rr, pr_br, pr_tr, pr_tb, *geom),
                     cp_args=(cp_rr, cp_br, cp_tr, cp_tb, *geom))
 

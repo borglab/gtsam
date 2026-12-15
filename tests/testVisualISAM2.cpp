@@ -94,7 +94,7 @@ TEST(testVisualISAM2, all)
             // Update iSAM with the new factors
             isam.update(graph, initialEstimate);
 
-            // Do an extra update to converge withing these 8 iterations
+            // Do an extra update to converge within these 8 iterations
             isam.update();
 
             // Optimize

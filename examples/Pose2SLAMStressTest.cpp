@@ -58,7 +58,7 @@ void testGtsam(int numberNodes) {
         BetweenFactor<Pose3>(i, i + 1, relativeMotion, VOCovarianceModel));
   }
 
-  // inital values
+  // initial values
   Values initial;
   for (int i = 0; i < numberNodes; ++i) {
     initial.insert(i, poses[i]);

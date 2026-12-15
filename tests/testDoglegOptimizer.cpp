@@ -300,7 +300,7 @@ TEST(DogLegOptimizer, VariableUpdate) {
 
   // Simulated measurements from each camera pose, adding them to the factor
   // graph
-  unordered_map<int, SmartFactor::shared_ptr> smart_factors;
+  unordered_map<size_t, SmartFactor::shared_ptr> smart_factors;
   for (size_t j = 0; j < points.size(); ++j) {
     // every landmark represent a single landmark, we use shared pointer to init
     // the factor, and then insert measurements.

@@ -48,7 +48,7 @@ Pose3 pose_above = level_pose * Pose3(Rot3(), Point3(0, -1, 0));
 static SharedNoiseModel unit2(noiseModel::Unit::Create(2));
 
 static double fov = 60;  // degrees
-static size_t w = 640, h = 480;
+constexpr int w = 640, h = 480;
 }
 
 /* ************************************************************************* */

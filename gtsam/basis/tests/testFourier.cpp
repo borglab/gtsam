@@ -205,7 +205,7 @@ TEST(Basis, VecDerivativeFunctor) {
 // For example, below I'd like the parameters to be the function values at
 // X = {0.1,0.2,0.3}, rather than a 3-vector of coefficients.
 // Because the values f(X) = at these points can be written as f(X) = W(X)*c,
-// we can simply express the coefficents c as c=inv(W(X))*f, which is a
+// we can simply express the coefficients c as c=inv(W(X))*f, which is a
 // generalized Fourier transform. That also means we can create factors with the
 // unknown f-values, as done manually below.
 TEST(Basis, PseudoSpectral) {

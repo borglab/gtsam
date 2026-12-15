@@ -438,7 +438,7 @@ TEST(ADT, constructor) {
   EXPECT_DOUBLES_EQUAL(5, f2(x12), 1e-9);
 
   DiscreteKey z0(0, 5), z1(1, 4), z2(2, 3), z3(3, 2);
-  vector<double> table(5 * 4 * 3 * 2);
+  vector<double> table(120);
   double x = 0;
   for (double& t : table) t = x++;
   ADT f3(z0 & z1 & z2 & z3, table);
@@ -562,7 +562,7 @@ ADT exampleADT() {
 TEST(ADT, Sum) {
   ADT a = exampleADT();
   double expected_sum = 0;
-  for (double i = 0; i < 12; i++) {
+  for (int i = 0; i < 12; ++i) {
     expected_sum += i;
   }
   EXPECT_DOUBLES_EQUAL(expected_sum, a.sum(), 1e-9);

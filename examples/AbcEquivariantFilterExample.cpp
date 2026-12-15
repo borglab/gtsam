@@ -23,6 +23,7 @@
 #include <gtsam_unstable/geometry/ABC.h>
 #include <gtsam_unstable/geometry/ABCEquivariantFilter.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -267,15 +268,14 @@ void processDataWithEqF(AbcFilter& filter, const std::vector<Data>& data_list,
   // Track time for performance measurement
   auto start = std::chrono::high_resolution_clock::now();
 
-  int totalMeasurements = 0;
-  int validMeasurements = 0;
+  size_t totalMeasurements = 0;
+  size_t validMeasurements = 0;
 
   // Define constant for converting radians to degrees
   const double RAD_TO_DEG = 180.0 / M_PI;
 
   // Print a progress indicator
-  int progressStep = data_list.size() / 10;  // 10 progress updates
-  if (progressStep < 1) progressStep = 1;
+  const size_t progressStep = std::max<size_t>(1, data_list.size() / 10);
 
   std::cout << "Progress: ";
 

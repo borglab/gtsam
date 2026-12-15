@@ -406,7 +406,7 @@ size_t DiscreteConditional::sample(const DiscreteValues& parentsValues,
   }
 
   // Check if rng is nullptr, then assign default
-  rng = (rng == nullptr) ? &kRandomNumberGenerator : rng;
+  rng = (rng == nullptr) ? &internal::defaultRandomNumberGenerator() : rng;
 
   std::discrete_distribution<size_t> distribution(p.begin(), p.end());
   return distribution(*rng);
@@ -592,6 +592,14 @@ DiscreteFactor::shared_ptr DiscreteConditional::prune(
   // Construct from the pruned factor, which renormalizes it.
   return std::make_shared<DiscreteConditional>(
       nrFrontals(), *factor_->prune(maxNrAssignments));
+}
+
+/* ************************************************************************* */
+DiscreteFactor::shared_ptr DiscreteConditional::prune(
+    size_t maxNrAssignments, PruneTiePolicy tiePolicy) const {
+  checkPruneTies(maxNrAssignments, tiePolicy);
+  // Virtual call, so derived classes such as TableDistribution keep their type.
+  return prune(maxNrAssignments);
 }
 
 /* ************************************************************************ */

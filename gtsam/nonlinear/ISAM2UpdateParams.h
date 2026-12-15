@@ -66,7 +66,7 @@ struct ISAM2UpdateParams {
   std::optional<FastMap<FactorIndex, KeySet>> newAffectedKeys;
 
   /** By default, iSAM2 uses a wildfire update scheme that stops updating when
-   * the deltas become too small down in the tree. This flagg forces a full
+   * the deltas become too small down in the tree. This flag forces a full
    * solve instead. */
   bool forceFullSolve{false};
 };

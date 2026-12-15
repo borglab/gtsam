@@ -94,7 +94,7 @@ double absWeightOfEdge(const Key key1, const Key key2,
 void removeNodeFromGraph(const Key node,
                          const map<MFAS::KeyPair, double> edgeWeights,
                          unordered_map<Key, GraphNode>& graph) {
-  // Update the outweights and outNeighbors of node's inNeighbors
+  // Update the outweighs and outNeighbors of node's inNeighbors
   for (const Key neighbor : graph[node].inNeighbors) {
     // the edge could be either (*it, choice) with a positive weight or
     // (choice, *it) with a negative weight
@@ -144,7 +144,7 @@ map<MFAS::KeyPair, double> MFAS::computeOutlierWeights() const {
 
   // Create a map from the node key to its position in the ordering. This makes
   // it easier to lookup positions of different nodes.
-  unordered_map<Key, int> orderingPositions;
+  unordered_map<Key, size_t> orderingPositions;
   for (size_t i = 0; i < ordering.size(); i++) {
     orderingPositions[ordering[i]] = i;
   }

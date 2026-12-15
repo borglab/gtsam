@@ -20,6 +20,7 @@
 
 #include <gtsam/base/utilities.h>
 #include <gtsam/discrete/DiscreteValues.h>
+#include <gtsam/discrete/TableFactor.h>
 #include <gtsam/hybrid/HybridGaussianConditional.h>
 #include <gtsam/hybrid/HybridGaussianFactor.h>
 #include <gtsam/hybrid/HybridValues.h>
@@ -61,12 +62,17 @@ struct HybridGaussianConditional::Helper {
   std::optional<size_t> nrFrontals = {};
   double minNegLogConstant = std::numeric_limits<double>::infinity();
 
+  size_t frontals() const {
+    if (!nrFrontals) throw std::logic_error("Missing frontal count");
+    return *nrFrontals;
+  }
+
   using GC = GaussianConditional;
   using P = std::vector<std::pair<Vector, double>>;
 
   /// Construct from a vector of mean and sigma pairs, plus extra args.
   template <typename... Args>
-  explicit Helper(const DiscreteKey &mode, const P &p, Args &&...args) {
+  explicit Helper(const DiscreteKey &mode, const P &p, const Args&... args) {
     nrFrontals = 1;
     std::vector<GaussianFactorValuePair> fvs;
     std::vector<GC::shared_ptr> gcs;
@@ -74,7 +80,7 @@ struct HybridGaussianConditional::Helper {
     gcs.reserve(p.size());
     for (auto &&[mean, sigma] : p) {
       auto gaussianConditional =
-          GC::sharedMeanAndStddev(std::forward<Args>(args)..., mean, sigma);
+          GC::sharedMeanAndStddev(args..., mean, sigma);
       double value = gaussianConditional->negLogConstant();
       minNegLogConstant = std::min(minNegLogConstant, value);
       fvs.emplace_back(gaussianConditional, value);
@@ -129,7 +135,7 @@ HybridGaussianConditional::HybridGaussianConditional(
                            pair.first, pair.second - helper.minNegLogConstant};
                      },
                      std::move(helper.pairs))),
-      BaseConditional(*helper.nrFrontals),
+      BaseConditional(helper.frontals()),
       negLogConstant_(helper.minNegLogConstant),
       pruned_(pruned) {}
 
@@ -270,8 +276,8 @@ KeyVector HybridGaussianConditional::continuousParents() const {
 /* ************************************************************************* */
 bool HybridGaussianConditional::allFrontalsGiven(
     const VectorValues &given) const {
-  for (auto &&kv : given) {
-    if (given.find(kv.first) == given.end()) {
+  for (Key frontal : frontals()) {
+    if (!given.exists(frontal)) {
       return false;
     }
   }
@@ -314,35 +320,47 @@ std::set<DiscreteKey> DiscreteKeysAsSet(const DiscreteKeys &discreteKeys) {
 /* *******************************************************************************/
 HybridGaussianConditional::shared_ptr HybridGaussianConditional::prune(
     const DiscreteConditional &discreteProbs) const {
-  // Find keys in discreteProbs.keys() but not in this->keys():
-  KeySet mine(this->keys().begin(), this->keys().end());
-  KeySet theirs(discreteProbs.keys().begin(),
-                       discreteProbs.keys().end());
-  std::vector<Key> diff;
-  std::set_difference(theirs.begin(), theirs.end(), mine.begin(), mine.end(),
-                      std::back_inserter(diff));
-
-  // Find maximum probability value for every combination of *our* keys.
-  auto max = discreteProbs.max(Ordering(diff));
-
-  // Check the max value for every combination of our keys.
-  // If the max value is 0.0, we can prune the corresponding conditional.
+  const GaussianFactorValuePair missing{
+      nullptr, std::numeric_limits<double>::infinity()};
   bool allPruned = true;
-  auto pruner =
-      [&](const Assignment<Key> &choices,
-          const GaussianFactorValuePair &pair) -> GaussianFactorValuePair {
-    // If this choice is zero probability or Gaussian is null, return infinity
-    if (!pair.first || max->evaluate(choices) == 0.0) {
-      return {nullptr, std::numeric_limits<double>::infinity()};
-    } else {
-      allPruned = false;
-      // Add negLogConstant_ back so that the minimum negLogConstant in the
-      // HybridGaussianConditional is set correctly.
-      return {pair.first, pair.second + negLogConstant_};
-    }
+  auto keep = [&](const GaussianFactorValuePair &pair) {
+    if (!pair.first) return missing;
+    allPruned = false;
+    // Restore the constant so the constructor can recompute the minimum.
+    return GaussianFactorValuePair{pair.first, pair.second + negLogConstant_};
   };
 
-  FactorValuePairs prunedConditionals = factors().apply(pruner);
+  FactorValuePairs prunedConditionals;
+  auto table = std::dynamic_pointer_cast<TableFactor>(discreteProbs.factor());
+  const auto keys = discreteProbs.cardinalities();
+  const auto &modes = discreteKeys();
+  if (table && std::all_of(modes.begin(), modes.end(), [&](const auto &mode) {
+        return keys.count(mode.first) && keys.at(mode.first) == mode.second;
+      })) {
+    // A nonnegative max-marginal is positive iff a retained row reaches
+    // this leaf. Route only those rows through the conditional's splits.
+    const auto entries = table->sparseTable();
+    std::vector<uint64_t> support;
+    support.reserve(entries.nonZeros());
+    for (SparseVector::InnerIterator it(entries); it; ++it)
+      if (it.value() > 0.0) support.push_back(it.index());
+    auto branch = [&](Key key, uint64_t index) {
+      return table->keyValueForIndex(key, index);
+    };
+    prunedConditionals =
+        internal::applySparse(factors(), support, branch, keep, missing);
+  } else {
+    KeySet mine(this->keys().begin(), this->keys().end());
+    Ordering diff;
+    for (Key key : discreteProbs.keys())
+      if (!mine.count(key)) diff.push_back(key);
+    const auto max = discreteProbs.max(diff);
+    auto prune = [&](const Assignment<Key> &choices,
+                     const GaussianFactorValuePair &pair) {
+      return pair.first && max->evaluate(choices) != 0.0 ? keep(pair) : missing;
+    };
+    prunedConditionals = factors().apply(prune);
+  }
   if (allPruned) return nullptr;
   return std::make_shared<HybridGaussianConditional>(discreteKeys(),
                                                      prunedConditionals, true);

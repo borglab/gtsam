@@ -38,6 +38,7 @@ class UncheckedCacheOptimizer : public GaussNewtonOptimizer {
   VectorValues solve(const GaussianFactorGraph& graph,
                      const NonlinearOptimizerParams& params) const override {
     if (!tree_) {
+      if (!params.ordering) throw std::logic_error("Missing ordering");
       tree_ = graph.buildIndexedJunctionTree(*params.ordering);
     }
     return graph.eliminateMultifrontal(*tree_, params.getEliminationFunction())

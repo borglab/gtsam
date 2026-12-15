@@ -55,7 +55,7 @@ GTSAM_EXPORT std::string findExampleDataFile(const std::string& name);
 
 /**
  * Creates a temporary file name that needs to be ignored in .gitingnore
- * for checking read-write oprations
+ * for checking read-write operations
  */
 GTSAM_EXPORT std::string createRewrittenFileName(const std::string& name);
 
@@ -85,9 +85,14 @@ GTSAM_EXPORT std::map<size_t, T> parseVariables(const std::string &filename,
 
 /**
  * Parse binary measurements in a line-based text format (like g2o) into a
- * vector. Instantiated in .cpp for Pose2, Rot2, Pose3, and Rot3. The rotation
- * versions parse poses and extract only the rotation part, using the marginal
- * covariance as noise model.
+ * vector. Instantiated in .cpp for Pose2, Point2, Rot2, Pose3, and Rot3.
+ * The rotation versions parse poses and extract only the rotation part, using
+ * the marginal covariance as noise model.
+ *
+ * The Point2 version reads Cartesian observations of the form
+ * `LANDMARK2 pose_id landmark_id dx dy I11 I12 I22` with the full information
+ * matrix in the pose frame. Keys are pose_id and L(landmark_id). A nonzero
+ * maxIndex limits only the pose id. An optional model perturbs the measurement.
  */
 template <typename T>
 GTSAM_EXPORT std::vector<BinaryMeasurement<T>>

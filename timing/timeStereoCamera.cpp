@@ -34,10 +34,10 @@ int main()
   const Point3 point1(-0.08,-0.08, 0.0);
 
   Matrix computed1, computed2;
-  long timeLog = clock();
+  const auto timeLog = clock();
   for(int i = 0; i < n; i++)
     camera.project(point1, computed1, computed2);
-  long timeLog2 = clock();
+  const auto timeLog2 = clock();
   double seconds = (double)(timeLog2-timeLog)/CLOCKS_PER_SEC;
   cout << ((double)n/seconds) << " calls/second" << endl;
   cout << ((double)seconds*1000000/n) << " musecs/call" << endl;

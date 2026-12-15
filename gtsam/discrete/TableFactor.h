@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <gtsam/base/Vector.h>
 #include <gtsam/discrete/DecisionTreeFactor.h>
 #include <gtsam/discrete/DiscreteFactor.h>
 #include <gtsam/discrete/DiscreteKey.h>
@@ -50,7 +51,7 @@ class HybridValues;
  * A discrete probabilistic factor optimized for sparsity.
  * Uses sparse_table_ to store only the nonzero probabilities.
  * Computes the assigned value for the key using the ordering which the
- * nonzero probabilties are stored in. (lazy cartesian product)
+ * nonzero probabilities are stored in. (lazy cartesian product)
  *
  * @ingroup discrete
  */
@@ -64,6 +65,10 @@ class GTSAM_EXPORT TableFactor : public DiscreteFactor {
   std::map<Key, size_t> denominators_;
   /// Sorted DiscreteKeys to use internally.
   DiscreteKeys sorted_dkeys_;
+
+ public:
+  /// Discard probabilities at or below this cutoff when converting a tree.
+  static constexpr double kTreeProbabilityCutoff = 1e-150;
 
   /**
    * Return the discrete value assigned to `target_key` at a linear table
@@ -104,6 +109,7 @@ class GTSAM_EXPORT TableFactor : public DiscreteFactor {
    */
   size_t keyValueForIndex(Key target_key, uint64_t index) const;
 
+ private:
   /**
    * @brief Return ith key in keys_ as a DiscreteKey
    * @param i ith key in keys_
@@ -201,6 +207,19 @@ class GTSAM_EXPORT TableFactor : public DiscreteFactor {
 
   /// Getter for the underlying sparse vector
   SparseVector sparseTable() const { return sparse_table_; }
+
+  /**
+   * Return the normalized marginal of every key, in keys() order.
+   *
+   * One pass over the stored (nonzero) entries adds each entry's value to
+   * every key's marginal at that entry's discrete value, so computing all
+   * marginals costs a single walk over the table instead of an elimination per
+   * key, as DiscreteMarginals would need.
+   *
+   * The table must be nonnegative. Throws if its total
+   * mass is zero.
+   */
+  std::vector<Vector> marginalProbabilities() const;
 
   /// Evaluate probability distribution, is just look up in TableFactor.
   double evaluate(const Assignment<Key>& values) const override;
@@ -342,23 +361,27 @@ class GTSAM_EXPORT TableFactor : public DiscreteFactor {
   shared_ptr combine(const Ordering& keys, Binary op) const;
 
   /**
-   * @brief Prune the decision tree of discrete variables.
+   * @brief Keep the `maxNrAssignments` assignments with the largest values
+   * and set all others to 0.
    *
-   * Pruning will set the values to be "pruned" to 0 indicating a 0
-   * probability. An assignment is pruned if its value is smaller than the
-   * `maxNrAssignments`-th largest value, counting duplicates.
+   * The result never has more than `maxNrAssignments` nonzero assignments.
+   * When several assignments have the same value and not all of them fit,
+   * the ones that come first in the table are kept. For example, pruning
+   * (0.2, 0.2, 0.1, 0.2, 0.3) to 3 assignments keeps 0.3 and the first two
+   * 0.2s, giving (0.2, 0.2, 0, 0, 0.3). Pruning a factor whose values are all
+   * equal to N assignments keeps N of them.
    *
-   * Every assignment tied with that value is kept, so more than
-   * `maxNrAssignments` assignments survive when ties straddle the cutoff.
-   * For example, pruning (0.2, 0.2, 0.1, 0.2, 0.3) to 3 assignments gives
-   * (0.2, 0.2, 0, 0.2, 0.3), and a factor whose values are all equal is not
-   * pruned at all. This matches DecisionTreeFactor::prune.
+   * DecisionTreeFactor::prune keeps the same number of assignments, but when
+   * values are equal it may keep different ones.
    *
    * @param maxNrAssignments The maximum number of assignments to keep.
    * @return The pruned TableFactor.
    */
   [[nodiscard]] DiscreteFactor::shared_ptr prune(
       size_t maxNrAssignments) const override;
+
+  /// Return true if prune(maxNrAssignments) has to choose among equal values.
+  bool pruneBreaksTies(size_t maxNrAssignments) const override;
 
   /**
    * Get the number of non-zero values contained in this factor.

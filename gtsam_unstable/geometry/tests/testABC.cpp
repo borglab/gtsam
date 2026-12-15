@@ -688,8 +688,8 @@ TEST(ABC, OutputAction_measurementMatrixC) {
   int cal_idx = 0;
   Matrix C_cal = abc::measurementMatrixC<2>(d, cal_idx);
 
-  Matrix expected_Cc_cal = Matrix::Zero(3, 3 * 2);
-  expected_Cc_cal.block<3, 3>(0, 3 * cal_idx) = wedge_d;
+  Matrix expected_Cc_cal = Matrix::Zero(3, 6);
+  expected_Cc_cal.block<3, 3>(0, 3 * static_cast<Eigen::Index>(cal_idx)) = wedge_d;
 
   Matrix expected_temp_cal(3, 6 + 3 * 2);
   expected_temp_cal.block<3, 3>(0, 0) = wedge_d;

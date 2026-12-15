@@ -164,7 +164,8 @@ TEST(GaussianConditional, Evaluate1) {
   // Let's numerically integrate and see that we integrate to 1.0.
   double integral = 0.0;
   // Loop from -5*sigma to 5*sigma in 0.1*sigma steps:
-  for (double x = -5.0 * sigma; x <= 5.0 * sigma; x += 0.1 * sigma) {
+  for (int tick = -50; tick <= 50; ++tick) {
+    const double x = 0.1 * tick * sigma;
     VectorValues xValues;
     xValues.insert(key, mean.at(key) + Vector1(x));
     const double density = density::unitPrior.evaluate(xValues);
@@ -197,7 +198,8 @@ TEST(GaussianConditional, Evaluate2) {
   // Let's numerically integrate and see that we integrate to 1.0.
   double integral = 0.0;
   // Loop from -5*sigma to 5*sigma in 0.1*sigma steps:
-  for (double x = -5.0 * sigma; x <= 5.0 * sigma; x += 0.1 * sigma) {
+  for (int tick = -50; tick <= 50; ++tick) {
+    const double x = 0.1 * tick * sigma;
     VectorValues xValues;
     xValues.insert(key, mean.at(key) + Vector1(x));
     const double density = density::widerPrior.evaluate(xValues);

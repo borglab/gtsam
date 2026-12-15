@@ -138,12 +138,13 @@ struct SparseQpSolver::Impl {
     FactorIndices removed;
     std::vector<size_t> addedRows;
     for (size_t row = 0; row < active.size(); ++row) {
-      if (active[row] && !inequalityFactors[row]) {
+      auto& index = inequalityFactors[row];
+      if (active[row] && !index) {
         added.push_back(data.inequalities[row]);
         addedRows.push_back(row);
-      } else if (!active[row] && inequalityFactors[row]) {
-        removed.push_back(*inequalityFactors[row]);
-        inequalityFactors[row].reset();
+      } else if (!active[row] && index) {
+        removed.push_back(*index);
+        index.reset();
       }
     }
     const FactorIndices indices = tree->update(added, removed);

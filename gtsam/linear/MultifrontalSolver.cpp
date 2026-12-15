@@ -956,7 +956,7 @@ std::ostream& operator<<(std::ostream& os, const MultifrontalSolver& solver) {
   std::function<void(const MultifrontalSolver::CliquePtr&, int)> dump =
       [&](const MultifrontalSolver::CliquePtr& clique, int depth) {
         if (!clique) return;
-        os << std::string(depth * 2, ' ') << *clique << "\n";
+        os << std::string(static_cast<size_t>(depth) * 2, ' ') << *clique << "\n";
         for (const auto& child : clique->children) {
           dump(child, depth + 1);
         }

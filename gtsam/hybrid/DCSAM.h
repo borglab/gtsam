@@ -43,7 +43,7 @@ namespace gtsam {
  * as detailed in Doherty22ral (https://arxiv.org/abs/2204.11936).
  *
  * Performs hybrid optimization by alternatively optimizing
- * for continous and discrete variables.
+ * for continuous and discrete variables.
  *
  */
 class GTSAM_EXPORT DCSAM {

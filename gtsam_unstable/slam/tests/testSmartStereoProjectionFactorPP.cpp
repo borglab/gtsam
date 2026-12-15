@@ -466,9 +466,15 @@ TEST( SmartStereoProjectionFactorPP, 3poses_optimization_multipleExtrinsics ) {
   EXPECT_DOUBLES_EQUAL(833953.92789459578, graph.error(values), 1e-7); // initial error (note  - this also matches error below)
 
   // get triangulated landmarks from smart factors
-  Point3 landmark1_smart = *smartFactor1->point();
-  Point3 landmark2_smart = *smartFactor2->point();
-  Point3 landmark3_smart = *smartFactor3->point();
+  const auto point1 = smartFactor1->point();
+  CHECK(point1.has_value());
+  const Point3 landmark1_smart = *point1;
+  const auto point2 = smartFactor2->point();
+  CHECK(point2.has_value());
+  const Point3 landmark2_smart = *point2;
+  const auto point3 = smartFactor3->point();
+  CHECK(point3.has_value());
+  const Point3 landmark3_smart = *point3;
 
   // cost is large before optimization
   double initialErrorSmart = graph.error(values);
@@ -975,7 +981,7 @@ TEST( SmartStereoProjectionFactorPP, 3poses_optimization_2ExtrinsicKeys ) {
 TEST( SmartStereoProjectionFactorPP, monocular_multipleExtrinsicKeys ){
   // make a realistic calibration matrix
   double fov = 60; // degrees
-  size_t w=640,h=480;
+  constexpr int w = 640, h = 480;
 
   Cal3_S2::shared_ptr K(new Cal3_S2(fov,w,h));
 

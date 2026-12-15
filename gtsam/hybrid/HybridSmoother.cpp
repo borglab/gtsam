@@ -16,12 +16,15 @@
  * @date    October 2022
  */
 
+#include <gtsam/discrete/TableFactor.h>
 #include <gtsam/hybrid/HybridSmoother.h>
 
 #include <algorithm>
+#include <cassert>
 #include <unordered_set>
 
 // #define DEBUG_SMOOTHER
+
 namespace gtsam {
 
 /* ************************************************************************* */
@@ -92,6 +95,7 @@ HybridGaussianFactorGraph HybridSmoother::removeFixedValues(
   // Initialize graph
   HybridGaussianFactorGraph updatedGraph(graph);
 
+  if (!marginalThreshold_) return updatedGraph;
   for (DiscreteKey dkey : newFactors.discreteKeys()) {
     Key key = dkey.first;
     if (fixedValues_.find(key) != fixedValues_.end()) {
@@ -108,6 +112,45 @@ HybridGaussianFactorGraph HybridSmoother::removeFixedValues(
   }
 
   return updatedGraph;
+}
+
+/* ************************************************************************* */
+/* Eliminate `graph` for an update that will be pruned.
+ * The default ordering puts all discrete keys last, and sequential elimination
+ * would split their joint into a chain, e.g. P(m1 | m2, m3) P(m2 | m3) P(m3),
+ * which pruning then multiplies straight back into a joint over (m1, m2, m3).
+ * Instead, eliminate the continuous keys first, and if one TableFactor already
+ * spans every remaining discrete key and at most one other factor is left,
+ * eliminate all discrete keys in one step into a single joint conditional.
+ * Otherwise, e.g. when the discrete keys form independent groups, eliminate
+ * them sequentially so no joint is formed across the groups.
+ * Used only when the caller passes no ordering.
+ */
+static HybridBayesNet eliminateForPruning(
+    const HybridGaussianFactorGraph& graph, const Ordering& ordering) {
+  const size_t count = graph.discreteKeySet().size();
+  if (count < 2 || count >= ordering.size())
+    return *graph.eliminateSequential(ordering);
+
+  const auto split =
+      ordering.end() - static_cast<Ordering::difference_type>(count);
+  auto [net, remaining] =
+      graph.eliminatePartialSequential(Ordering(ordering.begin(), split));
+  const Ordering discrete(split, ordering.end());
+  // A full-scope table bounds the product's support. Keep sequential scaling
+  // for longer products and avoid forming a joint across independent scopes.
+  const bool hasJoint = std::any_of(
+      remaining->begin(), remaining->end(), [count](const auto& factor) {
+        return factor && factor->size() == count &&
+               dynamic_cast<const TableFactor*>(factor.get());
+      });
+  if (hasJoint && remaining->size() <= 2) {
+    net->push_back(EliminateHybrid(*remaining, discrete).first);
+  } else {
+    const auto suffix = remaining->eliminateSequential(discrete);
+    for (const auto& conditional : *suffix) net->push_back(conditional);
+  }
+  return *net;
 }
 
 /* ************************************************************************* */
@@ -142,7 +185,8 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
 #endif
 
   if (marginalThreshold_) {
-    // Remove fixed values for discrete keys which are introduced in newFactors
+    // Reintroduce discrete keys for previously fixed values.
+    // These discrete keys are introduced in newFactors.
     updatedGraph = removeFixedValues(updatedGraph, newFactors);
   }
 
@@ -152,17 +196,12 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
   gttic_(HybridSmootherEliminate);
 #endif
   // Eliminate.
-  HybridBayesNet bayesNetFragment = *updatedGraph.eliminateSequential(ordering);
+  HybridBayesNet bayesNetFragment =
+      maxNrLeaves && !given_ordering
+          ? eliminateForPruning(updatedGraph, ordering)
+          : *updatedGraph.eliminateSequential(ordering);
 #if GTSAM_HYBRID_TIMING
   gttoc_(HybridSmootherEliminate);
-#endif
-
-#ifdef DEBUG_SMOOTHER_DETAIL
-  for (auto conditional : bayesNetFragment) {
-    auto e = std::dynamic_pointer_cast<HybridConditional::BaseConditional>(
-        conditional);
-    GTSAM_PRINT(*e);
-  }
 #endif
 
 #ifdef DEBUG_SMOOTHER
@@ -182,10 +221,45 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
     // all the conditionals with the same keys in bayesNetFragment.
     DiscreteValues newlyFixedValues;
     bayesNetFragment = bayesNetFragment.prune(*maxNrLeaves, marginalThreshold_,
-                                              &newlyFixedValues);
+                                              &newlyFixedValues, tiePolicy_);
     // Insert or assign so it updates existing fixed values
     // instead of replacing them.
     fixedValues_.insert_or_assign(newlyFixedValues);
+
+    // Pruning only restricted the conditionals that were just eliminated.
+    // Older conditionals (hybrid and discrete) that pruning didn't touch
+    // can still depend on a newly fixed mode, so we restrict them to the fixed
+    // value as well. Otherwise they keep components for all values of the mode,
+    // and choosing among them fails, or contradicts the fixed value, because
+    // the mode no longer appears in any discrete conditional.
+    if (!newlyFixedValues.empty()) {
+      for (auto& conditional : hybridBayesNet_) {
+        // Check if previous conditional has newly fixed discrete key, and only
+        // restrict if it does so we don't unnecessarily reallocate.
+        const DiscreteKeys& modes = conditional->discreteKeys();
+        const bool dependsOnFixedMode = std::any_of(
+            modes.begin(), modes.end(), [&](const DiscreteKey& mode) {
+              return newlyFixedValues.count(mode.first) > 0;
+            });
+        // This conditional doesn't need to be updated so continue on.
+        if (!dependsOnFixedMode) continue;
+
+        if (conditional->isHybrid()) {
+          conditional = std::static_pointer_cast<HybridConditional>(
+              conditional->restrict(newlyFixedValues));
+        } else if (auto discrete = conditional->asDiscrete()) {
+          // A fixed mode can only be a parent here and the conditional with it
+          // as a frontal was part of this update.
+          // `choose` would silently ignore a fixed frontal, so check the
+          // assumption in debug builds.
+          assert(std::none_of(
+              discrete->beginFrontals(), discrete->endFrontals(),
+              [&](Key key) { return newlyFixedValues.count(key) > 0; }));
+          conditional = std::make_shared<HybridConditional>(
+              discrete->choose(newlyFixedValues));
+        }
+      }
+    }
 #if GTSAM_HYBRID_TIMING
     gttoc_(HybridSmootherPrune);
 #endif
@@ -198,14 +272,6 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
     std::cout << DefaultKeyFormatter(key) << " ";
   }
   std::cout << std::endl << std::endl;
-#endif
-
-#ifdef DEBUG_SMOOTHER_DETAIL
-  for (auto conditional : bayesNetFragment) {
-    auto c = std::dynamic_pointer_cast<HybridConditional::BaseConditional>(
-        conditional);
-    GTSAM_PRINT(*c);
-  }
 #endif
 
   // Add the partial bayes net to the posterior bayes net.

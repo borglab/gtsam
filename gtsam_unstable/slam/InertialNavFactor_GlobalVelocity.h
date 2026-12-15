@@ -355,7 +355,7 @@ public:
   static inline void Calc_g_rho_omega_earth_ENU(const Vector& Pos_ENU, const Vector& Vel_ENU, const Vector& LatLonHeight_IC, const Vector& Pos_ENU_Initial,
       Vector& g_ENU, Vector& rho_ENU, Vector& omega_earth_ENU){
     double R0 = 6.378388e6;
-    double e = 1/297;
+    constexpr double e = 1.0 / 297.0;
     double Re( R0*( 1-e*(sin( LatLonHeight_IC(0) ))*(sin( LatLonHeight_IC(0) )) ) );
 
     // Calculate current lat, lon
@@ -390,7 +390,7 @@ public:
     double ECCENTRICITY = 0.0818191908426;  // eccentricity of the earth ellipsoid
     double e2( pow(ECCENTRICITY,2) );
     double den( 1-e2*pow(sin(lat_new),2) );
-    double Rm( (EQUA_RADIUS*(1-e2))/( pow(den,(3/2)) ) );
+    const double Rm = EQUA_RADIUS * (1.0 - e2) / std::pow(den, 1.5);
     double Rp( EQUA_RADIUS/( sqrt(den) ) );
     double Ro( sqrt(Rp*Rm) );           // mean earth radius of curvature
     double g0( 9.780318*( 1 + 5.3024e-3 * pow(sin(lat_new),2) - 5.9e-6 * pow(sin(2*lat_new),2) ) );

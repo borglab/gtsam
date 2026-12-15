@@ -99,7 +99,7 @@ TEST( ParticleFilter, constructor) {
 // Create a Kalman filter of dimension 2
   ParticleFilter<Pose2> pf1;
 
-// Create inital mean/covariance
+// Create initial mean/covariance
   State x_initial(0.0, 0.0);
   SharedDiagonal P1 = noiseModel::Isotropic::Sigma(2, 0.1);
 

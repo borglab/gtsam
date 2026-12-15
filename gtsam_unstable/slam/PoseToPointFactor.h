@@ -95,7 +95,7 @@ class PoseToPointFactor
    * @param w_T_b The pose of the body in world coordinates
    * @param w_P The estimated point location in world coordinates
    *
-   * Note: measured_ and the error are in local coordiantes.
+   * Note: measured_ and the error are in local coordinates.
    */
   ErrorVector evaluateError(
       const POSE& w_T_b, const POINT& w_P,

@@ -27,29 +27,28 @@
 
 #include <gtsam/certifiable/RiemannianStaircaseOptimizer.h>
 #include <gtsam/constrained/QcqpProblem.h>
-#include <gtsam/geometry/Pose2.h>
-#include <gtsam/geometry/Pose3.h>
-#include <gtsam/inference/Symbol.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/slam/FastSync.h>
 #include <gtsam/slam/FrobeniusFactor.h>
 #include <gtsam/slam/RelativeTranslationFactor.h>
+#include <gtsam/slam/dataset.h>
 
 #include <Eigen/SVD>
 #include <chrono>
-#include <fstream>
 #include <iostream>
 #include <limits>
 #include <numeric>
 #include <random>
 #include <set>
-#include <sstream>
 #include <string>
-#include <vector>
+#include <type_traits>
 
 #include "CertifiableMosek.h"
+#include "CertifiablePoseGraph.h"
 
 using namespace gtsam;
+using examples::rotationKey;
+using examples::translationKey;
 using RSO = RiemannianStaircaseOptimizer;
 
 namespace {
@@ -68,10 +67,6 @@ const char* initializationName(InitializationMethod method) {
   throw std::invalid_argument("Unknown initialization method");
 }
 
-Key rotationKey(Key poseIndex) { return Symbol('R', poseIndex); }
-Key translationKey(Key poseIndex) { return Symbol('t', poseIndex); }
-Key landmarkKey(Key landmarkIndex) { return Symbol('l', landmarkIndex); }
-
 /// Certifiable methods optimize over O(d), which has two components, det = +1
 /// and det = -1, so the rounded rotations can come out reflected.
 template <int d>
@@ -85,98 +80,6 @@ void alignBlockDetSigns(Values& values, const std::set<Key>& poseIndices) {
     flipped.col(M.cols() - 1) *= -1.0;
     values.update(key, flipped);
   }
-}
-
-/// One odometry edge.
-template <int d>
-struct Odometry {
-  using PoseT = typename std::conditional<d == 2, Pose2, Pose3>::type;
-  Key i, j;
-  PoseT measured;
-  double kappa, tau;
-};
-
-/// One landmark observation.
-template <int d>
-struct Observation {
-  Key i, l;
-  Eigen::Matrix<double, d, 1> measured;
-  double nu;
-};
-
-template <int d>
-struct Dataset {
-  using PoseT = typename std::conditional<d == 2, Pose2, Pose3>::type;
-  std::vector<Odometry<d>> odometry;
-  std::vector<Observation<d>> observations;
-  std::set<Key> poseIds, landmarkIds;
-};
-
-/// Read a landmark-SLAM g2o file.
-template <int d>
-Dataset<d> readLandmarkG2o(const std::string& path) {
-  std::ifstream in(path);
-  if (!in) throw std::invalid_argument("readLandmarkG2o: cannot open " + path);
-  Dataset<d> data;
-  std::string line;
-  while (std::getline(in, line)) {
-    std::istringstream stream(line);
-    std::string tag;
-    stream >> tag;
-
-    if ((d == 2 && tag == "EDGE_SE2") || (d == 3 && tag == "EDGE_SE3:QUAT")) {
-      Odometry<d> edge;
-      stream >> edge.i >> edge.j;
-      constexpr int dim = d == 2 ? 3 : 6;
-      Matrix information = Matrix::Identity(dim, dim);
-      if constexpr (d == 2) {
-        double x, y, theta;
-        stream >> x >> y >> theta;
-        edge.measured = Pose2(x, y, theta);
-      } else {
-        double x, y, z, qx, qy, qz, qw;
-        stream >> x >> y >> z >> qx >> qy >> qz >> qw;
-        edge.measured =
-            Pose3(Rot3(Quaternion(qw, qx, qy, qz)), Point3(x, y, z));
-      }
-      for (int r = 0; r < dim; ++r)
-        for (int c = r; c < dim; ++c) {
-          double v = 0.0;
-          if (!(stream >> v)) v = (r == c) ? 1.0 : 0.0;
-          information(r, c) = v;
-          information(c, r) = v;
-        }
-      // Isotropic reduction of each block, in the file's
-      // (translation, rotation) order.
-      if constexpr (d == 2) {
-        edge.kappa = information(2, 2);
-        edge.tau = 2.0 / information.topLeftCorner<2, 2>().inverse().trace();
-      } else {
-        edge.kappa =
-            3.0 /
-            (2.0 * information.bottomRightCorner<3, 3>().inverse().trace());
-        edge.tau = 3.0 / information.topLeftCorner<3, 3>().inverse().trace();
-      }
-      data.poseIds.insert(edge.i);
-      data.poseIds.insert(edge.j);
-      data.odometry.push_back(edge);
-    } else if (tag == "LANDMARK2") {
-      // Planar landmark sightings only; the 3D datasets carry no landmarks.
-      if constexpr (d == 2) {
-        Observation<d> obs;
-        double dx, dy, i11, i12, i22;
-        if (!(stream >> obs.i >> obs.l >> dx >> dy >> i11 >> i12 >> i22))
-          continue;
-        obs.measured = Eigen::Matrix<double, d, 1>(dx, dy);
-        Matrix2 information;
-        information << i11, i12, i12, i22;
-        obs.nu = 2.0 / information.inverse().trace();
-        data.landmarkIds.insert(obs.l);
-        data.observations.push_back(obs);
-      }
-    }
-  }
-  return data;
 }
 
 Matrix randomBlock(int rows, int p, std::mt19937& rng, bool orthonormal) {
@@ -196,30 +99,27 @@ int runCertifiableLandmarkSLAM(const std::string& path,
   using Point = Eigen::Matrix<double, d, 1>;
   using RotT = typename std::conditional<d == 2, Rot2, Rot3>::type;
 
-  const Dataset<d> data = readLandmarkG2o<d>(path);
+  auto [graph, poseIndices, odometryEdges] =
+      examples::makeCertifiablePoseGraph<d>(*readG2o(path, d == 3).first);
 
-  // Build graph
-  NonlinearFactorGraph graph;
-  for (const auto& edge : data.odometry) {
-    const Key ri = rotationKey(edge.i), rj = rotationKey(edge.j);
-    graph.emplace_shared<FrobeniusBetweenFactor<RotT>>(
-        ri, rj, edge.measured.rotation(),
-        noiseModel::Isotropic::Variance(traits<RotT>::dimension,
-                                        1.0 / edge.kappa));
-    graph.emplace_shared<RelativeTranslationFactor<d>>(
-        ri, translationKey(edge.i), translationKey(edge.j),
-        Point(edge.measured.translation()), edge.tau);
+  std::set<Key> landmarkKeys;
+  size_t landmarkEdges = 0;
+  if constexpr (d == 2) {
+    const auto observations = parseMeasurements<Point2>(path);
+    landmarkEdges = observations.size();
+    for (const auto& observation : observations) {
+      const Key i = observation.key1(), landmark = observation.key2();
+      landmarkKeys.insert(landmark);
+      if (!poseIndices.count(i)) continue;
+
+      const auto& gaussian =
+          dynamic_cast<const noiseModel::Gaussian&>(*observation.noiseModel());
+      const double nu = 2.0 / gaussian.covariance().trace();
+      graph.template emplace_shared<RelativeTranslationFactor<2>>(
+          rotationKey(i), translationKey(i), landmark, observation.measured(),
+          nu);
+    }
   }
-  for (const auto& obs : data.observations) {
-    if (!data.poseIds.count(obs.i)) continue;
-    graph.emplace_shared<RelativeTranslationFactor<d>>(
-        rotationKey(obs.i), translationKey(obs.i), landmarkKey(obs.l),
-        Point(obs.measured), obs.nu);
-  }
-  const std::set<Key>& poseIndices = data.poseIds;
-  const std::set<Key>& landmarkIndices = data.landmarkIds;
-  const size_t odometryEdges = data.odometry.size();
-  const size_t landmarkEdges = data.observations.size();
 
   if (graph.empty()) {
     std::cerr << "no BetweenFactor edges in " << path << "\n";
@@ -230,7 +130,7 @@ int runCertifiableLandmarkSLAM(const std::string& path,
             << "  odometry edges=" << odometryEdges
             << "  landmark edges=" << landmarkEdges
             << "  poses=" << poseIndices.size()
-            << "  landmarks=" << landmarkIndices.size()
+            << "  landmarks=" << landmarkKeys.size()
             << "  init=" << initializationName(initializationMethod) << "\n";
 
   if (solver != examples::CertifiableSolver::Staircase) {
@@ -255,11 +155,9 @@ int runCertifiableLandmarkSLAM(const std::string& path,
           traits<Point>::template FromQcqpValue<1>(
               result.qcqpValues.at<Matrix>(translationKey(poseIndex))));
     }
-    for (Key landmarkIndex : landmarkIndices) {
-      rounded.insert(
-          landmarkKey(landmarkIndex),
-          traits<Point>::template FromQcqpValue<1>(
-              result.qcqpValues.at<Matrix>(landmarkKey(landmarkIndex))));
+    for (Key landmark : landmarkKeys) {
+      rounded.insert(landmark, traits<Point>::template FromQcqpValue<1>(
+                                   result.qcqpValues.at<Matrix>(landmark)));
     }
     examples::printMosekSummary(result, solver, graph.error(rounded));
     return result.solved ? 0 : 1;
@@ -275,9 +173,10 @@ int runCertifiableLandmarkSLAM(const std::string& path,
     // fastSync consumes the isotropic rotation edges; translations and
     // landmarks are unconstrained by it and still need a guess.
     NonlinearFactorGraph rotationGraph;
-    for (const auto& factor : graph)
+    for (const auto& factor : graph) {
       if (std::dynamic_pointer_cast<FrobeniusBetweenFactor<RotT>>(factor))
         rotationGraph.push_back(factor);
+    }
     for (const auto& [key, rotation] :
          fastSync<RotT>(rotationGraph).template extract<RotT>()) {
       insertQcqpValue<RotT, d>(key, rotation, &initial);
@@ -291,8 +190,8 @@ int runCertifiableLandmarkSLAM(const std::string& path,
     }
   }
 
-  for (Key landmarkIndex : landmarkIndices)
-    initial.insert(landmarkKey(landmarkIndex), randomBlock(1, p, rng, false));
+  for (Key landmark : landmarkKeys)
+    initial.insert(landmark, randomBlock(1, p, rng, false));
   const double initializationSeconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                     initializationStart)
@@ -330,9 +229,9 @@ int runCertifiableLandmarkSLAM(const std::string& path,
       const Matrix row = atRankD.at<Matrix>(translationKey(poseIndex));
       rounded.insert(translationKey(poseIndex), Point(row.row(0).transpose()));
     }
-    for (Key landmarkIndex : landmarkIndices) {
-      const Matrix row = atRankD.at<Matrix>(landmarkKey(landmarkIndex));
-      rounded.insert(landmarkKey(landmarkIndex), Point(row.row(0).transpose()));
+    for (Key landmark : landmarkKeys) {
+      const Matrix row = atRankD.at<Matrix>(landmark);
+      rounded.insert(landmark, Point(row.row(0).transpose()));
     }
   }
 

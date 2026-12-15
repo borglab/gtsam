@@ -51,17 +51,17 @@ typedef NonlinearEquality<Point3> Point3Constraint;
 
 class Graph: public NonlinearFactorGraph {
 public:
-  void addMeasurement(int i, int j, const Point2& z,
+  void addMeasurement(size_t i, size_t j, const Point2& z,
       const SharedNoiseModel& model) {
     emplace_shared<Projection>(z, model, X(i), L(j));
   }
 
-  void addCameraConstraint(int j, const GeneralCamera& p) {
+  void addCameraConstraint(size_t j, const GeneralCamera& p) {
     std::shared_ptr<CameraConstraint> factor(new CameraConstraint(X(j), p));
     push_back(factor);
   }
 
-  void addPoint3Constraint(int j, const Point3& p) {
+  void addPoint3Constraint(size_t j, const Point3& p) {
     std::shared_ptr<Point3Constraint> factor(new Point3Constraint(L(j), p));
     push_back(factor);
   }

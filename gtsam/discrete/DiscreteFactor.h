@@ -36,6 +36,19 @@ class Ordering;
 class TableFactor;
 
 /**
+ * What pruning to a maximum number of assignments does when it has to choose
+ * among assignments with equal values, because more of them tie at the cutoff
+ * than fit. Which of them survive is then arbitrary, so pruning can drop
+ * hypotheses that are just as likely as the ones it keeps. A uniform
+ * distribution over more assignments than the cap is the extreme case.
+ */
+enum class PruneTiePolicy {
+  Ignore,  ///< Choose silently.
+  Warn,    ///< Choose, and print a warning to std::cerr.
+  Throw    ///< Throw std::runtime_error instead of pruning.
+};
+
+/**
  * Base class for discrete probabilistic factors
  * The most general one is the derived DecisionTreeFactor
  *
@@ -198,6 +211,22 @@ class GTSAM_EXPORT DiscreteFactor : public Factor {
    */
   [[nodiscard]] virtual DiscreteFactor::shared_ptr prune(
       size_t maxNrAssignments) const = 0;
+
+  /**
+   * Return true if prune(maxNrAssignments) has to choose among assignments
+   * with equal values, i.e., if more assignments are tied with the
+   * `maxNrAssignments`-th largest positive value than fit under the cap.
+   *
+   * The default converts to a DecisionTreeFactor; DecisionTreeFactor and
+   * TableFactor answer directly from their own storage.
+   */
+  virtual bool pruneBreaksTies(size_t maxNrAssignments) const;
+
+  /**
+   * Apply `policy` if prune(maxNrAssignments) would break ties (see
+   * pruneBreaksTies): do nothing, print a warning, or throw.
+   */
+  void checkPruneTies(size_t maxNrAssignments, PruneTiePolicy policy) const;
 
   /// @}
   /// @name Wrapper support

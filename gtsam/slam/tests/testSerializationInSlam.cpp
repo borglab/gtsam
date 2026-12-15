@@ -85,7 +85,7 @@ TEST(SerializationSlam, SmartProjectionPoseFactor2) {
   Pose3 bts;
   SmartFactor factor(model, sharedK, bts, params);
 
-  // insert some measurments
+  // insert some measurements
   KeyVector key_view;
   Point2Vector meas_view;
   key_view.push_back(Symbol('x', 1));

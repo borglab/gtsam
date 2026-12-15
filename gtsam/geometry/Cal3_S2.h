@@ -53,7 +53,7 @@ class GTSAM_EXPORT Cal3_S2 : public Cal3 {
   Cal3_S2(const Vector5& d) : Cal3(d) {}
 
   /**
-   * Easy constructor, takes fov in degrees, asssumes zero skew, unit aspect
+   * Easy constructor, takes fov in degrees, assumes zero skew, unit aspect
    * @param fov field of view in degrees
    * @param w image width
    * @param h image height

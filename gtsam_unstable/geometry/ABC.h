@@ -404,7 +404,7 @@ inline Matrix measurementMatrixC(const Unit3& d, int index) {
 
   Matrix3 wedge_d = Rot3::Hat(d.unitVector());
   if (index >= 0) {
-    Cc.block<3, 3>(0, 3 * index) = wedge_d;
+    Cc.block<3, 3>(0, 3 * static_cast<Eigen::Index>(index)) = wedge_d;
   }
 
   Matrix temp(3, 6 + 3 * N);

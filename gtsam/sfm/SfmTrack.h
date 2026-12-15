@@ -22,6 +22,8 @@
 #include <gtsam/geometry/Point3.h>
 
 #include <Eigen/Core>
+#include <limits>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -107,7 +109,11 @@ struct GTSAM_EXPORT SfmTrack2d {
   Eigen::VectorXi indexVector() const {
     Eigen::VectorXi v(numberMeasurements());
     for (size_t i = 0; i < numberMeasurements(); i++) {
-      v(i) = measurement(i).first;
+      const size_t camera = measurement(i).first;
+      if (camera > static_cast<size_t>(std::numeric_limits<int>::max())) {
+        throw std::overflow_error("Camera index exceeds VectorXi range");
+      }
+      v(i) = static_cast<int>(camera);
     }
     return v;
   }

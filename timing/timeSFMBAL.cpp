@@ -295,7 +295,7 @@ void collectLinearStats(const GaussianFactorGraph& linear,
 
       // SFM factors have 2 residual rows and touch one 9D camera plus one 3D
       // point per measurement. This estimates the compact row-sparse payload.
-      constexpr size_t kSfmStoredScalarsPerMeasurement = 2 * (9 + 3 + 1);
+      constexpr size_t kSfmStoredScalarsPerMeasurement = size_t{2} * (9 + 3 + 1);
       row->batchStoredScalarEntriesEstimate +=
           (rows / 2) * kSfmStoredScalarsPerMeasurement;
     } else if (const auto jacobian =

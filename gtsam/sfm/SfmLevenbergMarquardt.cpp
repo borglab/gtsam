@@ -235,6 +235,9 @@ SfmLevenbergMarquardtOptimizer::SfmLevenbergMarquardtOptimizer(
           NonlinearOptimizerParams::MULTIFRONTAL_SOLVER) {
     const size_t reducedCount =
         createSchurPartition(graph, initialValues).reduced.size();
+    if (!sfmParams_.ordering || sfmParams_.ordering->size() < reducedCount) {
+      throw std::logic_error("Incomplete Schur ordering");
+    }
     const Ordering& schurOrdering = *sfmParams_.ordering;
     sfmParams_.ordering =
         Ordering(schurOrdering.end() - reducedCount, schurOrdering.end());

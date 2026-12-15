@@ -39,6 +39,7 @@
 #include <gtsam/inference/BayesNet.h>
 #include <gtsam/inference/Key.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/linear/HessianFactor.h>
 #include <gtsam/linear/JacobianFactor.h>
 
 #include <cstddef>
@@ -92,6 +93,15 @@ TEST(HybridGaussianFactorGraph, EliminateSequential) {
   auto result = hfg.eliminatePartialSequential(KeyVector{0});
 
   EXPECT_LONGS_EQUAL(result.first->size(), 1);
+}
+
+/* ************************************************************************* */
+// Eliminating a HybridConditional with nothing inside throws, instead of
+// dereferencing the missing conditional to name its type.
+TEST(HybridGaussianFactorGraph, EliminateEmptyConditional) {
+  HybridGaussianFactorGraph hfg;
+  hfg.push_back(std::make_shared<HybridConditional>());
+  CHECK_EXCEPTION(EliminateHybrid(hfg, Ordering{M(0)}), std::runtime_error);
 }
 
 /* ************************************************************************* */
@@ -837,6 +847,86 @@ TEST(HybridGaussianFactorGraph, EliminateSwitchingNetwork) {
 
   // Ratio test
   EXPECT(ratioTest(bn, measurements, *posterior));
+}
+
+/* ****************************************************************************/
+// Sparse output preserves mixed cardinalities, pruned modes, the probability
+// cutoff and a merged live branch whose omitted key has two possible values.
+TEST(HybridGaussianFactorGraph, SparseDiscreteBoundary) {
+  const auto prior = make_shared<JacobianFactor>(X(0), I_1x1, Vector1(0.0));
+  const DiscreteKey ternary(M(2), 3);
+  for (double shift : {0.0, 1.0}) {
+    HybridGaussianFactorGraph graph;
+    graph.add(HybridGaussianFactor(
+        ternary, vector<GaussianFactorValuePair>{
+                     {nullptr, 0.0}, {prior, 400.0}, {prior, 800.0}}));
+    graph.add(HybridGaussianFactor(
+        m0, vector<GaussianFactorValuePair>{{prior, shift}, {prior, 0.0}}));
+    const auto [conditional, factor] = graph.eliminate(Ordering{X(0)});
+    const auto table = dynamic_pointer_cast<TableFactor>(factor);
+    CHECK(table);
+    EXPECT_LONGS_EQUAL(2, table->nrValues());
+    EXPECT_DOUBLES_EQUAL(std::exp(-shift),
+                         table->evaluate({{M(0), 0}, {M(2), 1}}), 1e-12);
+    EXPECT_DOUBLES_EQUAL(1.0, table->evaluate({{M(0), 1}, {M(2), 1}}), 1e-12);
+    EXPECT(!conditional->asHybrid()->choose({{M(0), 0}, {M(2), 0}}));
+  }
+}
+
+// A repeated hard constraint must still select QR for every assignment.
+TEST(HybridGaussianFactorGraph, ConstrainedLeaves) {
+  HybridGaussianFactorGraph graph;
+  graph.add(JacobianFactor(X(0), I_1x1, Vector1(3.0),
+                           noiseModel::Constrained::All(1)));
+  for (const auto &mode : {m0, m1}) {
+    graph.add(HybridGaussianFactor(
+        mode, {make_shared<JacobianFactor>(X(0), I_1x1, Vector1(0.0)),
+               make_shared<JacobianFactor>(X(0), I_1x1, Vector1(1.0))}));
+  }
+  const auto result = graph.eliminate(Ordering{X(0)});
+  for (const auto &assignment : DiscreteValues::CartesianProduct({m0, m1})) {
+    const auto actual = result.first->asHybrid()->choose(assignment);
+    CHECK(actual);
+    CHECK(actual->get_model());
+    EXPECT(actual->get_model()->isConstrained());
+    EXPECT_DOUBLES_EQUAL(3.0, actual->d()[0], 1e-12);
+  }
+}
+
+// Check that every leaf's elimination result lands at its own assignment when
+// there are enough leaves (2^7 = 128) to be eliminated in parallel under TBB.
+TEST(HybridGaussianFactorGraph, EliminateManyLeaves) {
+  // Each mode shifts the prior mean on x0 by a different power of two, so
+  // every assignment yields a different conditional and leftover factor.
+  HybridGaussianFactorGraph hfg;
+  DiscreteKeys modes;
+  for (size_t i = 0; i < 7; ++i) {
+    modes.emplace_back(M(i), 2);
+    hfg.add(HybridGaussianFactor(
+        modes.back(),
+        {std::make_shared<JacobianFactor>(X(0), I_1x1, Vector1(0.0)),
+         std::make_shared<JacobianFactor>(
+             X(0), I_1x1, Vector1(static_cast<double>(1 << i)))}));
+  }
+  hfg.add(JacobianFactor(X(0), I_1x1, X(1), -I_1x1, Vector1(0.0)));
+
+  const auto [conditional, factor] = hfg.eliminate(Ordering{X(0)});
+  const auto hybridConditional = conditional->asHybrid();
+  const auto hybridFactor =
+      std::dynamic_pointer_cast<HybridGaussianFactor>(factor);
+  CHECK(hybridConditional && hybridFactor);
+
+  for (const DiscreteValues &assignment :
+       DiscreteValues::CartesianProduct(modes)) {
+    const auto [expectedConditional, expectedFactor] =
+        EliminatePreferCholesky(hfg.choose(assignment), Ordering{X(0)});
+    const auto actualConditional = hybridConditional->choose(assignment);
+    EXPECT(assert_equal(*expectedConditional, *actualConditional));
+    // GaussianConditional::equals ignores d, which is what differs here.
+    EXPECT(assert_equal(Vector(expectedConditional->d()),
+                        Vector(actualConditional->d())));
+    EXPECT(assert_equal(*expectedFactor, *(*hybridFactor)(assignment).first));
+  }
 }
 
 /* ************************************************************************* */

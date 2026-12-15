@@ -7,13 +7,15 @@
 #include <sstream>
 #include <string>
 
-/**
- * @brief Global default pseudo-random number generator object.
- * In wrappers we can access std::mt19937_64 via gtsam.MT19937
- */
-static std::mt19937_64 kRandomNumberGenerator(42);
-
 namespace gtsam {
+namespace internal {
+/// Each translation unit keeps its own deterministic sequence.
+static inline std::mt19937_64& defaultRandomNumberGenerator() {
+  static std::mt19937_64 generator(42);
+  return generator;
+}
+}  // namespace internal
+
 /**
  * For Python __str__().
  * Redirect std cout to a string stream so we can return a string representation

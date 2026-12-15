@@ -68,9 +68,9 @@ int main(int argc, char **argv) {
   cout << setw(11) << "Cloudy(C)" << setw(14) << "Sprinkler(S)" << setw(10)
        << "Rain(R)" << setw(14) << "WetGrass(W)" << setw(15) << "P(C,S,R,W)"
        << endl;
-  for (size_t a = 0; a < nrStates; a++)
-    for (size_t m = 0; m < nrStates; m++)
-      for (size_t h = 0; h < nrStates; h++)
+  for (size_t a = 0; a < nrStates; a++) {
+    for (size_t m = 0; m < nrStates; m++) {
+      for (size_t h = 0; h < nrStates; h++) {
         for (size_t c = 0; c < nrStates; c++) {
           DiscreteFactor::Values values;
           values[C] = c;
@@ -83,6 +83,9 @@ int main(int argc, char **argv) {
                << setw(13) << static_cast<bool>(a) << setw(16) << prodPot
                << endl;
         }
+      }
+    }
+  }
 
   // "Most Probable Explanation", i.e., configuration with largest value
   auto mpe = graph.optimize();

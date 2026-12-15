@@ -250,7 +250,7 @@ static SparseVector ComputeSparseTable(const DiscreteKeys& dkeys,
   auto op = [&](const Assignment<Key>& assignment, double p) {
     // Check if greater than a threshold because we consider
     // smaller than that as numerically 0
-    if (p > 1e-150) {
+    if (p > TableFactor::kTreeProbabilityCutoff) {
       // Get all the keys involved in this assignment
       KeySet assignmentKeys;
       for (auto&& [k, _] : assignment) {
@@ -354,6 +354,31 @@ bool TableFactor::equals(const DiscreteFactor& other, double tol) const {
     return Base::equals(other, tol) &&
            sparse_table_.isApprox(f.sparse_table_, tol);
   }
+}
+
+/* ************************************************************************ */
+std::vector<Vector> TableFactor::marginalProbabilities() const {
+  // The metadata-only constructor can change key order without moving entries.
+  std::vector<size_t> strides;
+  std::vector<Vector> marginals;
+  for (Key key : keys_) {
+    strides.push_back(denominators_.at(key));
+    marginals.emplace_back(
+        Vector::Zero(static_cast<Eigen::Index>(cardinalities_.at(key))));
+  }
+
+  double total = 0.0;
+  for (SparseIt it(sparse_table_); it; ++it) {
+    total += it.value();
+    for (size_t i = 0; i < marginals.size(); ++i) {
+      const size_t value = (it.index() / strides[i]) % marginals[i].size();
+      marginals[i][static_cast<Eigen::Index>(value)] += it.value();
+    }
+  }
+  if (!(total > 0.0))
+    throw std::runtime_error("Cannot normalize a table with zero mass");
+  for (auto& marginal : marginals) marginal /= total;
+  return marginals;
 }
 
 /* ************************************************************************ */
@@ -972,31 +997,67 @@ string TableFactor::html(const KeyFormatter& keyFormatter,
 }
 
 /* ************************************************************************ */
+bool TableFactor::pruneBreaksTies(size_t maxNrAssignments) const {
+  const size_t N = maxNrAssignments;
+
+  // Pruning to 0 drops everything, and with N or fewer nonzero values pruning
+  // drops nothing, so there is no choice to make.
+  if (N == 0 || static_cast<size_t>(sparse_table_.nonZeros()) <= N)
+    return false;
+
+  vector<double> values;
+  values.reserve(sparse_table_.nonZeros());
+  for (SparseIt it(sparse_table_); it; ++it) values.push_back(it.value());
+
+  // Partition so that the N-th largest value sits at index N - 1, with no
+  // smaller values before it and no larger values after it. Ties break if a
+  // value after it, which prune drops, equals it.
+  const auto nthLargest = values.begin() + static_cast<Eigen::Index>(N - 1);
+  std::nth_element(values.begin(), nthLargest, values.end(),
+                   std::greater<double>());
+  return std::find(nthLargest + 1, values.end(), *nthLargest) != values.end();
+}
+
+/* ************************************************************************ */
 DiscreteFactor::shared_ptr TableFactor::prune(size_t maxNrAssignments) const {
   const size_t N = maxNrAssignments;
 
-  // Collect the stored values so we can find the N-th largest.
-  vector<double> values;
-  values.reserve(sparse_table_.nonZeros());
+  // Keeping nothing leaves an all-zero table, so skip collecting the values.
+  if (N == 0) {
+    return std::make_shared<TableFactor>(this->discreteKeys(),
+                                         SparseVector(sparse_table_.size()));
+  }
+
+  // Collect each nonzero value with its position in the table.
+  vector<pair<Eigen::Index, double>> entries;
+  entries.reserve(sparse_table_.nonZeros());
   for (SparseIt it(sparse_table_); it; ++it) {
-    values.push_back(it.value());
+    entries.emplace_back(it.index(), it.value());
   }
 
-  // The number of values can be lower than N, so there is nothing to prune.
-  if (values.size() <= N) return std::make_shared<TableFactor>(*this);
+  // With N or fewer nonzero values, there is nothing to prune.
+  if (entries.size() <= N) return std::make_shared<TableFactor>(*this);
 
-  // Keep every value at or above the N-th largest one, as
-  // DecisionTreeFactor::prune does. Values tied with the threshold are all
-  // kept, so more than N assignments can survive.
+  // Iterator offsets and Eigen sizes are signed. N is now below the number of
+  // nonzero values, itself an Eigen::Index, so the conversion cannot overflow.
+  const auto nrKept = static_cast<Eigen::Index>(N);
+
+  // Keep the N largest values. When values are equal, the one earlier in the
+  // table counts as larger, so the same entries are kept on every run and no
+  // more than N survive, even if all values are equal.
+  auto larger = [](const pair<Eigen::Index, double>& a,
+                   const pair<Eigen::Index, double>& b) {
+    return a.second > b.second || (a.second == b.second && a.first < b.first);
+  };
+  std::nth_element(entries.begin(), entries.begin() + nrKept, entries.end(),
+                   larger);
+  entries.resize(N);
+
+  // Insert in index order, which is cheapest for a sparse vector.
+  std::sort(entries.begin(), entries.end());
   SparseVector pruned(sparse_table_.size());
-  if (N > 0) {
-    std::nth_element(values.begin(), values.begin() + (N - 1), values.end(),
-                     std::greater<double>());
-    const double threshold = values[N - 1];
-    for (SparseIt it(sparse_table_); it; ++it) {
-      if (it.value() >= threshold) pruned.insert(it.index()) = it.value();
-    }
-  }
+  pruned.reserve(nrKept);
+  for (const auto& [index, value] : entries) pruned.insert(index) = value;
 
   return std::make_shared<TableFactor>(this->discreteKeys(), pruned);
 }

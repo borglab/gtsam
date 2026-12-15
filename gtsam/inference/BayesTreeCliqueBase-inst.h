@@ -189,6 +189,9 @@ namespace gtsam {
       }
 
       // Obtain P(S) = \int P(Cp) = \int P(Fp|Sp) P(Sp).
+      if (!parent->cachedSeparatorMarginal_) {
+        throw std::logic_error("Missing parent separator marginal");
+      }
       FactorGraphType p_Cp(*parent->cachedSeparatorMarginal_);
       p_Cp.push_back(parent->conditional_);
 
@@ -200,6 +203,9 @@ namespace gtsam {
       clique->cachedSeparatorMarginal_ = *separatorMarginal;
     }
 
+    if (!cachedSeparatorMarginal_) {
+      throw std::logic_error("Missing separator marginal");
+    }
     return *cachedSeparatorMarginal_;
   }
 

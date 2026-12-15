@@ -38,7 +38,7 @@ TEST(dataSet, findExampleDataFile) {
   const string expected_end = "examples/Data/example.graph";
   const string actual = findExampleDataFile("example");
   string actual_end = actual.substr(actual.size() - expected_end.size(), expected_end.size());
-  // replace all ocurrences of \\ with / use stl
+  // replace all occurrences of \\ with / use stl
   std::replace(actual_end.begin(), actual_end.end(), '\\', '/');
   EXPECT(assert_equal(expected_end, actual_end));
 }
@@ -143,6 +143,60 @@ TEST(dataSet, load2DVictoriaPark) {
   EXPECT_LONGS_EQUAL(5, graph2->size());
   EXPECT_LONGS_EQUAL(6, initial2->size()); // file has 0 as well
   EXPECT_LONGS_EQUAL(L(5), graph2->at(4)->keys()[1]);
+}
+
+/* ************************************************************************* */
+// LANDMARK2 preserves the local Cartesian point and its full information.
+TEST(dataSet, parseLandmark2) {
+  const string filename = findExampleDataFile("landmark2_example.g2o");
+  const auto observations = parseMeasurements<Point2>(filename);
+  CHECK(observations.size() == 2);
+  const auto& first = observations.front();
+  EXPECT_LONGS_EQUAL(1, first.key1());
+  EXPECT_LONGS_EQUAL(L(7), first.key2());
+  EXPECT(assert_equal(Point2(3, -2), first.measured()));
+  const auto gaussian =
+      dynamic_pointer_cast<noiseModel::Gaussian>(first.noiseModel());
+  CHECK(gaussian);
+  const Matrix2 expected{{4, 1}, {1, 9}};
+  EXPECT(assert_equal(expected, gaussian->information()));
+
+  // Only the pose id is subject to the cutoff.
+  const auto limited = parseMeasurements<Point2>(filename, nullptr, 1);
+  CHECK(limited.size() == 1);
+  EXPECT(first.equals(limited.front()));
+}
+
+/* ************************************************************************* */
+// Sampling perturbs only the point and requires a two-dimensional model.
+TEST(dataSet, perturbLandmark2) {
+  const string filename = findExampleDataFile("landmark2_example.g2o");
+  const auto observations = parseMeasurements<Point2>(filename);
+  const auto noisy =
+      parseMeasurements<Point2>(filename, noiseModel::Unit::Create(2));
+  CHECK(noisy.size() == observations.size());
+  CHECK(!noisy.empty());
+  EXPECT(!noisy.front().measured().isApprox(observations.front().measured()));
+  EXPECT(
+      noisy.front().noiseModel()->equals(*observations.front().noiseModel()));
+  CHECK_EXCEPTION(
+      parseMeasurements<Point2>(filename, noiseModel::Unit::Create(3)),
+      std::invalid_argument);
+}
+
+/* ************************************************************************* */
+// readG2o still converts LANDMARK to bearing-range and skips LANDMARK2.
+TEST(dataSet, readG2oIgnoresLandmark2) {
+  const auto [graph, values] =
+      readG2o(findExampleDataFile("landmark2_example.g2o"));
+  CHECK(graph->size() == 3);
+  EXPECT(!values->exists(L(7)));
+  EXPECT(values->exists(L(8)));
+  const auto factor = graph->at<BearingRangeFactor<Pose2, Point2>>(1);
+  CHECK(factor);
+  EXPECT_LONGS_EQUAL(L(8), factor->key2());
+  EXPECT_DOUBLES_EQUAL(5.0, factor->measured().range(), 1e-9);
+  EXPECT(values->exists(2));
 }
 
 /* ************************************************************************* */

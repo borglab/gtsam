@@ -1029,12 +1029,12 @@ TEST(SmartProjectionRigFactor,
   // linearization point for the 3D point
   smartFactor1->triangulateSafe(smartFactor1->cameras(values));
   TriangulationResult point = smartFactor1->point();
-  EXPECT(point.valid());  // check triangulated point is valid
+  CHECK(point.has_value());  // check triangulated point is valid
 
   // Use standard ProjectionFactor factor to calculate the Jacobians
-  Matrix F = Matrix::Zero(2 * 4, 6 * 3);
-  Matrix E = Matrix::Zero(2 * 4, 3);
-  Vector b = Vector::Zero(2 * 4);
+  Matrix F = Matrix::Zero(8, 18);
+  Matrix E = Matrix::Zero(8, 3);
+  Vector b = Vector::Zero(8);
 
   // create projection factors rolling shutter
   TestProjectionFactor factor11(measurements_lmk1_redundant[0], model, x1, l0,
@@ -1444,7 +1444,7 @@ TEST(SmartProjectionFactorP, 2poses_rankTol) {
 
     // get point
     TriangulationResult point = smartFactor1->point();
-    EXPECT(point.valid());  // valid triangulation
+    CHECK(point.has_value());  // valid triangulation
     EXPECT(assert_equal(landmarkL, *point, 1e-7));
   }
   // triangulate from a stereo with 10cm baseline, assuming canonical
@@ -1519,7 +1519,7 @@ TEST(SmartProjectionFactorP, 2poses_rankTol) {
 
     // get point
     TriangulationResult point = smartFactor1->point();
-    EXPECT(point.valid());  // valid triangulation
+    CHECK(point.has_value());  // valid triangulation
     EXPECT(assert_equal(landmarkL, *point, 1e-7));
   }
 }
@@ -1594,7 +1594,7 @@ TEST(SmartProjectionFactorP, 2poses_sphericalCamera_rankTol) {
 
     // get point
     TriangulationResult point = smartFactor1->point();
-    EXPECT(point.valid());  // valid triangulation
+    CHECK(point.has_value());  // valid triangulation
     EXPECT(assert_equal(landmarkL, *point, 1e-7));
   }
 }

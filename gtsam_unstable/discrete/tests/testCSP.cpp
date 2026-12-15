@@ -239,7 +239,7 @@ TEST(CSP, ArcConsistency) {
   LONGS_EQUAL(1, domains.at(1).nrValues());
   LONGS_EQUAL(2, domains.at(2).nrValues());
 
-  // Parial application, version 1
+  // Partial application, version 1
   DiscreteValues known;
   known[AZ.first] = 2;
   DiscreteFactor::shared_ptr reduced1 = alldiff.partiallyApply(known);
@@ -249,7 +249,7 @@ TEST(CSP, ArcConsistency) {
   DecisionTreeFactor f4(AZ, "0 0 1");
   EXPECT(assert_equal(f4, reduced2->toDecisionTreeFactor()));
 
-  // Parial application, version 2
+  // Partial application, version 2
   DiscreteFactor::shared_ptr reduced3 = alldiff.partiallyApply(domains);
   EXPECT(assert_equal(f3, reduced3->toDecisionTreeFactor()));
   DiscreteFactor::shared_ptr reduced4 = singleValue.partiallyApply(domains);

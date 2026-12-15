@@ -34,7 +34,7 @@ namespace gtsam { namespace partition {
       WorkSpace& workspace, bool verbose);
 
   /**
-   * return the number of submaps and the parition table of the partitioned graph (**stored in workspace.partitionTable**).
+   * return the number of submaps and the partition table of the partitioned graph (**stored in workspace.partitionTable**).
    * return 0 if failed Note that the original output of Metis is 0,1 for submap, and 2 for the separator.
    */
   template<class GenericGraph>

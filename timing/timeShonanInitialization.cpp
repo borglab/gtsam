@@ -851,7 +851,7 @@ string costText(double cost) {
   return stream.str();
 }
 
-long long milliseconds(double seconds) {
+auto milliseconds(double seconds) {
   return std::llround(1000.0 * seconds);
 }
 

@@ -39,7 +39,7 @@ TEST(SmartFactorBase, Pinhole) {
   PinholeFactor f = PinholeFactor(unit2);
   f.add(Point2(0, 0), 1);
   f.add(Point2(0, 0), 2);
-  EXPECT_LONGS_EQUAL(2 * 2, f.dim());
+  EXPECT_LONGS_EQUAL(4, f.dim());
 }
 
 TEST(SmartFactorBase, PinholeWithSensor) {
@@ -96,7 +96,7 @@ TEST(SmartFactorBase, Stereo) {
   StereoFactor f(unit3);
   f.add(StereoPoint2(), 1);
   f.add(StereoPoint2(), 2);
-  EXPECT_LONGS_EQUAL(2 * 3, f.dim());
+  EXPECT_LONGS_EQUAL(6, f.dim());
 }
 }  // namespace gtsam
 

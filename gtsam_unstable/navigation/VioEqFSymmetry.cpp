@@ -331,14 +331,14 @@ Matrix EqFoutputMatrixC(const State& xi0, const KeyVector& landmarkIds,
     rowIndexByKey[yIds[j]] = dense(j);
   }
 
-  Matrix C = Matrix::Zero(2 * dense(N), static_cast<int>(stateDim(M)));
+  Matrix C = Matrix::Zero(2 * static_cast<Eigen::Index>(N), stateDim(M));
 
   for (size_t i = 0; i < M; ++i) {
     const Key idNum = landmarkIds[i];
     const auto itRow = rowIndexByKey.find(idNum);
     if (itRow == rowIndexByKey.end()) continue;
 
-    const int j = itRow->second;
+    const Eigen::Index j = itRow->second;
     const Point3& qi0 = xi0.cameraLandmarks[i];
     const SOT3& Qk = Q[i];
 

@@ -103,7 +103,7 @@ class GTSAM_EXPORT Base {
    * an L1 penalty, etc.
    *
    * TODO(mikebosse): When the loss function has as input the norm of the
-   * error vector, then it prevents implementations of asymmeric loss
+   * error vector, then it prevents implementations of asymmetric loss
    * functions. It would be better for this function to accept the vector and
    * internally call the norm if necessary.
    *
@@ -500,7 +500,7 @@ class GTSAM_EXPORT GemanMcClure : public Base {
   /** @brief Static helper to compute shape param (c) using outlier influence.
    * Computes a shape param such that an outlier will have:
    *    d/dx(\rho(x)) <= influenceThreshold
-   * @param influenceThreshold - The max influence permited by an outlier.
+   * @param influenceThreshold - The max influence permitted by an outlier.
    *                           Must be in (0, sqrt(chi2 quantile))
    * @param dof - The degrees of freedom of the corresponding measurement
    * @param chiSquaredOutlierThreshold - The threshold for outlier (i.e. 0.95).

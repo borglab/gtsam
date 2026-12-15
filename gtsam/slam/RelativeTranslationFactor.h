@@ -190,9 +190,9 @@ class RelativeTranslationFactor
           measured_(0);
     } else {
       // (measured' kron I) vec(R), in column-major order.
-      rotateMeasurement = Matrix::Zero(d, d * d);
+      rotateMeasurement = Matrix::Zero(d, Eigen::Index{d} * d);
       for (int column = 0; column < d; ++column) {
-        rotateMeasurement.block(0, column * d, d, d) =
+        rotateMeasurement.block(0, static_cast<Eigen::Index>(column) * d, d, d) =
             measured_(column) * Matrix::Identity(d, d);
       }
     }

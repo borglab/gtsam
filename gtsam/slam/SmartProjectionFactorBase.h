@@ -236,21 +236,21 @@ class SmartProjectionFactorBase : public SmartFactorBase<CAMERA> {
   std::shared_ptr<RegularImplicitSchurFactor<CAMERA>>
   createRegularImplicitSchurFactor(const Cameras& cameras,
                                    double _lambda) const {
-    if (triangulateForLinearize(cameras))
+    triangulateSafe(cameras);
+    if (result_) {
       return Base::createRegularImplicitSchurFactor(cameras, *result_, _lambda);
-    else
-      // failed: return empty
-      return std::shared_ptr<RegularImplicitSchurFactor<CAMERA>>();
+    }
+    return std::shared_ptr<RegularImplicitSchurFactor<CAMERA>>();
   }
 
   /// Create JacobianFactorQ factor.
   std::shared_ptr<JacobianFactorQ<Base::Dim, 2>> createJacobianQFactor(
       const Cameras& cameras, double _lambda) const {
-    if (triangulateForLinearize(cameras))
+    triangulateSafe(cameras);
+    if (result_) {
       return Base::createJacobianQFactor(cameras, *result_, _lambda);
-    else
-      // failed: return empty
-      return std::make_shared<JacobianFactorQ<Base::Dim, 2>>(this->keys_);
+    }
+    return std::make_shared<JacobianFactorQ<Base::Dim, 2>>(this->keys_);
   }
 
   /// Create JacobianFactorQ factor, takes values.
@@ -262,11 +262,11 @@ class SmartProjectionFactorBase : public SmartFactorBase<CAMERA> {
   /// Different (faster) way to compute a JacobianFactorSVD factor.
   std::shared_ptr<JacobianFactor> createJacobianSVDFactor(
       const Cameras& cameras, double _lambda) const {
-    if (triangulateForLinearize(cameras))
+    triangulateSafe(cameras);
+    if (result_) {
       return Base::createJacobianSVDFactor(cameras, *result_, _lambda);
-    else
-      // failed: return empty
-      return std::make_shared<JacobianFactorSVD<Base::Dim, 2>>(this->keys_);
+    }
+    return std::make_shared<JacobianFactorSVD<Base::Dim, 2>>(this->keys_);
   }
 
   /// Linearize to a Hessianfactor.
@@ -336,11 +336,10 @@ class SmartProjectionFactorBase : public SmartFactorBase<CAMERA> {
    * @return whether triangulation worked
    */
   bool triangulateAndComputeE(Matrix& E, const Cameras& cameras) const {
-    bool nonDegenerate = triangulateForLinearize(cameras);
-    if (nonDegenerate) {
-      cameras.project2(*result_, nullptr, &E);
-    }
-    return nonDegenerate;
+    triangulateSafe(cameras);
+    if (!result_) return false;
+    cameras.project2(*result_, nullptr, &E);
+    return true;
   }
 
   /**
@@ -384,20 +383,20 @@ class SmartProjectionFactorBase : public SmartFactorBase<CAMERA> {
                                          Matrix& Enull, Vector& b,
                                          const Values& values) const {
     Cameras cameras = this->cameras(values);
-    bool nonDegenerate = triangulateForLinearize(cameras);
-    if (nonDegenerate)
-      Base::computeJacobiansSVD(Fs, Enull, b, cameras, *result_);
-    return nonDegenerate;
+    triangulateSafe(cameras);
+    if (!result_) return false;
+    Base::computeJacobiansSVD(Fs, Enull, b, cameras, *result_);
+    return true;
   }
 
   /// Calculate vector of re-projection errors, before applying noise model
   Vector reprojectionErrorAfterTriangulation(const Values& values) const {
     Cameras cameras = this->cameras(values);
-    bool nonDegenerate = triangulateForLinearize(cameras);
-    if (nonDegenerate)
+    triangulateSafe(cameras);
+    if (result_) {
       return Base::unwhitenedError(cameras, *result_);
-    else
-      return Vector::Zero(cameras.size() * 2);
+    }
+    return Vector::Zero(cameras.size() * 2);
   }
 
   /**

@@ -280,6 +280,7 @@ std::optional<Vector> Gradients::parameterGradient(
 
 std::optional<Vector> Gradients::accumulateParameter(
     const Errors& whitenedCotangents, const ParameterTag& parameter) const {
+  if (!solution_) throw std::logic_error("Parameter gradient requires a solution");
   auto cotangent = whitenedCotangents.begin();
   std::optional<Vector> result;
   for (size_t index = 0; index < nonlinearGraph_.size(); ++index, ++cotangent) {
@@ -342,6 +343,7 @@ std::optional<Vector> Gradients::accumulateNoise(
       dynamic_cast<const noiseModel::Isotropic*>(&model) != nullptr;
   const Vector& precisions = model.precisions();
   std::optional<Vector> result;
+  if (!solution_) throw std::logic_error("Noise gradient requires a solution");
   auto cotangent = whitenedCotangents.begin();
   for (size_t index = 0; index < nonlinearGraph_.size(); ++index, ++cotangent) {
     const auto& factor = nonlinearGraph_[index];

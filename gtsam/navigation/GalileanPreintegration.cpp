@@ -91,7 +91,7 @@ void GalileanPreintegration::update(const Vector3& measuredAcc,
   updateGal3(measuredAcc, measuredOmega, dt, &galTransition, &galInput);
 
   if (A) *A = internal::navStateBlocks(galTransition);
-  for (int row = 0; row < 3; ++row) {
+  for (Eigen::Index row = 0; row < 3; ++row) {
     const int galRow = internal::kGal3BlockForNavState[row];
     if (B) {
       B->block<3, 3>(3 * row, 0) = galInput.block<3, 3>(galRow, 0);

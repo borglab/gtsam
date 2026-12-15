@@ -165,7 +165,7 @@ TEST(AHRSFactor, Serialization) {
 
 template <typename P>
 P getPreintegratedMeasurements() {
-  // Create default parameters with Z-down and above noise paramaters
+  // Create default parameters with Z-down and above noise parameters
   auto p = P::Params::MakeSharedD(9.81);
   p->body_P_sensor = Pose3(Rot3::Ypr(0, 0, M_PI), Point3(0, 0, 0));
   p->accelerometerCovariance = 1e-7 * I_3x3;
@@ -540,6 +540,23 @@ TEST(DifferentialPseudorangeFactorArm, Serialization) {
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
+}
+
+/* ************************************************************************* */
+// Cached base geometry and correlated weights survive serialization.
+TEST(DoubleDifferencePseudorangeFactor, BatchedSerialization) {
+  const SingleDifferencePseudorangeMeasurement ref(kPr, kPr + 1, kSat1, kSat2);
+  const SingleDifferencePseudorangeMeasurement target(kPr, kPr + 2, kSat3, kSat4);
+  const DoubleDifferencePseudorangeFactor point(0, kBase, ref, {target, ref});
+  const DoubleDifferencePseudorangeFactorArm arm(0, kBase, kLever, Pose3(), ref,
+                                                {target, ref});
+  EXPECT(equalsObj(ref));
+  EXPECT(equalsObj(point));
+  EXPECT(equalsXML(point));
+  EXPECT(equalsBinary(point));
+  EXPECT(equalsObj(arm));
+  EXPECT(equalsXML(arm));
+  EXPECT(equalsBinary(arm));
 }
 
 /* ************************************************************************* */

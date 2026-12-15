@@ -73,8 +73,8 @@ GTSAM_EXPORT double geodist(const Point3& sat, const Point3& rcv, Point3& e,
  * range (with Sagnac-corrected geodist) plus its Jacobian w.r.t. the rover or
  * antenna ECEF position.
  *
- * Used by both the pseudorange and carrier-phase DD factors so the DD
- * geometry/Jacobian implementation is shared.
+ * Both carrier-phase DD factors use this scalar model. Batched pseudorange
+ * factors cache the same base-side geometry in DoubleDifferencePseudoranges.
  */
 struct GTSAM_EXPORT DoubleDifferenceData {
   double rovRef = 0;      ///< Rover observation for ref satellite [m].

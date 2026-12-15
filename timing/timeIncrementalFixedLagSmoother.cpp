@@ -93,7 +93,8 @@ Pose3 perturbed(const Pose3& pose, double sigmaRot, double sigmaPos,
 
 Result run(Problem problem, double lag, bool newestKeysLast, size_t steps) {
   const double dt = 0.1;
-  const double imuDt = 0.005;
+  constexpr int kImuSamples = 20;
+  const double imuDt = dt / kImuSamples;
   std::mt19937 rng(42);
   std::normal_distribution<double> n(0.0, 1.0);
 
@@ -164,7 +165,8 @@ Result run(Problem problem, double lag, bool newestKeysLast, size_t steps) {
         PreintegratedCombinedMeasurements pim(
             imuParams,
             smoother.calculateEstimate<imuBias::ConstantBias>(B(i - 1)));
-        for (double s = t - dt; s < t - 1e-9; s += imuDt) {
+        for (int sample = 0; sample < kImuSamples; ++sample) {
+          const double s = t - dt + sample * imuDt;
           pim.integrateMeasurement(imu.measuredSpecificForce(s),
                                    imu.measuredAngularVelocity(s), imuDt);
         }

@@ -90,7 +90,7 @@ namespace gtsam {
     template<typename ValueType>
     const ValueType& cast() const;
 
-    /** Virutal destructor */
+    /// Virtual destructor
     virtual ~Value() {}
 
   private:

@@ -66,14 +66,17 @@ pair<Vector3, Vector3> PreintegrationBase::correctMeasurementsBySensorPose(
     OptionalJacobian<3, 3> correctedAcc_H_unbiasedAcc,
     OptionalJacobian<3, 3> correctedAcc_H_unbiasedOmega,
     OptionalJacobian<3, 3> correctedOmega_H_unbiasedOmega) const {
-  assert(p().body_P_sensor);
+  const auto& body_P_sensor = p().body_P_sensor;
+  if (!body_P_sensor) {
+    throw std::logic_error("Sensor pose required for sensor displacement correction");
+  }
 
   // Compensate for sensor-body displacement if needed: we express the quantities
   // (originally in the IMU frame) into the body frame
   // Equations below assume the "body" frame is the CG
 
   // Get sensor to body rotation matrix
-  const Matrix3 bRs = p().body_P_sensor->rotation().matrix();
+  const Matrix3 bRs = body_P_sensor->rotation().matrix();
 
   // Convert angular velocity and acceleration from sensor to body frame
   Vector3 correctedAcc = bRs * unbiasedAcc;
@@ -85,7 +88,7 @@ pair<Vector3, Vector3> PreintegrationBase::correctMeasurementsBySensorPose(
   if (correctedOmega_H_unbiasedOmega) *correctedOmega_H_unbiasedOmega = bRs;
 
   // Centrifugal acceleration
-  const Vector3 b_arm = p().body_P_sensor->translation();
+  const Vector3 b_arm = body_P_sensor->translation();
   if (!b_arm.isZero()) {
     // Subtract out the the centripetal acceleration from the unbiased one
     // to get linear acceleration vector in the body frame:

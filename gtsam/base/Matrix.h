@@ -223,7 +223,7 @@ weighted_eliminate(Matrix& A, Vector& b, const Vector& sigmas);
 GTSAM_EXPORT void householder_(Matrix& A, size_t k, bool copy_vectors=true);
 
 /**
- * Householder tranformation, zeros below diagonal
+ * Householder transformation, zeros below diagonal
  * @param k number of columns to zero out below diagonal
  * @param A matrix
  * @return nothing: in place !!!

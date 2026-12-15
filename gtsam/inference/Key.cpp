@@ -26,9 +26,14 @@ using namespace std;
 
 namespace gtsam {
 
-/// Assign default key formatter
-KeyFormatter DefaultKeyFormatter = &_defaultKeyFormatter;
-KeyFormatter MultiRobotKeyFormatter = &_multirobotKeyFormatter;
+// Constructing std::function from a function pointer is guaranteed not to
+// throw, even when the library declaration lacks a noexcept specification.
+static KeyFormatter makeFormatter(std::string (*format)(Key)) noexcept {
+  return format;
+}
+
+KeyFormatter DefaultKeyFormatter = makeFormatter(&_defaultKeyFormatter);
+KeyFormatter MultiRobotKeyFormatter = makeFormatter(&_multirobotKeyFormatter);
 
 /* ************************************************************************* */
 string _defaultKeyFormatter(Key key) {

@@ -214,7 +214,7 @@ double houseInPlace(Vector &v) {
   const double x0 = v(0);
   const double x02 = x0*x0;
 
-  // old code - GSL verison was actually a bit slower
+  // old code - GSL version was actually a bit slower
   const double sigma = v.squaredNorm() - x02;
 
   v(0) = 1.0;

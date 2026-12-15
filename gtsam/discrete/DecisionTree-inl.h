@@ -19,9 +19,11 @@
 
 #pragma once
 
+#include <gtsam/config.h>  // for GTSAM_USE_TBB
 #include <gtsam/discrete/DecisionTree.h>
 
 #include <cassert>
+#include <exception>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -30,7 +32,14 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
+
+#ifdef GTSAM_USE_TBB
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+#endif
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>  // for TARGET_OS_IPHONE in DecisionTree::dot()
@@ -237,11 +246,27 @@ namespace gtsam {
       return f;
     }
 
+    /**
+     * Merge a just-built node whose branches are already merged, as when a
+     * tree is built bottom-up. Unlike Unique, it does not revisit the
+     * branches, so building a tree this way stays linear in its size.
+     */
+    static NodePtr MergeBranches(const std::shared_ptr<Choice>& f) {
+      // Same order as in Unique: allSame_ is meaningless with one branch.
+      assert(f->nrChoices() > 0);
+      if (f->nrChoices() == 1 || f->allSame_) return f->branches_[0];
+      return f;
+    }
+
     #else
 
     static NodePtr Unique(const NodePtr& node) {
       // No-op when GTSAM_DT_MERGING is not defined
       return node;
+    }
+
+    static NodePtr MergeBranches(const std::shared_ptr<Choice>& f) {
+      return f;
     }
 
     #endif
@@ -426,14 +451,14 @@ namespace gtsam {
     /// apply unary operator.
     NodePtr apply(const Unary& op) const override {
       auto r = std::make_shared<Choice>(label_, *this, op);
-      return Unique(r);
+      return MergeBranches(r);
     }
 
     /// Apply unary operator with assignment
     NodePtr apply(const UnaryAssignment& op,
                   const Assignment<L>& assignment) const override {
       auto r = std::make_shared<Choice>(label_, *this, op, assignment);
-      return Unique(r);
+      return MergeBranches(r);
     }
 
     // Apply binary operator "h = f op g" on Choice node
@@ -450,13 +475,13 @@ namespace gtsam {
       auto h = std::make_shared<Choice>(label(), nrChoices());
       for (auto&& branch : branches_)
         h->push_back(fL.apply_f_op_g(*branch, op));
-      return Unique(h);
+      return MergeBranches(h);
     }
 
     // If second argument of binary op is Choice, call constructor
     NodePtr apply_g_op_fC(const Choice& fC, const Binary& op) const override {
       auto h = std::make_shared<Choice>(fC, *this, op);
-      return Unique(h);
+      return MergeBranches(h);
     }
 
     // If second argument of binary op is Leaf
@@ -465,7 +490,7 @@ namespace gtsam {
       auto h = std::make_shared<Choice>(label(), nrChoices());
       for (auto&& branch : branches_)
         h->push_back(branch->apply_f_op_g(gL, op));
-      return Unique(h);
+      return MergeBranches(h);
     }
 
     /** choose a branch, recursively */
@@ -478,7 +503,7 @@ namespace gtsam {
         r->push_back(branch->choose(label, index));
       }
 
-      return Unique(r);
+      return MergeBranches(r);
     }
 
    private:
@@ -772,7 +797,7 @@ namespace gtsam {
       newChoice->push_back(convertFrom<X>(branch, Y_of_X));
     }
 
-    return Choice::Unique(newChoice);
+    return Choice::MergeBranches(newChoice);
   }
 
   /****************************************************************************/
@@ -954,6 +979,174 @@ namespace gtsam {
     return x0;
   }
 
+  /* ************************************************************************ */
+  namespace internal {
+
+  /**
+   * Combine several trees into one, leaf by leaf, in a single walk.
+   *
+   * The walk descends all input trees together, splitting on the highest
+   * remaining label as binary apply does, so each output leaf corresponds to
+   * one assignment and sees the matching leaf of every input. There,
+   * `combine(values, &output)` receives pointers to those input leaves, in
+   * input order, and fills the output leaf in place, avoiding copies of
+   * potentially large leaf values. If any input leaf on the way is
+   * `absorbing`, e.g. a pruned (null) factor, the whole subtree below becomes
+   * `Z{}` and nothing is combined for it.
+   *
+   * This is useful when building a tree from multiple input trees by saving on
+   * intermediate tree construction and being pruned-branch aware.
+   *
+   * For example, combining h (a single leaf), f(m1) and g(m1, m2) builds the
+   * four (m1, m2) leaves directly, where folding the inputs in pairs would
+   * first build the two-leaf tree for h and f. If g is pruned at
+   * (m1 = 1, m2 = 0), that output leaf is `Z{}`.
+   */
+  template <class Z, class L, class Y, class Combine, class Absorbing>
+  DecisionTree<L, Z> applyAll(const std::vector<DecisionTree<L, Y>>& trees,
+                             Combine combine, Absorbing absorbing) {
+    using Tree = DecisionTree<L, Y>;
+    using Output = DecisionTree<L, Z>;
+    using Split = typename Output::Choice;
+    using Result = typename Output::Leaf;
+    using Choice = typename Tree::Choice;
+    using Leaf = typename Tree::Leaf;
+    using Nodes = std::vector<const typename Tree::Node*>;
+    Nodes roots;
+    for (const auto& tree : trees) {
+      if (tree.empty()) throw std::invalid_argument("applyAll: empty tree");
+      roots.push_back(tree.root_.get());
+    }
+    std::vector<const Y*> values(trees.size());
+    auto walk = [&](const auto& self,
+                    const Nodes& nodes) -> typename Output::NodePtr {
+      const Choice* split = nullptr;
+      for (size_t i = 0; i < nodes.size(); ++i) {
+        const auto* node = nodes[i];
+        if (node->isLeaf()) {
+          values[i] = &static_cast<const Leaf*>(node)->constant();
+          if (absorbing(*values[i])) return std::make_shared<Result>(Z{});
+        } else {
+          const auto* choice = static_cast<const Choice*>(node);
+          if (!split || choice->label() > split->label()) split = choice;
+        }
+      }
+      if (!split) {
+        auto leaf = std::make_shared<Result>();
+        combine(values, &leaf->constant_);
+        return leaf;
+      }
+
+      auto result = std::make_shared<Split>(split->label(), split->nrChoices());
+      Nodes next(nodes);
+      for (size_t b = 0; b < split->nrChoices(); ++b) {
+        for (size_t i = 0; i < nodes.size(); ++i) {
+          if (nodes[i]->isLeaf()) continue;
+          const auto* choice = static_cast<const Choice*>(nodes[i]);
+          if (choice->label() == split->label())
+            next[i] = choice->branches().at(b).get();
+        }
+        result->push_back(self(self, next));
+      }
+      return Split::MergeBranches(result);
+    };
+    return Output(walk(walk, roots));
+  }
+
+  /**
+   * Transform the leaves that a sparse set of assignments reaches, and replace
+   * every other leaf with `missing`.
+   *
+   * `support` lists the assignments, each encoded as an `Index`, e.g. the
+   * linear index of a nonzero TableFactor entry, and `branch(label, index)`
+   * returns that assignment's value for `label`. The walk starts with all of
+   * `support` at the root and, at each split, hands every assignment to the
+   * branch for its value; a branch that receives none is unreachable and
+   * becomes `missing`. Labels the tree does not split on are ignored, and a
+   * merged leaf survives if any assignment reaches it. The work therefore
+   * grows with the size of `support` times the tree depth, not with the
+   * number of assignments the labels allow.
+   *
+   * For example, take a tree on binary (m1, m2) and support rows
+   * (m1, m2, m3) = 000, 001 and 101. The root sends {000, 001} to m1 = 0 and
+   * {101} to m1 = 1, and both groups then go to m2 = 0, so the leaves
+   * (0, 0) and (1, 0) are transformed and (0, 1) and (1, 1) become `missing`.
+   */
+  template <class L, class Y, class Index, class Branch, class Transform>
+  DecisionTree<L, Y> applySparse(const DecisionTree<L, Y>& tree,
+                                 const std::vector<Index>& support,
+                                 Branch branch, Transform transform,
+                                 const Y& missing) {
+    using Tree = DecisionTree<L, Y>;
+    using Leaf = typename Tree::Leaf;
+    using Choice = typename Tree::Choice;
+    using NodePtr = typename Tree::NodePtr;
+    auto walk = [&](const auto& self, const NodePtr& node,
+                    const std::vector<Index>& indices) -> NodePtr {
+      if (indices.empty()) return std::make_shared<Leaf>(missing);
+      if (node->isLeaf())
+        return std::make_shared<Leaf>(
+            transform(static_cast<const Leaf&>(*node).constant()));
+      const auto& choice = static_cast<const Choice&>(*node);
+      std::vector<std::vector<Index>> groups(choice.nrChoices());
+      for (const auto& index : indices)
+        groups.at(branch(choice.label(), index)).push_back(index);
+      auto result =
+          std::make_shared<Choice>(choice.label(), choice.nrChoices());
+      for (size_t i = 0; i < groups.size(); ++i)
+        result->push_back(self(self, choice.branches()[i], groups[i]));
+      return Choice::MergeBranches(result);
+    };
+    return Tree(walk(walk, tree.root_, support));
+  }
+
+  }  // namespace internal
+
+  /* ************************************************************************ */
+  template <typename L, typename Y>
+  template <typename Func>
+  auto DecisionTree<L, Y>::parallelMap(
+      Func&& func, [[maybe_unused]] size_t minLeaves,
+      [[maybe_unused]] size_t grainSize) const {
+    using Z = std::decay_t<std::invoke_result_t<Func, const Y&>>;
+    if (!root_) return DecisionTree<L, Z>();
+#ifdef GTSAM_USE_TBB
+    std::vector<const Y*> leaves;
+    visit([&](const Y& leaf) { leaves.push_back(&leaf); });
+    if (leaves.size() >= minLeaves) {
+      // Enforce one slot per leaf: std::vector<bool> would pack neighbouring
+      // results into one word, so threads writing different leaves could race.
+      auto results = std::make_unique<Z[]>(leaves.size());
+      // Keep every leaf's exception and rethrow the one a sequential
+      // conversion would have thrown first, so it does not depend on timing.
+      std::vector<std::exception_ptr> errors(leaves.size());
+      {
+        TbbOpenMPMixedScope threadLimiter;  // Limits OpenMP threads under TBB
+        tbb::parallel_for(
+            tbb::blocked_range<size_t>(0, leaves.size(), grainSize),
+            [&](const tbb::blocked_range<size_t>& range) {
+              for (size_t i = range.begin(); i != range.end(); ++i) {
+                try {
+                  results[i] = func(*leaves[i]);
+                } catch (...) {
+                  errors[i] = std::current_exception();
+                }
+              }
+            });
+      }
+      for (const auto& error : errors) {
+        if (error) std::rethrow_exception(error);
+      }
+      // The converting constructor visits leaves in the same depth-first
+      // order as visit, so each result goes back to the leaf it came from.
+      size_t next = 0;
+      return DecisionTree<L, Z>(
+          *this, [&](const Y&) { return std::move(results[next++]); });
+    }
+#endif
+    return DecisionTree<L, Z>(*this, func);
+  }
+
   /****************************************************************************/
   /**
    * Get (partial) labels by performing a visit.
@@ -1042,7 +1235,7 @@ namespace gtsam {
       throw std::runtime_error(
           "DecisionTree::apply(binary op) undefined for empty trees.");
     }
-    // apply the operaton on the root of both diagrams
+    // apply the operation on the root of both diagrams
     NodePtr h = root_->apply_f_op_g(*g.root_, op);
     // create a new class with the resulting root "h"
     DecisionTree result(h);

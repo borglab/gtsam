@@ -89,7 +89,7 @@ namespace gtsam {
     /// @{
 
     /** Construct from measurement
-     * @param z Measurment value
+     * @param z Measurement value
      * @param meanKey Key for mean variable
      * @param precisionKey Key for precision variable
      */

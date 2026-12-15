@@ -51,14 +51,14 @@ bool NonlinearInequalityConstraint::active(const Values& x) const {
 /* ************************************************************************* */
 NoiseModelFactor::shared_ptr NonlinearInequalityConstraint::penaltyFactorCustom(
     InequalityPenaltyFunction::shared_ptr func, const double mu) const {
-  /// Default behavior, this function should be overriden.
+  // Default behavior, this function should be overridden.
   return penaltyFactor(mu);
 }
 
 /* ************************************************************************* */
 NonlinearEqualityConstraint::shared_ptr
 NonlinearInequalityConstraint::createEqualityConstraint() const {
-  /// Default behavior, this function should be overriden.
+  // Default behavior, this function should be overridden.
   return nullptr;
 }
 

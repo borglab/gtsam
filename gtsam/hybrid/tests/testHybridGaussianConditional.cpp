@@ -22,6 +22,7 @@
 #include <gtsam/discrete/DecisionTree.h>
 #include <gtsam/discrete/DiscreteKey.h>
 #include <gtsam/discrete/DiscreteValues.h>
+#include <gtsam/discrete/TableFactor.h>
 #include <gtsam/hybrid/HybridConditional.h>
 #include <gtsam/hybrid/HybridGaussianConditional.h>
 #include <gtsam/hybrid/HybridGaussianFactor.h>
@@ -30,6 +31,7 @@
 #include <gtsam/linear/GaussianConditional.h>
 
 #include <memory>
+#include <tuple>
 #include <vector>
 
 // Include for test suite
@@ -140,6 +142,15 @@ TEST(HybridGaussianConditional, Likelihood) {
         std::exp(-likelihood->error(hv)) / hybrid_conditional.evaluate(hv);
   }
   EXPECT_DOUBLES_EQUAL(ratio[0], ratio[1], 1e-8);
+}
+
+/* ************************************************************************* */
+// Check that likelihood rejects values missing a frontal variable.
+TEST(HybridGaussianConditional, LikelihoodMissingFrontal) {
+  using namespace equal_constants;
+  const VectorValues parentsOnly{{X(0), Vector1(5.0)}};
+  CHECK_EXCEPTION(hybrid_conditional.likelihood(parentsOnly),
+                  std::runtime_error);
 }
 
 /* ************************************************************************* */
@@ -255,6 +266,28 @@ const auto hgc =
 }  // namespace two_mode_measurement
 
 /* ************************************************************************* */
+// Project past an extra key and retain a merged leaf reached only through
+// the second value of its omitted key.
+TEST(HybridGaussianConditional, SparseSupport) {
+  using namespace two_mode_measurement;
+  const HybridGaussianConditional::Conditionals repeated(
+      modes, std::vector<GaussianConditional::shared_ptr>{
+                 gcs[0], gcs[2], gcs[0], gcs[3]});
+  const HybridGaussianConditional conditional(modes, repeated);
+  const DiscreteKeys keys{{M(3), 3}, modes[1], modes[0]};
+  SparseVector entries(12);
+  entries.insert(2) = 0.0;
+  entries.insert(9) = 1.0;
+  const auto pruned = conditional.prune(
+      DiscreteConditional(keys.size(), TableFactor(keys, entries)));
+  CHECK(pruned);
+  EXPECT(pruned->choose({{M(1), 1}, {M(2), 0}}) == gcs[0]);
+  EXPECT(!pruned->choose({{M(1), 0}, {M(2), 1}}));
+  EXPECT_DOUBLES_EQUAL(gcs[0]->negLogConstant(), pruned->negLogConstant(),
+                       1e-9);
+}
+
+/* ************************************************************************* */
 // Test pruning a HybridGaussianConditional with two discrete keys, based on a
 // DecisionTreeFactor with 3 keys:
 TEST(HybridGaussianConditional, Prune) {
@@ -341,6 +374,71 @@ TEST(HybridGaussianConditional, Restrict) {
       hc->restrict({{M(1), 0}, {M(2), 1}}));
   CHECK(gaussian);
   EXPECT(gaussian->asGaussian());
+}
+
+// Restricting on no modes, or only on modes the conditional does not depend
+// on, returns the original conditional rather than a rebuilt copy.
+TEST(HybridGaussianConditional, RestrictUnrelatedModes) {
+  const auto hc =
+      std::make_shared<HybridConditional>(two_mode_measurement::hgc);
+
+  const auto noModes =
+      std::dynamic_pointer_cast<HybridConditional>(hc->restrict({}));
+  CHECK(noModes);
+  EXPECT(noModes->asHybrid() == two_mode_measurement::hgc);
+
+  const auto unrelatedMode =
+      std::dynamic_pointer_cast<HybridConditional>(hc->restrict({{M(7), 1}}));
+  CHECK(unrelatedMode);
+  EXPECT(unrelatedMode->asHybrid() == two_mode_measurement::hgc);
+}
+
+// Restricting some but not all modes sets negLogConstant to the minimum over
+// the remaining components, keeping the conditional invariants intact.
+TEST(HybridGaussianConditional, RestrictPartialNegLogConstant) {
+  using two_mode_measurement::gcs;
+  const auto hc =
+      std::make_shared<HybridConditional>(two_mode_measurement::hgc);
+
+  // Each case: the assigned mode, the mode left free, and the index of the
+  // remaining component with the smallest sigma. M(1)=0 leaves sigmas 1 and 2;
+  // M(2)=1 leaves sigmas 2 and 4.
+  const std::vector<std::tuple<DiscreteValues, Key, size_t>> cases{
+      {{{M(1), 0}}, M(2), 0}, {{{M(2), 1}}, M(1), 1}};
+  for (const auto &[assignment, freeMode, smallest] : cases) {
+    const auto restricted =
+        std::dynamic_pointer_cast<HybridConditional>(hc->restrict(assignment));
+    CHECK(restricted && restricted->isHybrid());
+    const auto hybrid = restricted->asHybrid();
+    EXPECT_DOUBLES_EQUAL(gcs[smallest]->negLogConstant(),
+                         hybrid->negLogConstant(), 1e-9);
+
+    // Each remaining component keeps its density, and the result satisfies
+    // logProbability == -(negLogConstant + error).
+    for (size_t mode = 0; mode < 2; mode++) {
+      DiscreteValues modes = assignment;
+      modes[freeMode] = mode;
+      const HybridValues values{VectorValues{{Z(0), Vector1(2.5)}}, modes};
+      EXPECT_DOUBLES_EQUAL(two_mode_measurement::hgc->logProbability(values),
+                           hybrid->logProbability(values), 1e-9);
+      EXPECT(HybridGaussianConditional::CheckInvariants(*hybrid, values));
+    }
+  }
+}
+
+// Restricting some but not all modes of a pruned conditional keeps it marked
+// as pruned, so a HybridBayesTree does not prune it again.
+TEST(HybridGaussianConditional, RestrictPartialKeepsPruned) {
+  const DiscreteKeys modes = two_mode_measurement::modes;
+  const DecisionTreeFactor uniform(modes, std::vector<double>{1, 1, 1, 1});
+  const auto pruned = two_mode_measurement::hgc->prune(
+      DiscreteConditional(modes.size(), uniform));
+  CHECK(pruned && pruned->pruned());
+
+  const auto restricted = std::dynamic_pointer_cast<HybridConditional>(
+      HybridConditional(pruned).restrict({{M(1), 0}}));
+  CHECK(restricted && restricted->isHybrid());
+  EXPECT(restricted->asHybrid()->pruned());
 }
 
 /* ************************************************************************* */

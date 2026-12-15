@@ -456,7 +456,7 @@ void VioEqF::applyLandmarkStructureChange(
 Matrix VioEqF::rebuildCovariance(const std::vector<size_t>& retainedIndices,
                                  size_t newLandmarkCount) const {
   const Matrix& currentCovariance = errorCovariance();
-  const int newLandmarkBlockCount = dense(newLandmarkCount);
+  const Eigen::Index newLandmarkDim = 3 * static_cast<Eigen::Index>(newLandmarkCount);
   const int newDimension =
       static_cast<int>(stateDim(retainedIndices.size() + newLandmarkCount));
 
@@ -478,11 +478,10 @@ Matrix VioEqF::rebuildCovariance(const std::vector<size_t>& retainedIndices,
     }
   }
 
-  if (newLandmarkBlockCount > 0) {
+  if (newLandmarkDim > 0) {
     const int newOffset = landmarkOffset(retainedIndices.size());
-    rebuilt.block(newOffset, newOffset, 3 * newLandmarkBlockCount,
-                  3 * newLandmarkBlockCount) =
-        Matrix::Identity(3 * newLandmarkBlockCount, 3 * newLandmarkBlockCount) *
+    rebuilt.block(newOffset, newOffset, newLandmarkDim, newLandmarkDim) =
+        Matrix::Identity(newLandmarkDim, newLandmarkDim) *
         params_.initialPointVariance;
   }
 

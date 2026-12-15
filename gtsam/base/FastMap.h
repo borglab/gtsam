@@ -45,7 +45,7 @@ public:
     typename internal::FastDefaultAllocator<std::pair<const KEY, VALUE> >::type > Base;
 
   /** Default constructor */
-  FastMap() {}
+  FastMap() = default;
 
   /** Constructor from a range, passes through to base class */
   template<typename INPUTITERATOR>

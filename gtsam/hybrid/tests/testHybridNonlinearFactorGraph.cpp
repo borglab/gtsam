@@ -243,6 +243,32 @@ TEST(HybridNonlinearFactorGraph, ErrorTree) {
   EXPECT(assert_equal(expected_error, error_tree, 1e-7));
 }
 
+/* ************************************************************************* */
+// errorTree rejects a factor it cannot evaluate, and the message names that
+// factor's type rather than the type of the pointer holding it.
+TEST(HybridNonlinearFactorGraph, ErrorTreeUnsupportedFactor) {
+  HybridNonlinearFactorGraph graph;
+  graph.push_back(std::make_shared<JacobianFactor>(X(0), I_1x1, Vector1(0.0)));
+
+  try {
+    graph.errorTree(Values());
+    CHECK(false);
+  } catch (const std::runtime_error &error) {
+    const std::string message = error.what();
+    EXPECT(message.find("JacobianFactor") != std::string::npos);
+    EXPECT(message.find("shared_ptr") == std::string::npos);
+  }
+}
+
+/* ************************************************************************* */
+// errorTree skips empty factor slots, as linearize does.
+TEST(HybridNonlinearFactorGraph, ErrorTreeSkipsNullFactors) {
+  HybridNonlinearFactorGraph graph;
+  graph.resize(1);
+  EXPECT(
+      assert_equal(AlgebraicDecisionTree<Key>(0.0), graph.errorTree(Values())));
+}
+
 /****************************************************************************
  * Test construction of switching-like hybrid factor graph.
  */

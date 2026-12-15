@@ -91,7 +91,7 @@ class GTSAM_EXPORT Cal3 {
       : fx_(d(0)), fy_(d(1)), s_(d(2)), u0_(d(3)), v0_(d(4)) {}
 
   /**
-   * Easy constructor, takes fov in degrees, asssumes zero skew, unit aspect
+   * Easy constructor, takes fov in degrees, assumes zero skew, unit aspect
    * @param fov field of view in degrees
    * @param w image width
    * @param h image height

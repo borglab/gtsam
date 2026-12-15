@@ -195,7 +195,7 @@ public:
   /**
    * @brief Computes the value of a laser factor
    * @param index defines which laser is to be used
-   * @param occupancy defines the grid which the laser will be evaulated with
+   * @param occupancy defines the grid which the laser will be evaluated with
    * @ret a double value that is the value of the specified laser factor for the grid
    */
   double laserFactorValue(Index index, const Occupancy &occupancy) const{

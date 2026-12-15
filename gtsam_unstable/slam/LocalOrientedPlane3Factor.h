@@ -47,7 +47,7 @@ namespace gtsam {
  * the derivatives associated to transforming the plane are large).
  *
  * x0 is the current sensor pose, and x1 is the local "anchor pose" - i.e.
- * a local linearisation point for the plane. The plane is representated and
+ * a local linearisation point for the plane. The plane is represented and
  * optimized in x1 frame in the optimization.
  */
 class GTSAM_UNSTABLE_EXPORT LocalOrientedPlane3Factor

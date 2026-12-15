@@ -13,7 +13,13 @@ namespace gtsam {
 using namespace std;
 
 const size_t max_it = 100000;
-std::minstd_rand SimPolygon2D::rng(42u);
+// Seeding a linear congruential engine with an integer uses only modular
+// arithmetic. Keep the protected generator available to derived classes.
+static std::minstd_rand seededEngine() noexcept {
+  return std::minstd_rand(42u);
+}
+
+std::minstd_rand SimPolygon2D::rng = seededEngine();
 
 /* ************************************************************************* */
 void SimPolygon2D::seedGenerator(size_t seed) {

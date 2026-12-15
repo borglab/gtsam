@@ -334,7 +334,7 @@ class SmartProjectionRigFactor : public SmartProjectionFactor<CAMERA> {
     const Matrix3 P = Base::Cameras::PointCov(E, lambda, diagonalDamping);
 
     // Build augmented Hessian (with last row/column being the information
-    // vector) Note: we need to get the augumented hessian wrt the unique keys
+    // vector) Note: we need to get the augmented hessian wrt the unique keys
     // in key_
     SymmetricBlockMatrix augmentedHessianUniqueKeys =
         Base::Cameras::template SchurComplementAndRearrangeBlocks<3, 6, 6>(

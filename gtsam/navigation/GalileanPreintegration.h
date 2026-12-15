@@ -42,8 +42,8 @@ inline constexpr int kGal3BlockForNavState[3] = {0, 6, 3};
 /// Restrict a Gal(3) tangent map to NavState blocks, dropping time.
 inline Matrix9 navStateBlocks(const Eigen::Matrix<double, 10, 10>& gal3) {
   Matrix9 result;
-  for (int row = 0; row < 3; ++row) {
-    for (int column = 0; column < 3; ++column) {
+  for (Eigen::Index row = 0; row < 3; ++row) {
+    for (Eigen::Index column = 0; column < 3; ++column) {
       result.block<3, 3>(3 * row, 3 * column) =
           gal3.block<3, 3>(kGal3BlockForNavState[row],
                            kGal3BlockForNavState[column]);

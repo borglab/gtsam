@@ -823,7 +823,7 @@ TEST(NavState, ExpmapsGaloreFull) {
   EXPECT(assert_equal(xi, NavState::Logmap(actual), 1e-6));
 
   xi = Vector{{0.1, -0.2, 0.3, -0.4, 0.5, -0.6, -0.7, -0.8, -0.9}};
-  for (double theta = 1.0; 0.3 * theta <= M_PI; theta *= 2) {
+  for (int theta = 1; 0.3 * theta <= M_PI; theta *= 2) {
     Vector txi = xi * theta;
     actual = NavState::Expmap(txi);
     EXPECT(assert_equal(expm<NavState>(txi, 30), actual, 1e-6));

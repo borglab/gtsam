@@ -291,7 +291,7 @@ class GTSAM_EXPORT VerticalBlockMatrix {
   }
 
   void checkBlock(DenseIndex block) const {
-    static_cast<void>(block);  // Disable unused varibale warnings.
+    static_cast<void>(block);  // Disable unused variable warnings.
     assert(matrix_.cols() == variableColOffsets_.back());
     assert(block < (DenseIndex)variableColOffsets_.size() - 1);
     assert(variableColOffsets_[block] < matrix_.cols() &&

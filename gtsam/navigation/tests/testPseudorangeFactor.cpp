@@ -16,6 +16,7 @@
 #include <gtsam/nonlinear/factorTesting.h>
 
 #include <cmath>
+#include <limits>
 
 using namespace gtsam;
 using namespace gtsam::gnss_test;
@@ -855,6 +856,152 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, equals) {
   CHECK(f2.equals(f2));
 }
 
+/* ************************************************************************* */
+namespace batched_dd {
+
+using Measurement = SingleDifferencePseudorangeMeasurement;
+
+struct Observations {
+  Measurement reference{100, 99, dd::kSatRefRov, dd::kSatRefBase, 0.5};
+  Measurement first{80, 79, dd::kSatTargetRov, dd::kSatTargetBase, 1.0};
+  Measurement second{40, 30, Point3(2e7, 1e7, 1e7),
+                     Point3(2e7, 1e7, 1e7 + 50), 2.0};
+};
+
+// Compare the full correlated cost and normal equations to a dense reference.
+TEST(DoubleDifferencePseudorangeFactor, SharedReference) {
+  const auto [reference, first, second] = Observations{};
+  const DoubleDifferencePseudorangeFactor factor(0, dd::kBasePos, reference,
+                                                 {first, second});
+  DoubleDifferencePseudorangeFactor incremental(0, dd::kBasePos, reference);
+  CHECK(incremental.dim() == 0);
+  Matrix empty;
+  CHECK(incremental.evaluateError(dd::kTruePos, empty).size() == 0);
+  CHECK(empty.rows() == 0 && empty.cols() == 3);
+  incremental.add(first);
+  incremental.add(second);
+  CHECK(factor.equals(incremental));
+  CHECK(factor.size() == 1 && factor.dim() == 2);
+
+  Values values;
+  values.insert(0, dd::kTruePos);
+  Matrix H;
+  const Vector residual = factor.evaluateError(dd::kTruePos, H);
+  const Matrix2 covariance{{1.25, 0.25}, {0.25, 4.25}};
+  const Matrix2 precision = covariance.inverse();
+  EXPECT_DOUBLES_EQUAL(0.5 * residual.dot(precision * residual),
+                       factor.error(values), 1e-9);
+  const auto [A, b] = factor.linearize(values)->jacobian();
+  EXPECT(assert_equal(Matrix(H.transpose() * precision * H),
+                      Matrix(A.transpose() * A), 1e-10));
+  EXPECT(assert_equal(Vector(-H.transpose() * precision * residual),
+                      Vector(A.transpose() * b), 1e-10));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
+}
+
+// Opposite residuals cancel the common noise even with a very weak reference.
+TEST(DoubleDifferencePseudorangeFactor, WeakReference) {
+  const Point3 satellite(0, 0, 10), origin(0, 0, 0);
+  const Measurement ref(0, 0, satellite, satellite, 1e9);
+  const DoubleDifferencePseudorangeFactor factor(
+      0, origin, ref,
+      {{1, 0, satellite, satellite}, {-1, 0, satellite, satellite}});
+  Values values;
+  values.insert(0, origin);
+  EXPECT_DOUBLES_EQUAL(1.0, factor.error(values), 1e-12);
+}
+
+// Independent weights reproduce two separate scalar factors, including IRLS.
+TEST(DoubleDifferencePseudorangeFactor, IndependentTargets) {
+  auto [fixed, first, second] = Observations{};
+  fixed.sigma = 0.0;
+  const auto huber = noiseModel::mEstimator::Huber::Create(
+      1.345, noiseModel::mEstimator::Base::Scalar);
+  const DoubleDifferencePseudorangeFactor batch(0, dd::kBasePos, fixed,
+                                                {first, second}, huber);
+  Values values;
+  values.insert(0, dd::kTruePos);
+  const auto [A, b] = batch.linearize(values)->jacobian();
+  const Vector errors = batch.evaluateError(dd::kTruePos);
+  double cost = 0;
+  int i = 0;
+  for (const auto& target : {first, second}) {
+    const auto noise = noiseModel::Robust::Create(
+        huber, noiseModel::Isotropic::Sigma(1, target.sigma));
+    const DoubleDifferencePseudorangeFactor scalar(
+        0, 100, 99, target.pseudorange, 0, fixed.satRov, target.satRov,
+        fixed.satBase, target.satBase, dd::kBasePos, noise);
+    const auto [Ai, bi] = scalar.linearize(values)->jacobian();
+    EXPECT_DOUBLES_EQUAL(scalar.evaluateError(dd::kTruePos)(0), errors(i),
+                         1e-10);
+    EXPECT(assert_equal(Ai, Matrix(A.row(i)), 1e-10));
+    EXPECT_DOUBLES_EQUAL(bi(0), b(i), 1e-10);
+    cost += scalar.error(values);
+    ++i;
+  }
+  EXPECT_DOUBLES_EQUAL(cost, batch.error(values), 1e-10);
+}
+
+// Check both pose frames with a nonzero arm and distinct satellite epochs.
+TEST(DoubleDifferencePseudorangeFactorArm, BatchedJacobians) {
+  const auto [reference, first, second] = Observations{};
+  const Point3 lever(0.1, 0.2, -0.5);
+  const Pose3 local(Rot3::RzRyRx(0.05, -0.03, 0.1), Point3(10, 20, 5));
+  const Pose3 nav = tokyo::ecefTnav();
+  const Pose3 body = nav.compose(local);
+  const DoubleDifferencePseudorangeFactorArm ecefFactor(
+      0, dd::kBasePos, lever, reference, {first, second});
+  DoubleDifferencePseudorangeFactorArm localFactor(1, dd::kBasePos, lever, nav,
+                                                   reference);
+  localFactor.add(first);
+  localFactor.add(second);
+  Values values;
+  values.insert(0, body);
+  values.insert(1, local);
+  CHECK(localFactor.dim() == 2 && localFactor.size() == 1);
+  EXPECT(assert_equal(ecefFactor.evaluateError(body),
+                      localFactor.evaluateError(local), 1e-8));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(ecefFactor, values, 1e-3, 1e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(localFactor, values, 1e-3, 1e-5);
+}
+
+// A default-constructed batch has no reference for its noise model.
+TEST(DoubleDifferencePseudorangeFactor, MissingReference) {
+  const gnss::DoubleDifferencePseudoranges batch;
+  CHECK_EXCEPTION(batch.makeNoiseModel(nullptr), std::logic_error);
+}
+
+// Rejecting a target must leave the cached sigma and scalar model unchanged.
+TEST(DoubleDifferencePseudorangeFactor, RejectedScalarExtension) {
+  auto [reference, first, second] = Observations{};
+  reference.sigma = 0.0;
+  gnss::DoubleDifferencePseudoranges batch(dd::kBasePos, reference, {first});
+  const auto before = batch.makeNoiseModel(nullptr);
+  const auto scalar = noiseModel::Isotropic::Sigma(1, 3.0);
+  SharedNoiseModel model = scalar;
+  auto invalid = second;
+  invalid.sigma = 0.0;
+  CHECK_EXCEPTION(batch.add(invalid, model), std::invalid_argument);
+  CHECK(model == scalar);
+  CHECK(before->equals(*batch.makeNoiseModel(nullptr)));
+
+  batch.add(second, model);
+  EXPECT(assert_equal(Vector2(3.0, second.sigma), model->sigmas()));
+}
+
+// Only the reference can have zero variance.
+TEST(DoubleDifferencePseudorangeFactor, InvalidWeights) {
+  THROWS_EXCEPTION(Measurement(1, 2, dd::kSatRefRov, dd::kSatRefBase, -1));
+  auto [reference, first, invalid] = Observations{};
+  invalid.sigma = 0;
+  DoubleDifferencePseudorangeFactor factor(0, dd::kBasePos, reference, {first});
+  THROWS_EXCEPTION(factor.add(invalid));
+  CHECK(factor.dim() == 1);
+  invalid.sigma = std::numeric_limits<double>::quiet_NaN();
+  THROWS_EXCEPTION(factor.add(invalid));
+}
+
+}  // namespace batched_dd
 /* ************************************************************************* */
 namespace batched_pseudorange {
 

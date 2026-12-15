@@ -38,10 +38,6 @@ namespace lago {
 
 using initialize::kAnchorKey;
 
-static const noiseModel::Diagonal::shared_ptr priorOrientationNoise =
-    noiseModel::Diagonal::Sigmas(Vector1(0));
-static const noiseModel::Diagonal::shared_ptr priorPose2Noise =
-    noiseModel::Diagonal::Variances(Vector3(1e-6, 1e-6, 1e-8));
 
 /* ************************************************************************* */
 /**
@@ -192,6 +188,7 @@ GaussianFactorGraph buildLinearOrientationGraph(
     lagoGraph.add(key1, -I_1x1, key2, I_1x1, deltaThetaRegularized, model_deltaTheta);
   }
   // prior on the anchor orientation
+  static const auto priorOrientationNoise = noiseModel::Diagonal::Sigmas(Vector1(0));
   lagoGraph.add(kAnchorKey, I_1x1, Z_1x1, priorOrientationNoise);
   return lagoGraph;
 }
@@ -349,6 +346,8 @@ Values computePoses(const NonlinearFactorGraph& pose2graph,
     }
   }
   // add prior
+  static const auto priorPose2Noise =
+      noiseModel::Diagonal::Variances(Vector3(1e-6, 1e-6, 1e-8));
   linearPose2graph.add(kAnchorKey, I_3x3, Z_3x1, priorPose2Noise);
 
   // optimize

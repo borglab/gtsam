@@ -61,7 +61,7 @@ public:
   explicit OrientedPlane3(const Vector4& vec)
       : n_(vec(0), vec(1), vec(2)), d_(vec(3)) {}
 
-  /// Construct from four numbers of plane coeffcients (a, b, c, d)
+  /// Construct from four numbers of plane coefficients (a, b, c, d)
   OrientedPlane3(double a, double b, double c, double d) {
     n_ = Unit3(a, b, c);
     d_ = d;
@@ -82,7 +82,7 @@ public:
   /// @}
 
   /** Transforms a plane to the specified pose
-   * @param xr a transformation in current coordiante
+   * @param xr a transformation in current coordinate
    * @param Hp optional Jacobian wrpt the destination plane
    * @param Hr optional jacobian wrpt the pose transformation
    * @return the transformed plane

@@ -33,18 +33,22 @@ class GTSAM_EXPORT HybridSmoother {
   HybridBayesNet hybridBayesNet_;
   /// The threshold above which we make a decision about a mode.
   std::optional<double> marginalThreshold_;
+  /// What pruning does when it has to choose among equally likely modes.
+  PruneTiePolicy tiePolicy_;
   DiscreteValues fixedValues_;
 
  public:
   /**
    * @brief Constructor
    *
-   * @param removeDeadModes Flag indicating whether to remove dead modes.
    * @param marginalThreshold The threshold above which a mode gets assigned a
    * value and is considered "dead". 0.99 is a good starting value.
+   * @param tiePolicy What pruning in update() does when it has to choose among
+   * discrete assignments with equal probability.
    */
-  HybridSmoother(const std::optional<double> marginalThreshold = {})
-      : marginalThreshold_(marginalThreshold) {}
+  HybridSmoother(const std::optional<double> marginalThreshold = {},
+                 PruneTiePolicy tiePolicy = PruneTiePolicy::Warn)
+      : marginalThreshold_(marginalThreshold), tiePolicy_(tiePolicy) {}
 
   /// Return fixed values:
   const DiscreteValues& fixedValues() const { return fixedValues_; }
@@ -123,7 +127,7 @@ class GTSAM_EXPORT HybridSmoother {
   /// Return the Bayes Net posterior.
   const HybridBayesNet& hybridBayesNet() const;
 
-  /// Optimize the hybrid Bayes Net, taking into accound fixed values.
+  /// Optimize the hybrid Bayes Net, taking into account fixed values.
   HybridValues optimize() const;
 
   /**

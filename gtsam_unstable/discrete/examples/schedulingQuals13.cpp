@@ -112,9 +112,10 @@ Scheduler largeExample(size_t nrStudents = NRSTUDENTS, bool addStudents=true) {
 //  s.addArea("Charlie Kemp", "HRI");
 
   // add students
-  if (addStudents)
+  if (addStudents) {
     for (size_t i = 0; i < nrStudents; i++)
       addStudent(s, i);
+  }
 
   return s;
 }

@@ -132,32 +132,25 @@ void appendFactor(const GaussianFactor& factor, const KeyInfo& layout,
       "inputs");
 }
 
-SparseEigen finalizeSparseHessian(
-    DenseIndex dimension,
-    const std::vector<Eigen::Triplet<double, int>>& entries) {
-  SparseEigen hessian(dimension, dimension);
-  hessian.setFromTriplets(entries.begin(), entries.end());
-  hessian.makeCompressed();
-  return hessian;
-}
-
 SparseNormalSystem buildSparseNormalSystem(const GaussianFactorGraph& graph,
                                            const Ordering& ordering) {
   if (hasConstraints(graph)) {
     throw std::invalid_argument(
         "CHOLMOD does not support constrained Gaussian factors");
   }
-  const KeyInfo layout(graph, ordering);
+  SparseNormalSystem system{SparseEigen{}, Vector{}, KeyInfo(graph, ordering)};
+  const auto dimension = static_cast<DenseIndex>(system.keyInfo.numCols());
   std::vector<Eigen::Triplet<double, int>> entries;
-  Vector rhs = Vector::Zero(layout.numCols());
-  TripletNormalAccumulator accumulator(&entries, &rhs);
+  system.rhs.setZero(dimension);
+  TripletNormalAccumulator accumulator(&entries, &system.rhs);
 
   for (const GaussianFactor::shared_ptr& factor : graph) {
-    if (factor) appendFactor(*factor, layout, &accumulator);
+    if (factor) appendFactor(*factor, system.keyInfo, &accumulator);
   }
-  return {
-      finalizeSparseHessian(static_cast<DenseIndex>(layout.numCols()), entries),
-      std::move(rhs), layout};
+  system.hessian.resize(dimension, dimension);
+  system.hessian.setFromTriplets(entries.begin(), entries.end());
+  system.hessian.makeCompressed();
+  return system;
 }
 
 }  // namespace
@@ -167,7 +160,7 @@ struct CholmodSolver::Impl {
   cholmod_factor* factor = nullptr;
   std::vector<int> outerPattern;
   std::vector<int> innerPattern;
-  int dimension = 0;
+  Eigen::Index dimension = 0;
 
   Impl() {
     cholmod_start(&common);

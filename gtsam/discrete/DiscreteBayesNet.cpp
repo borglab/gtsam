@@ -19,6 +19,7 @@
 #include <gtsam/discrete/DiscreteBayesNet.h>
 #include <gtsam/discrete/DiscreteConditional.h>
 #include <gtsam/discrete/DiscreteMarginals.h>
+#include <gtsam/discrete/TableFactor.h>
 #include <gtsam/inference/FactorGraph-inst.h>
 
 namespace gtsam {
@@ -71,43 +72,57 @@ DiscreteValues DiscreteBayesNet::sample(DiscreteValues result,
 }
 
 /* ************************************************************************* */
+/* Return the modes to fix whose marginal exceeds
+ * `threshold`, paired with the first such value. Marginals come from the
+ * pruned joint, so a fixed value is always one the pruning cap kept.
+ * If the pruned factor is a parentless TableFactor, we compute all marginals in
+ * one pass over its entries; any other representation falls back to eliminating
+ * with DiscreteMarginals.
+ */
+static DiscreteValues findFixedModes(const DiscreteConditional& pruned,
+                                     double threshold) {
+  DiscreteValues fixed;
+  auto fixMode = [&](Key key, const Vector& probabilities) {
+    for (Eigen::Index i = 0; i < probabilities.size(); ++i) {
+      if (probabilities[i] > threshold) {
+        fixed.emplace(key, i);
+        break;  // Preserve the first qualifying value for low thresholds.
+      }
+    }
+  };
+
+  // Sum all marginals in one pass over the retained joint assignments.
+  auto table = std::dynamic_pointer_cast<TableFactor>(pruned.factor());
+  if (table && pruned.nrParents() == 0) {
+    const auto marginals = table->marginalProbabilities();
+    for (size_t i = 0; i < marginals.size(); ++i)
+      fixMode(table->keys()[i], marginals[i]);
+  } else {
+    DiscreteMarginals marginals(DiscreteFactorGraph{pruned});
+    for (const auto& key : pruned.discreteKeys())
+      fixMode(key.first, marginals.marginalProbabilities(key));
+  }
+  return fixed;
+}
+
+/* ************************************************************************* */
 // The implementation is: build the entire joint into one factor and then prune.
 // NOTE(Frank): This can be quite expensive *unless* the factors have already
 // been pruned before. Another, possibly faster approach is branch and bound
 // search to find the K-best leaves and then create a single pruned conditional.
 DiscreteBayesNet DiscreteBayesNet::prune(
     size_t maxNrLeaves, const std::optional<double>& marginalThreshold,
-    DiscreteValues* fixedValues) const {
+    DiscreteValues* fixedValues, PruneTiePolicy tiePolicy) const {
   // Multiply into one big conditional. NOTE: possibly quite expensive.
   DiscreteConditional joint = this->joint();
 
   // Prune the joint. NOTE: again, possibly quite expensive.
-  DiscreteConditional pruned =
-      *std::static_pointer_cast<DiscreteConditional>(joint.prune(maxNrLeaves));
+  DiscreteConditional pruned = *std::static_pointer_cast<DiscreteConditional>(
+      joint.prune(maxNrLeaves, tiePolicy));
 
-  DiscreteValues deadModesValues;
-  // If we have a dead mode threshold and discrete variables left after pruning,
-  // then we run dead mode removal.
-  if (marginalThreshold && pruned.keys().size() > 0) {
-    DiscreteMarginals marginals(DiscreteFactorGraph{pruned});
-    for (auto dkey : pruned.discreteKeys()) {
-      const Vector probabilities = marginals.marginalProbabilities(dkey);
-
-      int index = -1;
-      auto threshold = (probabilities.array() > *marginalThreshold);
-      // If atleast 1 value is non-zero, then we can find the index
-      // Else if all are zero, index would be set to 0 which is incorrect
-      if (!threshold.isZero()) {
-        threshold.maxCoeff(&index);
-      }
-
-      if (index >= 0) {
-        deadModesValues.emplace(dkey.first, index);
-      }
-    }
-
-    // Remove the modes (imperative)
-    pruned.removeDiscreteModes(deadModesValues);
+  if (marginalThreshold && !pruned.keys().empty()) {
+    const auto deadModesValues = findFixedModes(pruned, *marginalThreshold);
+    if (!deadModesValues.empty()) pruned.removeDiscreteModes(deadModesValues);
 
     // Set the fixed values if requested.
     if (fixedValues) {
