@@ -237,23 +237,45 @@ template <>
 struct DoubleDifference<CarrierPhase> {
   using Variables = std::tuple<double, double>;
 
-  DoubleDifferenceData data;
-  double wavelength = 0.0;
+ private:
+  // Keep the original observations for equality and the flat archive format.
+  DoubleDifferenceData data_;
+  DifferentialCarrierPhase reference_;
+  DifferentialCarrierPhase target_;
+
+ public:
+  /// Initialize both predictions for deserialization.
+  DoubleDifference() : DoubleDifference({}, 1.0) {}
+
+  /// Cache the base range at each satellite's own observation time.
+  DoubleDifference(const DoubleDifferenceData& data, double wavelength)
+      : data_(data),
+        reference_(data.satRefRov, data.satRefBase, data.basePos, wavelength),
+        target_(data.satTargetRov, data.satTargetBase, data.basePos,
+                wavelength) {}
+
+  /// Common signal wavelength in meters per cycle.
+  double wavelength() const { return reference_.wavelength; }
 
   /// Predict reference minus target and the signed ambiguity derivatives.
   double operator()(const Point3& antenna, double reference, double target,
                     OptionalJacobian<1, 3> Hantenna, Matrix* Hreference,
                     Matrix* Htarget) const {
-    if (Hreference) *Hreference = Matrix1::Constant(wavelength);
-    if (Htarget) *Htarget = Matrix1::Constant(-wavelength);
-    return data.model(antenna, Hantenna) + wavelength * (reference - target) -
-           data.observed();
+    // The same differential clock enters both predictions and cancels.
+    Matrix13 Href, Htgt;
+    const double refPhase = reference_(
+        antenna, 0.0, reference, Hantenna ? &Href : nullptr, {}, Hreference);
+    const double targetPhase =
+        target_(antenna, 0.0, target, Hantenna ? &Htgt : nullptr, {}, Htarget);
+    if (Hantenna) *Hantenna = Href - Htgt;
+    if (Htarget) (*Htarget)(0, 0) *= -1.0;
+    return (refPhase - targetPhase) - data_.observed();
   }
 
   /// Compare both observations, receiver geometry and wavelength.
   bool equals(const DoubleDifference& other, double tol) const {
-    return data.equals(other.data, tol) &&
-           std::abs(wavelength - other.wavelength) < tol;
+    return data_.equals(other.data_, tol) &&
+           std::abs(wavelength() - other.wavelength()) < tol;
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -261,16 +283,20 @@ struct DoubleDifference<CarrierPhase> {
   template <class Archive>
   void serializeFields(Archive& ar) {
     using boost::serialization::make_nvp;
-    ar& make_nvp("cpRovRef_", data.rovRef);
-    ar& make_nvp("cpBaseRef_", data.baseRef);
-    ar& make_nvp("cpRovTarget_", data.rovTarget);
-    ar& make_nvp("cpBaseTarget_", data.baseTarget);
-    ar& make_nvp("satRefRov_", data.satRefRov);
-    ar& make_nvp("satTargetRov_", data.satTargetRov);
-    ar& make_nvp("satRefBase_", data.satRefBase);
-    ar& make_nvp("satTargetBase_", data.satTargetBase);
-    ar& make_nvp("basePos_", data.basePos);
-    ar& make_nvp("lam_", wavelength);
+    double lambda = wavelength();
+    ar& make_nvp("cpRovRef_", data_.rovRef);
+    ar& make_nvp("cpBaseRef_", data_.baseRef);
+    ar& make_nvp("cpRovTarget_", data_.rovTarget);
+    ar& make_nvp("cpBaseTarget_", data_.baseTarget);
+    ar& make_nvp("satRefRov_", data_.satRefRov);
+    ar& make_nvp("satTargetRov_", data_.satTargetRov);
+    ar& make_nvp("satRefBase_", data_.satRefBase);
+    ar& make_nvp("satTargetBase_", data_.satTargetBase);
+    ar& make_nvp("basePos_", data_.basePos);
+    ar& make_nvp("lam_", lambda);
+    if constexpr (Archive::is_loading::value) {
+      *this = DoubleDifference(data_, lambda);
+    }
   }
 #endif
 };

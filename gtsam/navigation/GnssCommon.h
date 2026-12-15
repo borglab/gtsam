@@ -71,8 +71,9 @@ inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,
  * range (with Sagnac-corrected geodist) plus its Jacobian w.r.t. the rover or
  * antenna ECEF position.
  *
- * Both carrier-phase DD factors use this scalar model. Batched pseudorange
- * factors cache the same base-side geometry in DoubleDifferencePseudoranges.
+ * Both carrier-phase DD factors retain these fields for comparison and
+ * serialization. Their DifferentialCarrierPhase predictions cache the
+ * fixed base ranges. Batched code uses DifferentialPseudorange directly.
  */
 struct GTSAM_EXPORT DoubleDifferenceData {
   double rovRef = 0;      ///< Rover observation for ref satellite [m].

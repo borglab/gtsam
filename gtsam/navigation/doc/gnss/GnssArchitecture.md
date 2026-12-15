@@ -135,6 +135,8 @@ A large residual can therefore reduce the weight of one satellite independently 
 
 [Table 3](DoubleDifferenceGnssFactors.ipynb) fixes the base position. First subtract base from rover for each satellite, then subtract each target from the reference. Both receiver clocks cancel. For phase, each scalar factor retains the reference and target ambiguities in cycles, in that order. Their contribution is $\lambda(N_{\rm ref}-N_i)$.
 
+Each satellite has its own `DifferentialPseudorange` or `DifferentialCarrierPhase` prediction. The constructor caches the base range. Both predictions take a zero differential clock bias because the same clock term cancels in the subtraction. A code batch evaluates the reference only once.
+
 For code, each row contains the same noisy reference observation. If the single differences are independent, the covariance of the double differences is
 
 $$

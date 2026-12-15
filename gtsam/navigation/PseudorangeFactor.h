@@ -772,16 +772,15 @@ class GTSAM_EXPORT DoubleDifferencePseudoranges {
    * the cached base range. The rover position still varies with the state.
    */
   struct Satellite {
-    Point3 satRov;
-    double baseRange;
+    DifferentialPseudorange geometry;
     double pseudorange;
     double sigma;
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
     template <class ARCHIVE>
     void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-      ar& BOOST_SERIALIZATION_NVP(satRov);
-      ar& BOOST_SERIALIZATION_NVP(baseRange);
+      ar& boost::serialization::make_nvp("satRov", geometry.satelliteAtRover);
+      ar& boost::serialization::make_nvp("baseRange", geometry.baseRange);
       ar& BOOST_SERIALIZATION_NVP(pseudorange);
       ar& BOOST_SERIALIZATION_NVP(sigma);
     }

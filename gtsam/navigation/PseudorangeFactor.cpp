@@ -362,10 +362,9 @@ void DoubleDifferencePseudoranges::append(
     throw std::invalid_argument(
         "DD sigmas must be finite and positive except for a fixed reference");
   }
-  Point3 direction;
-  const double range = geodist(measurement.satBase, basePos_, direction);
-  satellites_.push_back(
-      {measurement.satRov, range, measurement.pseudorange, sigma});
+  satellites_.push_back({{measurement.satRov, measurement.satBase, basePos_},
+                         measurement.pseudorange,
+                         sigma});
 }
 
 SharedNoiseModel DoubleDifferencePseudoranges::makeNoiseModel(
@@ -434,17 +433,14 @@ Vector DoubleDifferencePseudoranges::evaluate(const Point3& antenna,
   if (H) H->resize(n, Hpose ? 6 : 3);
   if (n == 0) return errors;
 
-  Point3 direction;
+  // The shared differential clock cancels in reference minus target.
   Matrix13 Href, Htarget;
   const auto& ref = satellites_.front();
-  const double refRange =
-      geodist(ref.satRov, antenna, direction, H ? &Href : nullptr) -
-      ref.baseRange;
+  const double refRange = ref.geometry(antenna, 0.0, H ? &Href : nullptr);
   for (Eigen::Index i = 0; i < n; ++i) {
     const auto& target = satellites_[i + 1];
     const double targetRange =
-        geodist(target.satRov, antenna, direction, H ? &Htarget : nullptr) -
-        target.baseRange;
+        target.geometry(antenna, 0.0, H ? &Htarget : nullptr);
     errors(i) =
         (refRange - targetRange) - (ref.pseudorange - target.pseudorange);
     if (H) {
@@ -467,8 +463,10 @@ bool DoubleDifferencePseudoranges::equals(
   for (size_t i = 0; i < satellites_.size(); ++i) {
     const auto& a = satellites_[i];
     const auto& b = other.satellites_[i];
-    if (!traits<Point3>::Equals(a.satRov, b.satRov, tol) ||
-        !traits<double>::Equals(a.baseRange, b.baseRange, tol) ||
+    if (!traits<Point3>::Equals(a.geometry.satelliteAtRover,
+                                b.geometry.satelliteAtRover, tol) ||
+        !traits<double>::Equals(a.geometry.baseRange, b.geometry.baseRange,
+                                tol) ||
         !traits<double>::Equals(a.pseudorange, b.pseudorange, tol) ||
         (i == 0 && !traits<double>::Equals(a.sigma, b.sigma, tol))) {
       return false;

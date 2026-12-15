@@ -28,16 +28,13 @@ namespace gnss {
 //*****************************************************************************
 double DoubleDifferenceData::model(const Point3& rcv,
                                    OptionalJacobian<1, 3> H_rcv) const {
-  Point3 e;
-  Matrix13 H_rovRef, H_rovTarget;
-  const double rRovRef =
-      geodist(satRefRov, rcv, e, H_rcv ? &H_rovRef : nullptr);
-  const double rRovTarget =
-      geodist(satTargetRov, rcv, e, H_rcv ? &H_rovTarget : nullptr);
-  const double rBaseRef = geodist(satRefBase, basePos, e);
-  const double rBaseTarget = geodist(satTargetBase, basePos, e);
-  if (H_rcv) *H_rcv = H_rovRef - H_rovTarget;
-  return (rRovRef - rBaseRef) - (rRovTarget - rBaseTarget);
+  const DifferentialPseudorange reference(satRefRov, satRefBase, basePos);
+  const DifferentialPseudorange target(satTargetRov, satTargetBase, basePos);
+  Matrix13 Href, Htarget;
+  const double refRange = reference(rcv, 0.0, H_rcv ? &Href : nullptr);
+  const double targetRange = target(rcv, 0.0, H_rcv ? &Htarget : nullptr);
+  if (H_rcv) *H_rcv = Href - Htarget;
+  return refRange - targetRange;
 }
 
 //*****************************************************************************

@@ -206,8 +206,11 @@ struct Doppler {
  * @ingroup navigation
  */
 struct DifferentialPseudorange {
-  Point3 satelliteAtRover;  ///< Satellite ECEF position at rover epoch (m).
-  double baseRange;         ///< Sagnac-corrected base range in meters.
+  Point3 satelliteAtRover{0, 0, 0};  ///< Satellite at rover epoch (ECEF, m).
+  double baseRange = 0.0;            ///< Corrected base range in meters.
+
+  /// Initialize empty geometry for batch deserialization.
+  DifferentialPseudorange() = default;
 
   /// Fix the two satellite positions and the base antenna position in ECEF.
   DifferentialPseudorange(const Point3& satelliteAtRover,

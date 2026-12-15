@@ -595,11 +595,17 @@ TEST(CarrierPhaseFactorArm, Serialization) {
 }
 
 /* ************************************************************************* */
+// Loading the original flat fields must reconstruct both phase predictions.
 TEST(DoubleDifferenceCarrierPhaseFactor, Serialization) {
   DoubleDifferenceCarrierPhaseFactor f(0, 1, 2, kPr, kPr + 1, kPr + 2, kPr + 3,
                                        kSat1, kSat2, kSat3, kSat4, kBase, kLam,
                                        kGnss);
-  EXPECT(equalsObj(f));
+  DoubleDifferenceCarrierPhaseFactor restored;
+  roundtrip(f, restored);
+  const Point3 rover = kBase + kLever;
+  EXPECT(assert_equal(f.evaluateError(rover, 3.0, -4.0),
+                      restored.evaluateError(rover, 3.0, -4.0)));
+  EXPECT(assert_equal(f, restored));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
 }

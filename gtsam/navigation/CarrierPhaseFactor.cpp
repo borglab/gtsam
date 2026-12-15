@@ -210,7 +210,7 @@ void DoubleDifferenceCarrierPhaseFactor::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   std::cout << (s.empty() ? "" : s + " ")
             << "DoubleDifferenceCarrierPhaseFactor\n";
-  std::cout << "  lam: " << measurement_.wavelength << "\n";
+  std::cout << "  lam: " << measurement_.wavelength() << "\n";
   Base::print("", keyFormatter);
 }
 
@@ -259,7 +259,7 @@ void DoubleDifferenceCarrierPhaseFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   std::cout << (s.empty() ? "" : s + " ")
             << "DoubleDifferenceCarrierPhaseFactorArm\n";
-  std::cout << "  lam: " << measurement_.wavelength << "\n";
+  std::cout << "  lam: " << measurement_.wavelength() << "\n";
   Base::print("", keyFormatter);
 }
 
