@@ -378,6 +378,14 @@ HybridValues HybridSmoother::optimize() const {
 
 /* ************************************************************************* */
 void HybridSmoother::relinearize(const std::optional<Ordering> givenOrdering) {
+  /* Move the linearization point to the current estimate before linearizing.
+   * The Bayes net's conditionals are on corrections from the point it was
+   * linearized at. Moving the point by its solution while keeping that net
+   * leaves the two out of step: later updates combine it with factors
+   * linearized at the new point, and its solution would be added again.
+   */
+  linearizationPoint_ = linearizationPoint_.retract(optimize().continuous());
+
   allFactors_ = allFactors_.restrict(fixedValues_);
   HybridGaussianFactorGraph::shared_ptr linearized =
       allFactors_.linearize(linearizationPoint_);
@@ -387,9 +395,6 @@ void HybridSmoother::relinearize(const std::optional<Ordering> givenOrdering) {
 
   HybridBayesNet::shared_ptr bayesNet =
       linearized->eliminateSequential(ordering);
-  HybridValues delta = bayesNet->optimize();
-  linearizationPoint_ = linearizationPoint_.retract(delta.continuous());
-
   reInitialize(*bayesNet);
 }
 

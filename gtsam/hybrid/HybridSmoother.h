@@ -131,8 +131,7 @@ class GTSAM_EXPORT HybridSmoother {
   HybridValues optimize() const;
 
   /**
-   * @brief Relinearize the nonlinear factor graph with
-   * the latest stored linearization point.
+   * @brief Relinearize the nonlinear factor graph at the current estimate.
    *
    * @param givenOrdering An optional elimination ordering.
    */
