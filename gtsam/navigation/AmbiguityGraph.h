@@ -185,10 +185,13 @@ struct GTSAM_EXPORT GnssAmbiguityResult {
  * Configuration for decorrelated (Z-space) Partial Ambiguity Resolution (PAR)
  * in `AmbiguityGraph::resolvePartial(...)`.
  *
- * Drops the weakest reduced Z-space components z[0..k-1] until the suffix
- * z[k..n-1] achieves at least `minSuccessRate` (bootstrapped success rate) and
- * passes the ratio test `d_1^2 / d_0^2 >= ratioThreshold` (when
- * `ratioThreshold > 0`), without discarding entire satellites.
+ * Selects the longest suffix z[k..n-1] (dropping the prefix z[0..k-1]) in the
+ * chosen basis that achieves at least `minSuccessRate` (bootstrapped success
+ * rate) and passes the ratio test `d_1^2 / d_0^2 >= ratioThreshold` (when
+ * `ratioThreshold > 0`), without discarding entire satellites. Because only
+ * prefixes are dropped, the selected subset depends on the basis ordering
+ * (e.g. `MLAMBDA` orders components by precision, whereas `None` keeps the
+ * cycle-basis order).
  *
  * @ingroup navigation
  */
@@ -417,10 +420,12 @@ class GTSAM_EXPORT AmbiguityGraph {
    * Resolve a partial subset of decorrelated Z-space integer combinations from
    * a converged batch float `NonlinearFactorGraph` (Z-space PAR).
    *
-   * Drops the weakest reduced components z[0..k-1] by bootstrapped success rate
-   * (`Lattice::bootstrappedSuccessRate`) and validates the remaining suffix on
-   * `G_3[k:, k:]` using the ratio test, conditioning `targetKeys` on the fixed
-   * integer combinations `Z_2^T u = fixedZ`.
+   * Selects the longest suffix z[k..n-1] (m = n - k >= `params.minFixed`) in
+   * the chosen basis that passes both `Lattice::bootstrappedSuccessRate(k)` and
+   * the ratio test on `G_3[k:, k:]`, then conditions `targetKeys` on the fixed
+   * integer combinations `Z_2^T u = fixedZ`. Because it searches over suffixes
+   * rather than arbitrary subsets, the result depends on the basis ordering
+   * induced by `params.reduction`.
    */
   GnssPartialAmbiguityResult resolvePartial(
       const NonlinearFactorGraph& graph, const Values& floatValues,
