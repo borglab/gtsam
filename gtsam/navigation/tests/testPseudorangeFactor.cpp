@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /**
  * @file    testPseudorangeFactor.cpp
  * @brief   Unit test for PseudorangeFactor
@@ -1105,6 +1116,35 @@ TEST(TestPseudorangeFactor, BatchedMatchesMultipleScalarFactors) {
                       1e-6));
   EXPECT_DOUBLES_EQUAL(solIndiv.at<double>(Key(1)), solBatch.at<double>(Key(1)),
                        1e-12);
+}
+
+// Compare independent typed noise-model factors with the batch path for
+// different standard deviations and a robustly downweighted satellite.
+TEST(TestPseudorangeFactor, BatchMatchesTypedMeasurements) {
+  using Model = gnss::Standalone<gnss::Pseudorange>;
+  struct ScalarCode : gnss::MeasurementFactor<Model, gnss::PointReceiver> {
+    using Base = MeasurementFactor;
+    ScalarCode(const PseudorangeMeasurement& row, const SharedNoiseModel& noise)
+        : Base(noise, {0, 1}, {{row.satellitePosition, row.satelliteClockBias},
+                               row.measuredPseudorange}) {}
+  };
+
+  const auto rows = sampleMeasurements(sample::kReceiverPos, 1.2e-5, 150.0);
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+  const PseudorangeFactor batch(0, 1, rows, huber);
+  Values values;
+  values.insert(0, sample::kReceiverPos);
+  values.insert(1, 1.2e-5);
+  const Matrix actual = batch.linearize(values)->augmentedJacobian();
+  double expected = 0.0;
+  for (size_t i = 0; i < rows.size(); ++i) {
+    const auto noise = noiseModel::Isotropic::Sigma(1, rows[i].sigma);
+    const ScalarCode scalar(rows[i], noiseModel::Robust::Create(huber, noise));
+    expected += scalar.error(values);
+    EXPECT(matricesRelativelyClose(scalar.linearize(values)->augmentedJacobian(),
+                                   actual.row(i)));
+  }
+  EXPECT_DOUBLES_EQUAL(expected, batch.error(values), 1e-10);
 }
 
 // Verifies per-satellite Huber weighting in batched PseudorangeFactor matches

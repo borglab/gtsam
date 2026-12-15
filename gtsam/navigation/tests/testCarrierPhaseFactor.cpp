@@ -425,6 +425,54 @@ TEST(UndifferencedGnss, SharedAntenna) {
 }
 
 // *************************************************************************
+// With zero atmospheric delays, both rows give the same residuals and
+// receiver Jacobians. Only the units of the phase ambiguity change.
+TEST(StandaloneGnss, ZeroAtmosphere) {
+  const double clock = sample::kReceiverClock;
+  const double cycles = 42.0, meters = kLambdaL1 * cycles;
+  const double z = sample::kPseudorange, bias = sample::kSatClkBias;
+  const Point3 sat = sample::kSatPos;
+  const auto compare = [&](const auto& state, const auto& code,
+                           const auto& phase, const auto& pppCode,
+                           const auto& pppPhase) {
+    Matrix Hstate, Hclock, Hmeters, HpppState, HpppClock, Hcycles;
+    const Vector pr = code.evaluateError(state, clock, &Hstate, &Hclock);
+    const Vector pppPr = pppCode.evaluateError(
+        state, clock, 0.0, 0.0, &HpppState, &HpppClock, nullptr, nullptr);
+    EXPECT(assert_equal(pr, pppPr));
+    EXPECT(assert_equal(Hstate, HpppState));
+    EXPECT(assert_equal(Hclock, HpppClock));
+
+    const Vector cp =
+        phase.evaluateError(state, clock, meters, &Hstate, &Hclock, &Hmeters);
+    const Vector pppCp = pppPhase.evaluateError(
+        state, clock, 0.0, 0.0, cycles, &HpppState, &HpppClock, nullptr,
+        nullptr, &Hcycles);
+    EXPECT(assert_equal(cp, pppCp));
+    EXPECT(assert_equal(Hstate, HpppState));
+    EXPECT(assert_equal(Hclock, HpppClock));
+    EXPECT_DOUBLES_EQUAL(1.0, Hmeters(0, 0), 1e-12);
+    EXPECT_DOUBLES_EQUAL(kLambdaL1, Hcycles(0, 0), 1e-12);
+  };
+
+  compare(sample::kReceiverPos, PseudorangeFactor(0, 1, z, sat, bias),
+          CarrierPhaseFactor(0, 1, 4, z, sat, bias),
+          UndifferencedPseudorangeFactor(0, 1, 2, 3, z, sat, 2.7, 1.2, bias),
+          UndifferencedCarrierPhaseFactor(0, 1, 2, 3, 4, z, sat, 2.7, 1.2,
+                                          kLambdaL1, bias));
+
+  const Point3 lever(0.31, 0.0, 0.55);
+  const Pose3 nav = tokyo::ecefTnav();
+  const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3(10, 20, 5));
+  compare(pose, PseudorangeFactorArm(0, 1, z, sat, lever, nav, bias),
+          CarrierPhaseFactorArm(0, 1, 4, z, sat, lever, nav, bias),
+          UndifferencedPseudorangeFactorArm(0, 1, 2, 3, z, sat, lever, nav,
+                                           2.7, 1.2, bias),
+          UndifferencedCarrierPhaseFactorArm(0, 1, 2, 3, 4, z, sat, lever, nav,
+                                            2.7, 1.2, kLambdaL1, bias));
+}
+
+// *************************************************************************
 // DoubleDifferenceCarrierPhaseFactor tests
 // *************************************************************************
 TEST(TestDoubleDifferenceCarrierPhaseFactor, ZeroError) {

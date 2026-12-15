@@ -309,7 +309,11 @@ All factors in this table estimate receiver position and receiver clock bias in 
 
 In precise point positioning (PPP), code and phase share a zenith wet delay $Z$ and a satellite-specific slant ionospheric delay $I$, both in meters. The wet mapping $m_w$, ionospheric coefficient $\mu$ and wavelength $\lambda$ are known. The phase ambiguity $N$ is in **cycles**. A code and phase pair can share the same clock and delay keys.
 
-This gives all four PPP factors the same structure. The coefficients of the clock, wet delay and ionospheric delay are also their Jacobians. For phase, the ambiguity Jacobian is $\lambda$. Only the position Jacobian needs the chain rule through the antenna offset.
+The standalone and PPP rows use the same receiver geometry. With $Z=I=0$ and standalone ambiguity $A=\lambda N$, the two rows predict identical code and phase residuals. Their phase ambiguity derivatives reflect the units of the corresponding keys. The derivative is $1$ for $A$ in meters and $\lambda$ for $N$ in cycles.
+
+In C++, [Standalone and Undifferenced](GnssMeasurementFactor.h) select the row, and `Pseudorange` or `CarrierPhase` selects the observable. `PointReceiver` and `PoseReceiver` map a point or body pose to the antenna position. Only the receiver Jacobian needs the chain rule through this mapping.
+
+`MeasurementFactor` evaluates one satellite using the factor's noise model. [BatchedMeasurementFactor](GnssBatchedMeasurementFactor.h) evaluates standalone code observations that share a receiver and clock. The batch computes the antenna position once and applies each satellite's standard deviation and robust weight independently. The single-satellite constructor of `PseudorangeFactor` creates a batch with one row.
 
 ### 2. Velocity from Doppler
 
