@@ -21,6 +21,7 @@
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/linear/LossFunctions.h>
+#include <gtsam/navigation/GnssBatchedMeasurementFactor.h>
 #include <gtsam/navigation/GnssCommon.h>
 #include <gtsam/navigation/GnssMeasurementFactor.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
@@ -82,6 +83,22 @@ template <>
 struct traits<PseudorangeMeasurement>
     : public Testable<PseudorangeMeasurement> {};
 
+namespace gnss {
+
+/// Map one stored code observation to its standalone range equation.
+template <>
+struct BatchTraits<Standalone<Pseudorange>> {
+  using Measurement = PseudorangeMeasurement;
+
+  /// Leave the standard deviation with the batch for per-row whitening.
+  static Standalone<Pseudorange> model(const Measurement& row) {
+    return {{row.satellitePosition, row.satelliteClockBias},
+            row.measuredPseudorange};
+  }
+};
+
+}  // namespace gnss
+
 /**
  * Estimate ECEF antenna position and receiver clock bias from code at one epoch.
  *
@@ -103,12 +120,11 @@ struct traits<PseudorangeMeasurement>
  *
  * @ingroup navigation
  */
-class GTSAM_EXPORT PseudorangeFactor : public NonlinearFactor {
+class GTSAM_EXPORT PseudorangeFactor
+    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::Pseudorange>,
+                                            gnss::PointReceiver> {
  private:
-  typedef NonlinearFactor Base;
-
-  std::vector<PseudorangeMeasurement> measurements_;
-  noiseModel::mEstimator::Base::shared_ptr robust_;
+  using Base = BatchedMeasurementFactor;
 
  public:
   /// shorthand for a smart pointer to a factor
@@ -153,35 +169,11 @@ class GTSAM_EXPORT PseudorangeFactor : public NonlinearFactor {
       double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /// Add a satellite pseudorange measurement to this epoch.
-  void add(const PseudorangeMeasurement& measurement);
-
-  /// Total residual dimension (one scalar residual per satellite).
-  size_t dim() const override { return measurements_.size(); }
-
-  /// Stored satellite measurements.
-  const std::vector<PseudorangeMeasurement>& measurements() const {
-    return measurements_;
-  }
-
-  /// Optional per-satellite robust M-estimator.
-  const noiseModel::mEstimator::Base::shared_ptr& robust() const {
-    return robust_;
-  }
-
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         std::make_shared<This>(*this));
   }
-
-  /// print
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-
-  /// equals
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
 
   /// Unwhitened residual vector of size measurements().size().
   Vector evaluateError(const Point3& receiverPosition,
@@ -189,21 +181,13 @@ class GTSAM_EXPORT PseudorangeFactor : public NonlinearFactor {
                        OptionalMatrixType HreceiverPos = nullptr,
                        OptionalMatrixType HreceiverClockBias = nullptr) const;
 
-  /// Total negative log-likelihood error summed over all satellites.
-  double error(const Values& values) const override;
-
-  /// Linearize all satellites into a single whitened JacobianFactor.
-  GaussianFactor::shared_ptr linearize(const Values& values) const override;
-
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
   /// Serialization function
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
-    ar& BOOST_SERIALIZATION_NVP(robust_);
+    Base::serializeBatch(ar, *this);
   }
 #endif
 };
@@ -478,13 +462,11 @@ struct traits<DifferentialPseudorangeFactor>
  *
  * @ingroup navigation
  */
-class GTSAM_EXPORT PseudorangeFactorArm : public NonlinearFactor {
+class GTSAM_EXPORT PseudorangeFactorArm
+    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::Pseudorange>,
+                                            gnss::PoseReceiver> {
  private:
-  typedef NonlinearFactor Base;
-
-  gnss::LeverArm arm_;  ///< Lever arm + optional ecef_T_nav.
-  std::vector<PseudorangeMeasurement> measurements_;
-  noiseModel::mEstimator::Base::shared_ptr robust_;
+  using Base = BatchedMeasurementFactor;
 
  public:
   /// shorthand for a smart pointer to a factor
@@ -531,53 +513,23 @@ class GTSAM_EXPORT PseudorangeFactorArm : public NonlinearFactor {
       const Pose3& ecef_T_nav, double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /// Add a satellite pseudorange measurement to this epoch.
-  void add(const PseudorangeMeasurement& measurement);
-
-  /// Total residual dimension (one scalar residual per satellite).
-  size_t dim() const override { return measurements_.size(); }
-
-  /// Stored satellite measurements.
-  const std::vector<PseudorangeMeasurement>& measurements() const {
-    return measurements_;
-  }
-
-  /// Optional per-satellite robust M-estimator.
-  const noiseModel::mEstimator::Base::shared_ptr& robust() const {
-    return robust_;
-  }
-
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         std::make_shared<This>(*this));
   }
 
-  /// print
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-
-  /// equals
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
   /// Unwhitened residual vector of size measurements().size().
   Vector evaluateError(const Pose3& pose, const double& receiverClockBias,
                        OptionalMatrixType H_pose = nullptr,
                        OptionalMatrixType HreceiverClockBias = nullptr) const;
 
-  /// Total negative log-likelihood error summed over all satellites.
-  double error(const Values& values) const override;
-
-  /// Linearize all satellites into a single whitened JacobianFactor.
-  GaussianFactor::shared_ptr linearize(const Values& values) const override;
-
   /// return the lever arm, a position in the body frame
-  inline const Point3& leverArm() const { return arm_.b; }
+  inline const Point3& leverArm() const { return receiver_.arm.b; }
 
   /// return the optional ecef_T_nav transform
   inline const std::optional<Pose3>& ecefTnav() const {
-    return arm_.ecef_T_nav;
+    return receiver_.arm.ecef_T_nav;
   }
 
  private:
@@ -586,11 +538,7 @@ class GTSAM_EXPORT PseudorangeFactorArm : public NonlinearFactor {
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& boost::serialization::make_nvp("bL_", arm_.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
-    ar& BOOST_SERIALIZATION_NVP(robust_);
+    Base::serializeBatch(ar, *this);
   }
 #endif
 };
