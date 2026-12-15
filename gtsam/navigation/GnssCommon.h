@@ -55,6 +55,12 @@ namespace gnss {
 template <class>
 using Jacobian = Matrix*;
 
+/// Return the corrected range and the receiver-to-satellite unit vector.
+inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,
+                      OptionalJacobian<1, 3> H_rcv = {}) {
+  return geometricRange(sat, rcv, H_rcv, &e);
+}
+
 /**
  * Sagnac-corrected range and clock offset for one satellite.
  *

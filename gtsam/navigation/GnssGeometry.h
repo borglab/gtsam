@@ -76,12 +76,6 @@ inline double geometricRange(const Point3& sat, const Point3& rcv,
   return r + sagnac;
 }
 
-/// Return the corrected range and the receiver-to-satellite unit vector.
-inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,
-                      OptionalJacobian<1, 3> H_rcv = {}) {
-  return geometricRange(sat, rcv, H_rcv, &e);
-}
-
 /// Validate the signal wavelength in meters per cycle.
 inline double checkedWavelength(double wavelength) {
   if (!(wavelength > 0.0) || !std::isfinite(wavelength)) {
@@ -176,7 +170,8 @@ struct Doppler {
 
     // The receiver position derivative of range is its velocity coefficient.
     Point3 direction;
-    geodist(satellitePosition, receiverPosition, direction, velocityGradient);
+    geometricRange(satellitePosition, receiverPosition, velocityGradient,
+                   &direction);
     // Differentiate the satellite side of the same Sagnac correction.
     const double sagnacRate =
         (OMGE / C_LIGHT) * (satelliteVelocity.x() * receiverPosition.y() -
