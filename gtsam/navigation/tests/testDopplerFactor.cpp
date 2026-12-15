@@ -558,6 +558,42 @@ TEST(TestDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
   EXPECT(matricesRelativelyClose(g_in, g_bn));
 }
 
+// Request nonadjacent Jacobian blocks, then remove both clock keys by
+// differencing the same observations. The receiver blocks keep their order.
+TEST(TestDopplerFactorArm, SelectiveJacobiansAcrossClockModels) {
+  const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3(4, 5, 6));
+  const Pose3 ecef_T_nav = tokyo::ecefTnav();
+  const Point3 lever(1, 0, 0), omega(0, 0, 0.5);
+  const Vector3 velocity(1.0, 2.0, -1.0);
+  const double dt = 0.2;
+  DopplerFactorArm raw(0, 1, 2, 3, lever, ecef_T_nav, omega, dt);
+  SingleDifferenceDopplerFactorArm differences(0, 1, lever, ecef_T_nav, omega);
+  for (const auto& d : sampleDopplerData(sample::kReceiverPos, velocity, 0.0)) {
+    raw.add({d.measDoppler, kLambdaL1, d.satPos, d.satVel, sample::kReceiverPos,
+             d.satClkDrift, d.sigma});
+    if (raw.dim() > 1) {
+      differences.add({raw.measurements().back(), raw.measurements().front()});
+    }
+  }
+
+  Matrix Hvelocity, Hcurrent, Hpose;
+  const Vector errors = raw.evaluateError(pose, velocity, 1e-6, 1.1e-6, nullptr,
+                                          &Hvelocity, nullptr, &Hcurrent);
+  const Vector pairs = differences.evaluateError(pose, velocity, &Hpose);
+  EXPECT(assert_equal(Vector::Constant(errors.size(), gnss::C_LIGHT / dt),
+                      Vector(Hcurrent)));
+  for (Eigen::Index i = 0; i < errors.size(); ++i) {
+    const Matrix13 expected =
+        raw.measurements()[i].velocityGradient.transpose() *
+        ecef_T_nav.rotation().matrix();
+    EXPECT(assert_equal(expected, Matrix13(Hvelocity.row(i)), 1e-12));
+  }
+  EXPECT(assert_equal(Vector(errors.tail(pairs.size()).array() - errors(0)),
+                      pairs, 1e-10));
+  EXPECT(
+      assert_equal(Matrix::Zero(pairs.size(), 3), Matrix(Hpose.rightCols(3))));
+}
+
 // Check the packed blocks against the separately evaluated Jacobians. Include
 // both clock columns, the zero pose translation columns and the RHS.
 TEST(TestDopplerFactorArm, WhitenedNavigationJacobian) {
