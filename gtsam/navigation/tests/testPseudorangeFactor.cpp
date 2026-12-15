@@ -1121,7 +1121,7 @@ TEST(TestPseudorangeFactor, BatchedMatchesMultipleScalarFactors) {
 // Compare independent typed noise-model factors with the batch path for
 // different standard deviations and a robustly downweighted satellite.
 TEST(TestPseudorangeFactor, BatchMatchesTypedMeasurements) {
-  using Model = gnss::Standalone<gnss::PseudorangeObservation>;
+  using Model = gnss::Standalone<gnss::Pseudorange>;
   struct ScalarCode : gnss::MeasurementFactor<Model, gnss::PointReceiver> {
     using Base = MeasurementFactor;
     ScalarCode(const PseudorangeMeasurement& row, const SharedNoiseModel& noise)

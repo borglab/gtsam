@@ -33,9 +33,10 @@ void CarrierPhaseFactor::print(const std::string& s,
                                const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
   gtsam::print(measurement_.measured, "carrier phase (m): ");
-  gtsam::print(Vector(measurement_.satellite.position),
+  gtsam::print(Vector(measurement_.geometry.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(measurement_.satellite.clockBias, "sat clock bias (s): ");
+  gtsam::print(measurement_.geometry.satelliteClockBias,
+               "sat clock bias (s): ");
 }
 
 //***************************************************************************
@@ -57,8 +58,8 @@ UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
     : Base(model,
            {receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey,
             slantIonoKey, ambiguityKey},
-           {{satellitePosition, satelliteClockBias},
-            {measuredCarrierPhaseMeters, lambda_},
+           {{satellitePosition, satelliteClockBias, lambda_},
+            measuredCarrierPhaseMeters,
             tropoWetMapping,
             ionoCoefficient}) {}
 
@@ -66,10 +67,11 @@ UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
 void UndifferencedCarrierPhaseFactor::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measurement_.observable.measured, "carrier phase (m): ");
-  gtsam::print(Vector(measurement_.satellite.position),
+  gtsam::print(measurement_.measured, "carrier phase (m): ");
+  gtsam::print(Vector(measurement_.geometry.pseudorange.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(measurement_.satellite.clockBias, "sat clock bias (s): ");
+  gtsam::print(measurement_.geometry.pseudorange.satelliteClockBias,
+               "sat clock bias (s): ");
   gtsam::print(tropoMapping(), "tropo wet mapping: ");
   gtsam::print(ionoCoefficient(), "iono coefficient: ");
   gtsam::print(wavelength(), "wavelength (m): ");
@@ -94,8 +96,8 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     : Base(model,
            {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
             ambiguityKey},
-           {{satellitePosition, satelliteClockBias},
-            {measuredCarrierPhaseMeters, lambda_},
+           {{satellitePosition, satelliteClockBias, lambda_},
+            measuredCarrierPhaseMeters,
             tropoWetMapping,
             ionoCoefficient},
            {gnss::LeverArm(leverArm)}) {}
@@ -112,8 +114,8 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     : Base(model,
            {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
             ambiguityKey},
-           {{satellitePosition, satelliteClockBias},
-            {measuredCarrierPhaseMeters, lambda_},
+           {{satellitePosition, satelliteClockBias, lambda_},
+            measuredCarrierPhaseMeters,
             tropoWetMapping,
             ionoCoefficient},
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
@@ -122,10 +124,11 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
 void UndifferencedCarrierPhaseFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measurement_.observable.measured, "carrier phase (m): ");
-  gtsam::print(Vector(measurement_.satellite.position),
+  gtsam::print(measurement_.measured, "carrier phase (m): ");
+  gtsam::print(Vector(measurement_.geometry.pseudorange.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(measurement_.satellite.clockBias, "sat clock bias (s): ");
+  gtsam::print(measurement_.geometry.pseudorange.satelliteClockBias,
+               "sat clock bias (s): ");
   gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");
   gtsam::print(tropoMapping(), "tropo wet mapping: ");
   gtsam::print(ionoCoefficient(), "iono coefficient: ");
@@ -169,9 +172,10 @@ void CarrierPhaseFactorArm::print(const std::string& s,
                                   const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
   gtsam::print(measurement_.measured, "carrier phase (m): ");
-  gtsam::print(Vector(measurement_.satellite.position),
+  gtsam::print(Vector(measurement_.geometry.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(measurement_.satellite.clockBias, "sat clock bias (s): ");
+  gtsam::print(measurement_.geometry.satelliteClockBias,
+               "sat clock bias (s): ");
   gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");
   if (receiver_.arm.ecef_T_nav) {
     receiver_.arm.ecef_T_nav->print("ecef_T_nav:\n");

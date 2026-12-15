@@ -101,7 +101,7 @@ UndifferencedPseudorangeFactor::UndifferencedPseudorangeFactor(
            {receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey,
             slantIonoKey},
            {{satellitePosition, satelliteClockBias},
-            {measuredPseudorange},
+            measuredPseudorange,
             tropoWetMapping,
             ionoCoefficient}) {}
 
@@ -109,10 +109,11 @@ UndifferencedPseudorangeFactor::UndifferencedPseudorangeFactor(
 void UndifferencedPseudorangeFactor::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measurement_.observable.measured, "pseudorange (m): ");
-  gtsam::print(Vector(measurement_.satellite.position),
+  gtsam::print(measurement_.measured, "pseudorange (m): ");
+  gtsam::print(Vector(measurement_.geometry.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(measurement_.satellite.clockBias, "sat clock bias (s): ");
+  gtsam::print(measurement_.geometry.satelliteClockBias,
+               "sat clock bias (s): ");
   gtsam::print(tropoMapping(), "tropo wet mapping: ");
   gtsam::print(ionoCoefficient(), "iono coefficient: ");
 }
@@ -180,7 +181,7 @@ UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
     : Base(model,
            {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey},
            {{satellitePosition, satelliteClockBias},
-            {measuredPseudorange},
+            measuredPseudorange,
             tropoWetMapping,
             ionoCoefficient},
            {gnss::LeverArm(leverArm)}) {}
@@ -196,7 +197,7 @@ UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
     : Base(model,
            {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey},
            {{satellitePosition, satelliteClockBias},
-            {measuredPseudorange},
+            measuredPseudorange,
             tropoWetMapping,
             ionoCoefficient},
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
@@ -205,10 +206,11 @@ UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
 void UndifferencedPseudorangeFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measurement_.observable.measured, "pseudorange (m): ");
-  gtsam::print(Vector(measurement_.satellite.position),
+  gtsam::print(measurement_.measured, "pseudorange (m): ");
+  gtsam::print(Vector(measurement_.geometry.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(measurement_.satellite.clockBias, "sat clock bias (s): ");
+  gtsam::print(measurement_.geometry.satelliteClockBias,
+               "sat clock bias (s): ");
   gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");
   gtsam::print(tropoMapping(), "tropo wet mapping: ");
   gtsam::print(ionoCoefficient(), "iono coefficient: ");
@@ -249,9 +251,10 @@ void DifferentialPseudorangeFactor::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
   gtsam::print(measurement_.measured, "pseudorange (m): ");
-  gtsam::print(Vector(measurement_.satellite.position),
+  gtsam::print(Vector(measurement_.geometry.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(measurement_.satellite.clockBias, "sat clock bias (s): ");
+  gtsam::print(measurement_.geometry.satelliteClockBias,
+               "sat clock bias (s): ");
 }
 
 //***************************************************************************
@@ -288,9 +291,10 @@ void DifferentialPseudorangeFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
   gtsam::print(measurement_.measured, "pseudorange (m): ");
-  gtsam::print(Vector(measurement_.satellite.position),
+  gtsam::print(Vector(measurement_.geometry.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(measurement_.satellite.clockBias, "sat clock bias (s): ");
+  gtsam::print(measurement_.geometry.satelliteClockBias,
+               "sat clock bias (s): ");
   gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");
   if (receiver_.arm.ecef_T_nav) {
     receiver_.arm.ecef_T_nav->print("ecef_T_nav: ");

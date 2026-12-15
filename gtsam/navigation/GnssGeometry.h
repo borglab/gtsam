@@ -94,8 +94,11 @@ inline double checkedWavelength(double wavelength) {
  * @ingroup navigation
  */
 struct Pseudorange {
-  Point3 satellitePosition;   ///< Satellite ECEF position in meters.
-  double satelliteClockBias;  ///< Satellite clock bias in seconds.
+  Point3 satellitePosition = Point3::Zero();  ///< Satellite ECEF position (m).
+  double satelliteClockBias = 0.0;            ///< Satellite clock bias (s).
+
+  /// Initialize empty geometry for factor deserialization.
+  Pseudorange() = default;
 
   /// Fix the satellite position in ECEF and satellite clock bias in seconds.
   Pseudorange(const Point3& satellitePosition, double satelliteClockBias)
@@ -122,7 +125,10 @@ struct Pseudorange {
  */
 struct CarrierPhase {
   Pseudorange pseudorange;  ///< Code prediction.
-  double wavelength;        ///< Wavelength in meters per cycle.
+  double wavelength = 1.0;  ///< Wavelength in meters per cycle.
+
+  /// Initialize empty geometry for factor deserialization.
+  CarrierPhase() = default;
 
   /// Fix the satellite position, clock bias and positive wavelength in m/cycle.
   CarrierPhase(const Point3& satellitePosition, double satelliteClockBias,

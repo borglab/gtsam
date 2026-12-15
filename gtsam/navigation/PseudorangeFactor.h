@@ -90,7 +90,7 @@ namespace gnss {
 
 /// Map one stored code observation to its standalone range equation.
 template <>
-struct BatchTraits<Standalone<PseudorangeObservation>> {
+struct BatchTraits<Standalone<Pseudorange>> {
   using Measurement = PseudorangeMeasurement;
 
   using Clocks = std::tuple<double>;
@@ -103,7 +103,7 @@ struct BatchTraits<Standalone<PseudorangeObservation>> {
   /// Evaluate one code observation before per-row whitening.
   static double residual(const Measurement& row, const Point3& antenna,
                          double bias, Matrix13* H) {
-    const Standalone<PseudorangeObservation> model{
+    const Standalone<Pseudorange> model{
         {row.satellitePosition, row.satelliteClockBias},
         row.measuredPseudorange};
     return model(antenna, bias, H, {});
@@ -140,8 +140,8 @@ struct BatchTraits<Standalone<PseudorangeObservation>> {
  * Performance", Second Edition, 2012.
  */
 class GTSAM_EXPORT PseudorangeFactor
-    : public gnss::BatchedMeasurementFactor<
-          gnss::Standalone<gnss::PseudorangeObservation>, gnss::PointReceiver> {
+    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::Pseudorange>,
+                                            gnss::PointReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -251,9 +251,8 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactor
-    : public gnss::MeasurementFactor<
-          gnss::Undifferenced<gnss::PseudorangeObservation>,
-          gnss::PointReceiver> {
+    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::Pseudorange>,
+                                     gnss::PointReceiver> {
  private:
   using Base = MeasurementFactor;
 
@@ -332,9 +331,8 @@ struct traits<UndifferencedPseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
-    : public gnss::MeasurementFactor<
-          gnss::Undifferenced<gnss::PseudorangeObservation>,
-          gnss::PoseReceiver> {
+    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::Pseudorange>,
+                                     gnss::PoseReceiver> {
  private:
   using Base = MeasurementFactor;
 
@@ -438,9 +436,8 @@ struct traits<UndifferencedPseudorangeFactorArm>
  * Performance", Second Edition, 2012.
  */
 class GTSAM_EXPORT DifferentialPseudorangeFactor
-    : public gnss::MeasurementFactor<
-          gnss::Differential<gnss::PseudorangeObservation>, gnss::PointReceiver,
-          Vector1> {
+    : public gnss::MeasurementFactor<gnss::Differential<gnss::Pseudorange>,
+                                     gnss::PointReceiver, Vector1> {
  private:
   using Base = MeasurementFactor;
 
@@ -473,10 +470,7 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    using boost::serialization::make_nvp;
-    ar& make_nvp("measurement_", measurement_.measured);
-    ar& make_nvp("satPos_", measurement_.satellite.position);
-    ar& make_nvp("satClkBias_", measurement_.satellite.clockBias);
+    gnss::serializeRange(ar, measurement_.measured, measurement_.geometry);
   }
 #endif
 };
@@ -507,8 +501,8 @@ struct traits<DifferentialPseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT PseudorangeFactorArm
-    : public gnss::BatchedMeasurementFactor<
-          gnss::Standalone<gnss::PseudorangeObservation>, gnss::PoseReceiver> {
+    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::Pseudorange>,
+                                            gnss::PoseReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -616,9 +610,8 @@ struct traits<PseudorangeFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DifferentialPseudorangeFactorArm
-    : public gnss::MeasurementFactor<
-          gnss::Differential<gnss::PseudorangeObservation>, gnss::PoseReceiver,
-          Vector1> {
+    : public gnss::MeasurementFactor<gnss::Differential<gnss::Pseudorange>,
+                                     gnss::PoseReceiver, Vector1> {
  private:
   using Base = MeasurementFactor;
 
@@ -663,10 +656,7 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    using boost::serialization::make_nvp;
-    ar& make_nvp("measurement_", measurement_.measured);
-    ar& make_nvp("satPos_", measurement_.satellite.position);
-    ar& make_nvp("satClkBias_", measurement_.satellite.clockBias);
+    gnss::serializeRange(ar, measurement_.measured, measurement_.geometry);
     ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
   }

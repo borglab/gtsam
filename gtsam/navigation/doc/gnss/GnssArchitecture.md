@@ -17,7 +17,7 @@ Batching is a separate choice. A batch can evaluate several observations togethe
 
 ## From graph keys to a residual
 
-The standalone, differential and PPP rows of Table 1 share a range prediction. [`gnss::SatelliteRange`](../../GnssCommon.h) stores satellite position and clock bias. Given the antenna position $p$ in Earth-centered, Earth-fixed (ECEF) coordinates and receiver clock bias $dt_r$, it predicts
+The standalone, differential and PPP rows of Table 1 share a range prediction. [`gnss::Pseudorange`](../../GnssGeometry.h) stores satellite position and clock bias. Given the antenna position $p$ in Earth-centered, Earth-fixed (ECEF) coordinates and receiver clock bias $dt_r$, it predicts
 
 $$
 g(p,dt_r) = \rho(p) + c(dt_r - dt_s).
@@ -29,11 +29,11 @@ The [measurement models](../../GnssMeasurementFactor.h) compute prediction minus
 
 | Model | Remaining variables | Unwhitened residual in meters |
 | --- | --- | --- |
-| `Standalone<PseudorangeObservation>` | $dt_r$ | $g-P$ |
-| `Standalone<CarrierPhaseObservation>` | $dt_r,A$ | $g+A-L$ |
-| `Differential<PseudorangeObservation>` | $dt_r,\delta_s$ | $g-\delta_s-P$ |
-| `Undifferenced<PseudorangeObservation>` | $dt_r,Z,I$ | $g+m_w Z+\mu I-P$ |
-| `Undifferenced<CarrierPhaseObservation>` | $dt_r,Z,I,N$ | $g+m_w Z-\mu I+\lambda N-L$ |
+| `Standalone<Pseudorange>` | $dt_r$ | $g-P$ |
+| `Standalone<CarrierPhase>` | $dt_r,A$ | $g+A-L$ |
+| `Differential<Pseudorange>` | $dt_r,\delta_s$ | $g-\delta_s-P$ |
+| `Undifferenced<Pseudorange>` | $dt_r,Z,I$ | $g+m_w Z+\mu I-P$ |
+| `Undifferenced<CarrierPhase>` | $dt_r,Z,I,N$ | $g+m_w Z-\mu I+\lambda N-L$ |
 
 In differential code, a base and rover can share the same satellite correction $\delta_s$ in meters. Each receiver has its own position and clock. The correction derivative is $-1$.
 
@@ -47,21 +47,21 @@ The concrete factors in [PseudorangeFactor.h](../../PseudorangeFactor.h), [Carri
 
 | Public factor | Model | Factor template |
 | --- | --- | --- |
-| `PseudorangeFactor` | `Standalone<PseudorangeObservation>` | `BatchedMeasurementFactor` |
-| `CarrierPhaseFactor` | `Standalone<CarrierPhaseObservation>` | `MeasurementFactor` |
-| `UndifferencedPseudorangeFactor` | `Undifferenced<PseudorangeObservation>` | `MeasurementFactor` |
-| `UndifferencedCarrierPhaseFactor` | `Undifferenced<CarrierPhaseObservation>` | `MeasurementFactor` |
-| `DifferentialPseudorangeFactor` | `Differential<PseudorangeObservation>` | `MeasurementFactor` |
+| `PseudorangeFactor` | `Standalone<Pseudorange>` | `BatchedMeasurementFactor` |
+| `CarrierPhaseFactor` | `Standalone<CarrierPhase>` | `MeasurementFactor` |
+| `UndifferencedPseudorangeFactor` | `Undifferenced<Pseudorange>` | `MeasurementFactor` |
+| `UndifferencedCarrierPhaseFactor` | `Undifferenced<CarrierPhase>` | `MeasurementFactor` |
+| `DifferentialPseudorangeFactor` | `Differential<Pseudorange>` | `MeasurementFactor` |
 | `DopplerFactor` | `DopplerMeasurement` | `BatchedMeasurementFactor` |
 | `SingleDifferenceDopplerFactor` | `SingleDifferenceDopplerMeasurement` | `BatchedMeasurementFactor` |
 | `DoubleDifferencePseudorangeFactor` | `DoubleDifferencePseudoranges` | `JointMeasurementFactor` |
-| `DoubleDifferenceCarrierPhaseFactor` | `DoubleDifference<CarrierPhaseObservation>` | `MeasurementFactor` |
+| `DoubleDifferenceCarrierPhaseFactor` | `DoubleDifference<CarrierPhase>` | `MeasurementFactor` |
 
 Each entry has a corresponding `Arm` class. Range observations use `PointReceiver` or `PoseReceiver`. Doppler observations use `VelocityReceiver` or `PoseVelocityReceiver`. For example, the immediate base of `UndifferencedCarrierPhaseFactorArm` is
 
 ```cpp
 using Base = gtsam::gnss::MeasurementFactor<
-    gtsam::gnss::Undifferenced<gtsam::gnss::CarrierPhaseObservation>,
+    gtsam::gnss::Undifferenced<gtsam::gnss::CarrierPhase>,
     gtsam::gnss::PoseReceiver>;
 ```
 

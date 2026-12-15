@@ -13,7 +13,7 @@
  * @file GnssMeasurementFactor.h
  * Position measurement models for code and carrier phase.
  *
- * SatelliteRange supplies geometry and clock corrections. The model adds
+ * The geometry predicts code or phase in meters. The model adds
  * the terms specific to its row and observable in the GNSS factor tables.
  * Independently, the receiver maps the first key to the antenna position
  * in Earth-centered, Earth-fixed (ECEF) coordinates. See
@@ -31,141 +31,106 @@
 
 namespace gtsam::gnss {
 
-/**
- * A code observation in meters, with no ambiguity key.
- *
- * The ionosphere delays the code. A model that estimates a slant
- * ionospheric delay therefore adds its contribution to the prediction.
- */
-struct PseudorangeObservation {
-  using Ambiguities = std::tuple<>;
-  static constexpr double ionoSign = 1.0;
+/// Compare the fixed satellite data in two range predictions.
+inline bool sameGeometry(const Pseudorange& a, const Pseudorange& b,
+                         double tol) {
+  return traits<Point3>::Equals(a.satellitePosition, b.satellitePosition,
+                                tol) &&
+         traits<double>::Equals(a.satelliteClockBias, b.satelliteClockBias,
+                                tol);
+}
 
-  double measured = 0.0;
+/// Compare the fixed satellite data and signal wavelength.
+inline bool sameGeometry(const CarrierPhase& a, const CarrierPhase& b,
+                         double tol) {
+  return sameGeometry(a.pseudorange, b.pseudorange, tol) &&
+         traits<double>::Equals(a.wavelength, b.wavelength, tol);
+}
 
-  /// Code contributes no phase ambiguity to the predicted range.
-  static double ambiguityMeters() { return 0.0; }
-
-  /// Code has no ambiguity in the PPP model either.
-  static double ambiguityFromCycles() { return 0.0; }
-
-  /// Compare the observations in meters.
-  bool equals(const PseudorangeObservation& other, double tol) const {
-    return traits<double>::Equals(measured, other.measured, tol);
-  }
-};
-
-/**
- * A phase observation in meters with one ambiguity key.
- *
- * The ionosphere advances the phase. The same positive frequency
- * coefficient used for code therefore enters with a negative sign.
- * Standalone uses the ambiguity in meters. PPP uses the wavelength to
- * convert the estimated number of cycles to meters.
- */
-struct CarrierPhaseObservation {
-  using Ambiguities = std::tuple<double>;
-  static constexpr double ionoSign = -1.0;
-
-  double measured = 0.0;
-  double wavelength = 1.0;  ///< Meters per cycle.
-
-  /// A standalone ambiguity is already a range in meters.
-  static double ambiguityMeters(double meters, Matrix* H) {
-    if (H) *H = Matrix1::Identity();
-    return meters;
-  }
-
-  /// Convert the PPP ambiguity from cycles to meters.
-  double ambiguityFromCycles(double cycles, Matrix* H) const {
-    if (H) *H = Matrix1::Constant(wavelength);
-    return wavelength * cycles;
-  }
-
-  /// Compare the phase observations and their wavelengths.
-  bool equals(const CarrierPhaseObservation& other, double tol) const {
-    return traits<double>::Equals(measured, other.measured, tol) &&
-           traits<double>::Equals(wavelength, other.wavelength, tol);
-  }
-};
-
-/**
- * One standalone range observation without estimated atmospheric delays.
- *
- * The receiver supplies the ECEF antenna position. The other keys are the
- * receiver clock bias in seconds and, for phase only, an ambiguity in
- * meters. The residual is @f$g(p,dt_r) + A - z@f$ with @f$A=0@f$ for code.
- * The observable selects the key signature. Both the observation and the
- * ambiguity are in meters, so the model needs no wavelength.
- */
-template <class Observable,
-          class Ambiguities = typename Observable::Ambiguities>
+/// Standalone code or phase without estimated atmospheric delays.
+template <class Observable>
 struct Standalone;
 
-/// Expand the optional phase ambiguity after the shared receiver clock.
-template <class Observable, class... Ambiguities>
-struct Standalone<Observable, std::tuple<Ambiguities...>> {
-  using Variables = std::tuple<double, Ambiguities...>;
+/// One code observation in meters with a receiver clock bias in seconds.
+template <>
+struct Standalone<Pseudorange> {
+  using Variables = std::tuple<double>;
 
-  SatelliteRange satellite;
+  Pseudorange geometry;
   double measured = 0.0;
 
-  /// Evaluate one unwhitened residual and its requested derivatives.
+  Standalone() = default;
+
+  /// Fix the satellite data and the observed range in meters.
+  Standalone(const Pseudorange& geometry, double measured)
+      : geometry(geometry), measured(measured) {}
+
+  /// Evaluate the unwhitened code residual and its derivatives.
   double operator()(const Point3& antenna, double clock,
-                    Ambiguities... ambiguities, OptionalJacobian<1, 3> Hantenna,
-                    OptionalJacobian<1, 1> Hclock,
-                    Jacobian<Ambiguities>... Hambiguities) const {
-    // For carrier phase:
-    // error = range + c*(dt_u - dt_s) + ambiguity - measurement
-    // Sagnac-corrected geodist keeps the geometry consistent with the DD factors.
-    return satellite(antenna, clock, Hantenna, Hclock) +
-           Observable::ambiguityMeters(ambiguities..., Hambiguities...) -
-           measured;
+                    OptionalJacobian<1, 3> Hantenna,
+                    OptionalJacobian<1, 1> Hclock) const {
+    return geometry(antenna, clock, Hantenna, Hclock) - measured;
   }
 
   /// Compare the observation and the fixed satellite data.
   bool equals(const Standalone& other, double tol) const {
-    return satellite.equals(other.satellite, tol) &&
+    return sameGeometry(geometry, other.geometry, tol) &&
            traits<double>::Equals(measured, other.measured, tol);
+  }
+};
+
+/**
+ * Standalone carrier phase estimates the ambiguity directly in meters.
+ * Its range and clock terms are the same as for code. No wavelength is
+ * required because the observation and the ambiguity share the same units.
+ */
+template <>
+struct Standalone<CarrierPhase> : Standalone<Pseudorange> {
+  using Base = Standalone<Pseudorange>;
+  using Base::Base;
+  using Variables = std::tuple<double, double>;
+
+  /// Add the meter-valued ambiguity to the predicted range.
+  double operator()(const Point3& antenna, double clock, double ambiguity,
+                    OptionalJacobian<1, 3> Hantenna,
+                    OptionalJacobian<1, 1> Hclock, Matrix* Hambiguity) const {
+    if (Hambiguity) *Hambiguity = Matrix1::Identity();
+    // error = range + c*(dt_u - dt_s) + ambiguity - measurement
+    return geometry(antenna, clock, Hantenna, Hclock) + ambiguity - measured;
   }
 };
 
 /**
  * Undifferenced observation of one satellite for precise point positioning.
  *
- * SatelliteRange predicts the geometric range and clock term @f$g@f$.
+ * Pseudorange predicts the geometric range and clock term @f$g@f$.
  * Both observables use receiver clock bias in seconds, zenith wet delay
  * @f$Z@f$ and slant ionospheric delay @f$I@f$ in meters, in that order.
  * The unwhitened residual in meters is
  * @f[
  *   e = g(p,dt_r) + m_w Z + s \mu I + A - z.
  * @f]
- * PseudorangeObservation supplies @f$s=+1@f$ and @f$A=0@f$.
- * CarrierPhaseObservation supplies @f$s=-1@f$ and @f$A=\lambda N@f$,
+ * Pseudorange supplies @f$s=+1@f$ and @f$A=0@f$.
+ * CarrierPhase supplies @f$s=-1@f$ and @f$A=\lambda N@f$,
  * appending a key for @f$N@f$ in cycles.
  * The wet mapping and frequency coefficient stay fixed during linearization.
  *
- * @tparam Observable Supplies the measurement, ionospheric sign and
- * ambiguity contribution, including the types of any extra variables.
- * @tparam Ambiguities Tuple of ambiguity types supplied by the observable.
+ * @tparam Geometry Pseudorange or CarrierPhase. Only phase adds a cycle
+ * ambiguity after the shared clock, wet delay and ionosphere keys.
  */
-template <class Observable,
-          class Ambiguities = typename Observable::Ambiguities>
+template <class Geometry,
+          class Ambiguities =
+              std::conditional_t<std::is_same_v<Geometry, CarrierPhase>,
+                                 std::tuple<double>, std::tuple<>>>
 struct Undifferenced;
 
-/**
- * Append the observable's ambiguity variables to the three shared PPP keys.
- *
- * Expanding the tuple gives the model its typed call operator. For code
- * the ambiguity argument list is empty. For phase it contains one scalar
- * and the caller can request its derivative independently of the others.
- */
-template <class Observable, class... Ambiguities>
-struct Undifferenced<Observable, std::tuple<Ambiguities...>> {
+/// Forward the optional ambiguity and its Jacobian to the prediction.
+template <class Geometry, class... Ambiguities>
+struct Undifferenced<Geometry, std::tuple<Ambiguities...>> {
   using Variables = std::tuple<double, double, double, Ambiguities...>;
 
-  SatelliteRange satellite;
-  Observable observable;
+  Geometry geometry;
+  double measured = 0.0;
   double tropoMapping = 0.0;
   double ionoCoefficient = 1.0;
 
@@ -179,41 +144,53 @@ struct Undifferenced<Observable, std::tuple<Ambiguities...>> {
     //   rho = geodist(sat, rcv) + c*(dt_u - dt_s) + m_w*ZTD + mu_f*I_slant
     // Undifferenced PPP carrier phase model (iono advanced, +lambda*N):
     //   rho = geodist + c*(dt_u - dt_s) + m_w*ZTD - mu_f*I_slant + lambda*N
-    const double range = satellite(antenna, clock, Hantenna, Hclock);
-    const double signedIono = Observable::ionoSign * ionoCoefficient;
+    const double prediction = geometry(antenna, clock, ambiguities..., Hantenna,
+                                       Hclock, Hambiguities...);
+    const double signedIono = std::is_same_v<Geometry, CarrierPhase>
+                                  ? -ionoCoefficient
+                                  : ionoCoefficient;
     if (Hwet) *Hwet = Matrix1::Constant(tropoMapping);
     if (Hiono) *Hiono = Matrix1::Constant(signedIono);
-    return range + tropoMapping * wet + signedIono * iono +
-           observable.ambiguityFromCycles(ambiguities..., Hambiguities...) -
-           observable.measured;
+    return prediction + tropoMapping * wet + signedIono * iono - measured;
   }
 
-  /// Compare observations, fixed satellite data and atmospheric coefficients.
+  /// Compare the fixed geometry, observation and atmospheric coefficients.
   bool equals(const Undifferenced& other, double tol) const {
-    return observable.equals(other.observable, tol) &&
-           satellite.equals(other.satellite, tol) &&
+    return sameGeometry(geometry, other.geometry, tol) &&
+           traits<double>::Equals(measured, other.measured, tol) &&
            traits<double>::Equals(tropoMapping, other.tropoMapping, tol) &&
            traits<double>::Equals(ionoCoefficient, other.ionoCoefficient, tol);
   }
 };
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
+/// Keep the observation and satellite fields flat in factor archives.
+template <class Archive>
+void serializeRange(Archive& ar, double& measured, Pseudorange& code) {
+  using boost::serialization::make_nvp;
+  ar& make_nvp("measurement_", measured);
+  ar& make_nvp("satPos_", code.satellitePosition);
+  ar& make_nvp("satClkBias_", code.satelliteClockBias);
+}
+
 /// Serialize the PPP observation and optional antenna geometry as flat fields.
-template <class Archive, class Observable>
-void serializePpp(Archive& ar, Undifferenced<Observable>& measurement,
+template <class Archive, class Geometry>
+void serializePpp(Archive& ar, Undifferenced<Geometry>& measurement,
                   LeverArm* arm = nullptr) {
   using boost::serialization::make_nvp;
-  ar& make_nvp("measurement_", measurement.observable.measured);
-  ar& make_nvp("satPos_", measurement.satellite.position);
-  ar& make_nvp("satClkBias_", measurement.satellite.clockBias);
+  if constexpr (std::is_same_v<Geometry, CarrierPhase>) {
+    serializeRange(ar, measurement.measured, measurement.geometry.pseudorange);
+  } else {
+    serializeRange(ar, measurement.measured, measurement.geometry);
+  }
   if (arm) {
     ar& make_nvp("bL_", arm->b);
     ar& make_nvp("ecef_T_nav_", arm->ecef_T_nav);
   }
   ar& make_nvp("tropoMap_", measurement.tropoMapping);
   ar& make_nvp("ionoCoeff_", measurement.ionoCoefficient);
-  if constexpr (std::is_same_v<Observable, CarrierPhaseObservation>) {
-    ar& make_nvp("lambda_", measurement.observable.wavelength);
+  if constexpr (std::is_same_v<Geometry, CarrierPhase>) {
+    ar& make_nvp("lambda_", measurement.geometry.wavelength);
   }
 }
 #endif
@@ -230,16 +207,11 @@ struct Differential;
  * key without fixing either receiver position inside the model.
  */
 template <>
-struct Differential<PseudorangeObservation>
-    : Standalone<PseudorangeObservation> {
-  using Base = Standalone<PseudorangeObservation>;
+struct Differential<Pseudorange> : Standalone<Pseudorange> {
+  using Base = Standalone<Pseudorange>;
   using Variables = std::tuple<double, double>;
 
-  Differential() = default;
-
-  /// Fix the satellite geometry and the code observation for this receiver.
-  Differential(const SatelliteRange& satellite, double measured)
-      : Base{satellite, measured} {}
+  using Base::Base;
 
   /// Subtract the satellite correction from the standalone code residual.
   double operator()(const Point3& antenna, double clock, double correction,
@@ -262,7 +234,7 @@ struct DoubleDifference;
  * ambiguity difference to put both terms of the residual in meters.
  */
 template <>
-struct DoubleDifference<CarrierPhaseObservation> {
+struct DoubleDifference<CarrierPhase> {
   using Variables = std::tuple<double, double>;
 
   DoubleDifferenceData data;
