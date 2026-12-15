@@ -11,7 +11,7 @@
 
 /**
  *  @file   CarrierPhaseFactor.h
- *  @brief  Header file for GNSS Carrier Phase factors
+ *  @brief  Carrier phase observations and their ambiguity conventions.
  *  @date   March 23, 2026
  **/
 #pragma once
@@ -29,29 +29,27 @@
 namespace gtsam {
 
 /**
- * Base class storing common members for carrier phase factors.
- *
- * Aliased to the shared GnssMeasurementBase.  In this alias the `measurement_`
- * field stores the carrier phase measurement in meters (= lambda * phi_cycles).
- *
- * Clock biases are in seconds (same convention as PseudorangeFactorArm).
- * Ambiguity is in meters (= lambda * N). To recover the integer
- * ambiguity N, divide by the wavelength: N = ambiguity_meters / lambda
+ * Storage for CarrierPhaseFactor and CarrierPhaseFactorArm. The phase
+ * observation is in meters, the satellite position is in ECEF meters and
+ * the satellite clock bias is in seconds.
  */
 using CarrierPhaseBase = GnssMeasurementBase;
 
 /**
- * Undifferenced GNSS carrier phase factor for point positioning.
+ * One carrier-phase observation with an ambiguity expressed in meters.
  *
- * The error model is:
- *   error = ||recv_pos - satPos|| + c*(dt_u - dt_s) + ambiguity - phi
+ * The keys are antenna position @f$p@f$ (ECEF Point3, meters), receiver
+ * clock bias @f$dt_r@f$ (seconds) and ambiguity @f$A@f$ (meters).
+ * Given a phase observation @f$L@f$ converted to meters, the residual is
+ * @f[
+ *   e_L = \rho(p) + c(dt_r-dt_s) + A - L.
+ * @f]
+ * The geometric range includes the Sagnac correction. The ambiguity
+ * derivative is one. A receiver tracking the same signal continuously
+ * can reuse the ambiguity key across epochs until a cycle slip.
  *
- * where dt_u, dt_s are in seconds and ambiguity is in meters.
- *
- * @note The ambiguity is estimated as a *float* (continuous `double`) in the
- * factor graph; GTSAM never optimizes it as an integer.  This factor yields
- * the float estimate and covariance; integer ambiguity fixing (e.g. LAMBDA)
- * is a separate step performed outside the graph.
+ * Use UndifferencedCarrierPhaseFactor for a model with atmospheric delays
+ * and an ambiguity in cycles. CarrierPhaseFactorArm uses a body pose.
  *
  * @ingroup navigation
  */
@@ -130,30 +128,26 @@ template <>
 struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
 
 /**
- * Undifferenced (raw) PPP carrier phase factor.
+ * One carrier-phase observation for precise point positioning (PPP).
  *
- * Models a single raw carrier phase (in meters, with the satellite-side SSR
- * corrections including the phase bias already folded into the measurement) and
- * carries the receiver clock, zenith wet tropo, slant ionosphere and the
- * integer ambiguity as state variables:
+ * The keys are ECEF antenna position @f$p@f$ (Point3, meters), receiver
+ * clock bias @f$dt_r@f$ (seconds), zenith wet delay @f$Z@f$ (meters),
+ * slant ionospheric delay @f$I@f$ (meters) and ambiguity @f$N@f$ (cycles).
+ * For corrected phase @f$L@f$ in meters, the residual is
+ * @f[
+ *   e_L = \rho(p) + c(dt_r-dt_s) + m_w Z - \mu I + \lambda N - L.
+ * @f]
+ * The geometric range includes the Sagnac correction. The wet mapping
+ * @f$m_w@f$, frequency coefficient @f$\mu@f$ and wavelength @f$\lambda@f$
+ * in meters per cycle are fixed for this observation.
  *
- *   error = geodist(sat, rcv) + c*(dt_u - dt_s)
- *         + m_w * ZTD_wet - mu_f * I_slant + lambda * N - measuredPhase
+ * For paired code and phase observations, share the first four keys with
+ * UndifferencedPseudorangeFactor. Supply the same positive ionospheric
+ * coefficient for the same frequency. Phase advances where code is delayed,
+ * so the factor applies the minus sign. The graph estimates a continuous
+ * ambiguity. Integer resolution is a separate step.
  *
- * Compared with the pseudorange model, the ionospheric term is *advanced*
- * (negative sign).  The ambiguity N is in cycles and lambda is the wavelength
- * [m/cycle], so the integer structure is preserved for ambiguity resolution.
- * The wet mapping function and iono coefficient are held constant per factor.
- *
- * @note The ambiguity N is represented as a continuous `double` (in cycles)
- * and is estimated as a *float* ambiguity in the factor graph; GTSAM never
- * optimizes it as an integer.  This factor provides the float estimate and its
- * covariance.  Integer ambiguity fixing is a separate step performed outside
- * the graph, e.g. with the LAMBDA method, using the float estimate and
- * covariance.
- *
- * Keys: [pos, clock, ztd, slant-iono, ambiguity].
- *
+ * @see gnss::detail::MeasurementFactor for the receiver and observable models.
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
@@ -200,12 +194,15 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
+  /// Fixed mapping from zenith wet delay to delay along the signal path.
   inline double tropoMapping() const {
     return measurement_.corrections.tropoMapping;
   }
+  /// Frequency coefficient before the observable determines the sign.
   inline double ionoCoefficient() const {
     return measurement_.corrections.ionoCoefficient;
   }
+  /// Wavelength in meters per cycle of phase ambiguity.
   inline double wavelength() const {
     return measurement_.corrections.wavelength;
   }
@@ -227,12 +224,20 @@ struct traits<UndifferencedCarrierPhaseFactor>
     : public Testable<UndifferencedCarrierPhaseFactor> {};
 
 /**
- * Undifferenced (raw) PPP carrier phase factor with lever-arm correction.
+ * One PPP phase observation from an antenna mounted on a body with a Pose3 key.
  *
- * Like UndifferencedCarrierPhaseFactor but keys on a body Pose3 with a lever arm to
- * the antenna and an optional ecef_T_nav transform.
- * Keys: [pose, clock, ztd, slant-iono, ambiguity].
+ * The remaining keys hold clock bias in seconds, zenith wet and slant
+ * ionospheric delays in meters, and ambiguity in cycles. The observation
+ * is in meters. A one-cycle increase in ambiguity increases the residual
+ * by one wavelength.
  *
+ * The known `leverArm` locates the antenna in body coordinates. For a
+ * local body pose, `ecef_T_nav` places the navigation frame in ECEF.
+ * UndifferencedCarrierPhaseFactor defines the residual at the resulting
+ * antenna position. The pose derivative uses the same antenna Jacobian
+ * as UndifferencedPseudorangeFactorArm.
+ *
+ * @see gnss::detail::MeasurementFactor for the receiver and observable models.
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
@@ -276,16 +281,21 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
+  /// Vector from the body origin to the antenna in body coordinates, in meters.
   inline const Point3& leverArm() const { return receiver_.arm.b; }
+  /// Transform from local navigation coordinates to ECEF, if supplied.
   inline const std::optional<Pose3>& ecefTnav() const {
     return receiver_.arm.ecef_T_nav;
   }
+  /// Fixed mapping from zenith wet delay to delay along the signal path.
   inline double tropoMapping() const {
     return measurement_.corrections.tropoMapping;
   }
+  /// Frequency coefficient before the observable determines the sign.
   inline double ionoCoefficient() const {
     return measurement_.corrections.ionoCoefficient;
   }
+  /// Wavelength in meters per cycle of phase ambiguity.
   inline double wavelength() const {
     return measurement_.corrections.wavelength;
   }
@@ -307,20 +317,17 @@ struct traits<UndifferencedCarrierPhaseFactorArm>
     : public Testable<UndifferencedCarrierPhaseFactorArm> {};
 
 /**
- * Carrier phase factor with lever arm correction.
+ * Constrain a body pose, receiver clock bias and phase ambiguity with one signal.
  *
- * Like CarrierPhaseFactor, but uses a Pose3 (position + attitude) as the
- * receiver state variable, allowing compensation for a lever arm offset.
+ * The first key is a Pose3, the clock bias is in seconds, and both the
+ * ambiguity and the observation are in meters. The known `leverArm` is the
+ * body-frame vector from body origin to antenna. Supply `ecef_T_nav` if
+ * the pose is expressed in a local navigation frame.
  *
- * The antenna position is computed as:
- *   antenna_pos = ecef_T_body.translation() + ecef_R_body * leverArm
- *
- * The error model is:
- *   error = ||antenna_pos - satPos|| + c*(dt_u - dt_s) + ambiguity - phi
- *
- * When the optional ecef_T_nav transform is provided, the pose key is
- * interpreted as a local navigation frame pose (e.g., ENU), and the factor
- * internally converts it to ECEF via ecef_T_body = ecef_T_nav * nav_T_body.
+ * The factor evaluates CarrierPhaseFactor at the ECEF antenna position.
+ * The pose derivative includes the rotational effect of the offset.
+ * For an ambiguity in cycles and explicit atmospheric delays, use
+ * UndifferencedCarrierPhaseFactorArm.
  *
  * @ingroup navigation
  */
@@ -411,33 +418,23 @@ struct traits<CarrierPhaseFactorArm>
     : public Testable<CarrierPhaseFactorArm> {};
 
 /**
- * Double-difference carrier phase factor.
+ * One carrier-phase double difference for a rover and a known base station.
  *
- * This factor is a convenience wrapper that takes four raw (undifferenced)
- * carrier phase observations -- rover and base for both reference and target
- * satellites -- along with satellite positions at both rover and base
- * observation times, the base station position, and the wavelength.  The
- * factor forms the double-difference internally.
+ * The keys are the rover antenna position (ECEF Point3, meters), reference
+ * ambiguity and target ambiguity (both in cycles). Supply four phase
+ * observations in meters and satellite positions at each observation time.
+ * Let @f$\Delta@f$ denote rover minus base for each satellite. For reference
+ * @f$r@f$ and target @f$i@f$ the residual in meters is
+ * @f[
+ *   e = (\Delta\rho_r-\Delta\rho_i) + \lambda(N_r-N_i)
+ *       - (\Delta L_r-\Delta L_i).
+ * @f]
+ * The Sagnac-corrected ranges and observations use the same subtraction
+ * order. Differencing cancels the clock terms. Both signals use the same
+ * wavelength @f$\lambda@f$ in meters per cycle.
  *
- * error = [(geodist(satRefRov,pos) - geodist(satRefBase,basePos))
- *        - (geodist(satTargetRov,pos) - geodist(satTargetBase,basePos))]
- *       + lam * (ambRef - ambTarget)
- *       - [(cpRovRefMeters - cpBaseRefMeters)
- *        - (cpRovTargetMeters - cpBaseTargetMeters)]
- *
- * Use this factor (instead of connecting four CarrierPhaseFactors through
- * shared receiver/satellite clock-bias variables) when:
- *   - the base station position is known (not being estimated) so that the
- *     two base-side ranges are constants;
- *   - receiver and satellite clock biases can be cancelled analytically via
- *     the DD; this removes three state variables from the graph.
- * The result is a small graph (only rover position + two ambiguities) that
- * is well-suited for fixed-baseline RTK post-processing and for use with an
- * external integer ambiguity resolver (e.g. LAMBDA) that expects DD
- * residuals.
- *
- * For scenarios where receiver/satellite clock biases are also being
- * estimated, prefer composing several CarrierPhaseFactors instead.
+ * Only the ambiguity difference is observable from this factor. Adding a
+ * common offset to both ambiguities leaves the residual unchanged.
  *
  * @ingroup navigation
  */
@@ -510,10 +507,17 @@ struct traits<DoubleDifferenceCarrierPhaseFactor>
     : public Testable<DoubleDifferenceCarrierPhaseFactor> {};
 
 /**
- * Double-difference carrier phase factor with lever arm correction.
+ * One carrier-phase double difference with a rover body pose as the first key.
  *
- * Like DoubleDifferenceCarrierPhaseFactor but uses Pose3 (position + attitude)
- * with lever arm offset. Optional ecef_T_nav for local navigation frame.
+ * The two other keys hold reference and target ambiguities in cycles.
+ * The known body-frame `leverArm` locates the rover antenna. Supply
+ * `ecef_T_nav` for a local pose. The base and satellite positions always
+ * use ECEF coordinates in meters.
+ *
+ * The factor evaluates DoubleDifferenceCarrierPhaseFactor's equation at
+ * the rover antenna. The pose derivative combines the two rover range
+ * derivatives with the antenna position Jacobian. The ambiguity derivatives
+ * are the wavelength for the reference and its negative for the target.
  *
  * @ingroup navigation
  */

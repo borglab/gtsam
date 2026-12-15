@@ -11,7 +11,13 @@
 
 /**
  * @file GnssMeasurementFactor.h
- * Shared measurement and receiver models for single-satellite GNSS factors.
+ * Measurement models for precise point positioning (PPP).
+ *
+ * Choose the observable and receiver state independently. The observable
+ * determines the atmospheric and ambiguity terms. The receiver maps the
+ * first graph variable to an Earth-centered, Earth-fixed (ECEF) antenna
+ * position. See gtsam::gnss::detail::MeasurementFactor for the four
+ * combinations and their Jacobians.
  */
 #pragma once
 
@@ -23,10 +29,22 @@
 
 namespace gtsam::gnss::detail {
 
-/// Sagnac-corrected range in meters. Both clock biases are in seconds.
+/**
+ * Sagnac-corrected range and clock offset for one satellite.
+ *
+ * The satellite position and clock bias are fixed for an observation. Given
+ * the ECEF antenna position @f$p@f$ and receiver clock bias @f$dt_r@f$, the
+ * predicted range in meters is
+ * @f[
+ *   g(p,dt_r) = \rho(p) + c(dt_r - dt_s).
+ * @f]
+ * Both clocks are in seconds. gnss::geodist supplies the geometric range
+ * @f$\rho@f$ and its derivative with respect to the antenna position.
+ * RangeMeasurement adds the signal-dependent terms and forms the residual.
+ */
 struct SatelliteRange {
-  Point3 position = Point3::Zero();
-  double clockBias = 0.0;
+  Point3 position = Point3::Zero();  ///< Satellite ECEF position in meters.
+  double clockBias = 0.0;            ///< Satellite clock bias in seconds.
 
   /// Predict the range including the receiver and satellite clocks.
   double operator()(const Point3& antenna, double receiverClock,
@@ -37,34 +55,65 @@ struct SatelliteRange {
   }
 };
 
-/// Coefficients in key order for zenith wet delay and slant ionosphere.
+/**
+ * Linear corrections for a precise point positioning (PPP) code observation.
+ *
+ * The two scalar keys after the clock hold zenith wet delay @f$Z@f$ and
+ * slant ionospheric delay @f$I@f$, both in meters. Code travels more slowly
+ * through the ionosphere, so the correction is @f$m_w Z + \mu I@f$.
+ * The wet mapping @f$m_w@f$ and frequency coefficient @f$\mu@f$ stay fixed
+ * during linearization. PppPhase uses the same delay variables.
+ */
 struct PppCode {
   double tropoMapping = 0.0;
   double ionoCoefficient = 1.0;
 
-  /// Code is delayed by the ionosphere.
+  /// Derivatives with respect to wet and ionospheric delays, in key order.
   std::array<double, 2> coefficients() const {
     return {tropoMapping, ionoCoefficient};
   }
 };
 
-/// Phase reverses the ionospheric sign and adds an ambiguity in cycles.
+/**
+ * Linear corrections for a PPP carrier-phase observation.
+ *
+ * In key order the variables are zenith wet delay @f$Z@f$ in meters, slant
+ * ionospheric delay @f$I@f$ in meters and ambiguity @f$N@f$ in cycles.
+ * The ionosphere advances the phase, giving
+ * @f$m_w Z - \mu I + \lambda N@f$. Pass the same positive @f$\mu@f$ as
+ * for PppCode on this signal. The wavelength @f$\lambda@f$ converts cycles
+ * to meters and is also the derivative with respect to the ambiguity.
+ */
 struct PppPhase {
   double tropoMapping = 0.0;
   double ionoCoefficient = 1.0;
   double wavelength = 1.0;
 
-  /// Phase is advanced by the ionosphere.
+  /// Derivatives with respect to both delays and the ambiguity, in key order.
   std::array<double, 3> coefficients() const {
     return {tropoMapping, -ionoCoefficient, wavelength};
   }
 };
 
-/// A range observation with linear corrections and their scalar Jacobians.
+/**
+ * One scalar observation evaluated at the antenna phase center.
+ *
+ * For an observation @f$z@f$ in meters, the unwhitened residual is
+ * @f[
+ *   e(p,dt_r,q) = g(p,dt_r) + a^{\mathsf{T}}q - z.
+ * @f]
+ * SatelliteRange supplies @f$g@f$. The correction model supplies one
+ * coefficient in @f$a@f$ for each variable in @f$q@f$. Because these terms
+ * are linear, those same coefficients are the scalar Jacobians. The clock
+ * Jacobian is the speed of light.
+ *
+ * @tparam Corrections Provides `coefficients()` in the order of the scalar
+ * keys after the clock. PppCode and PppPhase define the two PPP observables.
+ */
 template <class Corrections>
 struct RangeMeasurement {
   SatelliteRange satellite;
-  double measured = 0.0;
+  double measured = 0.0;  ///< Code or phase observation in meters.
   Corrections corrections;
 
   /// Evaluate the unwhitened residual and the requested derivatives.
@@ -99,7 +148,7 @@ struct RangeMeasurement {
 };
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-/// Preserve the flat field order and names of the original four PPP factors.
+/// Serialize the PPP observation and optional antenna geometry as flat fields.
 template <class Archive, class Observable>
 void serializePpp(Archive& ar, RangeMeasurement<Observable>& measurement,
                   LeverArm* arm = nullptr) {
@@ -119,7 +168,14 @@ void serializePpp(Archive& ar, RangeMeasurement<Observable>& measurement,
 }
 #endif
 
-/// The state already represents the ECEF antenna position.
+/**
+ * Receiver model for a graph that estimates the antenna position directly.
+ *
+ * The first key holds a Point3 in Earth-centered, Earth-fixed (ECEF)
+ * coordinates, in meters. The derivative is the identity, so the range
+ * derivative with respect to the antenna is already the derivative with
+ * respect to this key. Use PoseReceiver for a body pose and antenna offset.
+ */
 struct PointReceiver {
   using State = Point3;
 
@@ -130,7 +186,22 @@ struct PointReceiver {
   }
 };
 
-/// Map a body pose in ECEF or a local navigation frame to the antenna.
+/**
+ * Receiver model for an antenna rigidly attached to a body with a Pose3 key.
+ *
+ * The lever arm @f$b@f$ is the vector in meters from the body origin to the
+ * antenna, expressed in body coordinates. The optimized pose @f$T_{NB}@f$
+ * maps this point into the navigation frame. The fixed transform
+ * `ecef_T_nav` (@f$T_{EN}@f$) then maps it into ECEF, giving
+ * @f[
+ *   p_E = T_{EN}\bigl(T_{NB}(b)\bigr).
+ * @f]
+ * Without `ecef_T_nav`, the pose maps body coordinates directly to ECEF.
+ *
+ * gnss::LeverArm computes the position and its 3-by-6 derivative with
+ * respect to the pose tangent. MeasurementFactor uses that derivative for
+ * both code and phase.
+ */
 struct PoseReceiver {
   using State = Pose3;
   LeverArm arm;
@@ -144,7 +215,28 @@ struct PoseReceiver {
   }
 };
 
-/// Adapt a measurement at the antenna to a typed position or pose factor.
+/**
+ * Connect a scalar GNSS measurement at the antenna to typed graph variables.
+ *
+ * The first key determines the antenna position. The second holds receiver
+ * clock bias in seconds. For PPP, wet delay and slant ionospheric delay
+ * follow in that order. Phase adds a final ambiguity key in cycles.
+ *
+ * | Observable | PointReceiver | PoseReceiver |
+ * | --- | --- | --- |
+ * | PppCode | UndifferencedPseudorangeFactor | UndifferencedPseudorangeFactorArm |
+ * | PppPhase | UndifferencedCarrierPhaseFactor | UndifferencedCarrierPhaseFactorArm |
+ *
+ * The receiver maps the state @f$x@f$ to the ECEF antenna position @f$p@f$.
+ * The model evaluates the residual there. Only the first Jacobian needs the
+ * chain rule @f$H_x = H_p\,\partial p/\partial x@f$. The clock and correction
+ * Jacobians pass through unchanged. NoiseModelFactorN handles whitening.
+ *
+ * @tparam Model Callable returning an unwhitened residual in meters and
+ * the requested antenna, clock and correction derivatives.
+ * @tparam Receiver PointReceiver or PoseReceiver, defining the first key type.
+ * @tparam Variables One `double` per correction, in coefficient order.
+ */
 template <class Model, class Receiver, class... Variables>
 class MeasurementFactor
     : public NoiseModelFactorN<typename Receiver::State, double, Variables...> {
@@ -184,10 +276,12 @@ class MeasurementFactor
   }
 };
 
+/// PPP code keys after the receiver state are clock, wet delay and ionosphere.
 template <class Receiver>
 using PppCodeFactor =
     MeasurementFactor<RangeMeasurement<PppCode>, Receiver, double, double>;
 
+/// PPP phase uses the same key order as code with a final ambiguity in cycles.
 template <class Receiver>
 using PppPhaseFactor = MeasurementFactor<RangeMeasurement<PppPhase>, Receiver,
                                          double, double, double>;

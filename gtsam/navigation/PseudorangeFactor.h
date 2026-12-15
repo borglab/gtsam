@@ -12,7 +12,7 @@
 /**
  *  @file   PseudorangeFactor.h
  *  @author Sammy Guo
- *  @brief  Header file for GNSS Pseudorange factor
+ *  @brief  Code observations for standalone, PPP and differential positioning.
  *  @date   January 18, 2026
  **/
 #pragma once
@@ -33,19 +33,18 @@
 namespace gtsam {
 
 /**
- * Base class storing common members for GNSS-related pseudorange factors.
- *
- * Aliased to the shared GnssMeasurementBase so that pseudorange and carrier
- * phase factors share a single representation.  In this alias the
- * `measurement_` field stores the pseudorange measurement in meters.
+ * Storage for the measured code range, satellite position and clock bias
+ * used by DifferentialPseudorangeFactor and DifferentialPseudorangeFactorArm.
  */
 using PseudorangeBase = GnssMeasurementBase;
 
 /**
- * Single satellite pseudorange observation for PseudorangeFactor[Arm].
+ * One satellite's code observation and uncertainty at a receiver epoch.
  *
- * Stores the measured pseudorange, satellite ECEF position, satellite clock
- * bias, and 1-D standard deviation for one satellite at a single epoch.
+ * Supply the pseudorange and satellite ECEF position in meters, the
+ * satellite clock bias in seconds and a positive standard deviation in
+ * meters. PseudorangeFactor and PseudorangeFactorArm use one such record
+ * per residual. All records in a factor share the receiver state and clock.
  *
  * @ingroup navigation
  */
@@ -84,25 +83,25 @@ struct traits<PseudorangeMeasurement>
     : public Testable<PseudorangeMeasurement> {};
 
 /**
- * GNSS pseudorange factor batching all satellites observed at a single epoch.
+ * Estimate ECEF antenna position and receiver clock bias from code at one epoch.
  *
- * Implements equation 5.6 [1] for each satellite in the epoch:
- * \rho = r + c[\delta t_u - \delta t^s] + I_{\rho} + T_{\rho} + \epsilon_{\rho}
- * where `\rho` is measured pseudorange (m), `r` is the Sagnac-corrected
- * geometric range (m), `c` is the speed of light (m/s), `\delta t_u` is the
- * receiver clock bias (s), and `\delta t^s` is the satellite clock bias (s).
- * Ionospheric and tropospheric terms are omitted in this simplified factor.
+ * The two keys hold a Point3 in meters and a clock bias in seconds. For each
+ * PseudorangeMeasurement the unwhitened residual in meters is
+ * @f[
+ *   e_s = \rho_s(p) + c(dt_r - dt_s) - P_s,
+ * @f]
+ * where @f$\rho_s@f$ includes the Sagnac correction and @f$P_s@f$ is the
+ * measured pseudorange. Supply a vector of observations or call add() for
+ * each satellite. Each row uses its own standard deviation and optional
+ * robust weight, so an outlier affects only its own row.
  *
- * Construct with a vector of PseudorangeMeasurements or incrementally via
- * add(). When an optional M-estimator is provided, per-satellite IRLS
- * weights are applied independently to each satellite residual so a single
- * multipath outlier does not downweight clean satellites in the same epoch.
+ * Use UndifferencedPseudorangeFactor to estimate atmospheric delays or
+ * PseudorangeFactorArm when a body pose determines the antenna position.
+ *
+ * @see P. Misra et al., Global Positioning Systems: Signals, Measurements,
+ * and Performance, second edition, 2012, equation 5.6.
  *
  * @ingroup navigation
- *
- * REFERENCES:
- * [1] P. Misra et. al., "Global Positioning Systems: Signals, Measurements, and
- * Performance", Second Edition, 2012.
  */
 class GTSAM_EXPORT PseudorangeFactor : public NonlinearFactor {
  private:
@@ -214,28 +213,26 @@ template <>
 struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
 
 /**
- * Undifferenced (raw) PPP pseudorange factor.
+ * One code observation for precise point positioning (PPP).
  *
- * Models a single raw pseudorange whose satellite-side SSR corrections (orbit,
- * clock, code bias) have already been folded into `measuredPseudorange`.  In
- * PPP the receiver clock, tropospheric zenith wet delay and slant ionospheric
- * delay do not cancel by differencing, so they are carried as state variables:
+ * The keys are ECEF antenna position @f$p@f$ (Point3, meters), receiver
+ * clock bias @f$dt_r@f$ (seconds), zenith wet delay @f$Z@f$ (meters) and
+ * slant ionospheric delay @f$I@f$ (meters), in that order. For corrected
+ * pseudorange @f$P@f$, the residual in meters is
+ * @f[
+ *   e_P = \rho(p) + c(dt_r-dt_s) + m_w Z + \mu I - P.
+ * @f]
+ * The geometric range includes the Sagnac correction. Evaluate the wet
+ * mapping @f$m_w@f$ at the predicted elevation. Use @f$\mu=(f_1/f)^2@f$
+ * for signal frequency @f$f@f$ and reference frequency @f$f_1@f$. Both
+ * coefficients stay fixed during linearization.
  *
- *   error = geodist(sat, rcv) + c*(dt_u - dt_s)
- *         + m_w * ZTD_wet + mu_f * I_slant - measuredPseudorange
+ * Share position, clock and wet delay across satellites at one epoch. For
+ * the same satellite, UndifferencedCarrierPhaseFactor can also share the
+ * ionospheric delay key. Its ionospheric term has the opposite sign.
+ * Use UndifferencedPseudorangeFactorArm with a body pose.
  *
- * where
- *   - geodist applies the Sagnac correction (see gnss::geodist),
- *   - m_w is the tropospheric wet mapping function evaluated at the predicted
- *     elevation,
- *   - mu_f = (f_1 / f_freq)^2 is the first-order ionospheric coefficient for
- *     the signal frequency (+1 on L1).  Code is delayed by the ionosphere, so
- *     the sign is positive.
- *
- * The mapping function and ionospheric coefficient are held constant per
- * factor; their (second-order) dependence on the pose is neglected, which is
- * standard practice for PPP estimators.
- *
+ * @see gnss::detail::MeasurementFactor for the receiver and observable models.
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactor
@@ -281,9 +278,11 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
+  /// Fixed mapping from zenith wet delay to delay along the signal path.
   inline double tropoMapping() const {
     return measurement_.corrections.tropoMapping;
   }
+  /// Frequency coefficient before the observable determines the sign.
   inline double ionoCoefficient() const {
     return measurement_.corrections.ionoCoefficient;
   }
@@ -305,13 +304,20 @@ struct traits<UndifferencedPseudorangeFactor>
     : public Testable<UndifferencedPseudorangeFactor> {};
 
 /**
- * Undifferenced (raw) PPP pseudorange factor with lever-arm correction.
+ * One PPP code observation of an antenna mounted on a moving body.
  *
- * Like UndifferencedPseudorangeFactor but uses a Pose3 (position + attitude) as the
- * receiver state with a body-frame lever arm to the antenna.  Optional
- * ecef_T_nav lets the pose be expressed in a local navigation frame (shared with
- * ImuFactor).  Keys: [pose, clock, ztd, slant-iono].
+ * The keys are body pose (Pose3), receiver clock bias (seconds), zenith
+ * wet delay (meters) and slant ionospheric delay (meters). The known
+ * `leverArm` locates the antenna in the body frame. For an ECEF pose
+ * @f$(R,t)@f$, the antenna position is @f$t+R b@f$. For a local pose,
+ * `ecef_T_nav` then maps this point into ECEF.
  *
+ * The factor evaluates the UndifferencedPseudorangeFactor equation at that
+ * point. The pose Jacobian includes the effect of rotating the offset.
+ * UndifferencedCarrierPhaseFactorArm can use the same four keys and adds
+ * one ambiguity key.
+ *
+ * @see gnss::detail::MeasurementFactor for the receiver and observable models.
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
@@ -355,13 +361,17 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
+  /// Vector from the body origin to the antenna in body coordinates, in meters.
   inline const Point3& leverArm() const { return receiver_.arm.b; }
+  /// Transform from local navigation coordinates to ECEF, if supplied.
   inline const std::optional<Pose3>& ecefTnav() const {
     return receiver_.arm.ecef_T_nav;
   }
+  /// Fixed mapping from zenith wet delay to delay along the signal path.
   inline double tropoMapping() const {
     return measurement_.corrections.tropoMapping;
   }
+  /// Frequency coefficient before the observable determines the sign.
   inline double ionoCoefficient() const {
     return measurement_.corrections.ionoCoefficient;
   }
@@ -383,27 +393,27 @@ struct traits<UndifferencedPseudorangeFactorArm>
     : public Testable<UndifferencedPseudorangeFactorArm> {};
 
 /**
- * Simple differentially-corrected pseudorange factor for precise positioning.
+ * One code observation with an estimated satellite-specific correction.
  *
- * This factor implements the model prescribed by chapter 5.8.2 from [1],
- * where a reference GNSS receiver with known position provides differential
- * pseudorange corrections for a "user" receiver to eliminate common-mode
- * atmospheric errors. The idea being that spatially local receivers experience
- * the same atmospheric errors since their signal paths pass through the same
- * regions of Earth's atmosphere. Therefore, this factor accepts an additional
- * "differential correction" variable from a reference receiver to cancel-out
- * local-area biases from the user's pseudoranges.
+ * The keys are ECEF antenna position @f$p@f$ (Point3, meters), receiver
+ * clock bias @f$dt_r@f$ (seconds) and correction @f$d_s@f$ (meters).
+ * With Sagnac-corrected range @f$\rho_s@f$ and measured pseudorange
+ * @f$P_s@f$, the residual is
+ * @f[
+ *   e_s = \rho_s(p) + c(dt_r-dt_s) - P_s - d_s.
+ * @f]
  *
- * Note that this factor is designed for code-phase measurements.
+ * Base and rover factors can share the correction key for a satellite
+ * while keeping separate position and clock keys. This lets the graph
+ * constrain the base position independently. DoubleDifferencePseudorangeFactor
+ * takes a fixed base position and forms differences within the factor.
  *
- * @example Please see the `DifferentialPseudorangeExample.ipynb` notebook
- * for a demonstration of this factor on CORS datasets.
+ * See `DifferentialPseudorangeExample.ipynb` for a base and rover graph.
+ *
+ * @see P. Misra et al., Global Positioning Systems: Signals, Measurements,
+ * and Performance, second edition, 2012, section 5.8.2.
  *
  * @ingroup navigation
- *
- * REFERENCES:
- * [1] P. Misra et. al., "Global Positioning Systems: Signals, Measurements, and
- * Performance", Second Edition, 2012.
  */
 class GTSAM_EXPORT DifferentialPseudorangeFactor
     : public NoiseModelFactorT<Vector1, Point3, double, double>,
@@ -459,19 +469,16 @@ struct traits<DifferentialPseudorangeFactor>
     : public Testable<DifferentialPseudorangeFactor> {};
 
 /**
- * Batched GNSS pseudorange factor with lever arm correction.
+ * Constrain a body pose and receiver clock bias with one epoch of code data.
  *
- * Like PseudorangeFactor, but uses a Pose3 (position + attitude) as the
- * receiver state variable, computing the antenna ECEF position and 3x6
- * antenna-to-pose Jacobian once per epoch rather than repeating the pose and
- * lever-arm transform for every satellite:
+ * The keys are Pose3 and clock bias in seconds. The known body-frame
+ * `leverArm` locates the antenna in meters. With a local body pose,
+ * `ecef_T_nav` maps the resulting antenna position into ECEF. Omit the
+ * transform when the pose is already in ECEF.
  *
- *   antenna_pos = ecef_T_body.translation() + ecef_R_body * leverArm
- *
- * When the optional ecef_T_nav transform is provided, the pose key is
- * interpreted as a local navigation frame pose (e.g., ENU), and the factor
- * internally converts it to ECEF via ecef_T_body = ecef_T_nav * nav_T_body.
- * This allows the same Pose3 variable to be shared with ImuFactor.
+ * All satellites share one antenna position and one 3-by-6 position
+ * Jacobian per evaluation. The residuals, standard deviations and robust
+ * weights follow PseudorangeFactor, with one row per satellite.
  *
  * @ingroup navigation
  */
@@ -598,18 +605,16 @@ struct traits<PseudorangeFactorArm>
     : public Testable<PseudorangeFactorArm> {};
 
 /**
- * Differentially-corrected pseudorange factor with lever arm correction.
+ * One differential code observation with a body pose as the first key.
  *
- * Combines the differential correction model of DifferentialPseudorangeFactor
- * with the lever arm compensation of PseudorangeFactorArm. Uses a Pose3
- * (position + attitude) as the receiver state variable.
+ * The remaining keys hold receiver clock bias in seconds and a satellite
+ * correction in meters. The correction can be shared with a base receiver's
+ * DifferentialPseudorangeFactor. A positive correction decreases the
+ * residual by the same number of meters.
  *
- * The error model is:
- *   error = ||antenna_pos - satPos|| + c*(dt_u - dt_s) - pseudorange - correction
- *
- * When the optional ecef_T_nav transform is provided, the pose key is
- * interpreted as a local navigation frame pose (e.g., ENU), and the factor
- * internally converts it to ECEF via ecef_T_body = ecef_T_nav * nav_T_body.
+ * The known body-frame `leverArm` and optional local-to-ECEF transform
+ * `ecef_T_nav` determine the antenna position as in PseudorangeFactorArm.
+ * Only the pose derivative depends on this mapping.
  *
  * @ingroup navigation
  */
@@ -682,9 +687,18 @@ struct traits<DifferentialPseudorangeFactorArm>
     : public Testable<DifferentialPseudorangeFactorArm> {};
 
 /**
- * Rover and base observations of one satellite at their respective epochs.
- * The standard deviation describes the rover-minus-base difference in meters.
- * A zero sigma is allowed only for a reference with independent DD weights.
+ * Rover-minus-base code observation for a single satellite.
+ *
+ * The constructor subtracts the base pseudorange from the rover pseudorange.
+ * Supply the satellite's ECEF position at each receiver's observation time
+ * to account for satellite motion. The standard deviation applies to the
+ * difference in meters.
+ *
+ * DoubleDifferencePseudorangeFactor uses one such observation as the
+ * reference and one per target. A zero reference sigma selects independent
+ * double-difference weights supplied by the targets.
+ *
+ * @ingroup navigation
  */
 struct GTSAM_EXPORT SingleDifferencePseudorangeMeasurement {
   double pseudorange = 0.0;  ///< Rover minus base pseudorange [m].
@@ -727,7 +741,20 @@ struct traits<SingleDifferencePseudorangeMeasurement>
 
 namespace gnss {
 
-/// Shared epoch geometry for the position and lever-arm DD factors.
+/**
+ * Shared geometry and noise model for a batch of code double differences.
+ *
+ * The first single difference is the reference. Each subsequent observation
+ * adds one target and one residual row. The base position is fixed, so each
+ * base range can be cached. At evaluation time all targets reuse the same
+ * rover-to-reference range and derivative.
+ *
+ * evaluate() returns derivatives with respect to the ECEF antenna position
+ * or, given the antenna position Jacobian, the body pose. makeNoiseModel()
+ * accounts for the reference observation shared by all rows.
+ *
+ * @ingroup navigation
+ */
 class GTSAM_EXPORT DoubleDifferencePseudoranges {
  public:
   /// Default constructor for serialization.
@@ -755,6 +782,11 @@ class GTSAM_EXPORT DoubleDifferencePseudoranges {
   bool equals(const DoubleDifferencePseudoranges& other, double tol) const;
 
  private:
+  /**
+   * Data needed to evaluate one satellite at a candidate rover position.
+   * The satellite position at base observation time enters only through
+   * the cached base range. The rover position still varies with the state.
+   */
   struct Satellite {
     Point3 satRov;
     double baseRange;
@@ -790,37 +822,25 @@ class GTSAM_EXPORT DoubleDifferencePseudoranges {
 }  // namespace gnss
 
 /**
- * Double-difference pseudorange factor for one reference and multiple targets.
+ * Estimate a rover antenna position from code and a known base position.
  *
- * Group observations by epoch, constellation and frequency. For independent
- * single differences, the DD covariance is diag(target variances) plus the
- * reference variance in every entry. To reproduce independent scalar factors,
- * use zero reference sigma and supply each DD sigma on its target.
+ * The only key is the rover's ECEF Point3 in meters. For each satellite
+ * @f$s@f$, let @f$\Delta@f$ denote rover minus base. With one reference
+ * @f$r@f$ and targets @f$i@f$, the residuals in meters are
+ * @f[
+ *   e_i = (\Delta\rho_r-\Delta\rho_i) - (\Delta P_r-\Delta P_i).
+ * @f]
+ * The geometric ranges include the Sagnac correction. Use satellite
+ * positions at the respective receiver observation times. Group observations
+ * by epoch, constellation and frequency so the clock terms cancel.
  *
- * For robust estimation with nonzero reference sigma, prefer
- * ReweightScheme::Block because whitening mixes residuals across targets.
- * Use ReweightScheme::Scalar only with zero reference sigma, when each
- * whitened residual corresponds to a single target.
+ * Each target shares the reference observation. For independent single
+ * differences, the covariance has the reference variance in every entry
+ * plus each target variance on its diagonal. Prefer block robust weighting
+ * when whitening mixes targets. For independent double-difference weights,
+ * set the reference sigma to zero and supply each row's sigma on its target.
  *
- * Each row uses the same sign and observation times as the scalar constructor.
- * The factor computes geometric distances with Sagnac correction.
- *
- * Satellite positions differ between rover and base times because satellites
- * move ~3 km/s. Using the same positions for both causes ~100m DD errors
- * when rover and base observation times differ (e.g. rover 5Hz, base 1Hz).
- *
- * error = [(geodist(satRefRov,pos) - geodist(satRefBase,basePos))
- *        - (geodist(satTargetRov,pos) - geodist(satTargetBase,basePos))]
- *       - [(prRovRef - prBaseRef) - (prRovTarget - prBaseTarget)]
- *
- * Use this factor (instead of connecting four PseudorangeFactors through
- * shared receiver/satellite clock-bias variables) when:
- *   - the base station position is known (not being estimated) so that the
- *     two base-side ranges are constants;
- *   - receiver and satellite clock biases can be cancelled analytically via
- *     the DD; this removes three state variables from the graph.
- * For scenarios where receiver/satellite clock biases are also being
- * estimated, prefer composing several PseudorangeFactors instead.
+ * Use DifferentialPseudorangeFactor to estimate a correction explicitly.
  *
  * @ingroup navigation
  */
@@ -906,10 +926,15 @@ struct traits<DoubleDifferencePseudorangeFactor>
     : public Testable<DoubleDifferencePseudorangeFactor> {};
 
 /**
- * Double-difference pseudorange factor with lever arm correction.
+ * Constrain a rover body pose using code from the rover and a fixed base.
  *
- * Like DoubleDifferencePseudorangeFactor but uses Pose3 (position + attitude)
- * with lever arm offset. Optional ecef_T_nav for local navigation frame.
+ * The only key is the rover Pose3. The body-frame `leverArm` locates its
+ * antenna. Supply `ecef_T_nav` for a local pose. The base and satellite
+ * positions always use ECEF coordinates in meters.
+ *
+ * DoubleDifferencePseudorangeFactor defines the reference-minus-target
+ * residual and covariance. All target rows use the same antenna position
+ * Jacobian to differentiate with respect to the rover pose.
  *
  * @ingroup navigation
  */
