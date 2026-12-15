@@ -68,13 +68,20 @@ template <typename Measurement, typename Residual>
 double batchedError(const std::vector<Measurement>& measurements,
                     const noiseModel::mEstimator::Base::shared_ptr& robust,
                     Residual residual) {
-  double total = 0.0;
-  for (const auto& measurement : measurements) {
-    const double rhs = -residual(measurement) / measurement.sigma;
-    total +=
-        robust ? robust->loss(robustArgument(*robust, rhs)) : 0.5 * rhs * rhs;
-  }
-  return total;
+  // The loss and its reweighting scheme are shared by the whole batch.
+  const auto sum = [&](auto loss) {
+    double total = 0.0;
+    for (const auto& measurement : measurements) {
+      const double rhs = -residual(measurement) / measurement.sigma;
+      total += loss(rhs);
+    }
+    return total;
+  };
+  if (!robust) return sum([](double rhs) { return 0.5 * rhs * rhs; });
+  const bool block =
+      robust->reweightScheme() == noiseModel::mEstimator::Base::Block;
+  return sum(
+      [&](double rhs) { return robust->loss(block ? std::abs(rhs) : rhs); });
 }
 
 /// Write one whitened right-hand side and return its Jacobian row scale.

@@ -21,6 +21,7 @@
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <array>
+#include <cassert>
 #include <iostream>
 #include <tuple>
 #include <type_traits>
@@ -196,7 +197,11 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
                                  b(i, 0));
               },
               [&](Eigen::Index i, size_t j, const auto& row) {
-                Ab(j).row(i) = row;
+                // Keep the known row width when writing to a dynamic block.
+                constexpr int width =
+                    std::decay_t<decltype(row)>::ColsAtCompileTime;
+                assert(width == widths[j]);
+                Ab(j).template block<1, width>(i, 0) = row;
               });
         },
         std::make_index_sequence<widths.size()>{});

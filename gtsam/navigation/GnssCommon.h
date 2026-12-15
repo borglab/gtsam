@@ -321,6 +321,8 @@ struct PoseReceiver {
 
   /// Return the antenna position and optional pose derivative.
   Point3 operator()(const Pose3& pose, OptionalJacobian<3, 6> H) const {
+    // In ECEF, transformFrom also supplies the full antenna Jacobian.
+    if (!arm.ecef_T_nav) return pose.transformFrom(arm.b, H);
     LeverArm::PoseFrame frame;
     const Point3 antenna = arm.antennaPosition(pose, H ? &frame : nullptr);
     if (H) *H = arm.antennaPoseJacobian(frame);
