@@ -121,6 +121,8 @@ The three factor templates correspond to the noise structure. A scalar observati
 | `DopplerMeasurement` | Previous and current biases | $c(dt_k-dt_{k-1})/\Delta t$ in meters per second |
 | `SingleDifferenceDopplerMeasurement` | None | Cancels in target minus reference |
 
+The batch computes receiver clock drift $(dt_k-dt_{k-1})/\Delta t$ in seconds per second once per epoch. Each `DopplerMeasurement` extends `gnss::Doppler` with an observed range rate and its standard deviation. The geometry predicts range rate from velocity and drift. The batch maps the drift derivative $c$ to the two bias derivatives $-c/\Delta t$ and $c/\Delta t$.
+
 Doppler records convert a frequency $f_D$ in hertz to $-\lambda f_D$ in meters per second and fix the line of sight at the supplied receiver position. [Single-difference Doppler](SingleDifferenceDopplerFactors.ipynb) subtracts the reference range rate after converting each satellite's observation. The batch treats pairs independently, even when they reuse a reference.
 
 - `evaluateError` returns the unwhitened residuals in insertion order, with optional Jacobian blocks.

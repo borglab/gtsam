@@ -25,6 +25,7 @@
 #include <gtsam/nonlinear/PriorFactor.h>
 
 #include <cmath>
+#include <limits>
 
 using namespace gtsam;
 using namespace gtsam::gnss_test;
@@ -62,6 +63,11 @@ TEST(TestDopplerFactor, Model) {
                            kCLight * (rcvClkDrift - satClkDrift) + sagnacRate;
   const double expected = rangeRate - (-kLambdaL1 * measDoppler);
   EXPECT_DOUBLES_EQUAL(expected, error, 1e-6);
+  const auto& row = factor.measurements().front();
+  EXPECT_DOUBLES_EQUAL(error, row(rcvVel, rcvClkDrift) - row.measRangeRate,
+                       1e-6);
+  EXPECT_DOUBLES_EQUAL(error, row.residual(rcvVel, kCLight * rcvClkDrift),
+                       1e-6);
 
   Matrix Hvel, Hprev, Hcurr;
   factor.evaluateError((Vector3)rcvVel, biasPrev, biasCurr, &Hvel, &Hprev,
@@ -119,14 +125,15 @@ TEST(TestDopplerFactor, CommonBiasOffsetInvariance) {
 }
 
 // *************************************************************************
+// The batch owns the interval used to convert clock bias to drift.
 TEST(TestDopplerFactor, InvalidDtThrows) {
   const Point3 satVel(100, 200, 300);
-  CHECK_EXCEPTION(DopplerFactor(0, 1, 2, 10.0, kLambdaL1, sample::kSatPos,
-                                satVel, sample::kReceiverPos, 0.0),
-                  std::invalid_argument);
-  CHECK_EXCEPTION(DopplerFactor(0, 1, 2, 10.0, kLambdaL1, sample::kSatPos,
-                                satVel, sample::kReceiverPos, -1.0),
-                  std::invalid_argument);
+  for (double dt : {0.0, -1.0, std::numeric_limits<double>::infinity(),
+                    std::numeric_limits<double>::quiet_NaN()}) {
+    CHECK_EXCEPTION(DopplerFactor(0, 1, 2, 10.0, kLambdaL1, sample::kSatPos,
+                                  satVel, sample::kReceiverPos, dt),
+                    std::invalid_argument);
+  }
 }
 
 // *************************************************************************

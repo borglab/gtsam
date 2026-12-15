@@ -108,39 +108,33 @@ TEST(GnssGeometry, CarrierPhase) {
       Hambiguity, 1e-8));
 }
 
-// Check the velocity and both clock derivatives at a non-unit epoch interval.
+// Differentiate the physical prediction with respect to velocity and drift.
 TEST(GnssGeometry, Doppler) {
-  const double dt = 0.25, drift = 3.5e-9;
-  const double previous = kClock - dt * drift;
   const Vector3 velocity(4.1, -2.0, 0.5);
-  const gnss::Doppler rate(kSatellite, kSatelliteVelocity, drift, kReceiver,
-                           dt);
+  const double drift = -1.1e-9;
+  const gnss::Doppler rate(kSatellite, kSatelliteVelocity, 3.5e-9, kReceiver);
   Matrix13 Hvelocity;
-  Matrix1 Hprevious, Hcurrent;
-  rate(velocity, previous, kClock, Hvelocity, Hprevious, Hcurrent);
+  Matrix1 Hdrift;
+  rate(velocity, drift, Hvelocity, Hdrift);
+  EXPECT(assert_equal(numericalDerivative21(rate, velocity, drift, 1.0),
+                      Hvelocity, 1e-10));
   EXPECT(
-      assert_equal(numericalDerivative31(rate, velocity, previous, kClock, 1.0),
-                   Hvelocity, 1e-10));
-  EXPECT(assert_equal(numericalDerivative32(rate, velocity, previous, kClock),
-                      Hprevious, 1e-5));
-  EXPECT(assert_equal(numericalDerivative33(rate, velocity, previous, kClock),
-                      Hcurrent, 1e-5));
-  EXPECT_DOUBLES_EQUAL(-kLightSpeed / dt, Hprevious(0, 0), 1e-6);
-  EXPECT_DOUBLES_EQUAL(kLightSpeed / dt, Hcurrent(0, 0), 1e-6);
+      assert_equal(numericalDerivative22(rate, velocity, drift), Hdrift, 1e-5));
+  EXPECT_DOUBLES_EQUAL(kLightSpeed, Hdrift(0, 0), 1e-6);
 }
 
 // With stationary endpoints only the difference in clock drift remains.
 TEST(GnssGeometry, StationaryDoppler) {
-  const double dt = 0.5, satelliteDrift = 1e-9, receiverDrift = 3e-9;
+  const double satelliteDrift = 1e-9, receiverDrift = 3e-9;
   const gnss::Doppler rate(kSatellite, Vector3::Zero(), satelliteDrift,
-                           kReceiver, dt);
+                           kReceiver);
   EXPECT_DOUBLES_EQUAL(kLightSpeed * (receiverDrift - satelliteDrift),
-                       rate(Vector3::Zero(), 0.0, dt * receiverDrift), 1e-12);
+                       rate(Vector3::Zero(), receiverDrift), 1e-12);
 }
 
 // Differentiate the range while both endpoints move and both clocks drift.
 TEST(GnssGeometry, DopplerIsPseudorangeTimeDerivative) {
-  const double dt = 0.5, satelliteDrift = 2.3e-9, receiverDrift = -1.1e-9;
+  const double satelliteDrift = 2.3e-9, receiverDrift = -1.1e-9;
   const Vector3 velocity(8.0, -3.0, 2.0);
   const auto range = [&](double time) {
     const gnss::Pseudorange code(kSatellite + kSatelliteVelocity * time,
@@ -150,9 +144,8 @@ TEST(GnssGeometry, DopplerIsPseudorangeTimeDerivative) {
   const double h = 0.05;
   const double expected = (range(h) - range(-h)) / (2 * h);
   const gnss::Doppler rate(kSatellite, kSatelliteVelocity, satelliteDrift,
-                           kReceiver, dt);
-  EXPECT_DOUBLES_EQUAL(
-      expected, rate(velocity, kClock - dt * receiverDrift, kClock), 1e-6);
+                           kReceiver);
+  EXPECT_DOUBLES_EQUAL(expected, rate(velocity, receiverDrift), 1e-6);
 }
 
 // Use different satellite positions at the rover and base observation times.
@@ -225,7 +218,7 @@ TEST(GnssGeometry, DoubleDifferenceCancelsClock) {
                        1e-10);
 }
 
-// A carrier wavelength and the interval between clock epochs must be positive.
+// Both carrier models require a finite, positive wavelength.
 TEST(GnssGeometry, InvalidParameters) {
   for (double invalid : {0.0, -0.2, std::numeric_limits<double>::infinity(),
                          std::numeric_limits<double>::quiet_NaN()}) {
@@ -233,9 +226,6 @@ TEST(GnssGeometry, InvalidParameters) {
                     std::invalid_argument);
     CHECK_EXCEPTION(
         gnss::DifferentialCarrierPhase(kSatellite, kSatellite, kBase, invalid),
-        std::invalid_argument);
-    CHECK_EXCEPTION(
-        gnss::Doppler(kSatellite, kSatelliteVelocity, 0.0, kReceiver, invalid),
         std::invalid_argument);
   }
 }

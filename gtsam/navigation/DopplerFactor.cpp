@@ -23,15 +23,12 @@
 
 namespace gtsam {
 
-using gnss::C_LIGHT;
-using gnss::OMGE;
-
 namespace {
 
 void checkPositiveDt(const double dt, const char* factorName) {
-  if (!(dt > 0.0)) {
+  if (!(dt > 0.0) || !std::isfinite(dt)) {
     throw std::invalid_argument(std::string(factorName) +
-                                ": dt must be positive");
+                                ": dt must be finite and positive");
   }
 }
 
@@ -40,28 +37,20 @@ void checkPositiveDt(const double dt, const char* factorName) {
 //***************************************************************************
 // DopplerMeasurement
 //***************************************************************************
-DopplerMeasurement::DopplerMeasurement(
-    const double measuredDoppler, const double wavelength,
-    const Point3& satellitePosition, const Point3& satelliteVelocity,
-    const Point3& receiverPosition, const double satelliteClockDrift,
-    const double sigma)
-    : measRangeRate(-wavelength * measuredDoppler),
+DopplerMeasurement::DopplerMeasurement(const double measuredDoppler,
+                                       const double wavelength,
+                                       const Point3& satellitePosition,
+                                       const Point3& satelliteVelocity,
+                                       const Point3& receiverPosition,
+                                       const double satelliteClockDrift,
+                                       const double sigma)
+    : gnss::Doppler(satellitePosition, satelliteVelocity, satelliteClockDrift,
+                    receiverPosition),
+      measRangeRate(-wavelength * measuredDoppler),
       sigma(sigma) {
   if (!(sigma > 0.0)) {
     throw std::invalid_argument("DopplerMeasurement: sigma must be positive");
   }
-  // Line-of-sight unit vector (receiver -> satellite), Sagnac-aware geodist.
-  gnss::geodist(satellitePosition, receiverPosition, los);
-  // Earth-rotation (Sagnac) rate term:
-  //   (OMGE/c) * (v_s.x*r_r.y + r_s.x*v_r.y - v_s.y*r_r.x - r_s.y*v_r.x)
-  const double k = OMGE / C_LIGHT;
-  const double sagnacOffset =
-      k * (satelliteVelocity.x() * receiverPosition.y() -
-           satelliteVelocity.y() * receiverPosition.x());
-  velocityGradient =
-      Vector3(-k * satellitePosition.y(), k * satellitePosition.x(), 0.0) - los;
-  satelliteRate =
-      los.dot(satelliteVelocity) - C_LIGHT * satelliteClockDrift + sagnacOffset;
 }
 
 void DopplerMeasurement::print(const std::string& s) const {

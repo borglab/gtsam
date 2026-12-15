@@ -152,51 +152,47 @@ struct CarrierPhase {
  *
  * At a known receiver position, the derivative of the corrected geometric
  * range is affine in receiver velocity. The line of sight and Earth-rotation
- * terms are fixed at construction. Two receiver clock biases supply the drift
- * @f$(dt_k-dt_{k-1})/\Delta t@f$. Compare the prediction to a Doppler shift
- * @f$f_D@f$ in hertz by converting the observation to @f$-\lambda f_D@f$.
+ * terms are fixed at construction. The receiver clock drift is in seconds
+ * per second. Compare the prediction to a Doppler shift @f$f_D@f$ in hertz
+ * by converting the observation to @f$-\lambda f_D@f$.
  * @ingroup navigation
  */
 struct Doppler {
-  Matrix13 velocityGradient;  ///< Receiver velocity coefficient.
-  double satelliteRate;       ///< Satellite motion and clock term in m/s.
-  double dt;                  ///< Time between clock epochs in seconds.
+  Point3 los{0, 0, 0};  ///< Unit vector from receiver to satellite.
+  Vector3 velocityGradient{0, 0, 0};  ///< ECEF derivative including Sagnac.
+  double satelliteRate = 0.0;  ///< Satellite motion and clock term (m/s).
+
+  /// Initialize empty geometry for measurement deserialization.
+  Doppler() = default;
 
   /**
    * Fix the satellite position and velocity, satellite clock drift in s/s,
-   * receiver position and positive interval between clock epochs in seconds.
+   * and receiver position. The epoch interval belongs to the clock model.
    */
   Doppler(const Point3& satellitePosition, const Vector3& satelliteVelocity,
-          double satelliteClockDrift, const Point3& receiverPosition, double dt)
-      : dt(dt) {
-    if (!(dt > 0.0) || !std::isfinite(dt)) {
-      throw std::invalid_argument(
-          "Doppler interval must be finite and positive");
-    }
-
+          double satelliteClockDrift, const Point3& receiverPosition) {
     // The receiver position derivative of range is its velocity coefficient.
-    Point3 direction;
-    geometricRange(satellitePosition, receiverPosition, velocityGradient,
-                   &direction);
-    // Differentiate the satellite side of the same Sagnac correction.
+    Matrix13 gradient;
+    geometricRange(satellitePosition, receiverPosition, gradient, &los);
+    velocityGradient = gradient.transpose();
+    // Earth-rotation (Sagnac) rate term:
+    //   (OMGE/c) * (v_s.x*r_r.y + r_s.x*v_r.y - v_s.y*r_r.x - r_s.y*v_r.x)
+    // The receiver terms are already in velocityGradient.
     const double sagnacRate =
         (OMGE / C_LIGHT) * (satelliteVelocity.x() * receiverPosition.y() -
                             satelliteVelocity.y() * receiverPosition.x());
-    satelliteRate = direction.dot(satelliteVelocity) + sagnacRate -
-                    C_LIGHT * satelliteClockDrift;
+    satelliteRate =
+        los.dot(satelliteVelocity) + sagnacRate - C_LIGHT * satelliteClockDrift;
   }
 
-  /// Predict range rate in m/s from velocity and successive clock biases.
-  double operator()(const Vector3& velocity, double previousClockBias,
-                    double currentClockBias,
+  /// Predict range rate in m/s from velocity and receiver clock drift in s/s.
+  double operator()(const Vector3& velocity, double clockDrift,
                     OptionalJacobian<1, 3> Hvelocity = {},
-                    OptionalJacobian<1, 1> Hprevious = {},
-                    OptionalJacobian<1, 1> Hcurrent = {}) const {
-    if (Hvelocity) *Hvelocity = velocityGradient;
-    if (Hprevious) (*Hprevious)(0, 0) = -C_LIGHT / dt;
-    if (Hcurrent) (*Hcurrent)(0, 0) = C_LIGHT / dt;
-    const double drift = (currentClockBias - previousClockBias) / dt;
-    return satelliteRate + velocityGradient.dot(velocity) + C_LIGHT * drift;
+                    OptionalJacobian<1, 1> Hdrift = {}) const {
+    if (Hvelocity) *Hvelocity = velocityGradient.transpose();
+    if (Hdrift) (*Hdrift)(0, 0) = C_LIGHT;
+    return satelliteRate + C_LIGHT * clockDrift +
+           velocityGradient.dot(velocity);
   }
 };
 

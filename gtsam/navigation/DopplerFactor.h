@@ -38,11 +38,8 @@ namespace gtsam {
  *
  * @ingroup navigation
  */
-struct GTSAM_EXPORT DopplerMeasurement {
+struct GTSAM_EXPORT DopplerMeasurement : gnss::Doppler {
   double measRangeRate = 0.0;  ///< Measured range rate = -lambda*D [m/s].
-  Point3 los{0, 0, 0};         ///< Unit LOS, receiver -> satellite.
-  Vector3 velocityGradient{0, 0, 0};  ///< ECEF derivative including Sagnac.
-  double satelliteRate = 0.0;  ///< Satellite motion and clock terms [m/s].
   double sigma = 1.0;          ///< 1-D range-rate std dev [m/s], > 0.
 
   DopplerMeasurement() = default;
@@ -66,8 +63,7 @@ struct GTSAM_EXPORT DopplerMeasurement {
 
   /// Predicted minus measured range rate, with clock rate in m/s.
   double residual(const Vector3& velocity, double clockRate) const {
-    return satelliteRate + clockRate + velocityGradient.dot(velocity) -
-           measRangeRate;
+    return (*this)(velocity, 0.0) + clockRate - measRangeRate;
   }
 
   /// Print the measurement.
@@ -96,7 +92,7 @@ struct traits<DopplerMeasurement> : public Testable<DopplerMeasurement> {};
 namespace gnss {
 
 /**
- * Convert two clock biases in seconds into the shared range rate in m/s.
+ * Difference two clock biases once per batch to estimate drift in s/s.
  *
  * The satellite state and nominal line of sight are fixed in each record.
  * Only the antenna velocity and the clock rate vary during optimization.
@@ -115,18 +111,17 @@ struct BatchTraits<DopplerMeasurement> {
     return traits<double>::Equals(dt, other.dt, tol);
   }
 
-  /// Return the range rate and its previous and current clock derivatives.
+  /// Return drift in s/s and the range-rate derivatives w.r.t. both biases.
   auto clock(double previous, double current) const {
     const double coefficient = C_LIGHT / dt;
-    return std::make_pair(C_LIGHT * ((current - previous) / dt),
+    return std::make_pair((current - previous) / dt,
                           std::array{-coefficient, coefficient});
   }
 
   /// Evaluate the affine range-rate model with its antenna derivative.
   static double residual(const Measurement& row, const Vector3& velocity,
-                         double rate, Matrix13* H) {
-    if (H) *H = row.velocityGradient.transpose();
-    return row.residual(velocity, rate);
+                         double drift, Matrix13* H) {
+    return row(velocity, drift, H) - row.measRangeRate;
   }
 };
 

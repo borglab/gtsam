@@ -34,8 +34,9 @@ namespace gtsam::gnss {
  * Per-model interface between a stored observation and an independent batch.
  *
  * Measurement names the stored row. Clocks lists its receiver clock variables.
- * clock() maps their values to the clock term and its derivatives once per
- * epoch. residual() evaluates one row with an optional antenna derivative.
+ * clock() computes the shared clock input and the residual derivatives
+ * with respect to the clock keys once per epoch. residual() evaluates one
+ * row with an optional antenna derivative.
  * Traits and receivers with stored parameters supply print() and equals().
  */
 template <class Model>
