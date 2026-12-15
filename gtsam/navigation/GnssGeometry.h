@@ -52,9 +52,9 @@ inline constexpr double OMGE = 7.2921151467e-5;
  * @param[out] direction Optional unit vector from receiver to satellite.
  * @return     Geometric range with Sagnac correction (m).
  */
-inline double geodist(const Point3& sat, const Point3& rcv,
-                      OptionalJacobian<1, 3> H_rcv = {},
-                      Point3* direction = nullptr) {
+inline double geometricRange(const Point3& sat, const Point3& rcv,
+                             OptionalJacobian<1, 3> H_rcv = {},
+                             Point3* direction = nullptr) {
   const Point3 dr = sat - rcv;
   const double r = dr.norm();
   const double sagnac =
@@ -79,7 +79,7 @@ inline double geodist(const Point3& sat, const Point3& rcv,
 /// Return the corrected range and the receiver-to-satellite unit vector.
 inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,
                       OptionalJacobian<1, 3> H_rcv = {}) {
-  return geodist(sat, rcv, H_rcv, &e);
+  return geometricRange(sat, rcv, H_rcv, &e);
 }
 
 /// Validate the signal wavelength in meters per cycle.
@@ -111,7 +111,7 @@ class Pseudorange {
                     OptionalJacobian<1, 3> Hposition = {},
                     OptionalJacobian<1, 1> Hclock = {}) const {
     if (Hclock) (*Hclock)(0, 0) = C_LIGHT;
-    return geodist(satellitePosition_, position, Hposition) +
+    return geometricRange(satellitePosition_, position, Hposition) +
            C_LIGHT * (clockBias - satelliteClockBias_);
   }
 
@@ -221,14 +221,15 @@ class DifferentialPseudorange {
                           const Point3& satelliteAtBase,
                           const Point3& basePosition)
       : satelliteAtRover_(satelliteAtRover),
-        baseRange_(geodist(satelliteAtBase, basePosition)) {}
+        baseRange_(geometricRange(satelliteAtBase, basePosition)) {}
 
   /// Predict the code difference in meters at the rover position.
   double operator()(const Point3& position, double differentialClockBias,
                     OptionalJacobian<1, 3> Hposition = {},
                     OptionalJacobian<1, 1> Hclock = {}) const {
     if (Hclock) (*Hclock)(0, 0) = C_LIGHT;
-    const double roverRange = geodist(satelliteAtRover_, position, Hposition);
+    const double roverRange =
+        geometricRange(satelliteAtRover_, position, Hposition);
     return (roverRange - baseRange_) + C_LIGHT * differentialClockBias;
   }
 

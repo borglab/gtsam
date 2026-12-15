@@ -144,7 +144,7 @@ $$
 
 ## Where to make a change
 
-- [GnssGeometry.h](../../GnssGeometry.h) defines the physical constants, the Sagnac-corrected range function `geodist` and five prediction classes. Their constructors take known quantities. Calling a prediction with the estimated state returns the predicted observation and optionally its Jacobians.
+- [GnssGeometry.h](../../GnssGeometry.h) defines the physical constants, the Sagnac-corrected range function `geometricRange` and five prediction classes. `geodist` calls `geometricRange` with a required line-of-sight output. Each prediction class takes known quantities in its constructor. Calling a prediction with the estimated state returns the predicted observation and optionally its Jacobians.
 - [GnssCommon.h](../../GnssCommon.h) holds the satellite data used by the measurement models, maps receiver states to the antenna frame and applies the receiver chain rule.
 - [GnssMeasurementFactor.h](../../GnssMeasurementFactor.h) defines scalar prediction models, their variable signatures and the scalar and joint factor templates. The observable headers define public constructors, stored batch records and their traits.
 - [GnssBatchNoise.h](../../GnssBatchNoise.h) holds scalar noise conversion and independent row weighting. The shared-reference covariance belongs to the double-difference code model.

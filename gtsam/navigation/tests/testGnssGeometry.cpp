@@ -39,15 +39,18 @@ const Point3 kBase(-3962100.0, 3349350.0, 3698180.0);
 
 // Requesting the line of sight must leave the range and Jacobian unchanged.
 TEST(GnssGeometry, Geodist) {
-  Point3 direction;
+  Point3 direction, e;
   Matrix13 H, HwithDirection;
-  const double range = gnss::geodist(kSatellite, kReceiver);
-  EXPECT_DOUBLES_EQUAL(range, gnss::geodist(kSatellite, kReceiver, H), 1e-9);
+  const double range = gnss::geometricRange(kSatellite, kReceiver);
+  EXPECT_DOUBLES_EQUAL(range, gnss::geometricRange(kSatellite, kReceiver, H),
+                       1e-9);
   EXPECT_DOUBLES_EQUAL(
-      range, gnss::geodist(kSatellite, kReceiver, direction, HwithDirection),
-      1e-9);
+      range, gnss::geometricRange(kSatellite, kReceiver, {}, &direction), 1e-9);
+  EXPECT_DOUBLES_EQUAL(
+      range, gnss::geodist(kSatellite, kReceiver, e, HwithDirection), 1e-9);
   EXPECT(assert_equal(Point3((kSatellite - kReceiver).normalized()), direction,
                       1e-12));
+  EXPECT(assert_equal(direction, e, 1e-12));
   EXPECT(assert_equal(H, HwithDirection, 1e-12));
 }
 

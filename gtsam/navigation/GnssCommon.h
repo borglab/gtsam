@@ -78,7 +78,7 @@ struct SatelliteRange {
    */
   double geometricRange(const Point3& rcv, OptionalJacobian<1, 3> H_rcv = {},
                         Point3* direction = nullptr) const {
-    return geodist(position, rcv, H_rcv, direction);
+    return gnss::geometricRange(position, rcv, H_rcv, direction);
   }
 
   /// Predict the range including the receiver and satellite clocks.
