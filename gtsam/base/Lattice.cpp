@@ -822,6 +822,44 @@ LatticePoint Lattice::shortestVector() const {
   return LatticePoint{uOrig, pt, pt.squaredNorm()};
 }
 
+double Lattice::bootstrappedSuccessRate(size_t startIndex) const {
+  const size_t n = dimension();
+  if (startIndex > n) {
+    throw std::out_of_range(
+        "Lattice::bootstrappedSuccessRate: startIndex exceeds dimension");
+  }
+  // 1 / (2 * sqrt(2)) for 2*Phi(1/(2*sigma)) - 1 = erf(G3(i,i) / (2*sqrt(2))).
+  constexpr double kInv2Sqrt2 = 0.35355339059327376220042218105242452;
+  double prob = 1.0;
+  for (size_t i = startIndex; i < n; ++i) {
+    prob *= std::erf(lowerTriangular_(static_cast<Eigen::Index>(i),
+                                      static_cast<Eigen::Index>(i)) *
+                     kInv2Sqrt2);
+  }
+  return prob;
+}
+
+Lattice Lattice::reducedSuffix(size_t startIndex) const {
+  const size_t n = dimension();
+  if (startIndex >= n) {
+    throw std::out_of_range(
+        "Lattice::reducedSuffix: startIndex must be less than dimension");
+  }
+  const auto m = static_cast<Eigen::Index>(n - startIndex);
+  Lattice suffix;
+  suffix.reduction_ = LatticeReduction::None;
+  suffix.lowerTriangular_ = lowerTriangular_.bottomRightCorner(m, m);
+  suffix.generator_ = suffix.lowerTriangular_;
+  suffix.reducedGenerator_ = suffix.lowerTriangular_;
+  suffix.unimodularTransform_ = Matrix::Identity(m, m);
+  suffix.rotation_ = Matrix::Identity(m, m);
+  // The trailing block of H_3 = G_3^{-1} is exactly G_{3,22}^{-1} because G_3
+  // is lower triangular.
+  suffix.inverseLowerTriangular_ =
+      inverseLowerTriangular_.bottomRightCorner(m, m);
+  return suffix;
+}
+
 bool Lattice::isLllReduced(double delta, double tol) const {
   const Eigen::Index n = lowerTriangular_.rows();
   // Condition (9): |v_{k, i}| <= |v_{i, i}| / 2 for all k > i

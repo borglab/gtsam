@@ -219,11 +219,13 @@ Vector extractContinuousVector(const Values& values, Key key) {
       "AmbiguityGraph: targetKeys must have Point3, double, or Vector values");
 }
 
-/// Shared prepared conditioning state used by both MAP and hybrid paths.
+// Shared prepared conditioning state used by MAP, PAR, and hybrid paths.
 struct PreparedConditioning {
   Vector xHat;
   std::vector<Eigen::Index> targetDims;
   Vector uHat;
+  Matrix sigmaXX;  // Float target covariance Sigma_xx (dimX x dimX)
+  Matrix sigmaXU;  // Float cross-covariance Sigma_xu (dimX x n)
   Matrix gain;     ///< G = Sigma_xu * Q_uu^{-1} (dimX x n)
   Matrix condCov;  ///< Sigma_{x|u} = Sigma_xx - G * Sigma_ux (dimX x dimX)
   Lattice lattice;
@@ -339,9 +341,10 @@ PreparedConditioning prepareConditioning(
 
   Lattice lattice = Lattice::FromCovariance(Qdd, reduction);
 
-  return PreparedConditioning{std::move(xHat), std::move(targetDims), uHat,
-                              gain,            std::move(condCov),
-                              std::move(lattice)};
+  return PreparedConditioning{std::move(xHat),    std::move(targetDims),
+                              uHat,               std::move(SigmaXX),
+                              std::move(SigmaXU), gain,
+                              std::move(condCov), std::move(lattice)};
 }
 
 /// Choose a collision-free discrete mode key not used anywhere in the graph.
@@ -516,6 +519,116 @@ GnssHybridAmbiguityResult solveHybridFromPrepared(
                                    kres.coordinates, kres.squaredDistances};
 }
 
+// Validate Z-space PAR parameters.
+void validatePartialParams(const GnssPartialAmbiguityParams& params) {
+  if (!std::isfinite(params.minSuccessRate) || params.minSuccessRate < 0.0 ||
+      params.minSuccessRate > 1.0) {
+    throw std::invalid_argument(
+        "AmbiguityGraph::resolvePartial: minSuccessRate must be in [0, 1]");
+  }
+  if (!std::isfinite(params.ratioThreshold) || params.ratioThreshold < 0.0) {
+    throw std::invalid_argument(
+        "AmbiguityGraph::resolvePartial: ratioThreshold must be finite and "
+        "non-negative");
+  }
+  if (params.minFixed == 0) {
+    throw std::invalid_argument(
+        "AmbiguityGraph::resolvePartial: minFixed must be at least 1");
+  }
+}
+
+// Perform Z-space Partial Ambiguity Resolution on prepared conditioning state.
+GnssPartialAmbiguityResult solvePartialFromPrepared(
+    const PreparedConditioning& prep,
+    const GnssPartialAmbiguityParams& params) {
+  validatePartialParams(params);
+  const size_t n = prep.lattice.dimension();
+
+  GnssPartialAmbiguityResult result;
+  result.numTotal = n;
+  result.targetState = prep.xHat;
+  result.targetCovariance = prep.sigmaXX;
+
+  if (n < params.minFixed) {
+    return result;
+  }
+
+  // W is unimodular integer (|det W| = 1) with u = W^T * z, so z = W^{-T} * u.
+  // Round W^{-1} to exact integers to avoid floating-point drift.
+  const Matrix Winv =
+      prep.lattice.unimodularTransform().inverse().array().round().matrix();
+  const Matrix ZallT = Winv.transpose();
+  const Vector zHat = ZallT * prep.uHat;
+  const Matrix& G3 = prep.lattice.lowerTriangular();
+
+  for (size_t k = 0; k <= n - params.minFixed; ++k) {
+    const double ps = prep.lattice.bootstrappedSuccessRate(k);
+    result.successRate = ps;
+    if (ps < params.minSuccessRate) {
+      continue;
+    }
+
+    const auto m = static_cast<Eigen::Index>(n - k);
+    const Matrix G3_22 = G3.bottomRightCorner(m, m);
+    const Vector zHat2 = zHat.tail(m);
+    const Lattice subLattice = prep.lattice.reducedSuffix(k);
+
+    const double threshold =
+        params.ratioThresholdFn
+            ? params.ratioThresholdFn(static_cast<size_t>(m), ps)
+            : params.ratioThreshold;
+    if (!std::isfinite(threshold) || threshold < 0.0) {
+      throw std::invalid_argument(
+          "AmbiguityGraph::resolvePartial: ratioThresholdFn must return a "
+          "finite non-negative threshold");
+    }
+
+    Vector zFixed;
+    double d0 = 0.0;
+    double d1 = std::numeric_limits<double>::quiet_NaN();
+    bool accepted = false;
+
+    if (threshold > 0.0) {
+      const KClosestPointsResult kres = subLattice.kClosestIntegers(zHat2, 2);
+      zFixed = kres.coordinates.row(0).transpose();
+      d0 = kres.squaredDistances(0);
+      if (kres.size() >= 2) {
+        d1 = kres.squaredDistances(1);
+        accepted = (d1 > d0) && (d0 == 0.0 || d1 >= threshold * d0);
+      } else {
+        d1 = std::numeric_limits<double>::infinity();
+        accepted = true;
+      }
+    } else {
+      const LatticePoint best = subLattice.closestInteger(zHat2);
+      zFixed = best.coordinates;
+      d0 = best.squaredDistance;
+      accepted = true;
+    }
+
+    result.squaredDistance = d0;
+    result.secondSquaredDistance = d1;
+
+    if (accepted) {
+      // Q_{z2,z2}^{-1} = G3_22 * G3_22^T directly from lower-triangular G3.
+      const Matrix Z2T = ZallT.bottomRows(m);
+      const Matrix Sigma_xz2 = prep.sigmaXU * Z2T.transpose();
+      const Matrix M = Sigma_xz2 * G3_22;
+      result.fixed = true;
+      result.numFixed = static_cast<size_t>(m);
+      result.fixedZ = std::move(zFixed);
+      result.zTransform = Z2T;
+      result.targetState =
+          prep.xHat + M * (G3_22.transpose() * (result.fixedZ - zHat2));
+      Matrix cov = prep.sigmaXX - M * M.transpose();
+      result.targetCovariance = 0.5 * (cov + cov.transpose().eval());
+      return result;
+    }
+  }
+
+  return result;
+}
+
 }  // namespace
 
 /* ************************************************************************* */
@@ -585,6 +698,39 @@ void GnssAmbiguityResult::print(const std::string& s) const {
     std::cout << "  secondSquaredDistance: " << secondSquaredDistance << "\n";
   }
   std::cout << ")\n";
+}
+
+void GnssPartialAmbiguityParams::print(const std::string& s) const {
+  std::cout << (s.empty() ? "" : s + " ") << "GnssPartialAmbiguityParams("
+            << "minSuccessRate=" << minSuccessRate
+            << ", ratioThreshold=" << ratioThreshold
+            << ", minFixed=" << minFixed << ")\n";
+}
+
+double GnssPartialAmbiguityResult::ratio() const {
+  if (!std::isfinite(secondSquaredDistance) &&
+      !std::isinf(secondSquaredDistance)) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  if (squaredDistance == 0.0) {
+    return secondSquaredDistance > 0.0
+               ? std::numeric_limits<double>::infinity()
+               : std::numeric_limits<double>::quiet_NaN();
+  }
+  return secondSquaredDistance / squaredDistance;
+}
+
+void GnssPartialAmbiguityResult::print(const std::string& s) const {
+  std::cout << (s.empty() ? "" : s + " ") << "GnssPartialAmbiguityResult(\n"
+            << "  fixed: " << (fixed ? "true" : "false") << " (" << numFixed
+            << "/" << numTotal << ")\n"
+            << "  successRate: " << successRate << "\n"
+            << "  squaredDistance: " << squaredDistance << "\n";
+  if (std::isfinite(secondSquaredDistance)) {
+    std::cout << "  secondSquaredDistance: " << secondSquaredDistance
+              << " (ratio=" << ratio() << ")\n";
+  }
+  std::cout << "  targetState: " << targetState.transpose() << "\n)\n";
 }
 
 Vector GnssHybridAmbiguityResult::bieState() const {
@@ -749,6 +895,30 @@ GnssHybridAmbiguityResult AmbiguityGraph::resolveHybrid(
   const PreparedConditioning prep = prepareConditioning(
       edges_, cycleBasis_, floatValues, targetKeys, jm, reduction);
   return solveHybridFromPrepared(prep, floatValues, targetKeys, edges_, kBest);
+}
+
+GnssPartialAmbiguityResult AmbiguityGraph::resolvePartial(
+    const NonlinearFactorGraph& graph, const Values& floatValues,
+    const KeyVector& targetKeys,
+    const GnssPartialAmbiguityParams& params) const {
+  validatePartialParams(params);
+  const KeyVector uniqueKeys = buildUniqueQueryKeys(edges_, targetKeys);
+  const Marginals marginals(graph, floatValues);
+  const JointMarginal jm = marginals.jointMarginalCovariance(uniqueKeys);
+  const PreparedConditioning prep = prepareConditioning(
+      edges_, cycleBasis_, floatValues, targetKeys, jm, params.reduction);
+  return solvePartialFromPrepared(prep, params);
+}
+
+GnssPartialAmbiguityResult AmbiguityGraph::resolvePartial(
+    const ISAM2& isam, const Values& floatValues, const KeyVector& targetKeys,
+    const GnssPartialAmbiguityParams& params) const {
+  validatePartialParams(params);
+  const KeyVector uniqueKeys = buildUniqueQueryKeys(edges_, targetKeys);
+  const JointMarginal jm = isam.jointMarginalCovariance(uniqueKeys);
+  const PreparedConditioning prep = prepareConditioning(
+      edges_, cycleBasis_, floatValues, targetKeys, jm, params.reduction);
+  return solvePartialFromPrepared(prep, params);
 }
 
 }  // namespace gtsam

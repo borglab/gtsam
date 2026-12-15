@@ -42,6 +42,7 @@
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <string>
 #include <vector>
@@ -177,6 +178,75 @@ struct GTSAM_EXPORT GnssAmbiguityResult {
       std::numeric_limits<double>::quiet_NaN();  ///< Runner-up d_1^2 (or NaN).
 
   /// Print the MAP integer cycles, target state, and available distances.
+  void print(const std::string& s = "") const;
+};
+
+/**
+ * Configuration for decorrelated (Z-space) Partial Ambiguity Resolution (PAR)
+ * in `AmbiguityGraph::resolvePartial(...)`.
+ *
+ * Selects the longest suffix z[k..n-1] (dropping the prefix z[0..k-1]) in the
+ * chosen basis that achieves at least `minSuccessRate` (bootstrapped success
+ * rate) and passes the ratio test `d_1^2 / d_0^2 >= ratioThreshold` (when
+ * `ratioThreshold > 0`), without discarding entire satellites. Because only
+ * prefixes are dropped, the selected subset depends on the basis ordering
+ * (e.g. `MLAMBDA` orders components by precision, whereas `None` keeps the
+ * cycle-basis order).
+ *
+ * @ingroup navigation
+ */
+struct GTSAM_EXPORT GnssPartialAmbiguityParams {
+  /// Optional callback `(numFixed, successRate) -> ratioThreshold` (e.g. FFRT).
+  using RatioThresholdFn = std::function<double(size_t, double)>;
+
+  double minSuccessRate = 0.995;  ///< Minimum bootstrapped success rate in [0, 1].
+  double ratioThreshold = 3.0;    ///< Fixed ratio threshold d_1^2 / d_0^2 (0 disables).
+  size_t minFixed = 4;            ///< Minimum number of fixed Z-space combinations.
+  LatticeReduction reduction =
+      LatticeReduction::MLAMBDA;  ///< Lattice basis reduction strategy.
+  RatioThresholdFn ratioThresholdFn;  ///< Overrides ratioThreshold when set.
+
+  GnssPartialAmbiguityParams() = default;
+  GnssPartialAmbiguityParams(
+      double minSuccessRate, double ratioThreshold = 3.0, size_t minFixed = 4,
+      LatticeReduction reduction = LatticeReduction::MLAMBDA,
+      RatioThresholdFn ratioThresholdFn = {})
+      : minSuccessRate(minSuccessRate),
+        ratioThreshold(ratioThreshold),
+        minFixed(minFixed),
+        reduction(reduction),
+        ratioThresholdFn(std::move(ratioThresholdFn)) {}
+
+  void print(const std::string& s = "") const;
+};
+
+/**
+ * Result returned by `AmbiguityGraph::resolvePartial(...)` (Z-space PAR).
+ *
+ * When `fixed` is true, `numFixed` (m = n - k) decorrelated integer linear
+ * combinations `zTransform * u = fixedZ` were resolved and used to condition
+ * `targetState` and `targetCovariance`. When `fixed` is false, `targetState`
+ * and `targetCovariance` hold the float estimate and covariance.
+ *
+ * @ingroup navigation
+ */
+struct GTSAM_EXPORT GnssPartialAmbiguityResult {
+  bool fixed = false;       ///< True if a Z-space subset passed validation.
+  size_t numFixed = 0;      ///< Number of fixed Z-space combinations m = n - k.
+  size_t numTotal = 0;      ///< Total number of observable fundamental cycles n.
+  Vector fixedZ;            ///< Fixed integer Z-space vector z_2 in Z^m.
+  Matrix zTransform;        ///< (m x n) integer matrix Z_2^T with z_2 = Z_2^T u.
+  Vector targetState;       ///< Conditional (or float if !fixed) target state.
+  Matrix targetCovariance;  ///< Conditional (or float if !fixed) covariance.
+  double successRate = 0.0; ///< Bootstrapped success rate of the tested subset.
+  double squaredDistance = 0.0;  ///< Best squared Mahalanobis distance d_0^2.
+  double secondSquaredDistance =
+      std::numeric_limits<double>::quiet_NaN();  ///< Runner-up d_1^2 (or NaN).
+
+  /// Ratio d_1^2 / d_0^2 (inf if d_0^2 == 0 and d_1^2 > 0, NaN if unavailable).
+  double ratio() const;
+
+  /// Print a summary of the partial ambiguity resolution result.
   void print(const std::string& s = "") const;
 };
 
@@ -345,6 +415,32 @@ class GTSAM_EXPORT AmbiguityGraph {
       const ISAM2& isam, const Values& floatValues, const KeyVector& targetKeys,
       size_t kBest = 25,
       LatticeReduction reduction = LatticeReduction::LLL) const;
+
+  /**
+   * Resolve a partial subset of decorrelated Z-space integer combinations from
+   * a converged batch float `NonlinearFactorGraph` (Z-space PAR).
+   *
+   * Selects the longest suffix z[k..n-1] (m = n - k >= `params.minFixed`) in
+   * the chosen basis that passes both `Lattice::bootstrappedSuccessRate(k)` and
+   * the ratio test on `G_3[k:, k:]`, then conditions `targetKeys` on the fixed
+   * integer combinations `Z_2^T u = fixedZ`. Because it searches over suffixes
+   * rather than arbitrary subsets, the result depends on the basis ordering
+   * induced by `params.reduction`.
+   */
+  GnssPartialAmbiguityResult resolvePartial(
+      const NonlinearFactorGraph& graph, const Values& floatValues,
+      const KeyVector& targetKeys,
+      const GnssPartialAmbiguityParams& params =
+          GnssPartialAmbiguityParams()) const;
+
+  /**
+   * Resolve a partial subset of decorrelated Z-space integer combinations from
+   * an incremental `ISAM2` float estimate (Z-space PAR).
+   */
+  GnssPartialAmbiguityResult resolvePartial(
+      const ISAM2& isam, const Values& floatValues, const KeyVector& targetKeys,
+      const GnssPartialAmbiguityParams& params =
+          GnssPartialAmbiguityParams()) const;
 };
 
 }  // namespace gtsam
