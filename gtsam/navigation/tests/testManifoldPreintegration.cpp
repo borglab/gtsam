@@ -106,6 +106,7 @@ bool sensorPoseBiasJacobianMatchesReintegration() {
   return assert_equal(expected, actual, 1e-7);
 }
 
+// Bias Jacobians of a rotated, offset IMU match numerical reintegration.
 TEST(ManifoldPreintegration, SensorPoseBiasJacobianMatchesReintegration) {
   EXPECT(sensorPoseBiasJacobianMatchesReintegration<ManifoldPreintegration>());
   EXPECT(sensorPoseBiasJacobianMatchesReintegration<LieGroupPreintegration>());
