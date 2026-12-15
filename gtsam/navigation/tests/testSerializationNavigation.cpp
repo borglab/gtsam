@@ -702,11 +702,11 @@ TEST(NhcFactor, Serialization) {
 }
 
 /* ************************************************************************* */
-// Round-trips an NhcFactorCalib.
+// Round-trips an NhcFactorCalib, including its reference mounting rotation.
 TEST(NhcFactorCalib, Serialization) {
   SharedNoiseModel model = noiseModel::Isotropic::Sigma(2, 0.25);
   NhcFactorCalib f(0, 1, 2, Vector3(0.01, -0.02, 0.05), Vector3(-1.3, 0.1, 0.2),
-                   model);
+                   model, Rot3::Rx(M_PI / 2.0));
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
