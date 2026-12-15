@@ -11,7 +11,7 @@
 
 /**
  *  @file   GnssCommon.h
- *  @brief  Shared constants and utilities for GNSS factors.
+ *  @brief  Satellite geometry and receiver coordinates shared by GNSS factors.
  *  @date   April 14, 2026
  **/
 #pragma once
@@ -29,16 +29,15 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <type_traits>
 #include <vector>
 
 namespace gtsam {
 
 /**
- * Base class storing common members for GNSS measurement factors.
+ * Flat observation storage exposed by PseudorangeBase and CarrierPhaseBase.
  *
- * Shared by pseudorange and carrier phase factors.  The measurement field is
- * in meters (i.e. for carrier phase factors it is already multiplied by the
- * wavelength, `lambda * phi_cycles`).
+ * Measurement models use gnss::SatelliteRange for their fixed geometry.
  */
 struct GnssMeasurementBase {
   /// Measurement in meters (pseudorange, or carrier phase * wavelength).
@@ -246,6 +245,66 @@ struct GTSAM_EXPORT LeverArm {
   }
 #endif
 };
+
+/**
+ * Receiver model for a graph that estimates the antenna position directly.
+ *
+ * The first key holds a Point3 in Earth-centered, Earth-fixed (ECEF)
+ * coordinates, in meters. The derivative is the identity, so the range
+ * derivative with respect to the antenna is already the derivative with
+ * respect to this key. Use PoseReceiver for a body pose and antenna offset.
+ */
+struct PointReceiver {
+  using State = Point3;
+
+  /// Return the antenna position and optional identity derivative.
+  Point3 operator()(const Point3& point, OptionalJacobian<3, 3> H) const {
+    if (H) *H = Matrix3::Identity();
+    return point;
+  }
+};
+
+/**
+ * Receiver model for an antenna rigidly attached to a body with a Pose3 key.
+ *
+ * The lever arm @f$b@f$ is the vector in meters from the body origin to the
+ * antenna, expressed in body coordinates. The optimized pose @f$T_{NB}@f$
+ * maps this point into the navigation frame. The fixed transform
+ * `ecef_T_nav` (@f$T_{EN}@f$) then maps it into ECEF, giving
+ * @f[
+ *   p_E = T_{EN}\bigl(T_{NB}(b)\bigr).
+ * @f]
+ * Without `ecef_T_nav`, the pose maps body coordinates directly to ECEF.
+ *
+ * gnss::LeverArm computes the position and its 3-by-6 derivative with
+ * respect to the pose tangent. MeasurementFactor uses that derivative for
+ * both code and phase.
+ */
+struct PoseReceiver {
+  using State = Pose3;
+  LeverArm arm;
+
+  /// Return the antenna position and optional pose derivative.
+  Point3 operator()(const Pose3& pose, OptionalJacobian<3, 6> H) const {
+    LeverArm::PoseFrame frame;
+    const Point3 antenna = arm.antennaPosition(pose, H ? &frame : nullptr);
+    if (H) *H = arm.antennaPoseJacobian(frame);
+    return antenna;
+  }
+};
+
+/// Map a range derivative at the antenna to the receiver's tangent space.
+template <class Receiver>
+auto receiverJacobian(
+    const Matrix13& Hantenna,
+    const Eigen::Matrix<double, 3, traits<typename Receiver::State>::dimension>&
+        Hreceiver) {
+  if constexpr (std::is_same_v<Receiver, PointReceiver>) {
+    return Hantenna;
+  } else {
+    return (Hantenna * Hreceiver).eval();
+  }
+}
 
 /**
  * Extract a 1-D standard deviation and optional M-estimator from a

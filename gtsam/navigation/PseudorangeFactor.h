@@ -34,8 +34,7 @@
 namespace gtsam {
 
 /**
- * Storage for the measured code range, satellite position and clock bias
- * used by DifferentialPseudorangeFactor and DifferentialPseudorangeFactorArm.
+ * Flat storage for a measured code range, satellite position and clock bias.
  */
 using PseudorangeBase = GnssMeasurementBase;
 
@@ -396,10 +395,10 @@ struct traits<UndifferencedPseudorangeFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DifferentialPseudorangeFactor
-    : public NoiseModelFactorT<Vector1, Point3, double, double>,
-      private PseudorangeBase {
+    : public gnss::MeasurementFactor<gnss::Differential<gnss::Pseudorange>,
+                                     gnss::PointReceiver, Vector1> {
  private:
-  typedef NoiseModelFactorT<Vector1, Point3, double, double> Base;
+  using Base = MeasurementFactor;
 
  public:
   using Base::evaluateError;
@@ -424,21 +423,16 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
                                             DefaultKeyFormatter) const override;
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
-  Vector1 evaluateError(
-      const Point3& receiverPosition, const double& receiverClock_bias,
-      const double& differentialCorrection, OptionalMatrixType HreceiverPos,
-      OptionalMatrixType HreceiverClockBias,
-      OptionalMatrixType HdifferentialCorrection) const override;
-
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(measurement_);
-    ar& BOOST_SERIALIZATION_NVP(satPos_);
-    ar& BOOST_SERIALIZATION_NVP(satClkBias_);
+    Base::serializeBase(ar, *this);
+    using boost::serialization::make_nvp;
+    ar& make_nvp("measurement_", measurement_.measured);
+    ar& make_nvp("satPos_", measurement_.satellite.position);
+    ar& make_nvp("satClkBias_", measurement_.satellite.clockBias);
   }
 #endif
 };
@@ -563,19 +557,17 @@ struct traits<PseudorangeFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DifferentialPseudorangeFactorArm
-    : public NoiseModelFactorT<Vector1, Pose3, double, double>,
-      private PseudorangeBase {
+    : public gnss::MeasurementFactor<gnss::Differential<gnss::Pseudorange>,
+                                     gnss::PoseReceiver, Vector1> {
  private:
-  typedef NoiseModelFactorT<Vector1, Pose3, double, double> Base;
-  gnss::LeverArm arm_;
+  using Base = MeasurementFactor;
 
  public:
   using Base::evaluateError;
   typedef std::shared_ptr<DifferentialPseudorangeFactorArm> shared_ptr;
   typedef DifferentialPseudorangeFactorArm This;
 
-  DifferentialPseudorangeFactorArm()
-      : PseudorangeBase{0.0, Point3(0, 0, 0), 0.0} {}
+  DifferentialPseudorangeFactorArm() = default;
   virtual ~DifferentialPseudorangeFactorArm() = default;
 
   DifferentialPseudorangeFactorArm(
@@ -600,27 +592,23 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
                                             DefaultKeyFormatter) const override;
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
-  Vector1 evaluateError(const Pose3& pose,
-                        const double& receiverClockBias,
-                        const double& differentialCorrection,
-                        OptionalMatrixType H_pose,
-                        OptionalMatrixType HreceiverClockBias,
-                        OptionalMatrixType HdifferentialCorrection) const override;
-
-  inline const Point3& leverArm() const { return arm_.b; }
-  inline const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
+  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const std::optional<Pose3>& ecefTnav() const {
+    return receiver_.arm.ecef_T_nav;
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(measurement_);
-    ar& BOOST_SERIALIZATION_NVP(satPos_);
-    ar& BOOST_SERIALIZATION_NVP(satClkBias_);
-    ar& boost::serialization::make_nvp("bL_", arm_.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
+    Base::serializeBase(ar, *this);
+    using boost::serialization::make_nvp;
+    ar& make_nvp("measurement_", measurement_.measured);
+    ar& make_nvp("satPos_", measurement_.satellite.position);
+    ar& make_nvp("satClkBias_", measurement_.satellite.clockBias);
+    ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
+    ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
   }
 #endif
 };

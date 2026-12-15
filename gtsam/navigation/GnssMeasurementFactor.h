@@ -11,10 +11,10 @@
 
 /**
  * @file GnssMeasurementFactor.h
- * Measurement models for standalone and precise point positioning (PPP).
+ * Position measurement models for code and carrier phase.
  *
- * SatelliteRange supplies geometry and clock corrections. Standalone and
- * Undifferenced combine these with a code or phase observation.
+ * SatelliteRange supplies geometry and clock corrections. The model adds
+ * the terms specific to its row and observable in the GNSS factor tables.
  * Independently, the receiver maps the first key to the antenna position
  * in Earth-centered, Earth-fixed (ECEF) coordinates. See
  * gtsam::gnss::MeasurementFactor.
@@ -213,65 +213,89 @@ void serializePpp(Archive& ar, Undifferenced<Observable>& measurement,
 }
 #endif
 
-/**
- * Receiver model for a graph that estimates the antenna position directly.
- *
- * The first key holds a Point3 in Earth-centered, Earth-fixed (ECEF)
- * coordinates, in meters. The derivative is the identity, so the range
- * derivative with respect to the antenna is already the derivative with
- * respect to this key. Use PoseReceiver for a body pose and antenna offset.
- */
-struct PointReceiver {
-  using State = Point3;
+/// A differential observation retains a satellite correction as a graph key.
+template <class Observable>
+struct Differential;
 
-  /// Return the antenna position and optional identity derivative.
-  Point3 operator()(const Point3& point, OptionalJacobian<3, 3> H) const {
-    if (H) *H = Matrix3::Identity();
-    return point;
+/**
+ * Code measured at one receiver with a shared correction in meters.
+ *
+ * The two variables following the receiver are the clock bias in seconds
+ * and the correction in meters. A base and rover can share the correction
+ * key without fixing either receiver position inside the model.
+ */
+template <>
+struct Differential<Pseudorange> : Standalone<Pseudorange> {
+  using Base = Standalone<Pseudorange>;
+  using Variables = std::tuple<double, double>;
+
+  Differential() = default;
+
+  /// Fix the satellite geometry and the code observation for this receiver.
+  Differential(const SatelliteRange& satellite, double measured)
+      : Base{satellite, measured} {}
+
+  /// Subtract the satellite correction from the standalone code residual.
+  double operator()(const Point3& antenna, double clock, double correction,
+                    OptionalJacobian<1, 3> Hantenna, Matrix* Hclock,
+                    Matrix* Hcorrection) const {
+    if (Hcorrection) *Hcorrection = Matrix1::Constant(-1.0);
+    return Base::operator()(antenna, clock, Hantenna, Hclock) - correction;
   }
 };
 
+/// Observations differenced across receivers and then across satellites.
+template <class Observable>
+struct DoubleDifference;
+
 /**
- * Receiver model for an antenna rigidly attached to a body with a Pose3 key.
+ * Carrier phase for one reference and target with a fixed base station.
  *
- * The lever arm @f$b@f$ is the vector in meters from the body origin to the
- * antenna, expressed in body coordinates. The optimized pose @f$T_{NB}@f$
- * maps this point into the navigation frame. The fixed transform
- * `ecef_T_nav` (@f$T_{EN}@f$) then maps it into ECEF, giving
- * @f[
- *   p_E = T_{EN}\bigl(T_{NB}(b)\bigr).
- * @f]
- * Without `ecef_T_nav`, the pose maps body coordinates directly to ECEF.
- *
- * gnss::LeverArm computes the position and its 3-by-6 derivative with
- * respect to the pose tangent. MeasurementFactor uses that derivative for
- * both code and phase.
+ * The two ambiguity keys are in cycles, ordered reference then target.
+ * Differencing cancels receiver clocks. The wavelength multiplies the
+ * ambiguity difference to put both terms of the residual in meters.
  */
-struct PoseReceiver {
-  using State = Pose3;
-  LeverArm arm;
+template <>
+struct DoubleDifference<CarrierPhase> {
+  using Variables = std::tuple<double, double>;
 
-  /// Return the antenna position and optional pose derivative.
-  Point3 operator()(const Pose3& pose, OptionalJacobian<3, 6> H) const {
-    LeverArm::PoseFrame frame;
-    const Point3 antenna = arm.antennaPosition(pose, H ? &frame : nullptr);
-    if (H) *H = arm.antennaPoseJacobian(frame);
-    return antenna;
+  DoubleDifferenceData data;
+  double wavelength = 0.0;
+
+  /// Predict reference minus target and the signed ambiguity derivatives.
+  double operator()(const Point3& antenna, double reference, double target,
+                    OptionalJacobian<1, 3> Hantenna, Matrix* Hreference,
+                    Matrix* Htarget) const {
+    if (Hreference) *Hreference = Matrix1::Constant(wavelength);
+    if (Htarget) *Htarget = Matrix1::Constant(-wavelength);
+    return data.model(antenna, Hantenna) + wavelength * (reference - target) -
+           data.observed();
   }
+
+  /// Compare both observations, receiver geometry and wavelength.
+  bool equals(const DoubleDifference& other, double tol) const {
+    return data.equals(other.data, tol) &&
+           std::abs(wavelength - other.wavelength) < tol;
+  }
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  /// Store the observation fields in the order used by both phase factors.
+  template <class Archive>
+  void serializeFields(Archive& ar) {
+    using boost::serialization::make_nvp;
+    ar& make_nvp("cpRovRef_", data.rovRef);
+    ar& make_nvp("cpBaseRef_", data.baseRef);
+    ar& make_nvp("cpRovTarget_", data.rovTarget);
+    ar& make_nvp("cpBaseTarget_", data.baseTarget);
+    ar& make_nvp("satRefRov_", data.satRefRov);
+    ar& make_nvp("satTargetRov_", data.satTargetRov);
+    ar& make_nvp("satRefBase_", data.satRefBase);
+    ar& make_nvp("satTargetBase_", data.satTargetBase);
+    ar& make_nvp("basePos_", data.basePos);
+    ar& make_nvp("lam_", wavelength);
+  }
+#endif
 };
-
-/// Map a range derivative at the antenna to the receiver's tangent space.
-template <class Receiver>
-auto receiverJacobian(
-    const Matrix13& Hantenna,
-    const Eigen::Matrix<double, 3, traits<typename Receiver::State>::dimension>&
-        Hreceiver) {
-  if constexpr (std::is_same_v<Receiver, PointReceiver>) {
-    return Hantenna;
-  } else {
-    return (Hantenna * Hreceiver).eval();
-  }
-}
 
 /**
  * Connect a scalar GNSS measurement at the antenna to typed graph variables.
@@ -286,6 +310,8 @@ auto receiverJacobian(
  * | Model | PointReceiver | PoseReceiver |
  * | --- | --- | --- |
  * | Standalone phase | CarrierPhaseFactor | CarrierPhaseFactorArm |
+ * | Differential code | DifferentialPseudorangeFactor | DifferentialPseudorangeFactorArm |
+ * | Double-difference phase | DoubleDifferenceCarrierPhaseFactor | DoubleDifferenceCarrierPhaseFactorArm |
  * | PPP code | UndifferencedPseudorangeFactor | UndifferencedPseudorangeFactorArm |
  * | PPP phase | UndifferencedCarrierPhaseFactor | UndifferencedCarrierPhaseFactorArm |
  *

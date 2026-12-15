@@ -419,16 +419,12 @@ struct traits<CarrierPhaseFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
-    : public NoiseModelFactorT<Vector1, Point3, double, double> {
+    : public gnss::MeasurementFactor<gnss::DoubleDifference<gnss::CarrierPhase>,
+                                     gnss::PointReceiver, Vector1> {
  private:
-  typedef NoiseModelFactorT<Vector1, Point3, double, double> Base;
-
-  gnss::DoubleDifferenceData dd_;
-  double lam_ = 0;
+  using Base = MeasurementFactor;
 
  public:
-  // Expose the convenience evaluateError overloads from NoiseModelFactorN
-  // (e.g. the no-Jacobian and Matrix& variants used in tests).
   using Base::evaluateError;
   typedef std::shared_ptr<DoubleDifferenceCarrierPhaseFactor> shared_ptr;
   typedef DoubleDifferenceCarrierPhaseFactor This;
@@ -457,27 +453,13 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  Vector1 evaluateError(const Point3& pos, const double& ambRef,
-                        const double& ambTarget, OptionalMatrixType Hpos,
-                        OptionalMatrixType HambRef,
-                        OptionalMatrixType HambTarget) const override;
-
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& boost::serialization::make_nvp("cpRovRef_", dd_.rovRef);
-    ar& boost::serialization::make_nvp("cpBaseRef_", dd_.baseRef);
-    ar& boost::serialization::make_nvp("cpRovTarget_", dd_.rovTarget);
-    ar& boost::serialization::make_nvp("cpBaseTarget_", dd_.baseTarget);
-    ar& boost::serialization::make_nvp("satRefRov_", dd_.satRefRov);
-    ar& boost::serialization::make_nvp("satTargetRov_", dd_.satTargetRov);
-    ar& boost::serialization::make_nvp("satRefBase_", dd_.satRefBase);
-    ar& boost::serialization::make_nvp("satTargetBase_", dd_.satTargetBase);
-    ar& boost::serialization::make_nvp("basePos_", dd_.basePos);
-    ar& BOOST_SERIALIZATION_NVP(lam_);
+    Base::serializeBase(ar, *this);
+    measurement_.serializeFields(ar);
   }
 #endif
 };
@@ -502,17 +484,12 @@ struct traits<DoubleDifferenceCarrierPhaseFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
-    : public NoiseModelFactorT<Vector1, Pose3, double, double> {
+    : public gnss::MeasurementFactor<gnss::DoubleDifference<gnss::CarrierPhase>,
+                                     gnss::PoseReceiver, Vector1> {
  private:
-  typedef NoiseModelFactorT<Vector1, Pose3, double, double> Base;
-
-  gnss::DoubleDifferenceData dd_;
-  double lam_ = 0;
-  gnss::LeverArm arm_;
+  using Base = MeasurementFactor;
 
  public:
-  // Expose the convenience evaluateError overloads from NoiseModelFactorN
-  // (e.g. the no-Jacobian and Matrix& variants used in tests).
   using Base::evaluateError;
   typedef std::shared_ptr<DoubleDifferenceCarrierPhaseFactorArm> shared_ptr;
   typedef DoubleDifferenceCarrierPhaseFactorArm This;
@@ -552,32 +529,20 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  Vector1 evaluateError(const Pose3& pose, const double& ambRef,
-                        const double& ambTarget, OptionalMatrixType H_pose,
-                        OptionalMatrixType HambRef,
-                        OptionalMatrixType HambTarget) const override;
-
-  inline const Point3& leverArm() const { return arm_.b; }
-  inline const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
+  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const std::optional<Pose3>& ecefTnav() const {
+    return receiver_.arm.ecef_T_nav;
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& boost::serialization::make_nvp("cpRovRef_", dd_.rovRef);
-    ar& boost::serialization::make_nvp("cpBaseRef_", dd_.baseRef);
-    ar& boost::serialization::make_nvp("cpRovTarget_", dd_.rovTarget);
-    ar& boost::serialization::make_nvp("cpBaseTarget_", dd_.baseTarget);
-    ar& boost::serialization::make_nvp("satRefRov_", dd_.satRefRov);
-    ar& boost::serialization::make_nvp("satTargetRov_", dd_.satTargetRov);
-    ar& boost::serialization::make_nvp("satRefBase_", dd_.satRefBase);
-    ar& boost::serialization::make_nvp("satTargetBase_", dd_.satTargetBase);
-    ar& boost::serialization::make_nvp("basePos_", dd_.basePos);
-    ar& BOOST_SERIALIZATION_NVP(lam_);
-    ar& boost::serialization::make_nvp("bL_", arm_.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
+    Base::serializeBase(ar, *this);
+    measurement_.serializeFields(ar);
+    ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
+    ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
   }
 #endif
 };

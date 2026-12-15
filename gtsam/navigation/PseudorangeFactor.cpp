@@ -18,14 +18,11 @@
 
 #include "PseudorangeFactor.h"
 
-#include <gtsam/base/MatrixConstants.h>
 
 #include <stdexcept>
 #include <utility>
 
 namespace gtsam {
-
-using gnss::C_LIGHT;
 
 //***************************************************************************
 // PseudorangeMeasurement
@@ -242,18 +239,19 @@ DifferentialPseudorangeFactor::DifferentialPseudorangeFactor(
     const Key differentialCorrectionKey, const double measuredPseudorange,
     const Point3& satellitePosition, const double satelliteClockBias,
     const SharedNoiseModel& model)
-    : Base(model, receiverPositionKey, receiverClockBiasKey,
-           differentialCorrectionKey),
-      PseudorangeBase{measuredPseudorange, satellitePosition,
-                      satelliteClockBias} {}
+    : Base(model,
+           {receiverPositionKey, receiverClockBiasKey,
+            differentialCorrectionKey},
+           {{satellitePosition, satelliteClockBias}, measuredPseudorange}) {}
 
 //***************************************************************************
 void DifferentialPseudorangeFactor::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measurement_, "pseudorange (m): ");
-  gtsam::print(Vector(satPos_), "sat position (ECEF meters): ");
-  gtsam::print(satClkBias_, "sat clock bias (s): ");
+  gtsam::print(measurement_.measured, "pseudorange (m): ");
+  gtsam::print(Vector(measurement_.satellite.position),
+               "sat position (ECEF meters): ");
+  gtsam::print(measurement_.satellite.clockBias, "sat clock bias (s): ");
 }
 
 //***************************************************************************
@@ -261,38 +259,7 @@ bool DifferentialPseudorangeFactor::equals(const NonlinearFactor& expected,
                                            double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
-         traits<double>::Equals(measurement_, e->measurement_, tol) &&
-         traits<Point3>::Equals(satPos_, e->satPos_, tol) &&
-         traits<double>::Equals(satClkBias_, e->satClkBias_, tol);
-}
-
-//***************************************************************************
-Vector1 DifferentialPseudorangeFactor::evaluateError(
-    const Point3& receiverPosition, const double& receiverClock_bias,
-    const double& differentialCorrection, OptionalMatrixType HreceiverPos,
-    OptionalMatrixType HreceiverClockBias,
-    OptionalMatrixType HdifferentialCorrection) const {
-  // Sagnac-corrected geodist keeps the geometry consistent with the DD factors.
-  Point3 e;
-  Matrix13 H_geo;
-  const double range =
-      gnss::geodist(satPos_, receiverPosition, e, HreceiverPos ? &H_geo : nullptr);
-  const double rho = range + C_LIGHT * (receiverClock_bias - satClkBias_);
-  const double error = rho - measurement_ - differentialCorrection;
-
-  if (HreceiverPos) {
-    *HreceiverPos = H_geo;
-  }
-
-  if (HreceiverClockBias) {
-    *HreceiverClockBias = I_1x1 * C_LIGHT;
-  }
-
-  if (HdifferentialCorrection) {
-    *HdifferentialCorrection = -I_1x1;
-  }
-
-  return Vector1(error);
+         measurement_.equals(e->measurement_, tol);
 }
 
 //***************************************************************************
@@ -301,10 +268,9 @@ DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
     const Key differentialCorrectionKey, const double measuredPseudorange,
     const Point3& satellitePosition, const Point3& leverArm,
     const double satelliteClockBias, const SharedNoiseModel& model)
-    : Base(model, poseKey, receiverClockBiasKey, differentialCorrectionKey),
-      PseudorangeBase{measuredPseudorange, satellitePosition,
-                      satelliteClockBias},
-      arm_(leverArm) {}
+    : Base(model, {poseKey, receiverClockBiasKey, differentialCorrectionKey},
+           {{satellitePosition, satelliteClockBias}, measuredPseudorange},
+           {gnss::LeverArm(leverArm)}) {}
 
 //***************************************************************************
 DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
@@ -313,21 +279,21 @@ DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
     const Point3& satellitePosition, const Point3& leverArm,
     const Pose3& ecef_T_nav, const double satelliteClockBias,
     const SharedNoiseModel& model)
-    : Base(model, poseKey, receiverClockBiasKey, differentialCorrectionKey),
-      PseudorangeBase{measuredPseudorange, satellitePosition,
-                      satelliteClockBias},
-      arm_(leverArm, ecef_T_nav) {}
+    : Base(model, {poseKey, receiverClockBiasKey, differentialCorrectionKey},
+           {{satellitePosition, satelliteClockBias}, measuredPseudorange},
+           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 //***************************************************************************
 void DifferentialPseudorangeFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measurement_, "pseudorange (m): ");
-  gtsam::print(Vector(satPos_), "sat position (ECEF meters): ");
-  gtsam::print(satClkBias_, "sat clock bias (s): ");
-  gtsam::print(Vector(arm_.b), "lever arm (body frame meters): ");
-  if (arm_.ecef_T_nav) {
-    arm_.ecef_T_nav->print("ecef_T_nav: ");
+  gtsam::print(measurement_.measured, "pseudorange (m): ");
+  gtsam::print(Vector(measurement_.satellite.position),
+               "sat position (ECEF meters): ");
+  gtsam::print(measurement_.satellite.clockBias, "sat clock bias (s): ");
+  gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");
+  if (receiver_.arm.ecef_T_nav) {
+    receiver_.arm.ecef_T_nav->print("ecef_T_nav: ");
   }
 }
 
@@ -336,43 +302,8 @@ bool DifferentialPseudorangeFactorArm::equals(
     const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
-         traits<double>::Equals(measurement_, e->measurement_, tol) &&
-         traits<Point3>::Equals(satPos_, e->satPos_, tol) &&
-         traits<double>::Equals(satClkBias_, e->satClkBias_, tol) &&
-         arm_.equals(e->arm_, tol);
-}
-
-//***************************************************************************
-Vector1 DifferentialPseudorangeFactorArm::evaluateError(
-    const Pose3& pose, const double& receiverClockBias,
-    const double& differentialCorrection, OptionalMatrixType H_pose,
-    OptionalMatrixType HreceiverClockBias,
-    OptionalMatrixType HdifferentialCorrection) const {
-  gnss::LeverArm::PoseFrame frame;
-  const Point3 antennaPos =
-      arm_.antennaPosition(pose, H_pose ? &frame : nullptr);
-
-  // Sagnac-corrected geodist keeps the geometry consistent with the DD factors.
-  Point3 e;
-  Matrix13 H_antenna;
-  const double range =
-      gnss::geodist(satPos_, antennaPos, e, H_pose ? &H_antenna : nullptr);
-  const double rho = range + C_LIGHT * (receiverClockBias - satClkBias_);
-  const double error = rho - measurement_ - differentialCorrection;
-
-  if (H_pose) {
-    *H_pose = arm_.antennaPoseJacobian(H_antenna, frame);
-  }
-
-  if (HreceiverClockBias) {
-    *HreceiverClockBias = I_1x1 * C_LIGHT;
-  }
-
-  if (HdifferentialCorrection) {
-    *HdifferentialCorrection = -I_1x1;
-  }
-
-  return Vector1(error);
+         measurement_.equals(e->measurement_, tol) &&
+         receiver_.arm.equals(e->receiver_.arm, tol);
 }
 
 //***************************************************************************
