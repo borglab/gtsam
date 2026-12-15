@@ -99,25 +99,23 @@ inline double checkedWavelength(double wavelength) {
  * @f$c(dt_r-dt_s)@f$. Atmospheric delays are excluded.
  * @ingroup navigation
  */
-class Pseudorange {
- public:
+struct Pseudorange {
+  Point3 satellitePosition;   ///< Satellite ECEF position in meters.
+  double satelliteClockBias;  ///< Satellite clock bias in seconds.
+
   /// Fix the satellite position in ECEF and satellite clock bias in seconds.
   Pseudorange(const Point3& satellitePosition, double satelliteClockBias)
-      : satellitePosition_(satellitePosition),
-        satelliteClockBias_(satelliteClockBias) {}
+      : satellitePosition(satellitePosition),
+        satelliteClockBias(satelliteClockBias) {}
 
   /// Predict the pseudorange in meters at the receiver antenna.
   double operator()(const Point3& position, double clockBias,
                     OptionalJacobian<1, 3> Hposition = {},
                     OptionalJacobian<1, 1> Hclock = {}) const {
     if (Hclock) (*Hclock)(0, 0) = C_LIGHT;
-    return geometricRange(satellitePosition_, position, Hposition) +
-           C_LIGHT * (clockBias - satelliteClockBias_);
+    return geometricRange(satellitePosition, position, Hposition) +
+           C_LIGHT * (clockBias - satelliteClockBias);
   }
-
- private:
-  Point3 satellitePosition_;
-  double satelliteClockBias_;
 };
 
 /**
@@ -128,27 +126,25 @@ class Pseudorange {
  * increases the prediction by one wavelength.
  * @ingroup navigation
  */
-class CarrierPhase {
- public:
+struct CarrierPhase {
+  Pseudorange pseudorange;  ///< Code prediction.
+  double wavelength;        ///< Wavelength in meters per cycle.
+
   /// Fix the satellite position, clock bias and positive wavelength in m/cycle.
   CarrierPhase(const Point3& satellitePosition, double satelliteClockBias,
                double wavelength)
-      : pseudorange_(satellitePosition, satelliteClockBias),
-        wavelength_(checkedWavelength(wavelength)) {}
+      : pseudorange(satellitePosition, satelliteClockBias),
+        wavelength(checkedWavelength(wavelength)) {}
 
   /// Predict phase in meters with the ambiguity in cycles.
   double operator()(const Point3& position, double clockBias, double ambiguity,
                     OptionalJacobian<1, 3> Hposition = {},
                     OptionalJacobian<1, 1> Hclock = {},
                     OptionalJacobian<1, 1> Hambiguity = {}) const {
-    if (Hambiguity) (*Hambiguity)(0, 0) = wavelength_;
-    return pseudorange_(position, clockBias, Hposition, Hclock) +
-           wavelength_ * ambiguity;
+    if (Hambiguity) (*Hambiguity)(0, 0) = wavelength;
+    return pseudorange(position, clockBias, Hposition, Hclock) +
+           wavelength * ambiguity;
   }
-
- private:
-  Pseudorange pseudorange_;
-  double wavelength_;
 };
 
 /**
@@ -161,15 +157,18 @@ class CarrierPhase {
  * @f$f_D@f$ in hertz by converting the observation to @f$-\lambda f_D@f$.
  * @ingroup navigation
  */
-class Doppler {
- public:
+struct Doppler {
+  Matrix13 velocityGradient;  ///< Receiver velocity coefficient.
+  double satelliteRate;       ///< Satellite motion and clock term in m/s.
+  double dt;                  ///< Time between clock epochs in seconds.
+
   /**
    * Fix the satellite position and velocity, satellite clock drift in s/s,
    * receiver position and positive interval between clock epochs in seconds.
    */
   Doppler(const Point3& satellitePosition, const Vector3& satelliteVelocity,
           double satelliteClockDrift, const Point3& receiverPosition, double dt)
-      : dt_(dt) {
+      : dt(dt) {
     if (!(dt > 0.0) || !std::isfinite(dt)) {
       throw std::invalid_argument(
           "Doppler interval must be finite and positive");
@@ -177,13 +176,13 @@ class Doppler {
 
     // The receiver position derivative of range is its velocity coefficient.
     Point3 direction;
-    geodist(satellitePosition, receiverPosition, direction, velocityGradient_);
+    geodist(satellitePosition, receiverPosition, direction, velocityGradient);
     // Differentiate the satellite side of the same Sagnac correction.
     const double sagnacRate =
         (OMGE / C_LIGHT) * (satelliteVelocity.x() * receiverPosition.y() -
                             satelliteVelocity.y() * receiverPosition.x());
-    satelliteRate_ = direction.dot(satelliteVelocity) + sagnacRate -
-                     C_LIGHT * satelliteClockDrift;
+    satelliteRate = direction.dot(satelliteVelocity) + sagnacRate -
+                    C_LIGHT * satelliteClockDrift;
   }
 
   /// Predict range rate in m/s from velocity and successive clock biases.
@@ -192,17 +191,12 @@ class Doppler {
                     OptionalJacobian<1, 3> Hvelocity = {},
                     OptionalJacobian<1, 1> Hprevious = {},
                     OptionalJacobian<1, 1> Hcurrent = {}) const {
-    if (Hvelocity) *Hvelocity = velocityGradient_;
-    if (Hprevious) (*Hprevious)(0, 0) = -C_LIGHT / dt_;
-    if (Hcurrent) (*Hcurrent)(0, 0) = C_LIGHT / dt_;
-    const double drift = (currentClockBias - previousClockBias) / dt_;
-    return satelliteRate_ + velocityGradient_.dot(velocity) + C_LIGHT * drift;
+    if (Hvelocity) *Hvelocity = velocityGradient;
+    if (Hprevious) (*Hprevious)(0, 0) = -C_LIGHT / dt;
+    if (Hcurrent) (*Hcurrent)(0, 0) = C_LIGHT / dt;
+    const double drift = (currentClockBias - previousClockBias) / dt;
+    return satelliteRate + velocityGradient.dot(velocity) + C_LIGHT * drift;
   }
-
- private:
-  Matrix13 velocityGradient_;
-  double satelliteRate_;
-  double dt_;
 };
 
 /**
@@ -214,14 +208,16 @@ class Doppler {
  * The base range is constant and the common satellite clock term cancels.
  * @ingroup navigation
  */
-class DifferentialPseudorange {
- public:
+struct DifferentialPseudorange {
+  Point3 satelliteAtRover;  ///< Satellite ECEF position at rover epoch (m).
+  double baseRange;         ///< Sagnac-corrected base range in meters.
+
   /// Fix the two satellite positions and the base antenna position in ECEF.
   DifferentialPseudorange(const Point3& satelliteAtRover,
                           const Point3& satelliteAtBase,
                           const Point3& basePosition)
-      : satelliteAtRover_(satelliteAtRover),
-        baseRange_(geometricRange(satelliteAtBase, basePosition)) {}
+      : satelliteAtRover(satelliteAtRover),
+        baseRange(geometricRange(satelliteAtBase, basePosition)) {}
 
   /// Predict the code difference in meters at the rover position.
   double operator()(const Point3& position, double differentialClockBias,
@@ -229,13 +225,9 @@ class DifferentialPseudorange {
                     OptionalJacobian<1, 1> Hclock = {}) const {
     if (Hclock) (*Hclock)(0, 0) = C_LIGHT;
     const double roverRange =
-        geometricRange(satelliteAtRover_, position, Hposition);
-    return (roverRange - baseRange_) + C_LIGHT * differentialClockBias;
+        geometricRange(satelliteAtRover, position, Hposition);
+    return (roverRange - baseRange) + C_LIGHT * differentialClockBias;
   }
-
- private:
-  Point3 satelliteAtRover_;
-  double baseRange_;
 };
 
 /**
@@ -246,28 +238,26 @@ class DifferentialPseudorange {
  * order as the clock difference and DifferentialPseudorange.
  * @ingroup navigation
  */
-class DifferentialCarrierPhase {
- public:
+struct DifferentialCarrierPhase {
+  DifferentialPseudorange pseudorange;  ///< Code prediction.
+  double wavelength;                    ///< Wavelength in meters per cycle.
+
   /// Fix the satellite and base geometry and positive wavelength in m/cycle.
   DifferentialCarrierPhase(const Point3& satelliteAtRover,
                            const Point3& satelliteAtBase,
                            const Point3& basePosition, double wavelength)
-      : pseudorange_(satelliteAtRover, satelliteAtBase, basePosition),
-        wavelength_(checkedWavelength(wavelength)) {}
+      : pseudorange(satelliteAtRover, satelliteAtBase, basePosition),
+        wavelength(checkedWavelength(wavelength)) {}
 
   /// Predict the phase difference in meters with the ambiguity in cycles.
   double operator()(const Point3& position, double differentialClockBias,
                     double ambiguity, OptionalJacobian<1, 3> Hposition = {},
                     OptionalJacobian<1, 1> Hclock = {},
                     OptionalJacobian<1, 1> Hambiguity = {}) const {
-    if (Hambiguity) (*Hambiguity)(0, 0) = wavelength_;
-    return pseudorange_(position, differentialClockBias, Hposition, Hclock) +
-           wavelength_ * ambiguity;
+    if (Hambiguity) (*Hambiguity)(0, 0) = wavelength;
+    return pseudorange(position, differentialClockBias, Hposition, Hclock) +
+           wavelength * ambiguity;
   }
-
- private:
-  DifferentialPseudorange pseudorange_;
-  double wavelength_;
 };
 
 }  // namespace gtsam::gnss
