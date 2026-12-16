@@ -38,8 +38,11 @@ namespace gtsam {
  *
  * @ingroup navigation
  */
-struct GTSAM_EXPORT DopplerMeasurement : gnss::Doppler {
+struct GTSAM_EXPORT DopplerMeasurement {
   double measRangeRate = 0.0;  ///< Measured range rate = -lambda*D [m/s].
+  Point3 los{0, 0, 0};         ///< Unit LOS, receiver -> satellite.
+  Vector3 velocityGradient{0, 0, 0};  ///< ECEF derivative including Sagnac.
+  double satelliteRate = 0.0;  ///< Satellite motion and clock terms [m/s].
   double sigma = 1.0;          ///< 1-D range-rate std dev [m/s], > 0.
 
   DopplerMeasurement() = default;
@@ -62,9 +65,7 @@ struct GTSAM_EXPORT DopplerMeasurement : gnss::Doppler {
                      double satelliteClockDrift = 0.0, double sigma = 1.0);
 
   /// Predicted minus measured range rate, with clock rate in m/s.
-  double residual(const Vector3& velocity, double clockRate) const {
-    return (*this)(velocity, 0.0) + clockRate - measRangeRate;
-  }
+  double residual(const Vector3& velocity, double clockRate) const;
 
   /// Print the measurement.
   void print(const std::string& s = "") const;
@@ -98,7 +99,7 @@ namespace gnss {
  * Only the antenna velocity and the clock rate vary during optimization.
  */
 template <>
-struct BatchTraits<DopplerMeasurement> {
+struct Standalone<Doppler> {
   using Measurement = DopplerMeasurement;
   using Clocks = std::tuple<double, double>;
   double dt = 1.0;  ///< Time between the two clock epochs in seconds.
@@ -107,7 +108,7 @@ struct BatchTraits<DopplerMeasurement> {
   void print() const { gtsam::print(dt, "epoch interval dt (s): "); }
 
   /// Compare the time intervals used to estimate clock drift.
-  bool equals(const BatchTraits& other, double tol) const {
+  bool equals(const Standalone& other, double tol) const {
     return traits<double>::Equals(dt, other.dt, tol);
   }
 
@@ -121,11 +122,18 @@ struct BatchTraits<DopplerMeasurement> {
   /// Evaluate the affine range-rate model with its antenna derivative.
   static double residual(const Measurement& row, const Vector3& velocity,
                          double drift, Matrix13* H) {
-    return row(velocity, drift, H) - row.measRangeRate;
+    const Doppler geometry(row.velocityGradient, row.satelliteRate);
+    return geometry(velocity, drift, H) - row.measRangeRate;
   }
 };
 
 }  // namespace gnss
+
+inline double DopplerMeasurement::residual(const Vector3& velocity,
+                                           double clockRate) const {
+  return gnss::Standalone<gnss::Doppler>::residual(
+      *this, velocity, clockRate / gnss::C_LIGHT, nullptr);
+}
 
 /**
  * GNSS Doppler (range-rate) factor batching all satellites observed at one
@@ -152,7 +160,7 @@ struct BatchTraits<DopplerMeasurement> {
  * @ingroup navigation
  */
 class GTSAM_EXPORT DopplerFactor
-    : public gnss::BatchedMeasurementFactor<DopplerMeasurement,
+    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::Doppler>,
                                             gnss::VelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
@@ -240,7 +248,7 @@ struct traits<DopplerFactor> : public Testable<DopplerFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT DopplerFactorArm
-    : public gnss::BatchedMeasurementFactor<DopplerMeasurement,
+    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::Doppler>,
                                             gnss::PoseVelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
@@ -391,9 +399,7 @@ struct GTSAM_EXPORT SingleDifferenceDopplerMeasurement {
       double satelliteClkDriftRef = 0.0, double sigma = 1.0);
 
   /// Predicted minus measured single-difference range rate [m/s].
-  double residual(const Vector3& velocity) const {
-    return offset + velocityGradient.dot(velocity);
-  }
+  double residual(const Vector3& velocity) const;
 
   /// Print the measurement.
   void print(const std::string& s = "") const;
@@ -425,9 +431,13 @@ struct traits<SingleDifferenceDopplerMeasurement>
 
 namespace gnss {
 
+/// A satellite pair observed by the same receiver at one epoch.
+template <class Geometry>
+struct SingleDifference;
+
 /// A satellite pair cancels the common clock rate and retains only velocity.
 template <>
-struct BatchTraits<SingleDifferenceDopplerMeasurement> {
+struct SingleDifference<Doppler> {
   using Measurement = SingleDifferenceDopplerMeasurement;
   using Clocks = std::tuple<>;
 
@@ -437,12 +447,19 @@ struct BatchTraits<SingleDifferenceDopplerMeasurement> {
   /// Evaluate target minus reference using the precomputed gradient.
   static double residual(const Measurement& row, const Vector3& velocity,
                          double, Matrix13* H) {
-    if (H) *H = row.velocityGradient.transpose();
-    return row.residual(velocity);
+    // The stored offset already includes both satellite and observed rates.
+    const Doppler geometry(row.velocityGradient, 0.0);
+    return geometry(velocity, 0.0, H) + row.offset;
   }
 };
 
 }  // namespace gnss
+
+inline double SingleDifferenceDopplerMeasurement::residual(
+    const Vector3& velocity) const {
+  return gnss::SingleDifference<gnss::Doppler>::residual(*this, velocity, 0.0,
+                                                         nullptr);
+}
 
 /**
  * Single-difference GNSS Doppler (range-rate) factor batching all satellite
@@ -466,8 +483,8 @@ struct BatchTraits<SingleDifferenceDopplerMeasurement> {
  * @ingroup navigation
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactor
-    : public gnss::BatchedMeasurementFactor<SingleDifferenceDopplerMeasurement,
-                                            gnss::VelocityReceiver> {
+    : public gnss::BatchedMeasurementFactor<
+          gnss::SingleDifference<gnss::Doppler>, gnss::VelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -548,8 +565,8 @@ struct traits<SingleDifferenceDopplerFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
-    : public gnss::BatchedMeasurementFactor<SingleDifferenceDopplerMeasurement,
-                                            gnss::PoseVelocityReceiver> {
+    : public gnss::BatchedMeasurementFactor<
+          gnss::SingleDifference<gnss::Doppler>, gnss::PoseVelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 

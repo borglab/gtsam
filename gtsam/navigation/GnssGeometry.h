@@ -158,22 +158,25 @@ struct CarrierPhase {
  * @ingroup navigation
  */
 struct Doppler {
-  Point3 los{0, 0, 0};  ///< Unit vector from receiver to satellite.
   Vector3 velocityGradient{0, 0, 0};  ///< ECEF derivative including Sagnac.
   double satelliteRate = 0.0;  ///< Satellite motion and clock term (m/s).
 
-  /// Initialize empty geometry for measurement deserialization.
-  Doppler() = default;
+  /// Reuse the fixed range-rate coefficients of a prepared observation.
+  Doppler(const Vector3& velocityGradient, double satelliteRate)
+      : velocityGradient(velocityGradient), satelliteRate(satelliteRate) {}
 
   /**
    * Fix the satellite position and velocity, satellite clock drift in s/s,
-   * and receiver position. The epoch interval belongs to the clock model.
+   * and receiver position. Optionally return the unit line of sight.
    */
   Doppler(const Point3& satellitePosition, const Vector3& satelliteVelocity,
-          double satelliteClockDrift, const Point3& receiverPosition) {
+          double satelliteClockDrift, const Point3& receiverPosition,
+          Point3* direction = nullptr) {
     // The receiver position derivative of range is its velocity coefficient.
     Matrix13 gradient;
+    Point3 los;
     geometricRange(satellitePosition, receiverPosition, gradient, &los);
+    if (direction) *direction = los;
     velocityGradient = gradient.transpose();
     // Earth-rotation (Sagnac) rate term:
     //   (OMGE/c) * (v_s.x*r_r.y + r_s.x*v_r.y - v_s.y*r_r.x - r_s.y*v_r.x)

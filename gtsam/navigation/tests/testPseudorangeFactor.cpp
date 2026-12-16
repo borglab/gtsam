@@ -978,7 +978,7 @@ TEST(DoubleDifferencePseudorangeFactorArm, BatchedJacobians) {
 
 // A default-constructed batch has no reference for its noise model.
 TEST(DoubleDifferencePseudorangeFactor, MissingReference) {
-  const gnss::DoubleDifference<gnss::Pseudorange> batch;
+  const gnss::DoubleDifference<gnss::Pseudorange>::Measurement batch;
   CHECK_EXCEPTION(batch.makeNoiseModel(nullptr), std::logic_error);
 }
 
@@ -986,8 +986,8 @@ TEST(DoubleDifferencePseudorangeFactor, MissingReference) {
 TEST(DoubleDifferencePseudorangeFactor, RejectedScalarExtension) {
   auto [reference, first, second] = Observations{};
   reference.sigma = 0.0;
-  gnss::DoubleDifference<gnss::Pseudorange> batch(dd::kBasePos, reference,
-                                                  {first});
+  gnss::DoubleDifference<gnss::Pseudorange>::Measurement batch(
+      dd::kBasePos, reference, {first});
   const auto before = batch.makeNoiseModel(nullptr);
   const auto scalar = noiseModel::Isotropic::Sigma(1, 3.0);
   SharedNoiseModel model = scalar;
@@ -1126,8 +1126,7 @@ TEST(TestPseudorangeFactor, BatchMatchesTypedMeasurements) {
   struct ScalarCode : gnss::MeasurementFactor<Model, gnss::PointReceiver> {
     using Base = MeasurementFactor;
     ScalarCode(const PseudorangeMeasurement& row, const SharedNoiseModel& noise)
-        : Base(noise, {0, 1}, {{row.satellitePosition, row.satelliteClockBias},
-                               row.measuredPseudorange}) {}
+        : Base(noise, {0, 1}, row) {}
   };
 
   const auto rows = sampleMeasurements(sample::kReceiverPos, 1.2e-5, 150.0);

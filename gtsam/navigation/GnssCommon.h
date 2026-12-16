@@ -51,6 +51,10 @@ struct GnssMeasurementBase {
 
 namespace gnss {
 
+/// Standalone observation with receiver clock bias or drift.
+template <class Geometry>
+struct Standalone;
+
 // Expand one optional derivative per typed graph variable.
 template <class>
 using Jacobian = Matrix*;

@@ -88,25 +88,24 @@ struct traits<PseudorangeMeasurement>
 
 namespace gnss {
 
-/// Map one stored code observation to its standalone range equation.
+/// Standalone code uses the same equation for a scalar factor and a batch.
 template <>
-struct BatchTraits<Standalone<Pseudorange>> {
+struct Standalone<Pseudorange> {
   using Measurement = PseudorangeMeasurement;
-
-  using Clocks = std::tuple<double>;
+  using Variables = std::tuple<double>;
+  using Clocks = Variables;
 
   /// The code model takes receiver bias in seconds with derivative c.
   static auto clock(double bias) {
     return std::make_pair(bias, std::array{C_LIGHT});
   }
 
-  /// Evaluate one code observation before per-row whitening.
+  /// Subtract the observed code from the predicted pseudorange in meters.
   static double residual(const Measurement& row, const Point3& antenna,
-                         double bias, Matrix13* H) {
-    const Standalone<Pseudorange> model{
-        {row.satellitePosition, row.satelliteClockBias},
-        row.measuredPseudorange};
-    return model(antenna, bias, H, {});
+                         double bias, OptionalJacobian<1, 3> Hantenna,
+                         OptionalJacobian<1, 1> Hclock = {}) {
+    const Pseudorange geometry(row.satellitePosition, row.satelliteClockBias);
+    return geometry(antenna, bias, Hantenna, Hclock) - row.measuredPseudorange;
   }
 };
 
@@ -724,28 +723,17 @@ struct traits<SingleDifferencePseudorangeMeasurement>
 namespace gnss {
 
 /**
- * Shared geometry and noise model for a batch of code double differences.
- *
- * The first single difference is the reference. Each subsequent observation
- * adds one target and one residual row. The base position is fixed, so each
- * base range can be cached. At evaluation time all targets reuse the same
- * rover-to-reference range and derivative.
- *
- * evaluate() returns derivatives with respect to the ECEF antenna position
- * or, given the antenna position Jacobian, the body pose. makeNoiseModel()
- * accounts for the reference observation shared by all rows.
- *
- * @ingroup navigation
+ * Joint code observation. The first satellite is the reference and each
+ * subsequent satellite contributes a target. Each record caches its fixed
+ * base range, observed single difference and standard deviation.
  */
-template <>
-struct GTSAM_EXPORT DoubleDifference<Pseudorange> {
-  using Target = SingleDifferencePseudorangeMeasurement;
-
+class GTSAM_EXPORT DoubleDifferenceCodeMeasurement {
+ public:
   /// Default constructor for serialization.
-  DoubleDifference() = default;
+  DoubleDifferenceCodeMeasurement() = default;
 
   /// Cache the fixed base-station ranges, with the reference first.
-  DoubleDifference(
+  DoubleDifferenceCodeMeasurement(
       const Point3& basePos,
       const SingleDifferencePseudorangeMeasurement& reference,
       const std::vector<SingleDifferencePseudorangeMeasurement>& targets);
@@ -754,18 +742,15 @@ struct GTSAM_EXPORT DoubleDifference<Pseudorange> {
   void add(const SingleDifferencePseudorangeMeasurement& target,
            SharedNoiseModel& model);
 
-  /// Compute the residuals and optional antenna or pose derivatives.
-  Vector evaluate(const Point3& antenna, OptionalMatrixType H,
-                  const Matrix36* Hpose = nullptr) const;
-
   /// Construct the DD noise model from the single-difference variances.
   SharedNoiseModel makeNoiseModel(
       const noiseModel::mEstimator::Base::shared_ptr& robust) const;
 
   /// Compare cached geometry and observations.
-  bool equals(const DoubleDifference& other, double tol) const;
+  bool equals(const DoubleDifferenceCodeMeasurement& other, double tol) const;
 
  private:
+  friend struct DoubleDifference<Pseudorange>;
   /**
    * Data needed to evaluate one satellite at a candidate rover position.
    * The satellite position at base observation time enters only through
@@ -800,6 +785,21 @@ struct GTSAM_EXPORT DoubleDifference<Pseudorange> {
     ar& BOOST_SERIALIZATION_NVP(satellites_);
   }
 #endif
+};
+
+/**
+ * Double-difference code residuals share the reference prediction and
+ * its derivative. The factor owns the measurements and their joint noise.
+ * @ingroup navigation
+ */
+template <>
+struct GTSAM_EXPORT DoubleDifference<Pseudorange> {
+  using Measurement = DoubleDifferenceCodeMeasurement;
+  using Target = SingleDifferencePseudorangeMeasurement;
+
+  /// Compute the residuals and optional antenna or pose derivatives.
+  static Vector residual(const Measurement& batch, const Point3& antenna,
+                         OptionalMatrixType H, const Matrix36* Hpose = nullptr);
 };
 
 }  // namespace gnss

@@ -44,13 +44,14 @@ DopplerMeasurement::DopplerMeasurement(const double measuredDoppler,
                                        const Point3& receiverPosition,
                                        const double satelliteClockDrift,
                                        const double sigma)
-    : gnss::Doppler(satellitePosition, satelliteVelocity, satelliteClockDrift,
-                    receiverPosition),
-      measRangeRate(-wavelength * measuredDoppler),
-      sigma(sigma) {
+    : measRangeRate(-wavelength * measuredDoppler), sigma(sigma) {
   if (!(sigma > 0.0)) {
     throw std::invalid_argument("DopplerMeasurement: sigma must be positive");
   }
+  const gnss::Doppler geometry(satellitePosition, satelliteVelocity,
+                               satelliteClockDrift, receiverPosition, &los);
+  velocityGradient = geometry.velocityGradient;
+  satelliteRate = geometry.satelliteRate;
 }
 
 void DopplerMeasurement::print(const std::string& s) const {

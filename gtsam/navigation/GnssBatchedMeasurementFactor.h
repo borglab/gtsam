@@ -31,33 +31,21 @@
 namespace gtsam::gnss {
 
 /**
- * Per-model interface between a stored observation and an independent batch.
- *
- * Measurement names the stored row. Clocks lists its receiver clock variables.
- * clock() computes the shared clock input and the residual derivatives
- * with respect to the clock keys once per epoch. residual() evaluates one
- * row with an optional antenna derivative.
- * Traits and receivers with stored parameters supply print() and equals().
- */
-template <class Model>
-struct BatchTraits;
-
-/**
  * Independent scalar observations of the same antenna position or velocity.
  *
- * Receiver::States supplies the leading keys. BatchTraits<Model>::Clocks
- * appends the clock keys. Each evaluation reads these values once and
- * computes the antenna coordinates and clock term shared by the rows.
- * A batch owns one observation vector. Each row retains its own standard
- * deviation and optional robust weight.
+ * The factor owns a vector of Model::Measurement records. Receiver::States
+ * supplies the leading keys and Model::Clocks appends the clock keys.
+ * The model computes the shared clock input and residual derivatives once
+ * per epoch. Model::residual takes one record by reference and evaluates
+ * the unwhitened residual with an optional antenna derivative.
  *
- * @tparam Model The observation model supplying the batch traits.
+ * @tparam Model Defines the measurement type, clock mapping and residual.
  * @tparam Receiver Maps graph variables to antenna coordinates in ECEF.
  * @tparam States Tuple of receiver variable types in key order.
  * @tparam Clocks Tuple of clock bias types following the receiver variables.
  */
 template <class Model, class Receiver, class States = typename Receiver::States,
-          class Clocks = typename BatchTraits<Model>::Clocks>
+          class Clocks = typename Model::Clocks>
 class BatchedMeasurementFactor;
 
 /// Expand the receiver and clock signatures into one typed evaluation.
@@ -66,15 +54,14 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
                                std::tuple<Clocks...>> : public NonlinearFactor {
  protected:
   using Base = NonlinearFactor;
-  using Traits = BatchTraits<Model>;
-  using Measurement = typename Traits::Measurement;
+  using Measurement = typename Model::Measurement;
   using Robust = noiseModel::mEstimator::Base::shared_ptr;
   using Variables = std::tuple<States..., Clocks...>;
   inline static constexpr std::array<int, sizeof...(States) + sizeof...(Clocks)>
       widths{traits<States>::dimension..., traits<Clocks>::dimension...};
 
   Receiver receiver_;
-  Traits model_;
+  Model model_;
   std::vector<Measurement> measurements_;
   Robust robust_;
 
@@ -83,7 +70,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
   BatchedMeasurementFactor(const std::array<Key, widths.size()>& keys,
                            std::vector<Measurement> measurements,
                            const Robust& robust, const Receiver& receiver = {},
-                           const Traits& model = {})
+                           const Model& model = {})
       : Base(KeyVector(keys.begin(), keys.end())),
         receiver_(receiver),
         model_(model),
@@ -143,7 +130,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
       const std::string& s = "",
       const KeyFormatter& formatter = DefaultKeyFormatter) const override {
     Base::print(s, formatter);
-    if constexpr (!std::is_empty_v<Traits>) model_.print();
+    if constexpr (!std::is_empty_v<Model>) model_.print();
     if constexpr (!std::is_empty_v<Receiver>) receiver_.print();
     std::cout << "  measurements: " << dim() << '\n';
     for (const auto& row : measurements_) row.print();
@@ -156,7 +143,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     const auto* other =
         dynamic_cast<const BatchedMeasurementFactor*>(&expected);
     if (!other || !Base::equals(*other, tol)) return false;
-    if constexpr (!std::is_empty_v<Traits>) {
+    if constexpr (!std::is_empty_v<Model>) {
       if (!model_.equals(other->model_, tol)) return false;
     }
     if constexpr (!std::is_empty_v<Receiver>) {
@@ -176,7 +163,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
           const auto clock = model_.clock(clocks...);
           return batchedError(
               measurements_, robust_, [&](const Measurement& row) {
-                return model_.residual(row, antenna, clock.first, nullptr);
+                return Model::residual(row, antenna, clock.first, nullptr);
               });
         },
         std::make_index_sequence<widths.size()>{});
@@ -228,7 +215,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     const auto n = static_cast<Eigen::Index>(measurements_.size());
     for (Eigen::Index i = 0; i < n; ++i) {
       Matrix13 gradient;
-      const double error = model_.residual(measurements_[i], antenna, term,
+      const double error = Model::residual(measurements_[i], antenna, term,
                                            derivatives ? &gradient : nullptr);
       const double scale = residual(i, error);
       if (!derivatives) continue;

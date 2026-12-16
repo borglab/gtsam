@@ -26,9 +26,33 @@
 
 #include <cmath>
 #include <limits>
+#include <type_traits>
 
 using namespace gtsam;
 using namespace gtsam::gnss_test;
+
+// A Doppler record holds fixed data. Only the geometry predicts a rate.
+TEST(DopplerMeasurement, GeometryAndStorage) {
+  using Model = gnss::Standalone<gnss::Doppler>;
+  static_assert(std::is_same_v<Model::Measurement, DopplerMeasurement>);
+  static_assert(!std::is_invocable_v<DopplerMeasurement, Vector3, double>);
+  const Vector3 satelliteVelocity(-1200.0, 2400.0, 800.0);
+  const Vector3 velocity(0.3, -0.1, 0.05);
+  const double drift = 4.5e-9;
+  const gnss::Doppler geometry(sample::kSatPos, satelliteVelocity, 1.2e-9,
+                               sample::kReceiverPos);
+  const DopplerMeasurement first(-1500.0, kLambdaL1, sample::kSatPos,
+                                 satelliteVelocity, sample::kReceiverPos,
+                                 1.2e-9);
+  DopplerMeasurement second = first;
+  second.measRangeRate += 2.0;
+  const double prediction = geometry(velocity, drift);
+  EXPECT_DOUBLES_EQUAL(prediction - first.measRangeRate,
+                       Model::residual(first, velocity, drift, nullptr), 1e-10);
+  EXPECT_DOUBLES_EQUAL(prediction - second.measRangeRate,
+                       Model::residual(second, velocity, drift, nullptr),
+                       1e-10);
+}
 
 // *************************************************************************
 TEST(TestDopplerFactor, Model) {
@@ -64,7 +88,9 @@ TEST(TestDopplerFactor, Model) {
   const double expected = rangeRate - (-kLambdaL1 * measDoppler);
   EXPECT_DOUBLES_EQUAL(expected, error, 1e-6);
   const auto& row = factor.measurements().front();
-  EXPECT_DOUBLES_EQUAL(error, row(rcvVel, rcvClkDrift) - row.measRangeRate,
+  EXPECT_DOUBLES_EQUAL(error,
+                       gnss::Standalone<gnss::Doppler>::residual(
+                           row, rcvVel, rcvClkDrift, nullptr),
                        1e-6);
   EXPECT_DOUBLES_EQUAL(error, row.residual(rcvVel, kCLight * rcvClkDrift),
                        1e-6);

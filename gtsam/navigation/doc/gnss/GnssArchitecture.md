@@ -43,7 +43,13 @@ At one epoch, satellites can share the receiver state, clock and zenith wet dela
 
 ## How the C++ pieces fit together
 
-The concrete factors in [PseudorangeFactor.h](../../PseudorangeFactor.h), [CarrierPhaseFactor.h](../../CarrierPhaseFactor.h) and [DopplerFactor.h](../../DopplerFactor.h) expose the constructors used in C++, Python and MATLAB. The components in `gtsam::gnss` separate the range equation from the receiver coordinates and noise model.
+The concrete factors in [PseudorangeFactor.h](../../PseudorangeFactor.h), [CarrierPhaseFactor.h](../../CarrierPhaseFactor.h) and [DopplerFactor.h](../../DopplerFactor.h) expose the constructors used in C++, Python and MATLAB.
+
+- **The factor owns the observations.** A scalar or joint factor stores one `Model::Measurement`. An independent batch stores a vector of these records.
+- **The geometry predicts the observable.** Its constructor takes fixed geometry or precomputed coefficients. Its call operator takes physical quantities and optionally returns their Jacobians.
+- **The row model forms the residual.** `Model::residual` receives the stored observation by const reference. It uses the geometry prediction, applies the row's corrections or differences, and subtracts the observed value.
+
+For example, `Standalone<Pseudorange>` uses the same residual for one satellite and for a row in a batch. Changing the measured code changes the residual while the predicted range stays fixed.
 
 | Public factor | Model | Factor template |
 | --- | --- | --- |
@@ -52,8 +58,8 @@ The concrete factors in [PseudorangeFactor.h](../../PseudorangeFactor.h), [Carri
 | `UndifferencedPseudorangeFactor` | `Undifferenced<Pseudorange>` | `MeasurementFactor` |
 | `UndifferencedCarrierPhaseFactor` | `Undifferenced<CarrierPhase>` | `MeasurementFactor` |
 | `DifferentialPseudorangeFactor` | `Differential<Pseudorange>` | `MeasurementFactor` |
-| `DopplerFactor` | `DopplerMeasurement` | `BatchedMeasurementFactor` |
-| `SingleDifferenceDopplerFactor` | `SingleDifferenceDopplerMeasurement` | `BatchedMeasurementFactor` |
+| `DopplerFactor` | `Standalone<Doppler>` | `BatchedMeasurementFactor` |
+| `SingleDifferenceDopplerFactor` | `SingleDifference<Doppler>` | `BatchedMeasurementFactor` |
 | `DoubleDifferencePseudorangeFactor` | `DoubleDifference<Pseudorange>` | `JointMeasurementFactor` |
 | `DoubleDifferenceCarrierPhaseFactor` | `DoubleDifference<CarrierPhase>` | `MeasurementFactor` |
 
@@ -65,7 +71,7 @@ using Base = gtsam::gnss::MeasurementFactor<
     gtsam::gnss::PoseReceiver>;
 ```
 
-For a scalar observation, the receiver supplies the first key type. The model supplies the remaining types as `Model::Variables`. The factor expands this tuple into a typed `NoiseModelFactorT`. During evaluation it converts the receiver state to an antenna position, calls the model with the other values and forwards the requested Jacobians. For a scalar Gaussian observation, the noise model whitens the residual and its derivatives by dividing them by the standard deviation.
+For a scalar observation, the receiver supplies the first key type. The model supplies the remaining types as `Model::Variables`. The factor expands this tuple into a typed `NoiseModelFactorT`. During evaluation it converts the receiver state to an antenna position, passes the stored record and the estimated quantities to `Model::residual` and forwards the requested Jacobians. For a scalar Gaussian observation, the noise model whitens the residual and its derivatives by dividing them by the standard deviation.
 
 ### Antenna coordinates and the chain rule
 
@@ -113,7 +119,7 @@ The three factor templates correspond to the noise structure. A scalar observati
 
 ### Independent rows
 
-[`BatchedMeasurementFactor`](../../GnssBatchedMeasurementFactor.h) stores a vector of records. Each record has its own standard deviation $\sigma_i$. The leading keys come from `Receiver::States`. The model's `BatchTraits` appends the clock keys in `Clocks` and computes the common clock term once per epoch.
+[`BatchedMeasurementFactor`](../../GnssBatchedMeasurementFactor.h) stores a vector of records. Each record has its own standard deviation $\sigma_i$. The leading keys come from `Receiver::States`. `Model::Clocks` appends the clock keys. The model computes the shared clock input and its contribution to the residual Jacobians once per epoch.
 
 | Record | Clock keys in seconds | Receiver clock term |
 | --- | --- | --- |
@@ -121,7 +127,7 @@ The three factor templates correspond to the noise structure. A scalar observati
 | `DopplerMeasurement` | Previous and current biases | $c(dt_k-dt_{k-1})/\Delta t$ in meters per second |
 | `SingleDifferenceDopplerMeasurement` | None | Cancels in target minus reference |
 
-The batch computes receiver clock drift $(dt_k-dt_{k-1})/\Delta t$ in seconds per second once per epoch. Each `DopplerMeasurement` extends `gnss::Doppler` with an observed range rate and its standard deviation. The geometry predicts range rate from velocity and drift. The batch maps the drift derivative $c$ to the two bias derivatives $-c/\Delta t$ and $c/\Delta t$.
+The batch computes receiver clock drift $(dt_k-dt_{k-1})/\Delta t$ in seconds per second once per epoch. Each `DopplerMeasurement` stores the observed range rate, its standard deviation and fixed coefficients. `Standalone<Doppler>` passes those coefficients to `gnss::Doppler`, which predicts range rate from velocity and drift. The batch maps the drift derivative $c$ to the two bias derivatives $-c/\Delta t$ and $c/\Delta t$.
 
 Doppler records convert a frequency $f_D$ in hertz to $-\lambda f_D$ in meters per second and fix the line of sight at the supplied receiver position. [Single-difference Doppler](SingleDifferenceDopplerFactors.ipynb) subtracts the reference range rate after converting each satellite's observation. The batch treats pairs independently, even when they reuse a reference.
 
@@ -144,13 +150,13 @@ $$
        + \sigma_{\rm ref}^2 \mathbf{1}\mathbf{1}^{\mathsf T}.
 $$
 
-`DoubleDifference<Pseudorange>` supplies this covariance to `JointMeasurementFactor`. Adding a target updates the joint noise model. GTSAM whitens the whole residual vector and its Jacobian together. With zero reference sigma the covariance is diagonal.
+`JointMeasurementFactor` obtains this covariance from the stored code batch. `DoubleDifference<Pseudorange>` computes the residual vector from that batch. Adding a target updates the joint noise model. GTSAM whitens the whole residual vector and its Jacobian together. With zero reference sigma the covariance is diagonal.
 
 ## Where to make a change
 
 - [GnssGeometry.h](../../GnssGeometry.h) defines the physical constants, the Sagnac-corrected range function `geometricRange` and five prediction structs. Each constructor takes the known quantities. Calling a prediction with the estimated state returns the predicted observation and optionally its Jacobians.
 - [GnssCommon.h](../../GnssCommon.h) holds the satellite data used by the measurement models, maps receiver states to the antenna frame and applies the receiver chain rule. Its `geodist` function calls `geometricRange` with a required line-of-sight output.
-- [GnssMeasurementFactor.h](../../GnssMeasurementFactor.h) defines scalar prediction models, their variable signatures and the scalar and joint factor templates. The observable headers define public constructors, stored batch records and their traits.
+- [GnssMeasurementFactor.h](../../GnssMeasurementFactor.h) defines the scalar and joint factor templates, along with the scalar row models. The observable headers define the public constructors, batch records and batch models.
 - [GnssBatchNoise.h](../../GnssBatchNoise.h) holds scalar noise conversion and independent row weighting. The shared-reference covariance belongs to the double-difference code model.
 
 Check the key order, units and correlations when extending a model. [Phase tests](../../tests/testCarrierPhaseFactor.cpp) compare the standalone and PPP rows at zero atmospheric delay. [Code tests](../../tests/testPseudorangeFactor.cpp) check independent and correlated batches. [Doppler tests](../../tests/testDopplerFactor.cpp) exercise both clock signatures and receiver frames.
