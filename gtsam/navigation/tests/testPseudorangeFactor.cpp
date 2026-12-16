@@ -121,8 +121,8 @@ TEST(TestUndifferencedPseudorangeFactor, Model) {
   const double error = factor.evaluateError(
       sample::kReceiverPos, sample::kReceiverClock, ztd, iono)[0];
 
-  Point3 e;
-  const double range = gnss::geodist(sample::kSatPos, sample::kReceiverPos, e);
+  const double range =
+      gnss::geometricRange(sample::kSatPos, sample::kReceiverPos);
   const double expected =
       range + kCLight * (sample::kReceiverClock - sample::kSatClkBias) +
       m_w * ztd + mu_f * iono - sample::kPseudorange;
@@ -156,10 +156,8 @@ TEST(TestUndifferencedPseudorangeFactorArm, Jacobians) {
 }
 
 // *************************************************************************
-// The undifferenced factor must apply the Sagnac correction via
-// gnss::geodist, matching the double-difference factors. With realistic ECEF
-// geometry the Sagnac term is non-zero, so the residual differs from a plain
-// Euclidean range by exactly that term.
+// The residual differs from the Euclidean prediction by the Sagnac term
+// included in gnss::geometricRange.
 TEST(TestPseudorangeFactor, SagnacCorrection) {
   const auto factor = PseudorangeFactor(
       Key(0), Key(1), sample::kPseudorange, sample::kSatPos,
@@ -167,9 +165,9 @@ TEST(TestPseudorangeFactor, SagnacCorrection) {
   const double error =
       factor.evaluateError(sample::kReceiverPos, sample::kReceiverClock)[0];
 
-  // Reference residual built from the Sagnac-corrected geodist.
-  Point3 e;
-  const double range = gnss::geodist(sample::kSatPos, sample::kReceiverPos, e);
+  // Reference residual built from the Sagnac-corrected range.
+  const double range =
+      gnss::geometricRange(sample::kSatPos, sample::kReceiverPos);
   const double expected =
       range + kCLight * (sample::kReceiverClock - sample::kSatClkBias) -
       sample::kPseudorange;
@@ -718,10 +716,12 @@ TEST(TestDifferentialPseudorangeFactorArm, EcefTnavConsistency) {
 // *************************************************************************
 
 TEST(TestDoubleDifferencePseudorangeFactor, ZeroError) {
-  const double rRovRef = geodistRange(dd::kSatRefRov, dd::kTruePos);
-  const double rRovTarget = geodistRange(dd::kSatTargetRov, dd::kTruePos);
-  const double rBaseRef = geodistRange(dd::kSatRefBase, dd::kBasePos);
-  const double rBaseTarget = geodistRange(dd::kSatTargetBase, dd::kBasePos);
+  const double rRovRef = gnss::geometricRange(dd::kSatRefRov, dd::kTruePos);
+  const double rRovTarget =
+      gnss::geometricRange(dd::kSatTargetRov, dd::kTruePos);
+  const double rBaseRef = gnss::geometricRange(dd::kSatRefBase, dd::kBasePos);
+  const double rBaseTarget =
+      gnss::geometricRange(dd::kSatTargetBase, dd::kBasePos);
 
   const double ddModel = (rRovRef - rBaseRef) - (rRovTarget - rBaseTarget);
   // Set DD obs = DD model so error = 0.
@@ -1034,9 +1034,8 @@ std::vector<PseudorangeMeasurement> sampleMeasurements(
 
   std::vector<PseudorangeMeasurement> measurements;
   measurements.reserve(6);
-  Point3 e;
   for (int i = 0; i < 6; ++i) {
-    const double range = gnss::geodist(sats[i], trueAntennaPos, e);
+    const double range = gnss::geometricRange(sats[i], trueAntennaPos);
     double pr = range + kCLight * (trueClockBias - satClks[i]) + noise[i];
     if (i == 5) pr += outlierOffset;
     measurements.emplace_back(pr, sats[i], satClks[i], sigmas[i]);

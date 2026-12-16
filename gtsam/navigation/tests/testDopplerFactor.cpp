@@ -76,7 +76,7 @@ TEST(TestDopplerFactor, Model) {
   // (Sagnac) rate term, minus the measured range rate.  The receiver clock
   // drift is the time-differenced bias, (biasCurr - biasPrev)/dt = rcvClkDrift.
   Point3 e;
-  gnss::geodist(sample::kSatPos, sample::kReceiverPos, e);
+  gnss::geometricRange(sample::kSatPos, sample::kReceiverPos, {}, &e);
   const double kSag = gnss::OMGE / kCLight;
   const double sagnacRate =
       kSag * (satVel.x() * sample::kReceiverPos.y() +
@@ -216,7 +216,7 @@ TEST(TestDopplerFactorArm, Model) {
   // Independent reference: antenna velocity v_ant = v + R*(omega x lever),
   // then the same range-rate model (incl. Sagnac) as DopplerFactor at v_ant.
   Point3 e;
-  gnss::geodist(sample::kSatPos, sample::kReceiverPos, e);
+  gnss::geometricRange(sample::kSatPos, sample::kReceiverPos, {}, &e);
   const Vector3 vAnt = (Vector3)rcvVel + pose.rotation().rotate(omega.cross(lever));
   const double kSag = gnss::OMGE / kCLight;
   const double sagnac =
@@ -276,7 +276,7 @@ TEST(TestDopplerFactorArm, NavFrame) {
 
   // Antenna velocity: (nav vel + nav_R_body*(omega x lever)) rotated to ECEF.
   Point3 e;
-  gnss::geodist(sample::kSatPos, sample::kReceiverPos, e);
+  gnss::geometricRange(sample::kSatPos, sample::kReceiverPos, {}, &e);
   const Vector3 vAntNav =
       navVel + Vector3(navPose.rotation().rotate(omega.cross(lever)));
   const Vector3 vAnt = ecef_T_nav.rotation().rotate(Point3(vAntNav));
@@ -351,7 +351,8 @@ TEST(TestDopplerFactorArm, InvalidDtThrows) {
 /* ************************************************************************* */
 namespace sagnac_rate {
 
-TEST(TestDopplerFactor, SagnacRateMatchesGeodistDerivative) {
+// Compare Doppler with a central difference of the Sagnac-corrected range.
+TEST(TestDopplerFactor, SagnacRateMatchesGeometricRangeDerivative) {
   const Point3 satVel(-1500.0, 900.0, 2300.0);
   const Point3 rcvVel(7.0, -5.0, 3.0);
 
@@ -362,11 +363,10 @@ TEST(TestDopplerFactor, SagnacRateMatchesGeodistDerivative) {
   const double modelled = factor.evaluateError((Vector3)rcvVel, 0.0, 0.0)[0];
 
   const double h = 0.1;
-  Point3 e;
-  const double rangePlus = gnss::geodist(sample::kSatPos + satVel * h,
-                                         sample::kReceiverPos + rcvVel * h, e);
-  const double rangeMinus = gnss::geodist(sample::kSatPos - satVel * h,
-                                          sample::kReceiverPos - rcvVel * h, e);
+  const double rangePlus = gnss::geometricRange(
+      sample::kSatPos + satVel * h, sample::kReceiverPos + rcvVel * h);
+  const double rangeMinus = gnss::geometricRange(
+      sample::kSatPos - satVel * h, sample::kReceiverPos - rcvVel * h);
   EXPECT_DOUBLES_EQUAL((rangePlus - rangeMinus) / (2.0 * h), modelled, 1e-6);
 }
 
@@ -378,7 +378,7 @@ TEST(TestDopplerFactor, SagnacRateSignMatchesRangeDomain) {
   DopplerFactor factor(0, 1, 2, 0.0, kLambdaL1, sample::kSatPos, satVel,
                        sample::kReceiverPos, 1.0);
   Point3 e;
-  gnss::geodist(sample::kSatPos, sample::kReceiverPos, e);
+  gnss::geometricRange(sample::kSatPos, sample::kReceiverPos, {}, &e);
   const double applied =
       factor.evaluateError((Vector3)rcvVel, 0.0, 0.0)[0] - e.dot(satVel - rcvVel);
 
@@ -433,7 +433,7 @@ std::vector<SatDopplerData> sampleDopplerData(const Point3& rcvPos,
   const double kSag = gnss::OMGE / kCLight;
   for (int i = 0; i < 5; ++i) {
     Point3 e;
-    gnss::geodist(satPositions[i], rcvPos, e);
+    gnss::geometricRange(satPositions[i], rcvPos, {}, &e);
     const double sagnacRate =
         kSag * (satVelocities[i].x() * rcvPos.y() +
                 satPositions[i].x() * trueAntVelEcef.y() -
@@ -697,8 +697,8 @@ struct SingleDiffTestFixture {
 
   Geometry expectedGeometry() const {
     Point3 eTarget, eRef;
-    gnss::geodist(kSatPosTarget, kReceiverPos, eTarget);
-    gnss::geodist(kSatPosRef, kReceiverPos, eRef);
+    gnss::geometricRange(kSatPosTarget, kReceiverPos, {}, &eTarget);
+    gnss::geometricRange(kSatPosRef, kReceiverPos, {}, &eRef);
 
     const double k = gnss::OMGE / gnss::C_LIGHT;
     const double sagnacTarget =

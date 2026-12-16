@@ -78,18 +78,18 @@ class TestAmbiguityGraph(unittest.TestCase):
                 step_graph.push_back(batch_graph)
                 step_init = init
 
-            def geodist(sat, rx):
+            def geometricRange(sat, rx):
                 omega_e = 7.2921151467e-5
                 c_light = 299792458.0
                 return float(np.linalg.norm(sat - rx) + omega_e * (sat[0] * rx[1] - sat[1] * rx[0]) / c_light)
 
-            rb0 = geodist(sats[0], base)
-            rr0 = geodist(sats[0], rover)
+            rb0 = geometricRange(sats[0], base)
+            rr0 = geometricRange(sats[0], rover)
             p_s0 = gtsam.Point3(*sats[0])
             p_base = gtsam.Point3(*base)
             for s in range(1, S):
-                rbs = geodist(sats[s], base)
-                rrs = geodist(sats[s], rover)
+                rbs = geometricRange(sats[s], base)
+                rrs = geometricRange(sats[s], rover)
                 p_ss = gtsam.Point3(*sats[s])
                 noise_c = 0.15 * np.sin(2.1 * s + 3.1 * t)
                 noise_p = 0.0015 * np.cos(1.7 * s + 2.3 * t)

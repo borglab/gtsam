@@ -163,9 +163,8 @@ TEST(AmbiguityGraph, BatchAndIsam2ResolveDoubleDifferenceRtk) {
 
   for (size_t t = 0; t < T; ++t) {
     const auto sats = makeConstellation(S, static_cast<double>(t));
-    Point3 e;
-    const double rhoBase0 = gnss::geodist(sats[0], basePos, e);
-    const double rhoRover0 = gnss::geodist(sats[0], roverPos, e);
+    const double rhoBase0 = gnss::geometricRange(sats[0], basePos);
+    const double rhoRover0 = gnss::geometricRange(sats[0], roverPos);
 
     NonlinearFactorGraph stepGraph;
     Values stepInit;
@@ -175,8 +174,8 @@ TEST(AmbiguityGraph, BatchAndIsam2ResolveDoubleDifferenceRtk) {
     }
 
     for (size_t s = 1; s < S; ++s) {
-      const double rhoBaseS = gnss::geodist(sats[s], basePos, e);
-      const double rhoRoverS = gnss::geodist(sats[s], roverPos, e);
+      const double rhoBaseS = gnss::geometricRange(sats[s], basePos);
+      const double rhoRoverS = gnss::geometricRange(sats[s], roverPos);
       const double ds = static_cast<double>(s);
       const double dt = static_cast<double>(t);
       const double noiseC = 0.15 * std::sin(2.1 * ds + 3.1 * dt);

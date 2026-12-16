@@ -28,7 +28,7 @@ RCV_POS = np.array([-3961908.12, 3348995.59, 3698211.13])
 
 
 def line_of_sight(sat_pos, rcv_pos):
-    """Unit line-of-sight vector, receiver -> satellite (matches gnss::geodist)."""
+    """Unit line-of-sight vector, receiver -> satellite (matches gnss::geometricRange)."""
     dr = sat_pos - rcv_pos
     return dr / np.linalg.norm(dr)
 
@@ -36,7 +36,7 @@ def line_of_sight(sat_pos, rcv_pos):
 def sagnac_rate(sat_pos, sat_vel, rcv_pos, rcv_vel):
     """Earth-rotation (Sagnac) range-rate term.
 
-    The time derivative of the Sagnac term gnss::geodist adds to the range,
+    The time derivative of the Sagnac term gnss::geometricRange adds to the range,
     k * (sat.x * rcv.y - sat.y * rcv.x).
     """
     k = OMGE / C_LIGHT

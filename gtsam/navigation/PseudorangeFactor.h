@@ -226,12 +226,12 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
  * delay do not cancel by differencing, so they are carried as state variables:
  *
  * @verbatim
- *   error = geodist(sat, rcv) + c*(dt_u - dt_s)
+ *   error = geometricRange(sat, rcv) + c*(dt_u - dt_s)
  *         + m_w * ZTD_wet + mu_f * I_slant - measuredPseudorange
  * @endverbatim
  *
  * where
- *   - geodist applies the Sagnac correction (see gnss::geodist),
+ *   - gnss::geometricRange applies the Sagnac correction,
  *   - m_w is the tropospheric wet mapping function evaluated at the predicted
  *     elevation,
  *   - mu_f = (f_1 / f_freq)^2 is the first-order ionospheric coefficient for
@@ -602,7 +602,8 @@ struct traits<PseudorangeFactorArm>
  * (position + attitude) as the receiver state variable.
  *
  * The error model is:
- *   error = geodist(satPos, antenna_pos) + c*(dt_u - dt_s) - pseudorange - correction
+ *   error = geometricRange(satPos, antenna_pos) + c*(dt_u - dt_s)
+ *         - pseudorange - correction
  *
  * When the optional ecef_T_nav transform is provided, the pose key is
  * interpreted as a local navigation frame pose (e.g., ENU), and the factor
@@ -915,8 +916,10 @@ class DifferencedMeasurementFactor<SingleDifference, Receiver>
  * when rover and base observation times differ (e.g. rover 5Hz, base 1Hz).
  *
  * @verbatim
- * error = [(geodist(satRefRov,pos) - geodist(satRefBase,basePos))
- *        - (geodist(satTargetRov,pos) - geodist(satTargetBase,basePos))]
+ * ref = geometricRange(satRefRov, pos) - geometricRange(satRefBase, basePos)
+ * target = geometricRange(satTargetRov, pos)
+ *        - geometricRange(satTargetBase, basePos)
+ * error = ref - target
  *       - [(prRovRef - prBaseRef) - (prRovTarget - prBaseTarget)]
  * @endverbatim
  *

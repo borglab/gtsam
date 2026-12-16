@@ -67,7 +67,8 @@ void serializeAmbiguityScale(Archive& ar, unsigned int version,
  * Undifferenced GNSS carrier phase factor for point positioning.
  *
  * The error model is:
- *   error = geodist(satPos, recv_pos) + c*(dt_u - dt_s) + wavelength * N - phi
+ *   error = geometricRange(satPos, recv_pos) + c*(dt_u - dt_s)
+ *         + wavelength * N - phi
  *
  * where dt_u, dt_s are in seconds and N is in cycles.
  *
@@ -166,7 +167,7 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  * integer ambiguity as state variables:
  *
  * @verbatim
- *   error = geodist(sat, rcv) + c*(dt_u - dt_s)
+ *   error = geometricRange(sat, rcv) + c*(dt_u - dt_s)
  *         + m_w * ZTD_wet - mu_f * I_slant + lambda * N - measuredPhase
  * @endverbatim
  *
@@ -363,8 +364,8 @@ struct traits<UndifferencedCarrierPhaseFactorArm>
  *   antenna_pos = ecef_T_body.translation() + ecef_R_body * leverArm
  *
  * The error model is:
- *   error = geodist(satPos, antenna_pos) + c*(dt_u - dt_s) + wavelength * N -
- * phi
+ *   error = geometricRange(satPos, antenna_pos) + c*(dt_u - dt_s)
+ *         + wavelength * N - phi
  *
  * When the optional ecef_T_nav transform is provided, the pose key is
  * interpreted as a local navigation frame pose (e.g., ENU), and the factor
@@ -483,8 +484,10 @@ struct traits<CarrierPhaseFactorArm>
  * factor forms the double-difference internally.
  *
  * @verbatim
- * error = [(geodist(satRefRov,pos) - geodist(satRefBase,basePos))
- *        - (geodist(satTargetRov,pos) - geodist(satTargetBase,basePos))]
+ * ref = geometricRange(satRefRov, pos) - geometricRange(satRefBase, basePos)
+ * target = geometricRange(satTargetRov, pos)
+ *        - geometricRange(satTargetBase, basePos)
+ * error = ref - target
  *       + lam * (ambRef - ambTarget)
  *       - [(cpRovRefMeters - cpBaseRefMeters)
  *        - (cpRovTargetMeters - cpBaseTargetMeters)]

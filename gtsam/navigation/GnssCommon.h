@@ -55,11 +55,13 @@ namespace gnss {
 template <class>
 using Jacobian = Matrix*;
 
-/// Return the corrected range and the receiver-to-satellite unit vector.
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+/// @deprecated Use geometricRange(sat, rcv, H_rcv, &e) or omit unused outputs.
 inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,
                       OptionalJacobian<1, 3> H_rcv = {}) {
   return geometricRange(sat, rcv, H_rcv, &e);
 }
+#endif
 
 /**
  * Shared geometry data for double-difference factors.
@@ -68,8 +70,8 @@ inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,
  * the corresponding satellite ECEF positions at rover and base observation
  * times, and the known base station ECEF position.  The struct owns the
  * computation of the observed double-difference and of the geometric DD model
- * range (with Sagnac-corrected geodist) plus its Jacobian w.r.t. the rover or
- * antenna ECEF position.
+ * range with Sagnac correction and its Jacobian with respect to the rover
+ * or antenna ECEF position.
  *
  * Both carrier-phase DD factors retain these fields for comparison and
  * serialization. Their single-difference predictions cache the
@@ -92,10 +94,8 @@ struct GTSAM_EXPORT DoubleDifferenceData {
   }
 
   /**
-   * Geometric DD model range and its Jacobian w.r.t. the rover/antenna ECEF
-   * position, using Sagnac-corrected geodist for both rover and base sides:
-   *   model = (geodist(satRefRov, rcv)    - geodist(satRefBase, basePos))
-   *         - (geodist(satTargetRov, rcv) - geodist(satTargetBase, basePos))
+   * The geometric double difference uses geometricRange() for both receivers.
+   * Subtract the target's rover-minus-base range from the reference's.
    * Base-side ranges have no derivative because basePos is fixed.
    *
    * @param[in]  rcv    Rover (or antenna) ECEF position [m].

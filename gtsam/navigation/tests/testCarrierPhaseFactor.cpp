@@ -321,8 +321,8 @@ TEST(TestUndifferencedCarrierPhaseFactor, Model) {
   const double error = factor.evaluateError(
       sample::kReceiverPos, sample::kReceiverClock, ztd, iono, amb)[0];
 
-  Point3 e;
-  const double range = gnss::geodist(sample::kSatPos, sample::kReceiverPos, e);
+  const double range =
+      gnss::geometricRange(sample::kSatPos, sample::kReceiverPos);
   const double expected =
       range + kCLight * (sample::kReceiverClock - sample::kSatClkBias) +
       m_w * ztd - mu_f * iono + lam * amb - sample::kPseudorange;
@@ -537,10 +537,12 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, ZeroError) {
   const double ambRef = 100.0;
   const double ambTarget = 200.0;
 
-  const double rRovRef = geodistRange(dd::kSatRefRov, dd::kTruePos);
-  const double rRovTarget = geodistRange(dd::kSatTargetRov, dd::kTruePos);
-  const double rBaseRef = geodistRange(dd::kSatRefBase, dd::kBasePos);
-  const double rBaseTarget = geodistRange(dd::kSatTargetBase, dd::kBasePos);
+  const double rRovRef = gnss::geometricRange(dd::kSatRefRov, dd::kTruePos);
+  const double rRovTarget =
+      gnss::geometricRange(dd::kSatTargetRov, dd::kTruePos);
+  const double rBaseRef = gnss::geometricRange(dd::kSatRefBase, dd::kBasePos);
+  const double rBaseTarget =
+      gnss::geometricRange(dd::kSatTargetBase, dd::kBasePos);
 
   const double ddModel = (rRovRef - rBaseRef) - (rRovTarget - rBaseTarget);
   // DD obs = ddModel + lam * (ambRef - ambTarget) => error = 0.

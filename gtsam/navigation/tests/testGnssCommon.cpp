@@ -1,6 +1,17 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /**
  * @file    testGnssCommon.cpp
- * @brief   Unit tests for shared GNSS utilities (gnss::geodist).
+ * @brief   Unit tests for shared GNSS utilities (gnss::geometricRange).
  * @date   April 16, 2026
  */
 
@@ -13,14 +24,13 @@
 
 using namespace gtsam;
 
-/// Representative ECEF positions for an Earth-surface receiver and a satellite.
+// Representative ECEF positions for an Earth-surface receiver and a satellite.
 static const Point3 kReceiverEcef(-3961900.0, 3349000.0, 3698215.0);
 static const Point3 kSatelliteEcef(15525000.0, 12000000.0, 19050000.0);
 
-// *************************************************************************
-TEST(TestGnssGeodist, RangeMatchesEuclideanPlusSagnac) {
-  Point3 e;
-  const double r = gnss::geodist(kSatelliteEcef, kReceiverEcef, e);
+// Check the range against the explicit Earth rotation correction.
+TEST(TestGnssGeometricRange, RangeMatchesEuclideanPlusSagnac) {
+  const double r = gnss::geometricRange(kSatelliteEcef, kReceiverEcef);
 
   const double euclidean = (kSatelliteEcef - kReceiverEcef).norm();
   const double sagnac =
@@ -31,10 +41,10 @@ TEST(TestGnssGeodist, RangeMatchesEuclideanPlusSagnac) {
   EXPECT_DOUBLES_EQUAL(euclidean + sagnac, r, 1e-6);
 }
 
-// *************************************************************************
-TEST(TestGnssGeodist, UnitVectorIsNormalized) {
+// Check the direction from receiver to satellite.
+TEST(TestGnssGeometricRange, UnitVectorIsNormalized) {
   Point3 e;
-  gnss::geodist(kSatelliteEcef, kReceiverEcef, e);
+  gnss::geometricRange(kSatelliteEcef, kReceiverEcef, {}, &e);
   EXPECT_DOUBLES_EQUAL(1.0, e.norm(), 1e-9);
 
   const Point3 expected =
@@ -42,13 +52,11 @@ TEST(TestGnssGeodist, UnitVectorIsNormalized) {
   EXPECT(assert_equal(expected, e, 1e-9));
 }
 
-// *************************************************************************
-TEST(TestGnssGeodist, CoincidentPointsDoNotProduceNaN) {
-  // When the satellite and receiver positions coincide, geodist must return
-  // without dividing by zero.
+// Coincident points must yield finite outputs without division by zero.
+TEST(TestGnssGeometricRange, CoincidentPointsDoNotProduceNaN) {
   Point3 e(1.0, 1.0, 1.0);  // Sentinel to ensure it gets overwritten.
   Matrix13 H;
-  const double r = gnss::geodist(kReceiverEcef, kReceiverEcef, e, H);
+  const double r = gnss::geometricRange(kReceiverEcef, kReceiverEcef, H, &e);
 
   EXPECT(!std::isnan(r));
   EXPECT(!(e.array() != e.array()).any());  // no NaNs
@@ -57,32 +65,29 @@ TEST(TestGnssGeodist, CoincidentPointsDoNotProduceNaN) {
   EXPECT_DOUBLES_EQUAL(H.norm(), 0.0, 1e-9);
 }
 
-// *************************************************************************
-TEST(TestGnssGeodist, AnalyticJacobianMatchesNumerical) {
-  // Wrap geodist as a function of the receiver position only.
+// Differentiate the range with respect to the receiver position.
+TEST(TestGnssGeometricRange, AnalyticJacobianMatchesNumerical) {
   std::function<Vector1(const Point3&)> range_of = [](const Point3& rcv) {
-    Point3 unused;
-    return Vector1(gnss::geodist(kSatelliteEcef, rcv, unused));
+    return Vector1(gnss::geometricRange(kSatelliteEcef, rcv));
   };
 
   const Matrix expectedH =
       numericalDerivative11<Vector1, Point3>(range_of, kReceiverEcef);
 
-  Point3 e;
   Matrix13 actualH;
-  gnss::geodist(kSatelliteEcef, kReceiverEcef, e, actualH);
+  gnss::geometricRange(kSatelliteEcef, kReceiverEcef, actualH);
 
   EXPECT(assert_equal(expectedH, Matrix(actualH), 1e-3));
 }
 
-// *************************************************************************
-TEST(TestGnssGeodist, JacobianIncludesSagnacContribution) {
+// Check the Earth rotation term separately from the Euclidean gradient.
+TEST(TestGnssGeometricRange, JacobianIncludesSagnacContribution) {
   // The Jacobian has both the geometric part (-e^T) and the Sagnac part.
   // Verify the Sagnac term is actually contributing to the Jacobian by
   // comparing against the pure Euclidean Jacobian.
   Point3 e;
   Matrix13 H_with_sagnac;
-  gnss::geodist(kSatelliteEcef, kReceiverEcef, e, H_with_sagnac);
+  gnss::geometricRange(kSatelliteEcef, kReceiverEcef, H_with_sagnac, &e);
 
   // Pure Euclidean-only Jacobian (no Sagnac).
   const Matrix13 H_euclidean = -e.transpose();
@@ -96,6 +101,21 @@ TEST(TestGnssGeodist, JacobianIncludesSagnacContribution) {
   EXPECT(assert_equal(Matrix(H_euclidean + H_sagnac_expected),
                       Matrix(H_with_sagnac), 1e-9));
 }
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+// The legacy argument order returns the same range, direction and Jacobian.
+TEST(TestGnssGeometricRange, LegacyGeodist) {
+  Point3 direction, legacyDirection;
+  Matrix13 H, legacyH;
+  const double range =
+      gnss::geometricRange(kSatelliteEcef, kReceiverEcef, H, &direction);
+  const double legacyRange =
+      gnss::geodist(kSatelliteEcef, kReceiverEcef, legacyDirection, legacyH);
+  EXPECT_DOUBLES_EQUAL(range, legacyRange, 1e-9);
+  EXPECT(assert_equal(direction, legacyDirection, 1e-12));
+  EXPECT(assert_equal(H, legacyH, 1e-12));
+}
+#endif
 
 /* ************************************************************************* */
 int main() {
