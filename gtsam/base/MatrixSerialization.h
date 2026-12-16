@@ -23,6 +23,10 @@
 #pragma once
 
 #include <gtsam/base/Matrix.h>
+// Column vectors also match the generic Eigen::Matrix functions below, which
+// write rows and columns instead of the vector format. Without these overloads
+// in view, a file would write vectors in a format other files cannot read.
+#include <gtsam/base/VectorSerialization.h>
 
 #include <Eigen/Sparse>
 #include <boost/serialization/array.hpp>
