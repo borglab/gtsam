@@ -120,11 +120,11 @@ template <class Geometry,
           class Ambiguities =
               std::conditional_t<std::is_same_v<Geometry, CarrierPhase>,
                                  std::tuple<double>, std::tuple<>>>
-struct Undifferenced;
+struct UndifferencedRows;
 
 /// Forward the optional ambiguity and its Jacobian to the prediction.
 template <class Geometry, class... Ambiguities>
-struct Undifferenced<Geometry, std::tuple<Ambiguities...>> {
+struct UndifferencedRows<Geometry, std::tuple<Ambiguities...>> {
   using Variables = std::tuple<double, double, double, Ambiguities...>;
 
   using Measurement = PppMeasurement<Geometry>;
@@ -186,7 +186,7 @@ void serializePpp(Archive& ar, PppMeasurement<Geometry>& measurement,
 
 /// A differential observation retains a satellite correction as a graph key.
 template <class Observable>
-struct Differential;
+struct DifferentialRows;
 
 /**
  * Code measured at one receiver with a shared correction in meters.
@@ -196,7 +196,7 @@ struct Differential;
  * key without fixing either receiver position inside the model.
  */
 template <>
-struct Differential<Pseudorange> {
+struct DifferentialRows<Pseudorange> {
   using Measurement = RangeMeasurement;
   using Variables = std::tuple<double, double>;
 

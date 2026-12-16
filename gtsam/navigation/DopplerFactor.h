@@ -433,11 +433,11 @@ namespace gnss {
 
 /// A satellite pair observed by the same receiver at one epoch.
 template <class Geometry>
-struct BetweenSatellites;
+struct BetweenSatellitesRows;
 
 /// A satellite pair cancels the common clock rate and retains only velocity.
 template <>
-struct BetweenSatellites<RangeRate> {
+struct BetweenSatellitesRows<RangeRate> {
   using Measurement = SingleDifferenceDopplerMeasurement;
   using Clocks = std::tuple<>;
 
@@ -457,7 +457,7 @@ struct BetweenSatellites<RangeRate> {
 
 inline double SingleDifferenceDopplerMeasurement::residual(
     const Vector3& velocity) const {
-  return gnss::BetweenSatellites<gnss::RangeRate>::residual(*this, velocity, 0.0,
+  return gnss::BetweenSatellitesRows<gnss::RangeRate>::residual(*this, velocity, 0.0,
                                                          nullptr);
 }
 
@@ -484,7 +484,7 @@ inline double SingleDifferenceDopplerMeasurement::residual(
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactor
     : public gnss::BatchedMeasurementFactor<
-          gnss::BetweenSatellites<gnss::RangeRate>, gnss::VelocityReceiver> {
+          gnss::BetweenSatellitesRows<gnss::RangeRate>, gnss::VelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -566,7 +566,7 @@ struct traits<SingleDifferenceDopplerFactor>
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
     : public gnss::BatchedMeasurementFactor<
-          gnss::BetweenSatellites<gnss::RangeRate>, gnss::PoseVelocityReceiver> {
+          gnss::BetweenSatellitesRows<gnss::RangeRate>, gnss::PoseVelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 

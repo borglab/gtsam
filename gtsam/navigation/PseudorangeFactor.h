@@ -250,7 +250,7 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactor
-    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::Pseudorange>,
+    : public gnss::MeasurementFactor<gnss::UndifferencedRows<gnss::Pseudorange>,
                                      gnss::PointReceiver> {
  private:
   using Base = MeasurementFactor;
@@ -330,7 +330,7 @@ struct traits<UndifferencedPseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
-    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::Pseudorange>,
+    : public gnss::MeasurementFactor<gnss::UndifferencedRows<gnss::Pseudorange>,
                                      gnss::PoseReceiver> {
  private:
   using Base = MeasurementFactor;
@@ -435,7 +435,7 @@ struct traits<UndifferencedPseudorangeFactorArm>
  * Performance", Second Edition, 2012.
  */
 class GTSAM_EXPORT DifferentialPseudorangeFactor
-    : public gnss::MeasurementFactor<gnss::Differential<gnss::Pseudorange>,
+    : public gnss::MeasurementFactor<gnss::DifferentialRows<gnss::Pseudorange>,
                                      gnss::PointReceiver, Vector1> {
  private:
   using Base = MeasurementFactor;
@@ -609,7 +609,7 @@ struct traits<PseudorangeFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DifferentialPseudorangeFactorArm
-    : public gnss::MeasurementFactor<gnss::Differential<gnss::Pseudorange>,
+    : public gnss::MeasurementFactor<gnss::DifferentialRows<gnss::Pseudorange>,
                                      gnss::PoseReceiver, Vector1> {
  private:
   using Base = MeasurementFactor;

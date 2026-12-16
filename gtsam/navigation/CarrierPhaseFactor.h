@@ -157,7 +157,7 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
-    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::CarrierPhase>,
+    : public gnss::MeasurementFactor<gnss::UndifferencedRows<gnss::CarrierPhase>,
                                      gnss::PointReceiver> {
  private:
   using Base = MeasurementFactor;
@@ -240,7 +240,7 @@ struct traits<UndifferencedCarrierPhaseFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
-    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::CarrierPhase>,
+    : public gnss::MeasurementFactor<gnss::UndifferencedRows<gnss::CarrierPhase>,
                                      gnss::PoseReceiver> {
  private:
   using Base = MeasurementFactor;
