@@ -312,7 +312,8 @@ TEST(LinearSolverSession, DenseBatchChecksEveryPivot) {
   firstRhs.upload({8.0});
   secondMatrix.upload({1.0});
   secondRhs.upload({3.0});
-  reference.upload({1e10});
+  // The second pivot's normalized square is 1e-14, below the 2^-36 cutoff.
+  reference.upload({1e14});
   const DenseSpdSystemView first{1, 1, firstMatrix.data(), firstRhs.data()};
   const DenseSpdSystemView second{1, 1, secondMatrix.data(), secondRhs.data(),
                                   reference.data()};
