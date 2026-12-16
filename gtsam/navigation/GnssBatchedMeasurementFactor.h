@@ -100,7 +100,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     if constexpr (std::is_same_v<Model, ClockDifference<RangeRate>>) {
       auto& gradient = row.model.rangeRate.velocityGradient;
       gradient = receiver_.velocityGradient(gradient);
-    } else if constexpr (std::is_same_v<Model, BetweenSatellites<RangeRate>>) {
+    } else if constexpr (std::is_same_v<Model, InterSat<RangeRate>>) {
       auto& gradient = row.model.difference.velocityGradient;
       gradient = receiver_.velocityGradient(gradient);
     }

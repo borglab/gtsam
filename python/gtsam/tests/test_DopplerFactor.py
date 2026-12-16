@@ -398,7 +398,7 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         reference = gtsam.gnss.doppler(
             -1400.0, LAMBDA, SAT_POS_REF, SAT_VEL_REF, RECEIVER_POS,
             0.8e-9, 0.04)
-        pair = gtsam.gnss.betweenSatellites(target, reference)
+        pair = gtsam.gnss.interSat(target, reference)
         self.assertTrue(gtsam.SingleDifferenceDopplerFactor(0, [pair]).equals(
             self._factor(), 1e-12))
 
@@ -417,8 +417,8 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         meas_list = []
         indiv_graph = gtsam.NonlinearFactorGraph()
         for (d_t, d_r, l_t, l_r, p_t, v_t, p_r, v_r, c_t, c_r, sigma) in pairs:
-            meas = gtsam.gnss.ObservationBetweenSatellitesRangeRate(
-                gtsam.gnss.BetweenSatellitesRangeRate(
+            meas = gtsam.gnss.ObservationInterSatRangeRate(
+                gtsam.gnss.InterSatRangeRate(
                     gtsam.gnss.RangeRate(p_t, v_t, c_t, RECEIVER_POS),
                     gtsam.gnss.RangeRate(p_r, v_r, c_r, RECEIVER_POS)),
                 l_r * d_r - l_t * d_t, sigma)
@@ -457,8 +457,8 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
              SAT_POS_REF, SAT_VEL_REF, 2.1e-9, 0.8e-9, 0.09),
         ]
         meas_list = [
-            gtsam.gnss.ObservationBetweenSatellitesRangeRate(
-                gtsam.gnss.BetweenSatellitesRangeRate(
+            gtsam.gnss.ObservationInterSatRangeRate(
+                gtsam.gnss.InterSatRangeRate(
                     gtsam.gnss.RangeRate(p_t, v_t, c_t, RECEIVER_POS),
                     gtsam.gnss.RangeRate(p_r, v_r, c_r, RECEIVER_POS)),
                 l_r * d_r - l_t * d_t, sigma)

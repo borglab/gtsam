@@ -135,17 +135,17 @@ struct Differential<Pseudorange> {
 };
 
 template <class Model>
-struct BetweenSatellites;
+struct InterSat;
 
 /// Difference two affine range rates at one receiver, cancelling clock drift.
 template <>
-struct BetweenSatellites<RangeRate> {
+struct InterSat<RangeRate> {
   RangeRate difference;
 
-  BetweenSatellites() = default;
+  InterSat() = default;
 
   /// Cache target minus reference in ECEF.
-  BetweenSatellites(const RangeRate& target, const RangeRate& reference)
+  InterSat(const RangeRate& target, const RangeRate& reference)
       : difference(target.velocityGradient - reference.velocityGradient,
                    target.satelliteRate - reference.satelliteRate) {}
 

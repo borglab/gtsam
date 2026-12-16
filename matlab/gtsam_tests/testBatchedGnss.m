@@ -52,7 +52,7 @@ models = {code, phase, rate, model, ...
     gtsam.gnss.UndifferencedCarrierPhase(phase, 2, 1), ...
     gtsam.gnss.DifferentialPseudorange(code), ...
     gtsam.gnss.ClockDifferenceRangeRate(rate, 0.5), ...
-    gtsam.gnss.BetweenSatellitesRangeRate(rate, rate), ...
+    gtsam.gnss.InterSatRangeRate(rate, rate), ...
     gtsam.gnss.CycleAmbiguitySingleDifference(model, 0.25)};
 for k = 1:numel(models)
     name = strrep(class(models{k}), 'gtsam.gnss.', 'gtsam.gnss.Observation');
@@ -103,8 +103,8 @@ assert(rateFactor.evaluateError(origin, 0, 0) == 1);
 assert(rateArm.evaluateError(gtsam.Pose3(), origin, 0, 0) == 1);
 
 reference = gtsam.gnss.doppler(1, 0.5, satellite, origin, origin);
-pairs = std.vectorObservationBetweenSatellitesRangeRate;
-pairs.push_back(gtsam.gnss.betweenSatellites(rates.at(0), reference));
+pairs = std.vectorObservationInterSatRangeRate;
+pairs.push_back(gtsam.gnss.interSat(rates.at(0), reference));
 sd = gtsam.SingleDifferenceDopplerFactor(key, pairs);
 assert(sd.evaluateError(origin) == 0.5);
 end

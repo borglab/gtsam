@@ -14,7 +14,7 @@ typedef std::vector<gtsam::AugmentedLagrangianSolverState> vectorAugmentedLagran
 typedef std::vector<gtsam::gnss::Observation<gtsam::gnss::Pseudorange>> vectorObservationPseudorange;
 typedef std::vector<gtsam::gnss::Observation<gtsam::gnss::SingleDifference>> vectorObservationSingleDifference;
 typedef std::vector<gtsam::gnss::Observation<gtsam::gnss::RangeRate>> vectorObservationRangeRate;
-typedef std::vector<gtsam::gnss::Observation<gtsam::gnss::BetweenSatellites<gtsam::gnss::RangeRate>>> vectorObservationBetweenSatellitesRangeRate;
+typedef std::vector<gtsam::gnss::Observation<gtsam::gnss::InterSat<gtsam::gnss::RangeRate>>> vectorObservationInterSatRangeRate;
 typedef std::vector<gtsam::AmbiguityEdge> vectorAmbiguityEdge;
 typedef std::vector<size_t> vectorsize_t;
 }

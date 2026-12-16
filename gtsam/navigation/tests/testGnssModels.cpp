@@ -204,7 +204,7 @@ TEST(GnssModels, UnweightedObservation) {
 TEST(GnssModels, RateDifferences) {
   const gnss::RangeRate a(Vector3(1, 2, 3), 0.2), b(Vector3(0, 1, 2), 0.4);
   const gnss::ClockDifference<gnss::RangeRate> clock(a, 0.5);
-  const gnss::BetweenSatellites<gnss::RangeRate> pair(a, b);
+  const gnss::InterSat<gnss::RangeRate> pair(a, b);
   const Vector3 velocity(1, 2, -3);
   Matrix1 Hprev, Hcurr;
   Matrix13 H;

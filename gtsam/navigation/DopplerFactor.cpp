@@ -159,7 +159,7 @@ const Point3& DopplerFactorArm::lineOfSight() const {
 //***************************************************************************
 SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
     const Key velocityKey,
-    std::vector<gnss::Observation<gnss::BetweenSatellites<gnss::RangeRate>>>
+    std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
         measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({velocityKey}, std::move(measurements), robust) {}
@@ -175,7 +175,7 @@ SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
     : SingleDifferenceDopplerFactor(velocityKey) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add(gnss::betweenSatellites(
+  add(gnss::interSat(
       gnss::doppler(measuredDopplerTarget, wavelengthTarget, satellitePosTarget,
                     satelliteVelTarget, receiverPosition,
                     satelliteClkDriftTarget),
@@ -210,7 +210,7 @@ const Point3& SingleDifferenceDopplerFactor::velocityCoefficient() const {
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Point3& leverArm,
     const Point3& angularVelocity,
-    std::vector<gnss::Observation<gnss::BetweenSatellites<gnss::RangeRate>>>
+    std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
         measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, velocityKey}, std::move(measurements), robust,
@@ -219,7 +219,7 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Point3& leverArm,
     const Pose3& ecef_T_nav, const Point3& angularVelocity,
-    std::vector<gnss::Observation<gnss::BetweenSatellites<gnss::RangeRate>>>
+    std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
         measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, velocityKey}, std::move(measurements), robust,
@@ -238,7 +238,7 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
                                        angularVelocity) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add(gnss::betweenSatellites(
+  add(gnss::interSat(
       gnss::doppler(measuredDopplerTarget, wavelengthTarget, satellitePosTarget,
                     satelliteVelTarget, receiverPosition,
                     satelliteClkDriftTarget),
@@ -261,7 +261,7 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
                                        ecef_T_nav, angularVelocity) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add(gnss::betweenSatellites(
+  add(gnss::interSat(
       gnss::doppler(measuredDopplerTarget, wavelengthTarget, satellitePosTarget,
                     satelliteVelTarget, receiverPosition,
                     satelliteClkDriftTarget),

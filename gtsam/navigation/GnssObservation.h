@@ -69,7 +69,7 @@ inline Observation<RangeRate> doppler(double measuredDoppler, double wavelength,
 
 /// Subtract two satellite observations with a known standard deviation for
 /// their difference, as supplied to the scalar Doppler factors.
-inline Observation<BetweenSatellites<RangeRate>> betweenSatellites(
+inline Observation<InterSat<RangeRate>> interSat(
     const Observation<RangeRate>& target,
     const Observation<RangeRate>& reference, double sigma) {
   return {{target.model, reference.model},
@@ -78,11 +78,10 @@ inline Observation<BetweenSatellites<RangeRate>> betweenSatellites(
 }
 
 /// Propagate independent satellite uncertainties into the difference.
-inline Observation<BetweenSatellites<RangeRate>> betweenSatellites(
+inline Observation<InterSat<RangeRate>> interSat(
     const Observation<RangeRate>& target,
     const Observation<RangeRate>& reference) {
-  return betweenSatellites(target, reference,
-                           std::hypot(target.sigma, reference.sigma));
+  return interSat(target, reference, std::hypot(target.sigma, reference.sigma));
 }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -112,7 +111,7 @@ void serialize(Archive& ar, ClockDifference<RangeRate>& model, unsigned int) {
 
 /// Store the difference of the two satellite models.
 template <class Archive>
-void serialize(Archive& ar, BetweenSatellites<RangeRate>& model, unsigned int) {
+void serialize(Archive& ar, InterSat<RangeRate>& model, unsigned int) {
   ar& boost::serialization::make_nvp("difference", model.difference);
 }
 

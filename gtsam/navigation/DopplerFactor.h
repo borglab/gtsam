@@ -301,8 +301,8 @@ namespace gnss {
 
 /// Differencing satellites cancels the clock term.
 template <>
-struct Epoch<BetweenSatellites<RangeRate>> {
-  using Input = Observation<BetweenSatellites<RangeRate>>;
+struct Epoch<InterSat<RangeRate>> {
+  using Input = Observation<InterSat<RangeRate>>;
   using Clocks = std::tuple<>;
 
   /// The two rates have already been differenced.
@@ -336,8 +336,8 @@ struct Epoch<BetweenSatellites<RangeRate>> {
  * @ingroup navigation
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactor
-    : public gnss::BatchedMeasurementFactor<
-          gnss::BetweenSatellites<gnss::RangeRate>, gnss::VelocityReceiver> {
+    : public gnss::BatchedMeasurementFactor<gnss::InterSat<gnss::RangeRate>,
+                                            gnss::VelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -352,7 +352,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   /// Construct a batched SingleDifferenceDopplerFactor from measurements.
   SingleDifferenceDopplerFactor(
       Key velocityKey,
-      std::vector<gnss::Observation<gnss::BetweenSatellites<gnss::RangeRate>>>
+      std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
           measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
@@ -418,9 +418,8 @@ struct traits<SingleDifferenceDopplerFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
-    : public gnss::BatchedMeasurementFactor<
-          gnss::BetweenSatellites<gnss::RangeRate>,
-          gnss::PoseVelocityReceiver> {
+    : public gnss::BatchedMeasurementFactor<gnss::InterSat<gnss::RangeRate>,
+                                            gnss::PoseVelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -436,7 +435,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, const Point3& leverArm,
       const Point3& angularVelocity,
-      std::vector<gnss::Observation<gnss::BetweenSatellites<gnss::RangeRate>>>
+      std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
           measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
@@ -444,7 +443,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, const Point3& leverArm,
       const Pose3& ecef_T_nav, const Point3& angularVelocity,
-      std::vector<gnss::Observation<gnss::BetweenSatellites<gnss::RangeRate>>>
+      std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
           measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 

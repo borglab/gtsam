@@ -31,7 +31,7 @@ class TestPseudorangeFactor(GtsamTestCase):
             gnss.UndifferencedCarrierPhase(phase, 2., 1.),
             gnss.DifferentialPseudorange(code),
             gnss.ClockDifferenceRangeRate(rate, 0.5),
-            gnss.BetweenSatellitesRangeRate(rate, rate),
+            gnss.InterSatRangeRate(rate, rate),
             gnss.CycleAmbiguitySingleDifference(sd, 0.25),
         ]
         for model in models:

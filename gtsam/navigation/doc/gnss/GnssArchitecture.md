@@ -213,23 +213,23 @@ struct Differential<Pseudorange> {
 
 The base position is a graph variable and can carry a survey prior. A common clock shift can be absorbed by all $\delta_s$, so anchor one clock or constrain the corrections. `SingleDifference` uses a fixed base (Section 1.4). `DifferencedMeasurementFactor` subtracts across satellites (Section 4.3).
 
-### 2.4. `BetweenSatellites`
+### 2.4. `InterSat`
 
-At one receiver, `BetweenSatellites<RangeRate>` cancels receiver clock drift in **target $i$ minus reference $j$** order.
+`InterSat<RangeRate>` subtracts the range rates of two satellites at one receiver in **target $i$ minus reference $j$** order. The receiver clock drift cancels.
 
 $$
 h_i(v)=\dot P_i(v,0)-\dot P_j(v,0)=(a_i-a_j)^{\mathsf T}v+(q_i-q_j).
 $$
 
 ```cpp
-template <class Model> struct BetweenSatellites;
+template <class Model> struct InterSat;
 
 template <>
-struct BetweenSatellites<RangeRate> {
+struct InterSat<RangeRate> {
   RangeRate difference;  // a_i - a_j, q_i - q_j
 
-  BetweenSatellites(const RangeRate& target,      // Ṗ_i
-                    const RangeRate& reference);  // Ṗ_j
+  InterSat(const RangeRate& target,      // Ṗ_i
+           const RangeRate& reference);  // Ṗ_j
 
   // h_i(v)
   double operator()(const Vector3& velocity) const;  // v
@@ -288,10 +288,10 @@ Python and MATLAB expose each C++ `gnss::Observation<Model>` as `gtsam.gnss.Obse
 | --- | --- |
 | Pseudorange | `ObservationPseudorange` |
 | Doppler | `ObservationRangeRate` |
-| Single-difference Doppler | `ObservationBetweenSatellitesRangeRate` |
+| Single-difference Doppler | `ObservationInterSatRangeRate` |
 | Double-difference pseudorange (reference and targets) | `ObservationSingleDifference` |
 
-`doppler` converts a satellite observation from hertz. `betweenSatellites(target, reference)` subtracts two range-rate observations and combines their independent standard deviations in quadrature. For double-difference code, each `SingleDifference` model uses the base position to compute its fixed base range.
+`doppler` converts a satellite observation from hertz. `interSat(target, reference)` subtracts two range-rate observations and combines their independent standard deviations in quadrature. For double-difference code, each `SingleDifference` model uses the base position to compute its fixed base range.
 
 `residual` returns $r=h(x)-z$ and forwards Jacobian arguments unchanged. The table shows the conversion from receiver units to stored values. Supply phase in meters. Doppler constructors convert hertz to m/s using the signal wavelength $\lambda$ in meters per cycle. Supply $\sigma$ in the stored units.
 
@@ -481,6 +481,6 @@ Section 6 omits the suffixes `Factor`, `FactorArm` and `Receiver`. Append the **
 | [`UndifferencedCarrierPhase`](../../CarrierPhaseFactor.h) | Scalar | `Undifferenced<CarrierPhase>` | $b_r,Z,I,N$ | `Point` | `Pose` |
 | [`DifferentialPseudorange`](../../PseudorangeFactor.h) | Scalar | `Differential<Pseudorange>` | $b_r,\delta_s$ | `Point` | `Pose` |
 | [`Doppler`](../../DopplerFactor.h) | Independent | `ClockDifference<RangeRate>` | $b_{k-1},b_k$ | `Velocity` | `PoseVelocity` |
-| [`SingleDifferenceDoppler`](../../DopplerFactor.h) | Independent | `BetweenSatellites<RangeRate>` | None | `Velocity` | `PoseVelocity` |
+| [`SingleDifferenceDoppler`](../../DopplerFactor.h) | Independent | `InterSat<RangeRate>` | None | `Velocity` | `PoseVelocity` |
 | [`DoubleDifferencePseudorange`](../../PseudorangeFactor.h) | Differenced | `SingleDifference` | None | `Point` | `Pose` |
 | [`DoubleDifferenceCarrierPhase`](../../CarrierPhaseFactor.h) | Differenced | `CycleAmbiguity<SingleDifference>` | $\Delta N_j,\Delta N_i$ | `Point` | `Pose` |

@@ -837,11 +837,11 @@ TEST(SingleDifferenceDopplerFactor, BatchedSerialization) {
   SingleDifferenceDopplerFactor f(0, {}, huber);
   const auto ref = gnss::doppler(-1400, 0.19029367, satRefPos, satRefVel,
                                  rcvPos, 0.8e-9, 0.03);
-  f.add(gnss::betweenSatellites(
+  f.add(gnss::interSat(
       gnss::doppler(-1200, 0.19029367, Point3(-1.5e7, 2e7, 1e7),
                     Point3(-1200, 2400, 800), rcvPos, 1.2e-9, 0.04),
       ref));
-  f.add(gnss::betweenSatellites(
+  f.add(gnss::interSat(
       gnss::doppler(850, 0.25482805, Point3(-2.1e7, 1.1e7, 1.4e7),
                     Point3(1800, -900, 1500), rcvPos, -0.8e-9, 0.08),
       ref));

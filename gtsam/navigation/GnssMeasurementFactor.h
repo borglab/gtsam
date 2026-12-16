@@ -76,8 +76,8 @@ inline bool sameModel(const ClockDifference<RangeRate>& a,
 }
 
 /// Compare the relative range-rate predictions.
-inline bool sameModel(const BetweenSatellites<RangeRate>& a,
-                      const BetweenSatellites<RangeRate>& b, double tol) {
+inline bool sameModel(const InterSat<RangeRate>& a,
+                      const InterSat<RangeRate>& b, double tol) {
   return sameModel(a.difference, b.difference, tol);
 }
 

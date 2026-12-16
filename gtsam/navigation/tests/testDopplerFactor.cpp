@@ -604,7 +604,7 @@ TEST(TestDopplerFactorArm, SelectiveJacobiansAcrossClockModels) {
                                  sample::kReceiverPos, d.satClkDrift, d.sigma));
     raw.add(rows.back());
     if (raw.dim() > 1) {
-      differences.add(gnss::betweenSatellites(rows.back(), rows.front()));
+      differences.add(gnss::interSat(rows.back(), rows.front()));
     }
   }
 
@@ -740,7 +740,7 @@ struct SyntheticSdPair {
 };
 
 auto difference(const SyntheticSdPair& p, const Point3& receiver) {
-  return gnss::betweenSatellites(
+  return gnss::interSat(
       gnss::doppler(p.dopplerTarget, p.wavelengthTarget, p.satPosTarget,
                     p.satVelTarget, receiver, p.satClkDriftTarget),
       gnss::doppler(p.dopplerRef, p.wavelengthRef, p.satPosRef, p.satVelRef,
@@ -829,7 +829,7 @@ TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
 }
 
 // Reusing the reference preserves the geometry and combines independent noise.
-TEST(BetweenSatellitesObservation, SharedReference) {
+TEST(InterSatObservation, SharedReference) {
   const SingleDiffTestFixture f;
   const auto reference =
       gnss::doppler(kDopplerRef, kLambdaL1, f.kSatPosRef, f.kSatVelRef,
@@ -838,7 +838,7 @@ TEST(BetweenSatellitesObservation, SharedReference) {
     const auto target = gnss::doppler(kDopplerTarget, wavelength,
                                       f.kSatPosTarget, f.kSatVelTarget,
                                       f.kReceiverPos, kSatClkDriftTarget, 0.03);
-    const auto pair = gnss::betweenSatellites(target, reference);
+    const auto pair = gnss::interSat(target, reference);
     const Vector3 velocity(3.0, -1.0, 2.0);
     EXPECT_DOUBLES_EQUAL(
         target.residual(velocity, 0.0) - reference.residual(velocity, 0.0),
@@ -944,8 +944,7 @@ TEST(SingleDifferenceDopplerFactor, BatchedEquivalenceWithHuber) {
 
   NonlinearFactorGraph individualGraph;
   SingleDifferenceDopplerFactor batchedAdd(Key(0), {}, huber);
-  std::vector<gnss::Observation<gnss::BetweenSatellites<gnss::RangeRate>>>
-      measurements;
+  std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>> measurements;
   measurements.reserve(pairs.size());
   for (const auto& p : pairs) {
     const auto model = noiseModel::Robust::Create(
@@ -1000,8 +999,7 @@ TEST(SingleDifferenceDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
   const auto pairs = sampleSingleDiffPairs(rcvPos, antVelEcef, 15.0);
   const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
 
-  std::vector<gnss::Observation<gnss::BetweenSatellites<gnss::RangeRate>>>
-      measurements;
+  std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>> measurements;
   measurements.reserve(pairs.size());
   for (const auto& p : pairs) {
     measurements.push_back(difference(p, rcvPos));
@@ -1098,7 +1096,7 @@ TEST(SingleDifferenceDopplerFactor, EmptyAndValidation) {
                                f.kReceiverPos);
   const gnss::RangeRate reference(f.kSatPosRef, f.kSatVelRef, 0,
                                   f.kReceiverPos);
-  THROWS_EXCEPTION(gnss::Observation<gnss::BetweenSatellites<gnss::RangeRate>>(
+  THROWS_EXCEPTION(gnss::Observation<gnss::InterSat<gnss::RangeRate>>(
       {target, reference}, 0, 0));
 }
 
