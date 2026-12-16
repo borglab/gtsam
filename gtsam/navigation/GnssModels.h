@@ -103,7 +103,7 @@ struct Pseudorange {
   Pseudorange() = default;
 
   /// Fix the satellite position in ECEF and satellite clock bias in seconds.
-  Pseudorange(const Point3& satellitePosition, double satelliteClockBias)
+  Pseudorange(const Point3& satellitePosition, double satelliteClockBias = 0.0)
       : satellitePosition(satellitePosition),
         satelliteClockBias(satelliteClockBias) {}
 
@@ -164,22 +164,23 @@ struct RangeRate {
   Vector3 velocityGradient{0, 0, 0};  ///< Input-frame gradient with Sagnac.
   double satelliteRate = 0.0;  ///< Satellite motion and clock term (m/s).
 
-  /// Reuse the fixed range-rate coefficients of a prepared observation.
+  Point3 lineOfSight = Point3::Zero();  ///< ECEF direction for Doppler factors.
+
+  RangeRate() = default;
+
+  /// Construct an affine prediction from two differenced coefficients.
   RangeRate(const Vector3& velocityGradient, double satelliteRate)
       : velocityGradient(velocityGradient), satelliteRate(satelliteRate) {}
 
   /**
    * Fix the satellite position and velocity, satellite clock drift in s/s,
-   * and receiver position. Optionally return the unit line of sight.
+   * and receiver position. Cache the ECEF unit line of sight.
    */
   RangeRate(const Point3& satellitePosition, const Vector3& satelliteVelocity,
-            double satelliteClockDrift, const Point3& receiverPosition,
-            Point3* direction = nullptr) {
+            double satelliteClockDrift, const Point3& receiverPosition) {
     // The receiver position derivative of range is its velocity coefficient.
     Matrix13 gradient;
-    Point3 los;
-    geometricRange(satellitePosition, receiverPosition, gradient, &los);
-    if (direction) *direction = los;
+    geometricRange(satellitePosition, receiverPosition, gradient, &lineOfSight);
     velocityGradient = gradient.transpose();
     // Earth-rotation (Sagnac) rate term:
     //   (OMGE/c) * (v_s.x*r_r.y + r_s.x*v_r.y - v_s.y*r_r.x - r_s.y*v_r.x)
@@ -187,8 +188,8 @@ struct RangeRate {
     const double sagnacRate =
         (OMGE / C_LIGHT) * (satelliteVelocity.x() * receiverPosition.y() -
                             satelliteVelocity.y() * receiverPosition.x());
-    satelliteRate =
-        los.dot(satelliteVelocity) + sagnacRate - C_LIGHT * satelliteClockDrift;
+    satelliteRate = lineOfSight.dot(satelliteVelocity) + sagnacRate -
+                    C_LIGHT * satelliteClockDrift;
   }
 
   /// Predict range rate in m/s from velocity and receiver clock drift in s/s.

@@ -25,38 +25,11 @@
 namespace gtsam {
 
 //***************************************************************************
-// PseudorangeMeasurement
-//***************************************************************************
-gnss::Observation<gnss::Pseudorange>::Observation(
-    const Pseudorange& model, double measured, double sigma)
-    : model(model), measured(measured), sigma(sigma) {
-  if (!(sigma > 0.0)) {
-    throw std::invalid_argument(
-        "PseudorangeMeasurement: sigma must be positive");
-  }
-}
-
-void PseudorangeMeasurement::print(const std::string& s) const {
-  if (!s.empty()) std::cout << s << '\n';
-  gtsam::print(measured, "  pseudorange (m): ");
-  gtsam::print(Vector(model.satellitePosition),
-               "  sat position (ECEF meters): ");
-  gtsam::print(model.satelliteClockBias, "  sat clock bias (s): ");
-  gtsam::print(sigma, "  sigma (m): ");
-}
-
-bool PseudorangeMeasurement::equals(const PseudorangeMeasurement& other,
-                                    double tol) const {
-  return gnss::sameObservation(*this, other, tol) &&
-         traits<double>::Equals(sigma, other.sigma, tol);
-}
-
-//***************************************************************************
 // PseudorangeFactor
 //***************************************************************************
 PseudorangeFactor::PseudorangeFactor(
     const Key receiverPositionKey, const Key receiverClockBiasKey,
-    std::vector<PseudorangeMeasurement> measurements,
+    std::vector<gnss::Observation<gnss::Pseudorange>> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({receiverPositionKey, receiverClockBiasKey}, std::move(measurements),
            robust) {}
@@ -70,7 +43,7 @@ PseudorangeFactor::PseudorangeFactor(const Key receiverPositionKey,
     : PseudorangeFactor(receiverPositionKey, receiverClockBiasKey) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({measuredPseudorange, satellitePosition, satelliteClockBias, sigma});
+  add({{satellitePosition, satelliteClockBias}, measuredPseudorange, sigma});
 }
 
 Vector PseudorangeFactor::evaluateError(
@@ -122,14 +95,15 @@ bool UndifferencedPseudorangeFactor::equals(const NonlinearFactor& expected,
 //***************************************************************************
 PseudorangeFactorArm::PseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Point3& leverArm,
-    std::vector<PseudorangeMeasurement> measurements,
+    std::vector<gnss::Observation<gnss::Pseudorange>> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, receiverClockBiasKey}, std::move(measurements), robust,
            {gnss::LeverArm(leverArm)}) {}
 
 PseudorangeFactorArm::PseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Point3& leverArm,
-    const Pose3& ecef_T_nav, std::vector<PseudorangeMeasurement> measurements,
+    const Pose3& ecef_T_nav,
+    std::vector<gnss::Observation<gnss::Pseudorange>> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, receiverClockBiasKey}, std::move(measurements), robust,
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
@@ -144,7 +118,7 @@ PseudorangeFactorArm::PseudorangeFactorArm(const Key poseKey,
     : PseudorangeFactorArm(poseKey, receiverClockBiasKey, leverArm) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({measuredPseudorange, satellitePosition, satelliteClockBias, sigma});
+  add({{satellitePosition, satelliteClockBias}, measuredPseudorange, sigma});
 }
 
 PseudorangeFactorArm::PseudorangeFactorArm(
@@ -156,7 +130,7 @@ PseudorangeFactorArm::PseudorangeFactorArm(
                            ecef_T_nav) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({measuredPseudorange, satellitePosition, satelliteClockBias, sigma});
+  add({{satellitePosition, satelliteClockBias}, measuredPseudorange, sigma});
 }
 
 //***************************************************************************
@@ -300,35 +274,6 @@ bool DifferentialPseudorangeFactorArm::equals(
 }
 
 //***************************************************************************
-// SingleDifferencePseudorangeMeasurement
-//***************************************************************************
-SingleDifferencePseudorangeMeasurement::SingleDifferencePseudorangeMeasurement(
-    double prRov, double prBase, const Point3& satRov, const Point3& satBase,
-    double sigma)
-    : pseudorange(prRov - prBase),
-      satRov(satRov),
-      satBase(satBase),
-      sigma(sigma) {
-  if (!std::isfinite(sigma) || sigma < 0.0) {
-    throw std::invalid_argument(
-        "Single-difference sigma must be finite and nonnegative");
-  }
-}
-
-void SingleDifferencePseudorangeMeasurement::print(const std::string& s) const {
-  std::cout << s << "SingleDifferencePseudorangeMeasurement(" << pseudorange
-            << " m, sigma=" << sigma << " m)\n";
-}
-
-bool SingleDifferencePseudorangeMeasurement::equals(
-    const SingleDifferencePseudorangeMeasurement& other, double tol) const {
-  return traits<double>::Equals(pseudorange, other.pseudorange, tol) &&
-         traits<Point3>::Equals(satRov, other.satRov, tol) &&
-         traits<Point3>::Equals(satBase, other.satBase, tol) &&
-         traits<double>::Equals(sigma, other.sigma, tol);
-}
-
-//***************************************************************************
 // Joint noise for double-difference code
 //***************************************************************************
 namespace gnss {
@@ -366,11 +311,10 @@ SharedNoiseModel sharedReferenceNoise(
 
 //***************************************************************************
 DoubleDifferencePseudorangeFactor::DoubleDifferencePseudorangeFactor(
-    Key positionKey, const Point3& basePos,
-    const SingleDifferencePseudorangeMeasurement& reference,
-    const std::vector<SingleDifferencePseudorangeMeasurement>& targets,
+    Key positionKey, const gnss::Observation<gnss::SingleDifference>& reference,
+    std::vector<gnss::Observation<gnss::SingleDifference>> targets,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(positionKey, basePos, reference, targets, robust) {}
+    : Base(positionKey, reference, std::move(targets), robust) {}
 
 DoubleDifferencePseudorangeFactor::DoubleDifferencePseudorangeFactor(
     const Key positionKey, const double prRovRef, const double prBaseRef,
@@ -378,9 +322,10 @@ DoubleDifferencePseudorangeFactor::DoubleDifferencePseudorangeFactor(
     const Point3& satRefRov, const Point3& satTargetRov,
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const SharedNoiseModel& model)
-    : Base(model, positionKey, basePos,
-           {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
-           {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}}) {}
+    : Base(model, positionKey,
+           {{satRefRov, satRefBase, basePos}, prRovRef - prBaseRef, 0.0},
+           {{{satTargetRov, satTargetBase, basePos},
+             prRovTarget - prBaseTarget}}) {}
 
 //***************************************************************************
 void DoubleDifferencePseudorangeFactor::print(
@@ -399,20 +344,19 @@ bool DoubleDifferencePseudorangeFactor::equals(const NonlinearFactor& expected,
 
 //***************************************************************************
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
-    Key poseKey, const Point3& basePos, const Point3& leverArm,
-    const SingleDifferencePseudorangeMeasurement& reference,
-    const std::vector<SingleDifferencePseudorangeMeasurement>& targets,
+    Key poseKey, const Point3& leverArm,
+    const gnss::Observation<gnss::SingleDifference>& reference,
+    std::vector<gnss::Observation<gnss::SingleDifference>> targets,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(poseKey, basePos, reference, targets, robust,
+    : Base(poseKey, reference, std::move(targets), robust,
            {gnss::LeverArm(leverArm)}) {}
 
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
-    Key poseKey, const Point3& basePos, const Point3& leverArm,
-    const Pose3& ecef_T_nav,
-    const SingleDifferencePseudorangeMeasurement& reference,
-    const std::vector<SingleDifferencePseudorangeMeasurement>& targets,
+    Key poseKey, const Point3& leverArm, const Pose3& ecef_T_nav,
+    const gnss::Observation<gnss::SingleDifference>& reference,
+    std::vector<gnss::Observation<gnss::SingleDifference>> targets,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(poseKey, basePos, reference, targets, robust,
+    : Base(poseKey, reference, std::move(targets), robust,
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
@@ -422,9 +366,10 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const Point3& leverArm,
     const SharedNoiseModel& model)
-    : Base(model, poseKey, basePos,
-           {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
-           {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}},
+    : Base(model, poseKey,
+           {{satRefRov, satRefBase, basePos}, prRovRef - prBaseRef, 0.0},
+           {{{satTargetRov, satTargetBase, basePos},
+             prRovTarget - prBaseTarget}},
            {gnss::LeverArm(leverArm)}) {}
 
 //***************************************************************************
@@ -435,9 +380,10 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const Point3& leverArm, const Pose3& ecef_T_nav,
     const SharedNoiseModel& model)
-    : Base(model, poseKey, basePos,
-           {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
-           {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}},
+    : Base(model, poseKey,
+           {{satRefRov, satRefBase, basePos}, prRovRef - prBaseRef, 0.0},
+           {{{satTargetRov, satTargetBase, basePos},
+             prRovTarget - prBaseTarget}},
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 //***************************************************************************

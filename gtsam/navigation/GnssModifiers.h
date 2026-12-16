@@ -29,7 +29,9 @@ struct ClockDifference;
 template <>
 struct ClockDifference<RangeRate> {
   RangeRate rangeRate;
-  double dt;
+  double dt = 1.0;
+
+  ClockDifference() = default;
 
   /// Fix the range-rate coefficients and epoch interval in seconds.
   ClockDifference(const RangeRate& rate, double interval)
@@ -77,6 +79,14 @@ struct Undifferenced<Model, std::tuple<Ambiguities...>> {
   double tropoMapping = 0.0;
   double ionoCoefficient = 1.0;
 
+  Undifferenced() = default;
+
+  /// Fix the wet mapping and frequency-dependent ionosphere coefficient.
+  Undifferenced(const Model& model, double tropoMapping, double ionoCoefficient)
+      : model(model),
+        tropoMapping(tropoMapping),
+        ionoCoefficient(ionoCoefficient) {}
+
   /// Predict code or phase, forwarding the optional phase derivative.
   double operator()(const Point3& position, double clock, double wet,
                     double iono, Ambiguities... ambiguities,
@@ -109,6 +119,11 @@ struct Differential<Pseudorange> {
   using Variables = std::tuple<double, double>;
   Pseudorange pseudorange;
 
+  Differential() = default;
+
+  /// Use a standalone pseudorange and an explicit satellite correction.
+  Differential(const Pseudorange& code) : pseudorange(code) {}
+
   /// Subtract the satellite correction from the code prediction.
   double operator()(const Point3& position, double clock, double correction,
                     OptionalJacobian<1, 3> Hposition = {},
@@ -127,13 +142,12 @@ template <>
 struct BetweenSatellites<RangeRate> {
   RangeRate difference;
 
+  BetweenSatellites() = default;
+
   /// Cache target minus reference in ECEF.
   BetweenSatellites(const RangeRate& target, const RangeRate& reference)
       : difference(target.velocityGradient - reference.velocityGradient,
                    target.satelliteRate - reference.satelliteRate) {}
-
-  /// Reuse pre-differenced coefficients from a Doppler record.
-  explicit BetweenSatellites(const RangeRate& rate) : difference(rate) {}
 
   /// Predict the range-rate difference in m/s.
   double operator()(const Vector3& velocity,

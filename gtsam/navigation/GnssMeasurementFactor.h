@@ -61,6 +61,26 @@ inline bool sameModel(const Differential<Pseudorange>& a,
   return sameModel(a.pseudorange, b.pseudorange, tol);
 }
 
+/// Compare the affine prediction and ECEF line of sight.
+inline bool sameModel(const RangeRate& a, const RangeRate& b, double tol) {
+  return traits<Vector3>::Equals(a.velocityGradient, b.velocityGradient, tol) &&
+         traits<double>::Equals(a.satelliteRate, b.satelliteRate, tol) &&
+         traits<Point3>::Equals(a.lineOfSight, b.lineOfSight, tol);
+}
+
+/// Compare both the Doppler prediction and the clock interval.
+inline bool sameModel(const ClockDifference<RangeRate>& a,
+                      const ClockDifference<RangeRate>& b, double tol) {
+  return sameModel(a.rangeRate, b.rangeRate, tol) &&
+         traits<double>::Equals(a.dt, b.dt, tol);
+}
+
+/// Compare the relative range-rate predictions.
+inline bool sameModel(const BetweenSatellites<RangeRate>& a,
+                      const BetweenSatellites<RangeRate>& b, double tol) {
+  return sameModel(a.difference, b.difference, tol);
+}
+
 /// Compare scalar observations. The caller's noise model carries the weight.
 template <class Model>
 bool sameObservation(const Observation<Model>& a, const Observation<Model>& b,

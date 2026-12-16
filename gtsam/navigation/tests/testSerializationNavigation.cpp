@@ -583,12 +583,17 @@ TEST(DifferentialPseudorangeFactorArm, Serialization) {
 /* ************************************************************************* */
 // Cached base geometry and correlated weights survive serialization.
 TEST(DoubleDifferencePseudorangeFactor, BatchedSerialization) {
-  const SingleDifferencePseudorangeMeasurement ref(kPr, kPr + 1, kSat1, kSat2);
-  const SingleDifferencePseudorangeMeasurement target(kPr, kPr + 2, kSat3, kSat4);
-  const DoubleDifferencePseudorangeFactor point(0, kBase, ref, {target, ref});
-  const DoubleDifferencePseudorangeFactorArm arm(0, kBase, kLever, Pose3(), ref,
-                                                {target, ref});
-  EXPECT(equalsObj(ref));
+  const gnss::Observation<gnss::SingleDifference> ref({kSat1, kSat2, kBase}, -1,
+                                                      1.5);
+  const gnss::Observation<gnss::SingleDifference> target({kSat3, kSat4, kBase},
+                                                         -2);
+  const DoubleDifferencePseudorangeFactor point(0, ref, {target, ref});
+  const DoubleDifferencePseudorangeFactorArm arm(0, kLever, Pose3(), ref,
+                                                 {target, ref});
+  gnss::Observation<gnss::SingleDifference> restored;
+  roundtrip(ref, restored);
+  EXPECT(gnss::sameObservation(ref, restored, 1e-9));
+  EXPECT_DOUBLES_EQUAL(ref.sigma, restored.sigma, 1e-9);
   EXPECT(equalsObj(point));
   EXPECT(equalsXML(point));
   EXPECT(equalsBinary(point));
@@ -774,15 +779,15 @@ TEST(NhcFactorCalib, Serialization) {
 TEST(PseudorangeFactor, BatchedSerialization) {
   const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
   PseudorangeFactor f(0, 1, {}, huber);
-  f.add({2.15e7, Point3(-1.5e7, 2.0e7, 1.0e7), 1.2e-4, 1.5});
-  f.add({2.25e7, Point3(-2.1e7, 1.1e7, 1.4e7), -0.8e-4, 2.0});
+  f.add({{Point3(-1.5e7, 2.0e7, 1.0e7), 1.2e-4}, 2.15e7, 1.5});
+  f.add({{Point3(-2.1e7, 1.1e7, 1.4e7), -0.8e-4}, 2.25e7, 2.0});
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
 
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
   PseudorangeFactorArm fArm(0, 1, Point3(0.2, -0.1, 0.5), ecef_T_nav,
-                            f.measurements(), huber);
+                            f.observations(), huber);
   EXPECT(equalsObj(fArm));
   EXPECT(equalsXML(fArm));
   EXPECT(equalsBinary(fArm));
@@ -793,20 +798,20 @@ TEST(PseudorangeFactor, BatchedSerialization) {
 TEST(DopplerFactor, BatchedSerialization) {
   const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
   const Point3 rcvPos(-3.9e6, 3.3e6, 3.7e6);
-  DopplerFactor f(0, 1, 2, 0.5, {}, huber);
-  f.add({-1200.0, 0.19029367, Point3(-1.5e7, 2.0e7, 1.0e7),
-         Point3(-1200.0, 2400.0, 800.0), rcvPos, 1.2e-9, 0.05});
-  f.add({850.0, 0.19029367, Point3(-2.1e7, 1.1e7, 1.4e7),
-         Point3(1800.0, -900.0, 1500.0), rcvPos, -0.8e-9, 0.08});
+  const std::vector<gnss::Observation<gnss::RangeRate>> rows{
+      gnss::doppler(-1200, 0.19029367, Point3(-1.5e7, 2e7, 1e7),
+                    Point3(-1200, 2400, 800), rcvPos, 1.2e-9, 0.05),
+      gnss::doppler(850, 0.19029367, Point3(-2.1e7, 1.1e7, 1.4e7),
+                    Point3(1800, -900, 1500), rcvPos, -0.8e-9, 0.08)};
+  DopplerFactor f(0, 1, 2, 0.5, rows, huber);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
 
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
   DopplerFactorArm fArm(0, 1, 2, 3, Point3(0.2, -0.1, 0.5), ecef_T_nav,
-                        Point3(0.05, -0.02, 0.1), 0.5, f.measurements(), huber);
-  // Rebuild both the navigation-frame gradients and the non-unit clock
-  // interval.
+                        Point3(0.05, -0.02, 0.1), 0.5, rows, huber);
+  // Preserve the navigation-frame gradients and non-unit clock interval.
   DopplerFactorArm restored;
   roundtrip(fArm, restored);
   Values values;
@@ -830,20 +835,24 @@ TEST(SingleDifferenceDopplerFactor, BatchedSerialization) {
   const Point3 satRefPos(-5.8e6, -2.2e7, -1.2e7);
   const Point3 satRefVel(-1300.0, 2500.0, 900.0);
   SingleDifferenceDopplerFactor f(0, {}, huber);
-  f.add({-1200.0, -1400.0, 0.19029367, 0.19029367, Point3(-1.5e7, 2.0e7, 1.0e7),
-         Point3(-1200.0, 2400.0, 800.0), satRefPos, satRefVel, rcvPos, 1.2e-9,
-         0.8e-9, 0.05});
-  f.add({850.0, -1400.0, 0.25482805, 0.19029367, Point3(-2.1e7, 1.1e7, 1.4e7),
-         Point3(1800.0, -900.0, 1500.0), satRefPos, satRefVel, rcvPos, -0.8e-9,
-         0.8e-9, 0.08});
+  const auto ref = gnss::doppler(-1400, 0.19029367, satRefPos, satRefVel,
+                                 rcvPos, 0.8e-9, 0.03);
+  f.add(gnss::betweenSatellites(
+      gnss::doppler(-1200, 0.19029367, Point3(-1.5e7, 2e7, 1e7),
+                    Point3(-1200, 2400, 800), rcvPos, 1.2e-9, 0.04),
+      ref));
+  f.add(gnss::betweenSatellites(
+      gnss::doppler(850, 0.25482805, Point3(-2.1e7, 1.1e7, 1.4e7),
+                    Point3(1800, -900, 1500), rcvPos, -0.8e-9, 0.08),
+      ref));
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
 
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
-  SingleDifferenceDopplerFactorArm fArm(0, 1, Point3(0.2, -0.1, 0.5), ecef_T_nav,
-                                        Point3(0.05, -0.02, 0.1),
-                                        f.measurements(), huber);
+  SingleDifferenceDopplerFactorArm fArm(0, 1, Point3(0.2, -0.1, 0.5),
+                                        ecef_T_nav, Point3(0.05, -0.02, 0.1),
+                                        f.observations(), huber);
   EXPECT(equalsObj(fArm));
   EXPECT(equalsXML(fArm));
   EXPECT(equalsBinary(fArm));

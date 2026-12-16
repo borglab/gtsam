@@ -271,7 +271,7 @@ class TestDopplerFactorArm(GtsamTestCase):
         meas_list = []
         indiv_graph = gtsam.NonlinearFactorGraph()
         for doppler, sat_pos, sat_vel, sat_drift, sigma in sats:
-            meas = gtsam.DopplerMeasurement(doppler, LAMBDA_L1, sat_pos,
+            meas = gtsam.gnss.doppler(doppler, LAMBDA_L1, sat_pos,
                                             sat_vel, RCV_POS, sat_drift, sigma)
             batched_add.add(meas)
             meas_list.append(meas)
@@ -305,7 +305,7 @@ class TestDopplerFactorArm(GtsamTestCase):
              np.array([1800.0, -900.0, 1500.0]), -0.8e-9, 0.09),
         ]
         meas_list = [
-            gtsam.DopplerMeasurement(doppler, LAMBDA_L1, sat_pos, sat_vel,
+            gtsam.gnss.doppler(doppler, LAMBDA_L1, sat_pos, sat_vel,
                                      RCV_POS, sat_drift, sigma)
             for doppler, sat_pos, sat_vel, sat_drift, sigma in sats
         ]
@@ -392,13 +392,13 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
 
     def test_precomputed_pair(self):
         """Independent satellite sigmas combine in quadrature."""
-        target = gtsam.DopplerMeasurement(
+        target = gtsam.gnss.doppler(
             -1500.0, LAMBDA, SAT_POS_TARGET, SAT_VEL_TARGET, RECEIVER_POS,
             1.2e-9, 0.03)
-        reference = gtsam.DopplerMeasurement(
+        reference = gtsam.gnss.doppler(
             -1400.0, LAMBDA, SAT_POS_REF, SAT_VEL_REF, RECEIVER_POS,
             0.8e-9, 0.04)
-        pair = gtsam.SingleDifferenceDopplerMeasurement(target, reference)
+        pair = gtsam.gnss.betweenSatellites(target, reference)
         self.assertTrue(gtsam.SingleDifferenceDopplerFactor(0, [pair]).equals(
             self._factor(), 1e-12))
 
@@ -417,9 +417,11 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         meas_list = []
         indiv_graph = gtsam.NonlinearFactorGraph()
         for (d_t, d_r, l_t, l_r, p_t, v_t, p_r, v_r, c_t, c_r, sigma) in pairs:
-            meas = gtsam.SingleDifferenceDopplerMeasurement(
-                d_t, d_r, l_t, l_r, p_t, v_t, p_r, v_r, RECEIVER_POS, c_t, c_r,
-                sigma)
+            meas = gtsam.gnss.ObservationBetweenSatellitesRangeRate(
+                gtsam.gnss.BetweenSatellitesRangeRate(
+                    gtsam.gnss.RangeRate(p_t, v_t, c_t, RECEIVER_POS),
+                    gtsam.gnss.RangeRate(p_r, v_r, c_r, RECEIVER_POS)),
+                l_r * d_r - l_t * d_t, sigma)
             batched_add.add(meas)
             meas_list.append(meas)
             model = gtsam.noiseModel.Robust.Create(
@@ -455,9 +457,11 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
              SAT_POS_REF, SAT_VEL_REF, 2.1e-9, 0.8e-9, 0.09),
         ]
         meas_list = [
-            gtsam.SingleDifferenceDopplerMeasurement(
-                d_t, d_r, l_t, l_r, p_t, v_t, p_r, v_r, RECEIVER_POS, c_t, c_r,
-                sigma)
+            gtsam.gnss.ObservationBetweenSatellitesRangeRate(
+                gtsam.gnss.BetweenSatellitesRangeRate(
+                    gtsam.gnss.RangeRate(p_t, v_t, c_t, RECEIVER_POS),
+                    gtsam.gnss.RangeRate(p_r, v_r, c_r, RECEIVER_POS)),
+                l_r * d_r - l_t * d_t, sigma)
             for (d_t, d_r, l_t, l_r, p_t, v_t, p_r, v_r, c_t, c_r, sigma) in
             pairs
         ]

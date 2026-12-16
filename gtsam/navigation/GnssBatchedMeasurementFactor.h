@@ -18,10 +18,12 @@
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/navigation/GnssBatchNoise.h>
 #include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/navigation/GnssMeasurementFactor.h>
 #include <gtsam/navigation/GnssModifiers.h>
 #include <gtsam/navigation/GnssObservation.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <iostream>
@@ -32,15 +34,15 @@
 
 namespace gtsam::gnss {
 
-/// Convert public records and prepare the clock arguments shared by a batch.
+/// Prepare the observation model and clock arguments shared by a batch.
 template <class Model>
 struct Epoch;
 
 /**
  * Independent scalar observations of the same antenna position or velocity.
  *
- * Receiver::States supplies the leading keys. Epoch<Model> converts input
- * records to observations and prepares the shared clock terms once per call.
+ * Receiver::States supplies the leading keys. Epoch<Model> supplies the
+ * epoch interval when needed and computes shared clock terms once per call.
  *
  * @tparam Model Scalar prediction at the receiver antenna.
  * @tparam Receiver Maps graph variables to the antenna coordinates used by the
@@ -58,18 +60,14 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
                                std::tuple<Clocks...>> : public NonlinearFactor {
  protected:
   using Base = NonlinearFactor;
-  using Measurement = typename Epoch<Model>::Measurement;
+  using Input = typename Epoch<Model>::Input;
   using Robust = noiseModel::mEstimator::Base::shared_ptr;
   using Variables = std::tuple<States..., Clocks...>;
   inline static constexpr std::array<int, sizeof...(States) + sizeof...(Clocks)>
       widths{traits<States>::dimension..., traits<Clocks>::dimension...};
 
-  // Pseudorange inputs are already observations. Only Doppler needs a cache
-  // of predictions prepared for this receiver frame and clock interval.
   using Row = Observation<Model>;
-  static constexpr bool direct = std::is_same_v<Measurement, Row>;
-  std::vector<Measurement> measurements_;
-  std::conditional_t<direct, std::tuple<>, std::vector<Row>> prepared_;
+  std::vector<Row> observations_;
   Receiver receiver_;
   Epoch<Model> epoch_;
   Robust robust_;
@@ -77,31 +75,35 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
   BatchedMeasurementFactor() = default;
 
   BatchedMeasurementFactor(const std::array<Key, widths.size()>& keys,
-                           std::vector<Measurement> measurements,
+                           std::vector<Input> observations,
                            const Robust& robust, const Receiver& receiver = {},
                            const Epoch<Model>& epoch = {})
       : Base(KeyVector(keys.begin(), keys.end())),
-        measurements_(std::move(measurements)),
         receiver_(receiver),
         epoch_(epoch),
         robust_(robust) {
-    prepareObservations();
-  }
-
-  void prepareObservations() {
-    if constexpr (!direct) {
-      prepared_.clear();
-      prepared_.reserve(measurements_.size());
-      for (const auto& row : measurements_)
-        prepared_.push_back(epoch_.observation(row, receiver_));
+    if constexpr (std::is_same_v<Input, Row>) {
+      observations_ = std::move(observations);
+      for (auto& row : observations_) prepare(row);
+    } else {
+      observations_.reserve(observations.size());
+      for (const auto& input : observations) add(input);
     }
   }
 
-  const std::vector<Row>& observations() const {
-    if constexpr (direct)
-      return measurements_;
-    else
-      return prepared_;
+  // Validate mutable input fields as well as constructor arguments.
+  void prepare(Row& row) const {
+    if (!(row.sigma > 0.0) || !std::isfinite(row.sigma)) {
+      throw std::invalid_argument(
+          "GNSS batch sigma must be finite and positive");
+    }
+    if constexpr (std::is_same_v<Model, ClockDifference<RangeRate>>) {
+      auto& gradient = row.model.rangeRate.velocityGradient;
+      gradient = receiver_.velocityGradient(gradient);
+    } else if constexpr (std::is_same_v<Model, BetweenSatellites<RangeRate>>) {
+      auto& gradient = row.model.difference.velocityGradient;
+      gradient = receiver_.velocityGradient(gradient);
+    }
   }
 
   /// Evaluate unwhitened rows in insertion order with optional Jacobian blocks.
@@ -119,7 +121,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
       const Vector3 antenna = receiver_(states..., nullptr);
       const auto [term, coefficients] = epoch_.clock(clocks...);
       for (Eigen::Index i = 0; i < n; ++i)
-        errors(i) = residualAt(observations()[i], antenna, term, nullptr);
+        errors(i) = residualAt(observations_[i], antenna, term, nullptr);
       size_t j = sizeof...(States);
       for (double coefficient : coefficients) {
         if (blocks[j]) blocks[j]->setConstant(coefficient);
@@ -139,12 +141,11 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-  /// Store each input once and recompute derived gradients on load.
+  /// Store prepared observations in the receiver frame.
   template <class Archive>
-  void serializeMeasurements(Archive& ar) {
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
+  void serializeObservations(Archive& ar) {
+    ar& BOOST_SERIALIZATION_NVP(observations_);
     ar& BOOST_SERIALIZATION_NVP(robust_);
-    if constexpr (Archive::is_loading::value) prepareObservations();
   }
 
   /// Preserve the direct archive relationship to NonlinearFactor.
@@ -157,24 +158,17 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
 
  public:
   /// Append an observation to the same receiver epoch.
-  void add(const Measurement& measurement) {
-    measurements_.push_back(measurement);
-    if constexpr (!direct) {
-      try {
-        prepared_.push_back(
-            epoch_.observation(measurements_.back(), receiver_));
-      } catch (...) {
-        measurements_.pop_back();
-        throw;
-      }
-    }
+  void add(const Input& observation) {
+    Row row = epoch_.observation(observation);
+    prepare(row);
+    observations_.push_back(std::move(row));
   }
 
   /// Return the number of observations.
-  size_t dim() const override { return observations().size(); }
+  size_t dim() const override { return observations_.size(); }
 
-  /// Return the measurements in residual order.
-  const std::vector<Measurement>& measurements() const { return measurements_; }
+  /// Prepared rows in residual order, with gradients in the receiver frame.
+  const std::vector<Row>& observations() const { return observations_; }
 
   /// Return the optional estimator applied independently to each row.
   const Robust& robust() const { return robust_; }
@@ -186,8 +180,10 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     Base::print(s, formatter);
     if constexpr (!std::is_empty_v<Epoch<Model>>) epoch_.print();
     if constexpr (!std::is_empty_v<Receiver>) receiver_.print();
-    std::cout << "  measurements: " << dim() << '\n';
-    for (const auto& row : measurements_) row.print();
+    std::cout << "  observations: " << dim() << '\n';
+    for (const auto& row : observations_)
+      std::cout << "  measured " << row.measured << ", sigma " << row.sigma
+                << '\n';
     if (robust_) robust_->print("  robust: ");
   }
 
@@ -203,19 +199,25 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     if constexpr (!std::is_empty_v<Receiver>) {
       if (!receiver_.equals(other->receiver_, tol)) return false;
     }
-    return measurementsEqual(measurements_, other->measurements_, tol) &&
-           robustEquals(robust_, other->robust_, tol);
+    const auto same = [tol](const Row& a, const Row& b) {
+      return sameObservation(a, b, tol) &&
+             traits<double>::Equals(a.sigma, b.sigma, tol);
+    };
+    return robustEquals(robust_, other->robust_, tol) &&
+           std::equal(observations_.begin(), observations_.end(),
+                      other->observations_.begin(), other->observations_.end(),
+                      same);
   }
 
   /// Sum losses without constructing a residual vector.
   double error(const Values& values) const override {
-    if (observations().empty()) return 0.0;
+    if (observations_.empty()) return 0.0;
     return withValues(
         values,
         [&](const States&... states, const Clocks&... clocks) {
           const Vector3 antenna = receiver_(states..., nullptr);
           const auto clock = epoch_.clock(clocks...);
-          return batchedError(observations(), robust_, [&](const auto& row) {
+          return batchedError(observations_, robust_, [&](const auto& row) {
             return residualAt(row, antenna, clock.first, nullptr);
           });
         },
@@ -224,7 +226,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
 
   /// Write the whitened rows directly into one Jacobian factor.
   GaussianFactor::shared_ptr linearize(const Values& values) const override {
-    if (observations().empty()) return std::make_shared<JacobianFactor>();
+    if (observations_.empty()) return std::make_shared<JacobianFactor>();
     const auto n = static_cast<Eigen::Index>(dim());
     VerticalBlockMatrix Ab{widths, n, true};
     auto b = Ab(widths.size());
@@ -234,7 +236,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
           evaluate(
               states..., clocks...,
               [&](Eigen::Index i, double residual) {
-                return whitenRow(residual, observations()[i].sigma, robust_,
+                return whitenRow(residual, observations_[i].sigma, robust_,
                                  b(i, 0));
               },
               [&](Eigen::Index i, size_t j, const auto& row) {
@@ -279,7 +281,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     for (Eigen::Index i = 0; i < n; ++i) {
       Matrix13 gradient;
       const double error =
-          residualAt(observations()[i], antenna, term, &gradient);
+          residualAt(observations_[i], antenna, term, &gradient);
       const double scale = residual(i, error);
       size_t j = 0;
       gradient *= scale;

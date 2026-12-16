@@ -16,14 +16,15 @@
 #pragma once
 
 #include <gtsam/config.h>
-#include <gtsam/dllexport.h>
-#include <gtsam/navigation/GnssModels.h>
+#include <gtsam/navigation/GnssModifiers.h>
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 #include <boost/serialization/nvp.hpp>
 #endif
 
-#include <string>
+#include <cmath>
+#include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace gtsam::gnss {
@@ -35,6 +36,17 @@ struct Observation {
   double measured = 0.0;
   double sigma = 1.0;
 
+  Observation() = default;
+
+  /// Pair a prediction and a value in matching units. A fixed DD reference
+  /// may have zero variance. All other observations require positive sigma.
+  Observation(const Model& model, double measured, double sigma = 1.0)
+      : model(model), measured(measured), sigma(sigma) {
+    if (!std::isfinite(sigma) || sigma < 0.0 ||
+        (sigma == 0.0 && !std::is_same_v<Model, SingleDifference>))
+      throw std::invalid_argument("Invalid GNSS observation sigma");
+  }
+
   /// Forward both state and derivative arguments, subtracting only the value.
   template <class... Args>
   double residual(Args&&... args) const {
@@ -42,35 +54,36 @@ struct Observation {
   }
 };
 
-/// Public pseudorange observations also accept the flat receiver input format.
-template <>
-struct GTSAM_EXPORT Observation<Pseudorange> {
-  Pseudorange model;
-  double measured = 0.0;  ///< Pseudorange in meters.
-  double sigma = 1.0;     ///< Standard deviation in meters.
+/// Convert Doppler in Hz to a range-rate observation in m/s.
+inline Observation<RangeRate> doppler(double measuredDoppler, double wavelength,
+                                      const Point3& satellitePosition,
+                                      const Vector3& satelliteVelocity,
+                                      const Point3& receiverPosition,
+                                      double satelliteClockDrift = 0.0,
+                                      double sigma = 1.0) {
+  return {{satellitePosition, satelliteVelocity, satelliteClockDrift,
+           receiverPosition},
+          -checkedWavelength(wavelength) * measuredDoppler,
+          sigma};
+}
 
-  Observation() = default;
+/// Subtract two satellite observations with a known standard deviation for
+/// their difference, as supplied to the scalar Doppler factors.
+inline Observation<BetweenSatellites<RangeRate>> betweenSatellites(
+    const Observation<RangeRate>& target,
+    const Observation<RangeRate>& reference, double sigma) {
+  return {{target.model, reference.model},
+          target.measured - reference.measured,
+          sigma};
+}
 
-  /// Pair a satellite model with a pseudorange and its standard deviation.
-  Observation(const Pseudorange& model, double measured, double sigma = 1.0);
-
-  /// Construct from receiver data with satellite clock bias in seconds.
-  Observation(double measured, const Point3& satellitePosition,
-              double satelliteClockBias = 0.0, double sigma = 1.0)
-      : Observation({satellitePosition, satelliteClockBias}, measured, sigma) {}
-
-  /// Return the unweighted range residual with optional derivatives.
-  template <class... Args>
-  double residual(Args&&... args) const {
-    return model(std::forward<Args>(args)...) - measured;
-  }
-
-  /// Print the observation in meters and satellite clock bias in seconds.
-  void print(const std::string& s = "") const;
-
-  /// Compare the model, measured value and uncertainty.
-  bool equals(const Observation& other, double tol = 1e-9) const;
-};
+/// Propagate independent satellite uncertainties into the difference.
+inline Observation<BetweenSatellites<RangeRate>> betweenSatellites(
+    const Observation<RangeRate>& target,
+    const Observation<RangeRate>& reference) {
+  return betweenSatellites(target, reference,
+                           std::hypot(target.sigma, reference.sigma));
+}
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 /// Serialize the fixed data of a pseudorange prediction.
@@ -79,6 +92,28 @@ void serialize(Archive& ar, Pseudorange& model, unsigned int) {
   using boost::serialization::make_nvp;
   ar& make_nvp("satellitePosition", model.satellitePosition);
   ar& make_nvp("satelliteClockBias", model.satelliteClockBias);
+}
+
+/// Store the affine rate coefficients and the ECEF line of sight.
+template <class Archive>
+void serialize(Archive& ar, RangeRate& model, unsigned int) {
+  using boost::serialization::make_nvp;
+  ar& make_nvp("velocityGradient", model.velocityGradient);
+  ar& make_nvp("satelliteRate", model.satelliteRate);
+  ar& make_nvp("lineOfSight", model.lineOfSight);
+}
+
+/// Store the rate model and epoch interval.
+template <class Archive>
+void serialize(Archive& ar, ClockDifference<RangeRate>& model, unsigned int) {
+  ar& boost::serialization::make_nvp("rangeRate", model.rangeRate);
+  ar& boost::serialization::make_nvp("dt", model.dt);
+}
+
+/// Store the difference of the two satellite models.
+template <class Archive>
+void serialize(Archive& ar, BetweenSatellites<RangeRate>& model, unsigned int) {
+  ar& boost::serialization::make_nvp("difference", model.difference);
 }
 
 /// Serialize the unweighted observation and its prediction model.

@@ -43,17 +43,6 @@ GTSAM_EXPORT bool robustEquals(
     const noiseModel::mEstimator::Base::shared_ptr& lhs,
     const noiseModel::mEstimator::Base::shared_ptr& rhs, double tol = 1e-9);
 
-/// Compare two vectors of GNSS measurements element-wise up to tolerance.
-template <typename Measurement>
-bool measurementsEqual(const std::vector<Measurement>& lhs,
-                       const std::vector<Measurement>& rhs, double tol = 1e-9) {
-  if (lhs.size() != rhs.size()) return false;
-  for (size_t i = 0; i < lhs.size(); ++i) {
-    if (!lhs[i].equals(rhs[i], tol)) return false;
-  }
-  return true;
-}
-
 /// A one-row block uses its norm. Scalar estimators see the signed RHS.
 inline double robustArgument(const noiseModel::mEstimator::Base& robust,
                              double rhs) {

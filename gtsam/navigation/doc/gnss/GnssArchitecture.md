@@ -2,7 +2,7 @@
 
 Use [`GPSFactor`](../GPSFactor.ipynb) for a position fix. With raw Global Navigation Satellite System (GNSS) observations, the graph can estimate receiver clocks and atmospheric delays alongside robot motion. The [navigation tables](../../navigation.md#gnss) guide factor selection by available data. Section 6 shows how each factor is built.
 
-The C++ excerpts use `gtsam::gnss`. Public factors and measurement records belong to `gtsam`.
+The C++ excerpts use `gtsam::gnss`. Public factors belong to `gtsam`.
 
 ## 1. Primitive models
 
@@ -90,12 +90,12 @@ $$
 struct RangeRate {
   Vector3 velocityGradient;  // a
   double satelliteRate;      // q
+  Point3 lineOfSight;        // u (ECEF)
 
   RangeRate(const Point3& satellitePosition,   // s
             const Vector3& satelliteVelocity,  // v_s
             double satelliteClockDrift,        // ḃ_s
-            const Point3& receiverPosition,    // p_0
-            Point3* direction = nullptr);      // u
+            const Point3& receiverPosition);   // p_0
 
   RangeRate(const Vector3& velocityGradient,  // a
             double satelliteRate);            // q
@@ -273,6 +273,8 @@ struct Observation {
   double measured;
   double sigma;
 
+  Observation(const Model& model, double measured, double sigma = 1.0);
+
   template <class... Args>
   double residual(Args&&... args) const {
     return model(std::forward<Args>(args)...) - measured;
@@ -280,13 +282,16 @@ struct Observation {
 };
 ```
 
-C++, Python and MATLAB use the public name `PseudorangeMeasurement` for a code observation.
+Python and MATLAB expose each C++ `gnss::Observation<Model>` as `gtsam.gnss.ObservationModel`. The constructor takes the model, the measured value and an optional standard deviation.
 
-```cpp
-using PseudorangeMeasurement = gnss::Observation<gnss::Pseudorange>;
-```
+| Batch input | Python and MATLAB type in `gtsam.gnss` |
+| --- | --- |
+| Pseudorange | `ObservationPseudorange` |
+| Doppler | `ObservationRangeRate` |
+| Single-difference Doppler | `ObservationBetweenSatellitesRangeRate` |
+| Double-difference pseudorange (reference and targets) | `ObservationSingleDifference` |
 
-The pseudorange factor stores the input vector directly. Each C++ entry exposes `measured`, `model.satellitePosition`, `model.satelliteClockBias` and `sigma`. For Doppler, the factor prepares velocity gradients in the receiver frame and supplies the clock interval when needed. For single-difference code, it uses the base position to compute the fixed base range.
+`doppler` converts a satellite observation from hertz. `betweenSatellites(target, reference)` subtracts two range-rate observations and combines their independent standard deviations in quadrature. For double-difference code, each `SingleDifference` model uses the base position to compute its fixed base range.
 
 `residual` returns $r=h(x)-z$ and forwards Jacobian arguments unchanged. The table shows the conversion from receiver units to stored values. Supply phase in meters. Doppler constructors convert hertz to m/s using the signal wavelength $\lambda$ in meters per cycle. Supply $\sigma$ in the stored units.
 
@@ -331,17 +336,17 @@ A [`BatchedMeasurementFactor`](../../GnssBatchedMeasurementFactor.h) groups obse
 template <class Model, class Receiver>
 class BatchedMeasurementFactor {
  protected:
-  using Measurement = typename Epoch<Model>::Measurement;
-  std::vector<Measurement> measurements_;
+  using Input = typename Epoch<Model>::Input;
+  std::vector<Observation<Model>> observations_;
   Receiver receiver_;
-  const std::vector<Observation<Model>>& observations() const;
 
  public:
-  void add(const Measurement& measurement);
+  void add(const Input& observation);
+  const std::vector<Observation<Model>>& observations() const;
 };
 ```
 
-The factor computes the antenna state once, normalizes each $r_i$ by $\sigma_i$ and optionally applies a robust estimator per row.
+At construction or insertion the factor prepares velocity gradients in the receiver frame and supplies the clock interval for Doppler. At evaluation it computes the antenna state once, normalizes each $r_i$ by $\sigma_i$ and optionally applies a robust estimator per row.
 
 ### 4.3. Reference differencing
 
