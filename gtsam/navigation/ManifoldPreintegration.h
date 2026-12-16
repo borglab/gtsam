@@ -110,6 +110,15 @@ public:
   Vector9 biasCorrectedDelta(const imuBias::ConstantBias& bias_i,
       OptionalJacobian<9, 6> H = {}) const override;
 
+  /**
+   * Append the consecutive, independent interval `pim12` to this one.
+   * Both must share parameters and bias linearization point. H1 and H2 are
+   * the Jacobians of the merged increment with respect to the two intervals,
+   * in the NavState chart of the stored covariance; H2 is the identity.
+   * LieGroupPreintegration shares this storage and inherits the merge.
+   */
+  void mergeWith(const ManifoldPreintegration& pim12, Matrix9* H1, Matrix9* H2);
+
   /** Dummy clone for MATLAB */
   virtual std::shared_ptr<ManifoldPreintegration> clone() const {
     return std::shared_ptr<ManifoldPreintegration>();

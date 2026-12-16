@@ -23,6 +23,8 @@
 
 #include <gtsam/base/MatrixConstants.h>
 
+#include <stdexcept>
+
 using namespace std;
 
 namespace gtsam {
@@ -132,6 +134,45 @@ void ManifoldPreintegration::updateBiasJacobians(
   delRdelBiasOmega_ =
       stateTransition.topLeftCorner<3, 3>() * delRdelBiasOmega_ -
       omegaJacobian.topRows<3>();
+}
+
+//------------------------------------------------------------------------------
+void ManifoldPreintegration::mergeWith(const ManifoldPreintegration& pim12,
+                                       Matrix9* H1, Matrix9* H2) {
+  if (!matchesParamsWith(pim12)) {
+    throw std::domain_error(
+        "Cannot merge pre-integrated measurements with different params");
+  }
+  if (biasHat_.vector() != pim12.biasHat_.vector()) {
+    throw std::domain_error("IMU intervals must share a bias linearization");
+  }
+
+  const Gal3 first(deltaRij(), deltaPij(), deltaVij(), deltaTij());
+  const Gal3 second(pim12.deltaRij(), pim12.deltaPij(), pim12.deltaVij(),
+                    pim12.deltaTij());
+  const Gal3 merged = internal::composeIntervals(first, second, H1, H2);
+
+  // The translational derivatives are stored in frame i. Differentiate
+  // p02 = p01 + v01 dt12 + R01 p12, v02 = v01 + R01 v12 and R02 = R01 R12,
+  // where R01 is perturbed on the right by the gyroscope bias. Update
+  // position before velocity, since it uses the first interval's velocity.
+  const Matrix3 R01 = first.rotation().matrix();
+  const Matrix3 R01_H_biasOmega = delRdelBiasOmega_;
+  const double dt12 = pim12.deltaTij();
+  delPdelBiasAcc_ += dt12 * delVdelBiasAcc_ + R01 * pim12.delPdelBiasAcc_;
+  delPdelBiasOmega_ +=
+      dt12 * delVdelBiasOmega_ +
+      R01 * (pim12.delPdelBiasOmega_ -
+             skewSymmetric(second.position()) * R01_H_biasOmega);
+  delVdelBiasAcc_ += R01 * pim12.delVdelBiasAcc_;
+  delVdelBiasOmega_ +=
+      R01 * (pim12.delVdelBiasOmega_ -
+             skewSymmetric(second.velocity()) * R01_H_biasOmega);
+  delRdelBiasOmega_ =
+      second.rotation().transpose() * R01_H_biasOmega + pim12.delRdelBiasOmega_;
+
+  deltaXij_ = NavState(merged.rotation(), merged.position(), merged.velocity());
+  deltaTij_ += dt12;
 }
 
 //------------------------------------------------------------------------------

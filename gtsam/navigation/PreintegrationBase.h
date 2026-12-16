@@ -22,6 +22,7 @@
 #pragma once
 
 #include <gtsam/base/Matrix.h>
+#include <gtsam/geometry/Gal3.h>
 #include <gtsam/navigation/PreintegrationParams.h>
 #include <gtsam/navigation/NavState.h>
 #include <gtsam/navigation/ImuBias.h>
@@ -219,6 +220,42 @@ class GTSAM_EXPORT PreintegrationBase {
 };
 
 namespace internal {
+
+/// Gal(3) tangent blocks holding NavState's (rotation, position, velocity).
+inline constexpr int kGal3BlockForNavState[3] = {0, 6, 3};
+
+/// Restrict a Gal(3) tangent map to NavState blocks, dropping time.
+inline Matrix9 navStateBlocks(const Eigen::Matrix<double, 10, 10>& gal3) {
+  Matrix9 result;
+  for (Eigen::Index row = 0; row < 3; ++row) {
+    for (Eigen::Index column = 0; column < 3; ++column) {
+      result.block<3, 3>(3 * row, 3 * column) = gal3.block<3, 3>(
+          kGal3BlockForNavState[row], kGal3BlockForNavState[column]);
+    }
+  }
+  return result;
+}
+
+/**
+ * Compose consecutive increments, T02 = T01 * T12, for interval merging.
+ *
+ * Increments are perturbed on the right, T exp(xi). To first order
+ * T01 exp(xi01) T12 exp(xi12) = T02 exp(Ad(T12^-1) xi01 + xi12), so the
+ * Gal(3) transition is Ad(T12^-1) and the second interval enters with
+ * identity. The Galilean transport term v01 * dt12 is part of p02, and time
+ * is deterministic. H1 and H2 are the NavState-chart restrictions used by the
+ * stored covariance; `transition` optionally returns the full 10D map.
+ */
+inline Gal3 composeIntervals(
+    const Gal3& T01, const Gal3& T12, Matrix9* H1, Matrix9* H2,
+    Eigen::Matrix<double, 10, 10>* transition = nullptr) {
+  Eigen::Matrix<double, 10, 10> T02_H_T01;
+  const Gal3 T02 = T01.compose(T12, T02_H_T01);
+  if (H1) *H1 = navStateBlocks(T02_H_T01);
+  if (H2) H2->setIdentity();
+  if (transition) *transition = T02_H_T01;
+  return T02;
+}
 
 /** Calculate the 9-dof preintegration error for an explicit gravity vector. */
 template <class PIM>

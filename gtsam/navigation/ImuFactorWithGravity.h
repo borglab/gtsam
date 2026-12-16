@@ -125,12 +125,13 @@ public:
                        OptionalMatrixType H4, OptionalMatrixType H5,
                        OptionalMatrixType H6) const override;
 
-  /// Merge two factors sharing bias and gravity keys, with consecutive states
+  /**
+   * Merge two factors sharing bias and gravity keys, with consecutive states.
+   * With a nonzero omegaCoriolis, see ImuFactorT::Merge for the attitude used
+   * by the merged covariance.
+   */
   template <typename MethodPIMArg = PIM,
-    typename = typename std::enable_if<
-        std::is_same<MethodPIMArg, PreintegratedImuMeasurementsT<TangentPreintegration>>::value
-    >::type
-  >
+            typename = std::enable_if_t<internal::supportsImuMerge<MethodPIMArg>>>
   static typename ImuFactorWithGravityT<MethodPIMArg, GRAVITY>::shared_ptr Merge(
     const typename ImuFactorWithGravityT<MethodPIMArg, GRAVITY>::shared_ptr& f01,
     const typename ImuFactorWithGravityT<MethodPIMArg, GRAVITY>::shared_ptr& f12
@@ -150,8 +151,8 @@ public:
       throw std::domain_error(
           "ImuFactorWithGravityT::Merge: intermediate pose, velocity keys need to match up");
 
-    auto pim02 = ImuFactorT<MethodPIMArg>::Merge(f01->preintegratedMeasurements(),
-                                                 f12->preintegratedMeasurements());
+    auto pim02 = MethodPIMArg::Merge(f01->preintegratedMeasurements(),
+                                     f12->preintegratedMeasurements());
 
     return std::make_shared<This>(
         f01->template key<1>(),  // P0

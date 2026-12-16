@@ -30,7 +30,9 @@
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
+#include <stdexcept>
 #include <type_traits>  // For std::is_same, std::enable_if
+#include <utility>      // For std::declval
 
 namespace gtsam {
 
@@ -62,6 +64,18 @@ typedef ManifoldPreintegration DefaultPreintegrationType;
  * on Manifold for Efficient Visual-Inertial Maximum-a-Posteriori Estimation",
  *     Robotics: Science and Systems (RSS), 2015.
  */
+
+namespace internal {
+/// Detects backends that append a consecutive interval with mergeWith.
+template <class Backend, class = void>
+struct HasIntervalMerge : std::false_type {};
+
+template <class Backend>
+struct HasIntervalMerge<
+    Backend, std::void_t<decltype(std::declval<Backend&>().mergeWith(
+                 std::declval<const Backend&>(), std::declval<Matrix9*>(),
+                 std::declval<Matrix9*>()))>> : std::true_type {};
+}  // namespace internal
 
 /**
  * PreintegratedImuMeasurements accumulates (integrates) the IMU measurements
@@ -207,18 +221,43 @@ public:
     return physicalChart * preintMeasCov_ * physicalChart.transpose();
   }
 
-  /// Merge in a different set of measurements and update bias derivatives accordingly
-  /// This method is specific to TangentPreintegration backend.
+  /**
+   * Append the consecutive, statistically independent interval `pim12`.
+   *
+   * The backend merges the increment and its bias derivatives, and returns
+   * the Jacobians H1 and H2 of the merged increment with respect to the two
+   * intervals, in the coordinates of the stored covariance. The covariance is
+   * then propagated as H1 P01 H1^T + H2 P12 H2^T. H1 and H2 must not be null.
+   */
   template <typename PB = PreintegrationType,
-             // This method is only callable when PreintegrationType is TangentPreintegration.
-             typename = typename std::enable_if<std::is_same<PB, TangentPreintegration>::value>::type>
-  void mergeWith(const PreintegratedImuMeasurementsT<TangentPreintegration>& pim12, Matrix9* H1, Matrix9* H2) {
-    // The `this->PreintegrationType::mergeWith` implies calling TangentPreintegration's mergeWith.
-    // Since pim12 is PreintegratedImuMeasurementsT<TangentPreintegration>, it is a TangentPreintegration.
+            typename = std::enable_if_t<internal::HasIntervalMerge<PB>::value>>
+  void mergeWith(const PreintegratedImuMeasurementsT& pim12, Matrix9* H1,
+                 Matrix9* H2) {
     this->PreintegrationType::mergeWith(pim12, H1, H2);
     // NOTE(gareth): Temporary P is needed as of Eigen 3.3
     const Matrix9 P = *H1 * preintMeasCov_ * H1->transpose();
     preintMeasCov_ = P + *H2 * pim12.preintMeasCov_ * H2->transpose();
+  }
+
+  /**
+   * Compose consecutive, statistically independent intervals 0-1 and 1-2.
+   * Both must share the same parameters. Manifold, Lie group and Galilean
+   * increments require identical bias linearization points. The tangent
+   * backend retains its first-order bias adjustment and sensor restriction.
+   */
+  template <typename PB = PreintegrationType,
+            typename = std::enable_if_t<internal::HasIntervalMerge<PB>::value>>
+  static PreintegratedImuMeasurementsT Merge(
+      const PreintegratedImuMeasurementsT& pim01,
+      const PreintegratedImuMeasurementsT& pim12) {
+    if (!pim01.matchesParamsWith(pim12)) {
+      throw std::domain_error(
+          "Cannot merge PreintegratedImuMeasurements with different params");
+    }
+    PreintegratedImuMeasurementsT pim02 = pim01;
+    Matrix9 H1, H2;
+    pim02.mergeWith(pim12, &H1, &H2);
+    return pim02;
   }
 
  private:
@@ -233,6 +272,19 @@ public:
   }
 #endif
 };
+
+namespace internal {
+/// Ordinary PIMs whose backend can append an interval (not combined PIMs).
+template <class PIM>
+struct SupportsImuMerge : std::false_type {};
+
+template <class Backend>
+struct SupportsImuMerge<PreintegratedImuMeasurementsT<Backend>>
+    : HasIntervalMerge<Backend> {};
+
+template <class PIM>
+inline constexpr bool supportsImuMerge = SupportsImuMerge<PIM>::value;
+}  // namespace internal
 
 // For backward compatibility (so that the compiler flag GTSAM_TANGENT_PREINTEGRATION still
 // controls which class PreintegratedImuMeasurements uses):
@@ -354,78 +406,40 @@ public:
                         OptionalMatrixType H3, OptionalMatrixType H4,
                         OptionalMatrixType H5) const override;
 
-  /// Merge two pre-integrated measurement classes
+  /// Forward to PreintegratedImuMeasurementsT::Merge, kept for compatibility.
   template <typename MethodPIMArg = PIM,
-    // This method is only callable when PIM is PreintegratedImuMeasurementsT<TangentPreintegration>.
-    typename = typename std::enable_if<
-        std::is_same<MethodPIMArg, PreintegratedImuMeasurementsT<TangentPreintegration>>::value
-    >::type
-  >
-  static MethodPIMArg Merge(
-    const MethodPIMArg& pim01,
-    const MethodPIMArg& pim12
-  ) {
-    // When this template is instantiated:
-    // 1. MethodPIMArg = PIM. It's mirrored to avoid error C7637 from strict compilers.
-    // 2. The SFINAE condition ensures MethodPIMArg IS PreintegratedImuMeasurementsT<TangentPreintegration>.
-    // So, arguments are const PreintegratedImuMeasurementsT<TangentPreintegration>&
-    // and return is PreintegratedImuMeasurementsT<TangentPreintegration>.
-
-    if (!pim01.matchesParamsWith(pim12))
-      throw std::domain_error(
-          "Cannot merge PreintegratedImuMeasurements with different params");
-
-    if (pim01.p_->body_P_sensor)
-      throw std::domain_error(
-          "Cannot merge PreintegratedImuMeasurements with sensor pose yet");
-
-    // the bias for the merged factor will be the bias from 01
-    MethodPIMArg pim02 = pim01;
-
-    Matrix9 H1, H2;
-    pim02.mergeWith(pim12, &H1, &H2);
-
-    return pim02;
+            typename = std::enable_if_t<internal::supportsImuMerge<MethodPIMArg>>>
+  static MethodPIMArg Merge(const MethodPIMArg& pim01,
+                            const MethodPIMArg& pim12) {
+    return MethodPIMArg::Merge(pim01, pim12);
   }
 
-  /// Merge two factors
-  template <
-    typename MethodPIMArg = PIM,
-    // This method is only callable when PIM is PreintegratedImuMeasurementsT<TangentPreintegration>.
-    typename = typename std::enable_if<
-        std::is_same<MethodPIMArg, PreintegratedImuMeasurementsT<TangentPreintegration>>::value
-    >::type
-  >
+  /**
+   * Compose consecutive factors sharing the same bias key.
+   * With a nonzero omegaCoriolis, the merged factor freezes its covariance at
+   * the attitude predicted from identity at biasHat(), as the compatibility
+   * constructor does. If a nominal initial state is known, merge the
+   * measurements instead, predict the endpoint attitude and pass it to the
+   * factor constructor taking predictedAttitude. This matches a serial
+   * factor built at that attitude.
+   */
+  template <typename MethodPIMArg = PIM,
+            typename = std::enable_if_t<internal::supportsImuMerge<MethodPIMArg>>>
   static typename ImuFactorT<MethodPIMArg>::shared_ptr Merge(
-    const typename ImuFactorT<MethodPIMArg>::shared_ptr& f01,
-    const typename ImuFactorT<MethodPIMArg>::shared_ptr& f12
-  ) {
-    // When this template is instantiated:
-    // 1. MethodPIMArg = PIM. It's mirrored to avoid error C7637 from strict compilers.
-    // 2. The SFINAE condition ensures MethodPIMArg IS PreintegratedImuMeasurementsT<TangentPreintegration>.
-    // So, ImuFactorT<MethodPIMArg> is effectively ImuFactorT<PIM>, which is `This`.
-    // The signature effectively becomes:
-    // static typename This::shared_ptr Merge(const typename This::shared_ptr&, const typename This::shared_ptr&)
+      const typename ImuFactorT<MethodPIMArg>::shared_ptr& f01,
+      const typename ImuFactorT<MethodPIMArg>::shared_ptr& f12) {
+    if (f01->template key<5>() != f12->template key<5>())
+      throw std::domain_error("ImuFactor::Merge: IMU bias keys must be the same");
+    if (f01->template key<3>() != f12->template key<1>() ||
+        f01->template key<4>() != f12->template key<2>())
+      throw std::domain_error(
+          "ImuFactor::Merge: intermediate pose, velocity keys need to match up");
 
-  // IMU bias keys must be the same.
-  if (f01->template key<5>() != f12->template key<5>())
-    throw std::domain_error("ImuFactor::Merge: IMU bias keys must be the same");
-
-  // expect intermediate pose, velocity keys to matchup.
-  if (f01->template key<3>() != f12->template key<1>() || f01->template key<4>() != f12->template key<2>())
-    throw std::domain_error(
-        "ImuFactor::Merge: intermediate pose, velocity keys need to match up");
-
-  // return new factor
-  auto pim02 = This::Merge(f01->preintegratedMeasurements(), f12->preintegratedMeasurements());
-
-  return std::make_shared<This>( // `This` is ImuFactorT<MethodPIMArg> (i.e. ImuFactorT<PIM>)
-      f01->template key<1>(),  // P0
-      f01->template key<2>(),  // V0
-      f12->template key<3>(),  // P2
-      f12->template key<4>(),  // V2
-      f01->template key<5>(),  // B
-      pim02);
+    auto merged = MethodPIMArg::Merge(f01->preintegratedMeasurements(),
+                                      f12->preintegratedMeasurements());
+    return std::make_shared<ImuFactorT<MethodPIMArg>>(
+        f01->template key<1>(), f01->template key<2>(), f12->template key<3>(),
+        f12->template key<4>(), f01->template key<5>(), merged);
   }
 
  private:

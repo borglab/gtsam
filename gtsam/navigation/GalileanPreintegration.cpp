@@ -19,6 +19,8 @@
 #include <gtsam/base/MatrixConstants.h>
 #include <gtsam/navigation/GalileanPreintegration.h>
 
+#include <stdexcept>
+
 namespace gtsam {
 
 //------------------------------------------------------------------------------
@@ -33,6 +35,26 @@ void GalileanPreintegration::resetIntegration() {
   deltaTij_ = 0.0;
   preintMatrix_ = Gal3::Identity();
   biasJacobian_.setZero();
+}
+
+//------------------------------------------------------------------------------
+void GalileanPreintegration::mergeWith(const GalileanPreintegration& pim12,
+                                       Matrix9* H1, Matrix9* H2) {
+  if (!matchesParamsWith(pim12)) {
+    throw std::domain_error(
+        "Cannot merge pre-integrated measurements with different params");
+  }
+  if (biasHat_.vector() != pim12.biasHat_.vector()) {
+    throw std::domain_error("IMU intervals must share a bias linearization");
+  }
+
+  // Both bias Jacobians are right corrections, so the earlier one is
+  // transported by the same adjoint as the mean.
+  Matrix10 transition;
+  preintMatrix_ = internal::composeIntervals(preintMatrix_, pim12.preintMatrix_,
+                                             H1, H2, &transition);
+  biasJacobian_ = transition * biasJacobian_ + pim12.biasJacobian_;
+  deltaTij_ += pim12.deltaTij_;
 }
 
 //------------------------------------------------------------------------------
@@ -90,21 +112,14 @@ void GalileanPreintegration::update(const Vector3& measuredAcc,
   Matrix106 galInput;
   updateGal3(measuredAcc, measuredOmega, dt, &galTransition, &galInput);
 
-  constexpr int kGal3BlockForNavState[3] = {0, 6, 3};
+  if (A) *A = internal::navStateBlocks(galTransition);
   for (Eigen::Index row = 0; row < 3; ++row) {
-    const int galRow = kGal3BlockForNavState[row];
+    const int galRow = internal::kGal3BlockForNavState[row];
     if (B) {
       B->block<3, 3>(3 * row, 0) = galInput.block<3, 3>(galRow, 0);
     }
     if (C) {
       C->block<3, 3>(3 * row, 0) = galInput.block<3, 3>(galRow, 3);
-    }
-    if (A) {
-      for (Eigen::Index column = 0; column < 3; ++column) {
-        const int galColumn = kGal3BlockForNavState[column];
-        A->block<3, 3>(3 * row, 3 * column) =
-            galTransition.block<3, 3>(galRow, galColumn);
-      }
     }
   }
 }

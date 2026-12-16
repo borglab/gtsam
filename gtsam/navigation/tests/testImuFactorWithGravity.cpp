@@ -224,50 +224,51 @@ TEST(ImuFactorWithGravity, RecoverGravityVector) {
 }
 
 /* ************************************************************************* */
-#if defined(GTSAM_TANGENT_PREINTEGRATION) && \
-    !defined(GTSAM_LIEGROUP_PREINTEGRATION)
-TEST(ImuFactorWithGravity, Merge) {
+TEST_PIM(ImuFactorWithGravity, Merge) {
+  using DirectionFactor = ImuFactorWithGravityT<PIM, Unit3>;
+  using VectorFactor = ImuFactorWithGravityT<PIM, Point3>;
   using symbol_shorthand::G;
   auto p = testing::Params();
-  PreintegratedImuMeasurements pim01(p), pim12(p);
+  PIM pim01(p), pim12(p);
   const Vector3 acc(0.1, 0.2, -9.81), omega(0.1, 0.02, 0.03);
   for (int i = 0; i < 10; ++i) {
     pim01.integrateMeasurement(acc, omega, 0.1);
     pim12.integrateMeasurement(acc, omega, 0.1);
   }
-  auto f01 = std::make_shared<ImuFactorWithGravityDirection>(
+  auto f01 = std::make_shared<DirectionFactor>(
       X(1), V(1), X(2), V(2), B(1), G(0), pim01);
-  auto f12 = std::make_shared<ImuFactorWithGravityDirection>(
+  auto f12 = std::make_shared<DirectionFactor>(
       X(2), V(2), X(3), V(3), B(1), G(0), pim12);
 
-  auto f02 = ImuFactorWithGravityDirection::Merge(f01, f12);
+  auto f02 = DirectionFactor::Merge(f01, f12);
   DOUBLES_EQUAL(2.0, f02->preintegratedMeasurements().deltaTij(), 1e-9);
+  EXPECT(assert_equal(PIM::Merge(pim01, pim12),
+                      f02->preintegratedMeasurements(), 1e-12));
   DOUBLES_EQUAL(f01->gravityMagnitude(), f02->gravityMagnitude(), 1e-9);
-  EXPECT(f02->key<1>() == X(1));
-  EXPECT(f02->key<3>() == X(3));
-  EXPECT(f02->key<6>() == G(0));
+  EXPECT(f02->template key<1>() == X(1));
+  EXPECT(f02->template key<3>() == X(3));
+  EXPECT(f02->template key<6>() == G(0));
 
   // Mismatched gravity magnitudes must be rejected:
-  auto f12_moon = std::make_shared<ImuFactorWithGravityDirection>(
+  auto f12_moon = std::make_shared<DirectionFactor>(
       X(2), V(2), X(3), V(3), B(1), G(0), pim12, 1.62);
-  CHECK_EXCEPTION(ImuFactorWithGravityDirection::Merge(f01, f12_moon),
+  CHECK_EXCEPTION(DirectionFactor::Merge(f01, f12_moon),
                   std::domain_error);
 
   // Mismatched gravity keys must be rejected:
-  auto f12_key = std::make_shared<ImuFactorWithGravityDirection>(
+  auto f12_key = std::make_shared<DirectionFactor>(
       X(2), V(2), X(3), V(3), B(1), G(1), pim12);
-  CHECK_EXCEPTION(ImuFactorWithGravityDirection::Merge(f01, f12_key),
+  CHECK_EXCEPTION(DirectionFactor::Merge(f01, f12_key),
                   std::domain_error);
 
   // The Point3 parametrization merges without a magnitude:
-  auto v01 = std::make_shared<ImuFactorWithGravityVector>(
+  auto v01 = std::make_shared<VectorFactor>(
       X(1), V(1), X(2), V(2), B(1), G(0), pim01);
-  auto v12 = std::make_shared<ImuFactorWithGravityVector>(
+  auto v12 = std::make_shared<VectorFactor>(
       X(2), V(2), X(3), V(3), B(1), G(0), pim12);
-  auto v02 = ImuFactorWithGravityVector::Merge(v01, v12);
+  auto v02 = VectorFactor::Merge(v01, v12);
   DOUBLES_EQUAL(2.0, v02->preintegratedMeasurements().deltaTij(), 1e-9);
 }
-#endif
 
 /* ************************************************************************* */
 // The NavState-based ImuFactor2WithGravity must agree with the

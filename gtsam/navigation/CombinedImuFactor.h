@@ -133,6 +133,14 @@ class GTSAM_EXPORT PreintegratedCombinedMeasurementsT : public PreintegrationTyp
 
   /// const reference to params, shadows definition in base class
   Params& p() const { return *std::static_pointer_cast<Params>(this->p_); }
+
+  /**
+   * Hide the backend's interval merge. It updates the motion but not the
+   * 15x15 covariance with its bias random walk, so merging combined
+   * measurements is not supported.
+   */
+  template <class... Args>
+  void mergeWith(Args&&...) = delete;
   /// @}
 
   /// @name Access instance variables
