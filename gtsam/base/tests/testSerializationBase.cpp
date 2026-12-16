@@ -142,8 +142,31 @@ TEST (Serialization, ConcurrentMap) {
 }
 
 /* ************************************************************************* */
+namespace vector_format {
 
+// Returns the words of a text archive after its header and library version.
+std::vector<std::string> archiveWords(const std::string& archive) {
+  std::istringstream stream(archive);
+  std::string word;
+  for (int i = 0; i < 3; ++i) stream >> word;
+  std::vector<std::string> words;
+  while (stream >> word) words.push_back(word);
+  return words;
+}
 
+// Column vectors keep the vector format (no column count) in a file that
+// includes only MatrixSerialization.h, so other files can read its archives.
+TEST(Serialization, VectorFormat) {
+  // Tracking level, version, size, then the 2 values.
+  const Vector dynamic = Vector2(0.5, 2.0);
+  EXPECT_LONGS_EQUAL(5, archiveWords(serializeToString(dynamic)).size());
+
+  // Tracking level, version, then the 3 values, without a size.
+  const Vector3 fixed(1.0, 2.0, 3.0);
+  EXPECT_LONGS_EQUAL(5, archiveWords(serializeToString(fixed)).size());
+}
+
+}  // namespace vector_format
 /* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr); }
 /* ************************************************************************* */
