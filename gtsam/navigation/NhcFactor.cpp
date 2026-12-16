@@ -18,6 +18,7 @@
 
 #include <gtsam/navigation/NhcFactor.h>
 
+#include <cmath>
 #include <iostream>
 
 namespace gtsam {
@@ -95,13 +96,15 @@ Vector NhcFactor::evaluateError(const Pose3& pose, const Vector3& velocity,
 
 /* ************************************************************************* */
 NhcFactorCalib::NhcFactorCalib(Key poseKey, Key velocityKey,
-                               Key mountRotationKey,
+                               Key mountPitchYawCorrectionKey,
                                const Vector3& angularVelocity,
                                const Vector3& leverArm,
-                               const SharedNoiseModel& model)
-    : Base(model, poseKey, velocityKey, mountRotationKey),
+                               const SharedNoiseModel& model,
+                               const Rot3& mountRotation)
+    : Base(model, poseKey, velocityKey, mountPitchYawCorrectionKey),
       angularVelocity_(angularVelocity),
-      leverArm_(leverArm) {}
+      leverArm_(leverArm),
+      mountRotation_(mountRotation) {}
 
 void NhcFactorCalib::print(const std::string& s,
                            const KeyFormatter& keyFormatter) const {
@@ -110,6 +113,7 @@ void NhcFactorCalib::print(const std::string& s,
             << keyFormatter(key<3>()) << ")\n";
   std::cout << "  angularVelocity: " << angularVelocity_.transpose() << "\n";
   std::cout << "  leverArm:        " << leverArm_.transpose() << "\n";
+  mountRotation_.print("  mountRotation: ");
   if (noiseModel_) noiseModel_->print("  noise model: ");
 }
 
@@ -118,17 +122,31 @@ bool NhcFactorCalib::equals(const NonlinearFactor& expected, double tol) const {
   return other != nullptr && Base::equals(*other, tol) &&
          traits<Vector3>::Equals(angularVelocity_, other->angularVelocity_,
                                  tol) &&
-         traits<Vector3>::Equals(leverArm_, other->leverArm_, tol);
+         traits<Vector3>::Equals(leverArm_, other->leverArm_, tol) &&
+         mountRotation_.equals(other->mountRotation_, tol);
 }
 
-Vector NhcFactorCalib::evaluateError(const Pose3& pose, const Vector3& velocity,
-                                     const Rot3& mountRotation,
-                                     OptionalMatrixType H_pose,
-                                     OptionalMatrixType H_velocity,
-                                     OptionalMatrixType H_mountRotation) const {
-  return lateralVerticalVelocity(pose, velocity, mountRotation,
-                                 angularVelocity_, leverArm_, H_pose,
-                                 H_velocity, H_mountRotation);
+Vector NhcFactorCalib::evaluateError(
+    const Pose3& pose, const Vector3& velocity,
+    const Vector2& mountPitchYawCorrection, OptionalMatrixType H_pose,
+    OptionalMatrixType H_velocity,
+    OptionalMatrixType H_mountPitchYawCorrection) const {
+  const Rot3 bRv = MountRotation(mountPitchYawCorrection, mountRotation_);
+  Matrix H_mount;
+  const Vector2 error = lateralVerticalVelocity(
+      pose, velocity, bRv, angularVelocity_, leverArm_, H_pose, H_velocity,
+      H_mountPitchYawCorrection ? &H_mount : nullptr);
+  if (H_mountPitchYawCorrection) {
+    // Right-perturbation Jacobian of mountRotation * Rz(yaw) * Ry(pitch)
+    // w.r.t. [pitch, yaw]: [e_y, Ry(pitch)^T * e_z].
+    const double pitch = mountPitchYawCorrection[0];
+    Matrix32 J_mount;
+    J_mount << 0.0, -std::sin(pitch),
+               1.0,  0.0,
+               0.0,  std::cos(pitch);
+    *H_mountPitchYawCorrection = H_mount * J_mount;
+  }
+  return error;
 }
 
 }  // namespace gtsam

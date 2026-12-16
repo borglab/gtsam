@@ -92,7 +92,15 @@ class GTSAM_EXPORT NonlinearMultifrontalSolver : public MultifrontalSolver {
    */
   void eliminateInPlace(const GaussianFactorGraph& graph, double lambda = 0.0);
 
+  /// Exact damping diagonal of the latest load, if computed.
+  const VectorValues* exactHessianDiagonal() const {
+    return hasExactHessianDiagonal_ ? &exactHessianDiagonal_ : nullptr;
+  }
+
  private:
+  /// Refresh numerical damping data for either loading path.
+  void refreshDampingDiagonal(const GaussianFactorGraph& graph);
+
   DampingParams dampingParams_;
   VectorValues exactHessianDiagonal_;
   bool hasExactHessianDiagonal_ = false;

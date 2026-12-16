@@ -161,6 +161,8 @@ class Lattice {
   const gtsam::Matrix& lowerTriangular() const;
   const gtsam::Matrix& rotation() const;
   const gtsam::Matrix& inverseLowerTriangular() const;
+  double bootstrappedSuccessRate(size_t startIndex = 0) const;
+  gtsam::Lattice reducedSuffix(size_t startIndex) const;
   bool isLllReduced(double delta = 0.75, double tol = 1e-9) const;
   bool isKzReduced(double tol = 1e-9) const;
   void print(string s = "") const;

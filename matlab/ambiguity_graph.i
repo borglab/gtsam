@@ -18,7 +18,19 @@ namespace gtsam {
 #include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
-enum class LatticeReduction { None, LLL, KZ };
+enum class LatticeReduction { None, LLL, KZ, MLAMBDA };
+
+class GnssPartialAmbiguityParams {
+  GnssPartialAmbiguityParams();
+  GnssPartialAmbiguityParams(
+      double minSuccessRate, double ratioThreshold = 3.0, size_t minFixed = 4,
+      gtsam::LatticeReduction reduction = gtsam::LatticeReduction::MLAMBDA);
+  double minSuccessRate;
+  double ratioThreshold;
+  size_t minFixed;
+  gtsam::LatticeReduction reduction;
+  void print(string s = "") const;
+};
 
 class AmbiguityGraph {
   AmbiguityGraph();
@@ -37,6 +49,16 @@ class AmbiguityGraph {
       const gtsam::ISAM2& isam, const gtsam::Values& floatValues,
       const gtsam::KeyVector& targetKeys, bool computeSecondBest = false,
       gtsam::LatticeReduction reduction = gtsam::LatticeReduction::LLL) const;
+  gtsam::GnssPartialAmbiguityResult resolvePartial(
+      const gtsam::NonlinearFactorGraph& graph, const gtsam::Values& floatValues,
+      const gtsam::KeyVector& targetKeys,
+      const gtsam::GnssPartialAmbiguityParams& params =
+          gtsam::GnssPartialAmbiguityParams()) const;
+  gtsam::GnssPartialAmbiguityResult resolvePartial(
+      const gtsam::ISAM2& isam, const gtsam::Values& floatValues,
+      const gtsam::KeyVector& targetKeys,
+      const gtsam::GnssPartialAmbiguityParams& params =
+          gtsam::GnssPartialAmbiguityParams()) const;
 };
 
 }  // namespace gtsam

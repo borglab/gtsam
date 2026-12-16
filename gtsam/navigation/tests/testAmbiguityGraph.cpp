@@ -698,6 +698,186 @@ TEST(AmbiguityGraph, RejectsSingularCycleHybridTargetsAcrossOverloads) {
 }
 
 /* ************************************************************************* */
+// Verify Z-space PAR full parity, weak-component dropping, and custom FFRT callback.
+TEST(AmbiguityGraph, ResolvePartialFullParityAndDropsWeak) {
+  // 2 receivers x 5 satellites -> 4 fundamental DD cycles (n = 4).
+  const std::vector<AmbiguityEdge> edges = {
+      AmbiguityEdge(0, 0, 0, N(0)),  AmbiguityEdge(0, 1, 0, N(1)),
+      AmbiguityEdge(0, 2, 0, N(2)),  AmbiguityEdge(0, 3, 0, N(3)),
+      AmbiguityEdge(0, 4, 0, N(4)),  AmbiguityEdge(1, 0, 0, N(10)),
+      AmbiguityEdge(1, 1, 0, N(11)), AmbiguityEdge(1, 2, 0, N(12)),
+      AmbiguityEdge(1, 3, 0, N(13)), AmbiguityEdge(1, 4, 0, N(14)),
+  };
+  const AmbiguityGraph ambGraph(edges);
+  EXPECT_LONGS_EQUAL(4, ambGraph.cycleBasis().rows());
+
+  // Build a linear Gaussian graph coupling X(0) (Point3) with the 4 DD cycles:
+  //   Cycle 0..2 are tight (sigma = 0.05), Cycle 3 is weak (sigma = 2.0).
+  const Point3 xTrue(10.0, -5.0, 2.0);
+  const Vector4 uTrue(3.0, -2.0, 5.0, 1.0);
+
+  auto buildGraph = [&](double weakCycleSigma, double weakCycleNoise,
+                        NonlinearFactorGraph& fg, Values& init) {
+    fg = ambGraph.cutSpaceFactors(1.0);
+    init.clear();
+    init.insert(X(0), Point3(10.005, -4.995, 2.005));
+    fg.emplace_shared<PriorFactor<Point3>>(
+        X(0), Point3(10.005, -4.995, 2.005),
+        noiseModel::Isotropic::Sigma(3, 0.015));
+    Values zeros;
+    zeros.insert(X(0), Point3(0.0, 0.0, 0.0));
+    for (const auto& e : edges) {
+      init.insert(e.key, 0.0);
+      zeros.insert(e.key, 0.0);
+    }
+
+    // Add 4 synthetic linear carrier-phase observations:
+    //   e_k^T * x + lambda * (D_k * N) = e_k^T * xTrue + lambda * uTrue_k + noise
+    const double lam = 0.19;
+    const std::array<Vector3, 4> dirs = {
+        Vector3(1.0, 0.0, 0.2).normalized(),
+        Vector3(0.0, 1.0, 0.3).normalized(),
+        Vector3(-0.6, 0.4, 0.7).normalized(),
+        Vector3(0.5, -0.7, 0.5).normalized(),
+    };
+    const std::array<double, 4> uNoise = {0.02, -0.015, 0.01, weakCycleNoise};
+    const std::array<double, 4> cycleSigmas = {0.05, 0.05, 0.05,
+                                               weakCycleSigma};
+
+    for (size_t c = 0; c < 4; ++c) {
+      // Tie cycle c directly with a prior on D_c * N (via AmbiguityCutSpaceFactor
+      // is sum, so use a JacobianFactor in NonlinearFactorGraph via
+      // LinearContainerFactor for exact Gaussian linear observation).
+      const auto dRow = ambGraph.cycleBasis().row(static_cast<Eigen::Index>(c));
+      std::vector<std::pair<Key, Matrix>> terms;
+      terms.emplace_back(X(0), Matrix(dirs[c].transpose()));
+      for (size_t j = 0; j < edges.size(); ++j) {
+        const double coeff = dRow(static_cast<Eigen::Index>(j));
+        if (std::abs(coeff) > 0.5) {
+          terms.emplace_back(edges[j].key, Matrix11::Constant(lam * coeff));
+        }
+      }
+      const double obs =
+          dirs[c].dot(xTrue) + lam * (uTrue(static_cast<Eigen::Index>(c)) + uNoise[c]);
+      const Vector1 rhs(obs);
+      const auto noise = noiseModel::Isotropic::Sigma(1, lam * cycleSigmas[c]);
+      fg.emplace_shared<LinearContainerFactor>(
+          JacobianFactor(terms, rhs, noise), zeros);
+    }
+  };
+
+  // Case 1: All 4 cycles tight -> resolvePartial fixes all 4 and matches resolve().
+  {
+    NonlinearFactorGraph fg;
+    Values init;
+    buildGraph(0.05, 0.02, fg, init);
+    const Values batchEst = GaussNewtonOptimizer(fg, init).optimize();
+    ISAM2Params isamParams;
+    isamParams.factorization = ISAM2Params::QR;
+    ISAM2 isam(isamParams);
+    isam.update(fg, init);
+    const Values isamEst = isam.calculateEstimate();
+
+    const GnssAmbiguityResult fullMap =
+        ambGraph.resolve(fg, batchEst, {X(0)}, true, LatticeReduction::MLAMBDA);
+    const GnssPartialAmbiguityParams parParams(0.99, 2.0, 2,
+                                               LatticeReduction::MLAMBDA);
+    const GnssPartialAmbiguityResult parBatch =
+        ambGraph.resolvePartial(fg, batchEst, {X(0)}, parParams);
+    const GnssPartialAmbiguityResult parIsam =
+        ambGraph.resolvePartial(isam, isamEst, {X(0)}, parParams);
+
+    CHECK(parBatch.fixed);
+    EXPECT_LONGS_EQUAL(4, parBatch.numFixed);
+    EXPECT_LONGS_EQUAL(4, parBatch.numTotal);
+    EXPECT(parBatch.successRate >= 0.99);
+    EXPECT(assert_equal(fullMap.targetState, parBatch.targetState, 1e-8));
+    EXPECT(assert_equal(fullMap.targetCovariance, parBatch.targetCovariance,
+                        1e-8));
+    EXPECT(assert_equal(parBatch.targetState, parIsam.targetState, 1e-8));
+    EXPECT(assert_equal(parBatch.targetCovariance, parIsam.targetCovariance,
+                        1e-8));
+  }
+
+  // Case 2: 1 weak cycle (sigma = 2.0) -> full AR fails bootstrapped rate,
+  // Z-space PAR drops the weak component and fixes the 3 strong combinations.
+  {
+    NonlinearFactorGraph fg;
+    Values init;
+    buildGraph(2.0, 0.45, fg, init);
+    const Values batchEst = GaussNewtonOptimizer(fg, init).optimize();
+    ISAM2Params isamParams;
+    isamParams.factorization = ISAM2Params::QR;
+    ISAM2 isam(isamParams);
+    isam.update(fg, init);
+    const Values isamEst = isam.calculateEstimate();
+
+    const GnssPartialAmbiguityParams parParams(0.99, 2.0, 2,
+                                               LatticeReduction::MLAMBDA);
+    const GnssPartialAmbiguityResult parBatch =
+        ambGraph.resolvePartial(fg, batchEst, {X(0)}, parParams);
+    const GnssPartialAmbiguityResult parIsam =
+        ambGraph.resolvePartial(isam, isamEst, {X(0)}, parParams);
+
+    CHECK(parBatch.fixed);
+    EXPECT_LONGS_EQUAL(3, parBatch.numFixed);
+    EXPECT_LONGS_EQUAL(4, parBatch.numTotal);
+    EXPECT_LONGS_EQUAL(3, parBatch.fixedZ.size());
+    EXPECT_LONGS_EQUAL(3, parBatch.zTransform.rows());
+    EXPECT_LONGS_EQUAL(4, parBatch.zTransform.cols());
+    EXPECT(parBatch.successRate >= 0.99);
+    EXPECT(parBatch.ratio() >= 2.0);
+    // zTransform entries must be exact integers.
+    EXPECT(assert_equal(parBatch.zTransform,
+                        parBatch.zTransform.array().round().matrix(), 1e-12));
+    // Partial fix must strictly tighten covariance vs float.
+    const Matrix floatCov = isam.marginalCovariance(X(0));
+    EXPECT(parBatch.targetCovariance.trace() < floatCov.trace());
+    EXPECT(assert_equal(parBatch.targetState, parIsam.targetState, 1e-8));
+    EXPECT(assert_equal(parBatch.targetCovariance, parIsam.targetCovariance,
+                        1e-8));
+
+    // Parameter validation & unfixed fallback (minFixed > numTotal).
+    const GnssPartialAmbiguityParams tooMany(0.99, 2.0, 10);
+    const GnssPartialAmbiguityResult unfixed =
+        ambGraph.resolvePartial(fg, batchEst, {X(0)}, tooMany);
+    CHECK(!unfixed.fixed);
+    EXPECT_LONGS_EQUAL(0, unfixed.numFixed);
+    EXPECT(assert_equal(Vector3(batchEst.at<Point3>(X(0))), unfixed.targetState,
+                        1e-10));
+
+    CHECK_EXCEPTION(ambGraph.resolvePartial(
+                        fg, batchEst, {X(0)},
+                        GnssPartialAmbiguityParams(1.5, 2.0, 2)),
+                    std::invalid_argument);
+    CHECK_EXCEPTION(ambGraph.resolvePartial(
+                        fg, batchEst, {X(0)},
+                        GnssPartialAmbiguityParams(0.99, -1.0, 2)),
+                    std::invalid_argument);
+    CHECK_EXCEPTION(ambGraph.resolvePartial(
+                        fg, batchEst, {X(0)},
+                        GnssPartialAmbiguityParams(0.99, 2.0, 0)),
+                    std::invalid_argument);
+
+    // Custom ratioThresholdFn callback (e.g. external FFRT): reject m == 3 with
+    // a huge threshold, accept m == 2 with a relaxed threshold.
+    size_t callbackCalls = 0;
+    GnssPartialAmbiguityParams ffrtParams(
+        0.99, 3.0, 2, LatticeReduction::MLAMBDA,
+        [&](size_t numFixed, double successRate) -> double {
+          ++callbackCalls;
+          EXPECT(successRate >= 0.99);
+          return (numFixed >= 3) ? 1e12 : 1.5;
+        });
+    const GnssPartialAmbiguityResult ffrtRes =
+        ambGraph.resolvePartial(fg, batchEst, {X(0)}, ffrtParams);
+    CHECK(ffrtRes.fixed);
+    EXPECT_LONGS_EQUAL(2, ffrtRes.numFixed);
+    EXPECT_LONGS_EQUAL(2, callbackCalls);
+  }
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

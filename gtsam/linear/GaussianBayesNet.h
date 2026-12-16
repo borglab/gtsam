@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <gtsam/base/CholeskyCheck.h>
 #include <gtsam/linear/GaussianConditional.h>
 #include <gtsam/inference/BayesNet.h>
 #include <gtsam/inference/FactorGraph.h>
@@ -27,6 +28,8 @@
 
 #include <utility>
 namespace gtsam {
+
+  class GaussianFactorGraph;
 
   /** 
    * GaussianBayesNet is a Bayes net made from linear-Gaussian conditionals.
@@ -124,6 +127,29 @@ namespace gtsam {
 
     /// Version of optimize for incomplete BayesNet, given missing variables
     VectorValues optimize(const VectorValues& given) const;
+
+    /// checkPivots tolerance for QR conditionals: the QR safeguard, squared.
+    static constexpr double qrPivotTolerance =
+        internal::CholeskyCheck::qrMinimumNormalizedPivotSquared;
+
+    /// checkPivots tolerance for Cholesky conditionals (shared safeguard).
+    static constexpr double choleskyPivotTolerance =
+        internal::CholeskyCheck::minimumNormalizedPivotSquared;
+
+    /**
+     * Throw IndeterminateSystemException if a pivot is negligible relative to
+     * the factor graph that was eliminated, i.e., if R(i,i)^2 < tolerance *
+     * D(i) for a frontal scalar of an unconstrained conditional, where D is
+     * the Hessian diagonal of the graph's unconstrained factors. Elimination
+     * compares each pivot with the diagonal that reaches its own step, which
+     * misses a dependency revealed while eliminating an earlier variable.
+     * Return the minimum normalized squared pivot, or infinity if none.
+     */
+    double checkPivots(const GaussianFactorGraph& eliminated,
+                       double tolerance) const;
+
+    /// Check against a precomputed diagonal and return the same minimum.
+    double checkPivots(const VectorValues& diagonal, double tolerance) const;
 
     /**
      * Sample using ancestral sampling

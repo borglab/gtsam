@@ -17,9 +17,11 @@
  */
 
 #include <CppUnitLite/TestHarness.h>
+#include <gtsam/base/MatrixConstants.h>
 #include <gtsam/geometry/Point2.h>
 #include <gtsam/inference/Ordering.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/linear/GaussianBayesTree.h>
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/constrained/NonlinearEquality.h>
@@ -416,6 +418,51 @@ TEST(NonlinearMultifrontalSolver, ProbeMultipleLambdasSameLinearization) {
   const VectorValues deltaLarge = solver.updateSolution();
 
   EXPECT(deltaLarge.norm() < deltaSmall.norm());
+}
+
+/* ************************************************************************* */
+// The second pivot sees a Schur update. Its damping can therefore differ
+// from both identity damping and the clamped original diagonal.
+TEST(NonlinearMultifrontalSolver, PivotReferenceMatchesAppliedDamping) {
+  using QR = MultifrontalParameters::QRMode;
+  for (const auto qr : {QR::Off, QR::Force}) {
+    for (int mode : {0, 1, 2}) {
+      MultifrontalParameters params;
+      params.mergeDimCap = 0;
+      params.qrMode = qr;
+      LMDampingParams damping;
+      damping.diagonalDamping = mode != 0;
+      damping.exactHessianDiagonal = mode == 2;
+      damping.minDiagonal = 1.5;
+      damping.maxDiagonal = 3.5;
+      GaussianFactorGraph graph;
+      graph.emplace_shared<JacobianFactor>(0, I_1x1, Vector1{0.0});
+      graph.emplace_shared<JacobianFactor>(0, 2 * I_1x1, 1, -2 * I_1x1,
+                                           Vector1{0.0});
+      graph.emplace_shared<JacobianFactor>(1, 0.5 * I_1x1, 2, -0.5 * I_1x1,
+                                           Vector1{0.0});
+      NonlinearMultifrontalSolver solver(graph, Ordering{0, 1, 2}, params,
+                                         damping);
+      for (double prior : {1.0, 2.0}) {
+        graph[0] =
+            std::make_shared<JacobianFactor>(0, prior * I_1x1, Vector1{0.0});
+        solver.load(graph);
+        for (double lambda : {0.1, 1.0, 0.0}) {
+          solver.eliminateInPlace(lambda);
+          // Recover the actual damped diagonal independently from R^T R.
+          const auto tree = solver.computeBayesTree();
+          GaussianFactorGraph factors;
+          factors.push_back(tree);
+          const auto diagonal = factors.hessianDiagonal();
+          const double expected = tree.checkPivots(
+              diagonal, GaussianBayesNet::choleskyPivotTolerance);
+          DOUBLES_EQUAL(expected, solver.checkPivots(graph), 1e-12);
+          if (lambda == 0.0)
+            EXPECT(assert_equal(graph.hessianDiagonal(), diagonal, 1e-12));
+        }
+      }
+    }
+  }
 }
 
 /* ************************************************************************* */

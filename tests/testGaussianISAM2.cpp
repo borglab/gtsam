@@ -20,6 +20,7 @@
 #include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/GaussianBayesTree.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
+#include <gtsam/linear/linearExceptions.h>
 #include <gtsam/base/debug.h>
 #include <gtsam/base/TestableAssertions.h>
 #include <gtsam/base/treeTraversal-inst.h>
@@ -1512,6 +1513,57 @@ TEST(ISAM2, constrained_gradient_at_zero_mixed_components) {
   const VectorValues gradient = isam.gradientAtZero();
   EXPECT(std::abs(gradient.at(1)(0)) < 1e-9);
   EXPECT(std::abs(gradient.at(1)(1)) > 1e-9);
+}
+
+/* ************************************************************************* */
+// Removing the prior at 4 exposes a weak pivot. Its strong incident edge
+// (3, 4) is hidden by an orphan's Schur complement during a partial update.
+TEST(ISAM2, OriginalDiagonalAcrossOrphanBoundary) {
+  for (bool cache : {false, true}) {
+    for (bool batch : {false, true}) {
+      for (auto factorization : {ISAM2Params::CHOLESKY, ISAM2Params::QR}) {
+        ISAM2Params params;
+        params.cacheLinearizedFactors = cache;
+        params.factorization = factorization;
+        params.enableRelinearization = false;
+        ISAM2 isam(params);
+        NonlinearFactorGraph factors;
+        Values values;
+        FastMap<Key, int> groups;
+        factors.addPrior(0, 0.0, noiseModel::Unit::Create(1));
+        for (int i = 0; i < 6; ++i) {
+          groups[i] = i;
+          values.insert(i, 0.0);
+          if (i > 0) {
+            factors.emplace_shared<BetweenFactor<double>>(
+                i - 1, i, 0.0,
+                noiseModel::Isotropic::Sigma(1, i == 4 ? 1e-6 : 1.0));
+          }
+        }
+        factors.addPrior(4, 0.0, noiseModel::Isotropic::Sigma(1, 0.01));
+        const auto added =
+            isam.update(factors, values, FactorIndices(), groups);
+        EXPECT(isam[3] != isam[4]);
+        ISAM2UpdateParams update;
+        update.removeFactorIndices = {added.newFactorsIndices.back()};
+        update.constrainedKeys = groups;
+        if (batch) update.extraReelimKeys = FastList<Key>{0, 1, 2, 3, 4, 5};
+
+        if (factorization == ISAM2Params::CHOLESKY && (cache || batch)) {
+          try {
+            isam.update({}, {}, update);
+            FAIL("expected weak pivot at key 4");
+          } catch (const IndeterminateSystemException& failure) {
+            EXPECT(failure.nearbyVariable() == 4);
+          }
+        } else {
+          const auto result = isam.update({}, {}, update);
+          EXPECT(result.batchReorderTriggered == batch);
+          DOUBLES_EQUAL(0.0, isam.calculateEstimate<double>(4), 1e-9);
+        }
+      }
+    }
+  }
 }
 
 /* ************************************************************************* */

@@ -28,6 +28,7 @@ class TestNhcFactor(GtsamTestCase):
         self.lever_arm = np.array([-1.3, 0.1, 0.2])
         self.model = gtsam.noiseModel.Isotropic.Sigma(2, 0.1)
         self.mount_rotation = gtsam.Rot3.RzRyRx(0.02, -0.01, 0.03)
+        self.mount_angles = np.array([-0.01, 0.03])  # [pitch, yaw]
         self.pose = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.1, -0.2, 0.3),
                                 gtsam.Point3(1, 2, 3))
 
@@ -48,30 +49,39 @@ class TestNhcFactor(GtsamTestCase):
                                    [0.2, -0.3], atol=1e-9)
 
     def test_calib_matches_fixed_factor(self):
-        """NhcFactorCalib matches NhcFactor at the same mounting rotation."""
+        """NhcFactorCalib matches NhcFactor at the same [pitch, yaw] mount."""
         velocity = np.array([2.0, 0.3, -0.1])
+        base_mount = gtsam.Rot3.Rx(np.pi / 2.0)
+        mount_rot = gtsam.NhcFactorCalib.MountRotation(self.mount_angles,
+                                                       base_mount)
+        self.gtsamAssertEquals(
+            mount_rot,
+            base_mount.compose(
+                gtsam.Rot3.Ypr(self.mount_angles[1], self.mount_angles[0], 0.0)))
         fixed = gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
-                                self.lever_arm, self.model,
-                                self.mount_rotation)
+                                self.lever_arm, self.model, mount_rot)
         calib = gtsam.NhcFactorCalib(X(0), V(0), M(0), self.angular_velocity,
-                                     self.lever_arm, self.model)
+                                     self.lever_arm, self.model, base_mount)
+        self.gtsamAssertEquals(calib.mountRotation(), base_mount)
         np.testing.assert_allclose(
             fixed.evaluateError(self.pose, velocity),
-            calib.evaluateError(self.pose, velocity, self.mount_rotation),
+            calib.evaluateError(self.pose, velocity, self.mount_angles),
             atol=1e-12)
 
         values = gtsam.Values()
         values.insert(X(0), self.pose)
         values.insert(V(0), velocity)
-        values.insert(M(0), self.mount_rotation)
+        values.insert(M(0), self.mount_angles)
         self.assertAlmostEqual(fixed.error(values), calib.error(values))
 
     def test_calib_forward_backward_ambiguity(self):
-        """Flipping a pitched and yawed mount front to back keeps the error."""
-        mount_rotation = gtsam.Rot3.Ypr(0.08, -0.05, 0.0)
-        flipped_mount_rotation = mount_rotation.compose(gtsam.Rot3.Yaw(np.pi))
+        """Flipping [-pitch, yaw + pi] negates the forward axis and keeps error."""
+        mount_angles = np.array([-0.05, 0.08])
+        flipped_angles = np.array([-mount_angles[0], mount_angles[1] + np.pi])
+        mount_rotation = gtsam.NhcFactorCalib.MountRotation(mount_angles)
+        flipped_rotation = gtsam.NhcFactorCalib.MountRotation(flipped_angles)
         np.testing.assert_allclose(
-            flipped_mount_rotation.rotate(np.array([1.0, 0.0, 0.0])),
+            flipped_rotation.rotate(np.array([1.0, 0.0, 0.0])),
             -mount_rotation.rotate(np.array([1.0, 0.0, 0.0])), atol=1e-12)
 
         calib = gtsam.NhcFactorCalib(X(0), V(0), M(0), self.angular_velocity,
@@ -80,9 +90,9 @@ class TestNhcFactor(GtsamTestCase):
         values = gtsam.Values()
         values.insert(X(0), self.pose)
         values.insert(V(0), velocity)
-        values.insert(M(0), mount_rotation)
+        values.insert(M(0), mount_angles)
         flipped_values = gtsam.Values(values)
-        flipped_values.update(M(0), flipped_mount_rotation)
+        flipped_values.update(M(0), flipped_angles)
         self.assertAlmostEqual(calib.error(values), calib.error(flipped_values))
 
     @unittest.skipUnless(hasattr(gtsam.Pose3, "serialize"),

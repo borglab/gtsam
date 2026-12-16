@@ -369,6 +369,63 @@ TEST(Lattice, MLambdaSingleAmbiguity) {
   EXPECT_DOUBLES_EQUAL(0.16, result.squaredDistances(1), 1e-12);
 }
 
+// Verify Teunissen's bootstrapped success rate on diagonal and reduced bases.
+TEST(Lattice, BootstrappedSuccessRate) {
+  Matrix3 cov = Matrix3::Zero();
+  cov(0, 0) = 1.0;     // sigma = 1.0
+  cov(1, 1) = 0.04;    // sigma = 0.2
+  cov(2, 2) = 0.0025;  // sigma = 0.05
+  const auto lattice = Lattice::FromCovariance(cov, LatticeReduction::None);
+
+  const double p0 = std::erf(1.0 / (2.0 * std::sqrt(2.0) * 1.0));
+  const double p1 = std::erf(1.0 / (2.0 * std::sqrt(2.0) * 0.2));
+  const double p2 = std::erf(1.0 / (2.0 * std::sqrt(2.0) * 0.05));
+
+  EXPECT_DOUBLES_EQUAL(p0 * p1 * p2, lattice.bootstrappedSuccessRate(0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(p1 * p2, lattice.bootstrappedSuccessRate(1), 1e-12);
+  EXPECT_DOUBLES_EQUAL(p2, lattice.bootstrappedSuccessRate(2), 1e-12);
+  EXPECT_DOUBLES_EQUAL(1.0, lattice.bootstrappedSuccessRate(3), 1e-12);
+  CHECK_EXCEPTION(lattice.bootstrappedSuccessRate(4), std::out_of_range);
+
+  // Reduced basis maintains monotonicity across suffixes.
+  const auto reduced = Lattice::FromCovariance(cov, LatticeReduction::MLAMBDA);
+  EXPECT(reduced.bootstrappedSuccessRate(0) <=
+         reduced.bootstrappedSuccessRate(1) + 1e-15);
+  EXPECT(reduced.bootstrappedSuccessRate(1) <=
+         reduced.bootstrappedSuccessRate(2) + 1e-15);
+  EXPECT_DOUBLES_EQUAL(1.0, reduced.bootstrappedSuccessRate(3), 1e-12);
+}
+
+/* ************************************************************************* */
+// Verify cached suffixes match rebuilt lattices in factors and search results.
+TEST(Lattice, ReducedSuffixMatchesRebuiltSubLattice) {
+  Matrix3 cov;
+  cov << 1.5, 0.9, -0.4,
+         0.9, 0.8, -0.2,
+        -0.4, -0.2, 0.25;
+  const auto reduced = Lattice::FromCovariance(cov, LatticeReduction::MLAMBDA);
+  const Matrix& G3 = reduced.lowerTriangular();
+  Vector3 zHat;
+  zHat << 1.37, -2.42, 0.18;
+
+  for (size_t k = 0; k < 3; ++k) {
+    const auto m = static_cast<Eigen::Index>(3 - k);
+    const Lattice suffix = reduced.reducedSuffix(k);
+    const Lattice rebuilt(G3.bottomRightCorner(m, m), LatticeReduction::None);
+    EXPECT(assert_equal(rebuilt.lowerTriangular(), suffix.lowerTriangular(),
+                        1e-12));
+    EXPECT(assert_equal(rebuilt.inverseLowerTriangular(),
+                        suffix.inverseLowerTriangular(), 1e-12));
+    const Vector zTail = zHat.tail(m);
+    const auto kSuffix = suffix.kClosestIntegers(zTail, 2);
+    const auto kRebuilt = rebuilt.kClosestIntegers(zTail, 2);
+    EXPECT(assert_equal(kRebuilt.coordinates, kSuffix.coordinates, 1e-12));
+    EXPECT(assert_equal(kRebuilt.squaredDistances, kSuffix.squaredDistances,
+                        1e-12));
+  }
+  CHECK_EXCEPTION(reduced.reducedSuffix(3), std::out_of_range);
+}
+
 }  // namespace lattice_fixture
 /* ************************************************************************* */
 

@@ -723,4 +723,20 @@ class GnssAmbiguityResult {
   void print(string s = "") const;
 };
 
+class GnssPartialAmbiguityResult {
+  GnssPartialAmbiguityResult();
+  bool fixed;
+  size_t numFixed;
+  size_t numTotal;
+  gtsam::Vector fixedZ;
+  gtsam::Matrix zTransform;
+  gtsam::Vector targetState;
+  gtsam::Matrix targetCovariance;
+  double successRate;
+  double squaredDistance;
+  double secondSquaredDistance;
+  double ratio() const;
+  void print(string s = "") const;
+};
+
 }  // namespace gtsam

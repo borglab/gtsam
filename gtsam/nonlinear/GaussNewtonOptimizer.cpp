@@ -55,6 +55,7 @@ GaussianFactorGraph::shared_ptr GaussNewtonOptimizer::iterate() {
   if (ensureMultifrontalSolver(params_, state_->values)) {
     nonlinearMultifrontalSolver_->load(*linear);
     nonlinearMultifrontalSolver_->eliminateInPlace();
+    nonlinearMultifrontalSolver_->checkPivots(*linear);
     delta = nonlinearMultifrontalSolver_->updateSolution();
   } else {
     delta = solve(*linear, params_);

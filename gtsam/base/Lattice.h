@@ -139,6 +139,8 @@ class GTSAM_EXPORT Lattice {
   Matrix rotation_;              ///< Orthonormal n x m matrix Q (G_2 = G_3 Q).
   Matrix inverseLowerTriangular_;  ///< Cached n x n inverse H_3 = G_3^{-1}.
 
+  Lattice() = default;
+
   /// Reuse an available inverse generator for MLAMBDA, or pass an empty matrix.
   Lattice(const Matrix& generator, LatticeReduction reduction,
           Matrix inverseGenerator);
@@ -269,6 +271,32 @@ class GTSAM_EXPORT Lattice {
   const Matrix& inverseLowerTriangular() const {
     return inverseLowerTriangular_;
   }
+
+  /**
+   * Bootstrapped integer success rate lower bound (Teunissen, 1998) for the
+   * reduced Z-space suffix z[startIndex .. n-1]:
+   *   P_BS(startIndex) = prod_{i = startIndex}^{n-1} erf(G_3(i, i) / (2 sqrt(2))).
+   *
+   * Because Q_z = H_3^T H_3 with lower-triangular H_3 = G_3^{-1}, the
+   * conditional standard deviation of z_i given z_{i+1..n-1} is H_3(i, i) =
+   * 1 / G_3(i, i).
+   *
+   * @param startIndex First reduced component included (0 <= startIndex <= n).
+   * @return Bootstrapped success probability in [0, 1].
+   */
+  double bootstrappedSuccessRate(size_t startIndex = 0) const;
+
+  /**
+   * Return the reduced Z-space suffix sub-lattice on components
+   * `z[startIndex .. n-1]`, reusing the trailing lower-triangular blocks
+   * `G_3[k:, k:]` and `H_3[k:, k:]` directly without QR or matrix inversion.
+   *
+   * Equivalent to `Lattice(lowerTriangular().bottomRightCorner(m, m),
+   * LatticeReduction::None)` where `m = n - startIndex`.
+   *
+   * @param startIndex First reduced component included (0 <= startIndex < n).
+   */
+  Lattice reducedSuffix(size_t startIndex) const;
 
   /**
    * Verify whether the preprocessed basis G_3 satisfies the LLL reduction

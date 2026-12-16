@@ -771,6 +771,56 @@ virtual class AttitudeFactor : gtsam::NoiseModelFactor {
 };
 
 
+#include <gtsam/navigation/HeadingFactor.h>
+template<VALUE = {gtsam::Rot3, gtsam::Pose3, gtsam::NavState, gtsam::Gal3,
+                  gtsam::Se23, gtsam::ExtendedPose3d}>
+virtual class HeadingFactor : gtsam::NoiseModelFactor {
+  HeadingFactor(gtsam::Key key, double measured,
+                const gtsam::noiseModel::Base* model,
+                const gtsam::Unit3& bDirection,
+                const gtsam::Unit3& nReference, const gtsam::Unit3& nAxis);
+  HeadingFactor(gtsam::Key key, double measured,
+                const gtsam::noiseModel::Base* model,
+                const gtsam::Unit3& bDirection);
+  HeadingFactor(gtsam::Key key, double measured,
+                const gtsam::noiseModel::Base* model);
+  double measured() const;
+  gtsam::Unit3 bDirection() const;
+  gtsam::Unit3 nReference() const;
+  gtsam::Unit3 nAxis() const;
+  double heading(const gtsam::Rot3& nRb,
+                 gtsam::OptionalJacobian<1, 3> H = nullptr) const;
+  gtsam::Vector evaluateError(const VALUE& value) const;
+
+  // enable serialization functionality
+  void serialize() const;
+};
+
+template<VALUE = {gtsam::Rot3, gtsam::Pose3, gtsam::NavState, gtsam::Gal3,
+                  gtsam::Se23, gtsam::ExtendedPose3d}>
+virtual class HeadingFactorCalib : gtsam::NoiseModelFactor {
+  HeadingFactorCalib(gtsam::Key key, gtsam::Key offsetKey, double measured,
+                     const gtsam::noiseModel::Base* model,
+                     const gtsam::Unit3& bDirection,
+                     const gtsam::Unit3& nReference,
+                     const gtsam::Unit3& nAxis);
+  HeadingFactorCalib(gtsam::Key key, gtsam::Key offsetKey, double measured,
+                     const gtsam::noiseModel::Base* model,
+                     const gtsam::Unit3& bDirection);
+  HeadingFactorCalib(gtsam::Key key, gtsam::Key offsetKey, double measured,
+                     const gtsam::noiseModel::Base* model);
+  double measured() const;
+  gtsam::Unit3 bDirection() const;
+  gtsam::Unit3 nReference() const;
+  gtsam::Unit3 nAxis() const;
+  double heading(const gtsam::Rot3& nRb,
+                 gtsam::OptionalJacobian<1, 3> H = nullptr) const;
+  gtsam::Vector evaluateError(const VALUE& value, const double& offset) const;
+
+  // enable serialization functionality
+  void serialize() const;
+};
+
 #include <gtsam/navigation/BarometricFactor.h>
 virtual class BarometricFactor : gtsam::NoiseModelFactor {
   BarometricFactor();
@@ -919,17 +969,30 @@ virtual class NhcFactor : gtsam::NoiseModelFactor {
 
 virtual class NhcFactorCalib : gtsam::NoiseModelFactor {
   NhcFactorCalib(gtsam::Key poseKey, gtsam::Key velocityKey,
-                 gtsam::Key mountRotationKey,
+                 gtsam::Key mountPitchYawCorrectionKey,
                  const gtsam::Vector3& angularVelocity,
                  const gtsam::Vector3& leverArm,
                  const gtsam::noiseModel::Base* model);
+  NhcFactorCalib(gtsam::Key poseKey, gtsam::Key velocityKey,
+                 gtsam::Key mountPitchYawCorrectionKey,
+                 const gtsam::Vector3& angularVelocity,
+                 const gtsam::Vector3& leverArm,
+                 const gtsam::noiseModel::Base* model,
+                 const gtsam::Rot3& mountRotation);
+
+  static gtsam::Rot3 MountRotation(
+      const gtsam::Vector2& mountPitchYawCorrection);
+  static gtsam::Rot3 MountRotation(
+      const gtsam::Vector2& mountPitchYawCorrection,
+      const gtsam::Rot3& mountRotation);
 
   // Standard Interface
-  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
-                              const gtsam::Vector3& velocity,
-                              const gtsam::Rot3& mountRotation) const;
+  gtsam::Vector evaluateError(
+      const gtsam::Pose3& pose, const gtsam::Vector3& velocity,
+      const gtsam::Vector2& mountPitchYawCorrection) const;
   const gtsam::Vector3& angularVelocity() const;
   const gtsam::Vector3& leverArm() const;
+  const gtsam::Rot3& mountRotation() const;
 
   // enabling serialization functionality
   void serialize() const;

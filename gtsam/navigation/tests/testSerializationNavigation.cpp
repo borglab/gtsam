@@ -31,6 +31,7 @@
 #include <gtsam/navigation/DopplerFactor.h>
 #include <gtsam/navigation/GPSFactor.h>
 #include <gtsam/navigation/GalileanImuFactor.h>
+#include <gtsam/navigation/HeadingFactor.h>
 #include <gtsam/navigation/ImuFactor.h>
 #include <gtsam/navigation/ImuFactorWithGravity.h>
 #include <gtsam/navigation/NhcFactor.h>
@@ -458,6 +459,43 @@ TEST(AttitudeFactorExtendedPose3d, Serialization) {
 }
 
 /* ************************************************************************* */
+// The measured heading and all three directions survive a round-trip.
+TEST(HeadingFactorRot3, Serialization) {
+  SharedNoiseModel model = noiseModel::Isotropic::Sigma(1, 0.1);
+  HeadingFactor<Rot3> factor(0, 0.7, model, Unit3(0, 1, 0), Unit3(0, 1, 0),
+                             Unit3(0, 0, -1));
+
+  EXPECT(serializationTestHelpers::equalsObj(factor));
+  EXPECT(serializationTestHelpers::equalsXML(factor));
+  EXPECT(serializationTestHelpers::equalsBinary(factor));
+}
+
+/* ************************************************************************* */
+// A heading factor on a pose, with the default NED convention, survives a
+// round-trip.
+TEST(HeadingFactorPose3, Serialization) {
+  SharedNoiseModel model = noiseModel::Isotropic::Sigma(1, 0.1);
+  HeadingFactor<Pose3> factor(0, -2.1, model);
+
+  EXPECT(serializationTestHelpers::equalsObj(factor));
+  EXPECT(serializationTestHelpers::equalsXML(factor));
+  EXPECT(serializationTestHelpers::equalsBinary(factor));
+}
+
+/* ************************************************************************* */
+// A heading factor that estimates an offset keeps both keys, the measurement,
+// and the directions through a round-trip.
+TEST(HeadingFactorCalibPose3, Serialization) {
+  SharedNoiseModel model = noiseModel::Isotropic::Sigma(1, 0.1);
+  HeadingFactorCalib<Pose3> factor(0, 1, 0.4, model, Unit3(0, 1, 0),
+                                   Unit3(0, 1, 0), Unit3(0, 0, -1));
+
+  EXPECT(serializationTestHelpers::equalsObj(factor));
+  EXPECT(serializationTestHelpers::equalsXML(factor));
+  EXPECT(serializationTestHelpers::equalsBinary(factor));
+}
+
+/* ************************************************************************* */
 // GPS lever-arm factors: verify the measurement (nT_) and lever arm (bL_)
 // survive an obj/XML/binary serialization round-trip.
 TEST(GPSFactorArm, Serialization) {
@@ -702,11 +740,11 @@ TEST(NhcFactor, Serialization) {
 }
 
 /* ************************************************************************* */
-// Round-trips an NhcFactorCalib.
+// Round-trips an NhcFactorCalib, including its reference mounting rotation.
 TEST(NhcFactorCalib, Serialization) {
   SharedNoiseModel model = noiseModel::Isotropic::Sigma(2, 0.25);
   NhcFactorCalib f(0, 1, 2, Vector3(0.01, -0.02, 0.05), Vector3(-1.3, 0.1, 0.2),
-                   model);
+                   model, Rot3::Rx(M_PI / 2.0));
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));

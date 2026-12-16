@@ -266,6 +266,98 @@ class TestAmbiguityGraph(unittest.TestCase):
         self.assertEqual(nb_tie, 0)
         self.assertIsNone(x_tie)
 
+    def test_z_space_par(self):
+        """Tests Lattice.bootstrappedSuccessRate and AmbiguityGraph.resolvePartial."""
+        cov = np.diag([1.0, 0.04, 0.0025])
+        lat = gtsam.Lattice.FromCovariance(cov, gtsam.LatticeReduction.None_) if hasattr(
+            gtsam.LatticeReduction, "None_"
+        ) else gtsam.Lattice.FromCovariance(cov, gtsam.LatticeReduction.MLAMBDA)
+        self.assertLessEqual(lat.bootstrappedSuccessRate(0), lat.bootstrappedSuccessRate(1) + 1e-12)
+        self.assertAlmostEqual(lat.bootstrappedSuccessRate(3), 1.0, places=12)
+
+        # 4 parallel cycle-slip pairs on receiver 0 -> 4 fundamental 2-cycles
+        edges = [
+            gtsam.AmbiguityEdge(0, s, 0, N(s)) for s in range(4)
+        ] + [
+            gtsam.AmbiguityEdge(0, s, 0, N(10 + s)) for s in range(4)
+        ]
+        amb_graph = gtsam.AmbiguityGraph(edges)
+        D = amb_graph.cycleBasis()
+        self.assertEqual(D.shape[0], 4)
+
+        x_true = np.array([10.0, -5.0, 2.0])
+        u_true = np.array([3.0, -2.0, 5.0, 1.0])
+        dirs = [
+            np.array([1.0, 0.0, 0.2]),
+            np.array([0.0, 1.0, 0.3]),
+            np.array([-0.6, 0.4, 0.7]),
+            np.array([0.5, -0.7, 0.5]),
+        ]
+        dirs = [d / np.linalg.norm(d) for d in dirs]
+        lam = 0.19
+
+        fg = amb_graph.cutSpaceFactors(1.0)
+        init = gtsam.Values()
+        zeros = gtsam.Values()
+        init.insert(X(0), np.array([10.005, -4.995, 2.005]))
+        zeros.insert(X(0), np.zeros(3))
+        fg.addPriorPoint3(
+            X(0), np.array([10.005, -4.995, 2.005]),
+            gtsam.noiseModel.Isotropic.Sigma(3, 0.015),
+        )
+        for e in edges:
+            init.insert(e.key, 0.0)
+            zeros.insert(e.key, 0.0)
+
+        # 3 tight cycles + 1 weak cycle (each 2-cycle connects X(0) + 2 ambiguity keys)
+        sigmas = [0.05, 0.05, 0.05, 2.0]
+        noises = [0.02, -0.015, 0.01, 0.45]
+        for c in range(4):
+            nz = [j for j in range(len(edges)) if abs(D[c, j]) > 0.5]
+            self.assertEqual(len(nz), 2)
+            j0, j1 = nz[0], nz[1]
+            obs = np.array([float(dirs[c] @ x_true + lam * (u_true[c] + noises[c]))])
+            jf = gtsam.JacobianFactor(
+                X(0), dirs[c].reshape(1, 3),
+                edges[j0].key, np.array([[lam * D[c, j0]]]),
+                edges[j1].key, np.array([[lam * D[c, j1]]]),
+                obs, gtsam.noiseModel.Isotropic.Sigma(1, lam * sigmas[c]),
+            )
+            fg.add(gtsam.LinearContainerFactor(jf, zeros))
+
+        batch_est = gtsam.GaussNewtonOptimizer(fg, init).optimize()
+        isam_params = gtsam.ISAM2Params()
+        isam_params.setFactorization("QR")
+        isam = gtsam.ISAM2(isam_params)
+        isam.update(fg, init)
+        isam_est = isam.calculateEstimate()
+
+        params = gtsam.GnssPartialAmbiguityParams(
+            0.99, 2.0, 2, gtsam.LatticeReduction.MLAMBDA
+        )
+        par_batch = amb_graph.resolvePartial(fg, batch_est, [X(0)], params)
+        par_isam = amb_graph.resolvePartial(isam, isam_est, [X(0)], params)
+
+        self.assertTrue(par_batch.fixed)
+        self.assertEqual(par_batch.numFixed, 3)
+        self.assertEqual(par_batch.numTotal, 4)
+        self.assertGreaterEqual(par_batch.successRate, 0.99)
+        self.assertGreaterEqual(par_batch.ratio(), 2.0)
+        np.testing.assert_allclose(par_batch.targetState, par_isam.targetState, atol=1e-8)
+        np.testing.assert_allclose(par_batch.targetCovariance, par_isam.targetCovariance, atol=1e-8)
+        self.assertLess(np.trace(par_batch.targetCovariance), np.trace(isam.marginalCovariance(X(0))))
+
+        # Python ratioThresholdFn callback (e.g. dimension-adaptive FFRT).
+        called = []
+        params_cb = gtsam.GnssPartialAmbiguityParams(
+            0.99, 3.0, 2, gtsam.LatticeReduction.MLAMBDA
+        )
+        params_cb.ratioThresholdFn = lambda m, ps: (called.append((m, ps)), 2.0)[1]
+        par_cb = amb_graph.resolvePartial(fg, batch_est, [X(0)], params_cb)
+        self.assertTrue(par_cb.fixed)
+        self.assertEqual(par_cb.numFixed, 3)
+        self.assertGreaterEqual(len(called), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

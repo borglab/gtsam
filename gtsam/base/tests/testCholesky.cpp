@@ -73,9 +73,15 @@ TEST(cholesky, choleskyPartial) {
 
 /* ************************************************************************* */
 // Verifies that every pivot is checked, including a weak non-final pivot, in
-// representative variable orders.
+// representative variable orders, while usable ill-conditioned pivots pass.
 TEST(cholesky, NearRankDeficientCholesky) {
-  constexpr double correlation = 1.0 - 1e-10;
+  constexpr double usableCorrelation = 1.0 - 1e-10;
+  Matrix usable{{1.0, usableCorrelation, 0.0},
+                {usableCorrelation, 1.0, 0.0},
+                {0.0, 0.0, 1.0}};
+  EXPECT(choleskyPartial(usable, 3));
+
+  constexpr double correlation = 1.0 - 1e-13;
   Matrix matrix{{1.0, correlation, 0.0},
                 {correlation, 1.0, 0.0},
                 {0.0, 0.0, 1.0}};
@@ -142,7 +148,7 @@ TEST(cholesky, underconstrained) {
     0,  0,  1.82596950680844,  0,  0,  0,
     0,  0,  0,  0.240287537694585,  0,  0,
     0,  0,  0,  0,  1.34342584865901,  0,
-    0,  0,  0,  0,  0,  1e-12;
+    0,  0,  0,  0,  0,  1e-14;
   Matrix D2(6,6); D2 <<
     0.814723686393179,  0,  0,  0,  0,  0,
     0,  0.811780089277421,  0,  0,  0,  0,

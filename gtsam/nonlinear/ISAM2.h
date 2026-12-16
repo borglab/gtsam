@@ -357,11 +357,13 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
   void recalculateBatch(const ISAM2UpdateParams& updateParams,
                         KeySet* affectedKeysSet, ISAM2Result* result);
 
-  // retrieve all factors that ONLY contain the affected variables
-  // (note that the remaining stuff is summarized in the cached factors)
+  /**
+   * Relinearize factors internal to the affected region. Optionally collect
+   * cached original factors crossing its boundary for pivot normalization.
+   */
   GaussianFactorGraph relinearizeAffectedFactors(
       const ISAM2UpdateParams& updateParams, const FastList<Key>& affectedKeys,
-      const KeySet& relinKeys);
+      const KeySet& relinKeys, GaussianFactorGraph* crossingFactors = nullptr);
 
   /**
    * @brief Perform an incremental update of the factor graph to return a new

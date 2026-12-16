@@ -17,6 +17,7 @@
  * @date    Dec 8, 2010
  */
 
+#include <gtsam/base/CholeskyCheck.h>
 #include <gtsam/base/FastMap.h>
 #include <gtsam/base/Matrix.h>
 #include <gtsam/base/cholesky.h>
@@ -1019,7 +1020,8 @@ EliminateQR(const GaussianFactorGraph& factors, const Ordering& keys) {
       jointFactor->splitConditional(keys.size());
 
   // Local roundoff safeguard, not a rank-revealing decomposition.
-  constexpr double tolerance = 64.0 * std::numeric_limits<double>::epsilon();
+  constexpr double tolerance =
+      internal::CholeskyCheck::qrMinimumNormalizedPivot;
   for (Eigen::Index i = 0; i < referenceDiagonal.size(); ++i) {
     const double columnNorm = std::sqrt(referenceDiagonal(i));
     const double pivot = std::abs(conditional->R()(i, i));

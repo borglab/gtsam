@@ -24,6 +24,7 @@
 #include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/GaussianBayesTreeQueries.h>
 #include <gtsam/linear/VectorValues.h>
+#include <gtsam/linear/internal/PivotCheck.h>
 
 #include <stdexcept>
 
@@ -137,6 +138,18 @@ namespace gtsam {
   VectorValues GaussianBayesTree::optimize() const
   {
     return internal::linearAlgorithms::optimizeBayesTree(*this);
+  }
+
+  /* ************************************************************************* */
+  double GaussianBayesTree::checkPivots(const GaussianFactorGraph& eliminated,
+                                        double tolerance) const {
+    return checkPivots(internal::unconstrainedHessianDiagonal(eliminated),
+                       tolerance);
+  }
+
+  double GaussianBayesTree::checkPivots(const VectorValues& diagonal,
+                                        double tolerance) const {
+    return internal::checkTreePivots(*this, diagonal, tolerance);
   }
 
   /* ************************************************************************* */
