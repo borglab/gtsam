@@ -49,7 +49,7 @@ DopplerMeasurement::DopplerMeasurement(const double measuredDoppler,
     throw std::invalid_argument("DopplerMeasurement: sigma must be positive");
   }
   const gnss::RangeRate geometry(satellitePosition, satelliteVelocity,
-                               satelliteClockDrift, receiverPosition, &los);
+                                 satelliteClockDrift, receiverPosition, &los);
   velocityGradient = geometry.velocityGradient;
   satelliteRate = geometry.satelliteRate;
 }
@@ -98,9 +98,8 @@ DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
     : DopplerFactor(velocityKey, clockBiasPrevKey, clockBiasCurrKey, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({measuredDoppler, wavelength, satellitePosition,
-                             satelliteVelocity, receiverPosition,
-                             satelliteClockDrift, sigma});
+  add({measuredDoppler, wavelength, satellitePosition, satelliteVelocity,
+       receiverPosition, satelliteClockDrift, sigma});
 }
 
 Vector DopplerFactor::evaluateError(const Vector3& velocity,
@@ -165,9 +164,8 @@ DopplerFactorArm::DopplerFactorArm(
                        leverArm, angularVelocity, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({measuredDoppler, wavelength, satellitePosition,
-                             satelliteVelocity, receiverPosition,
-                             satelliteClockDrift, sigma});
+  add({measuredDoppler, wavelength, satellitePosition, satelliteVelocity,
+       receiverPosition, satelliteClockDrift, sigma});
 }
 
 DopplerFactorArm::DopplerFactorArm(
@@ -182,9 +180,8 @@ DopplerFactorArm::DopplerFactorArm(
                        leverArm, ecef_T_nav, angularVelocity, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({measuredDoppler, wavelength, satellitePosition,
-                             satelliteVelocity, receiverPosition,
-                             satelliteClockDrift, sigma});
+  add({measuredDoppler, wavelength, satellitePosition, satelliteVelocity,
+       receiverPosition, satelliteClockDrift, sigma});
 }
 
 Vector DopplerFactorArm::evaluateError(
@@ -282,11 +279,10 @@ SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
     : SingleDifferenceDopplerFactor(velocityKey) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({
-      measuredDopplerTarget, measuredDopplerRef, wavelengthTarget,
-      wavelengthRef, satellitePosTarget, satelliteVelTarget, satellitePosRef,
-      satelliteVelRef, receiverPosition, satelliteClkDriftTarget,
-      satelliteClkDriftRef, sigma});
+  add({measuredDopplerTarget, measuredDopplerRef, wavelengthTarget,
+       wavelengthRef, satellitePosTarget, satelliteVelTarget, satellitePosRef,
+       satelliteVelRef, receiverPosition, satelliteClkDriftTarget,
+       satelliteClkDriftRef, sigma});
 }
 
 Vector SingleDifferenceDopplerFactor::evaluateError(
@@ -340,11 +336,10 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
                                        angularVelocity) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({
-      measuredDopplerTarget, measuredDopplerRef, wavelengthTarget,
-      wavelengthRef, satellitePosTarget, satelliteVelTarget, satellitePosRef,
-      satelliteVelRef, receiverPosition, satelliteClkDriftTarget,
-      satelliteClkDriftRef, sigma});
+  add({measuredDopplerTarget, measuredDopplerRef, wavelengthTarget,
+       wavelengthRef, satellitePosTarget, satelliteVelTarget, satellitePosRef,
+       satelliteVelRef, receiverPosition, satelliteClkDriftTarget,
+       satelliteClkDriftRef, sigma});
 }
 
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
@@ -361,11 +356,10 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
                                        ecef_T_nav, angularVelocity) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({
-      measuredDopplerTarget, measuredDopplerRef, wavelengthTarget,
-      wavelengthRef, satellitePosTarget, satelliteVelTarget, satellitePosRef,
-      satelliteVelRef, receiverPosition, satelliteClkDriftTarget,
-      satelliteClkDriftRef, sigma});
+  add({measuredDopplerTarget, measuredDopplerRef, wavelengthTarget,
+       wavelengthRef, satellitePosTarget, satelliteVelTarget, satellitePosRef,
+       satelliteVelRef, receiverPosition, satelliteClkDriftTarget,
+       satelliteClkDriftRef, sigma});
 }
 
 Vector SingleDifferenceDopplerFactorArm::evaluateError(

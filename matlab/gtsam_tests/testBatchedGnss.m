@@ -5,6 +5,16 @@ satellite = [0; 0; 10];
 huber = gtsam.noiseModel.mEstimator.Huber(1.345);
 key = gtsam.symbol('x', uint64(2^40 + 17));
 
+% Observations are in meters and the ambiguity is in cycles.
+noise = gtsam.noiseModel.Isotropic.Sigma(1, 0.1);
+pose = gtsam.Pose3();
+phase = gtsam.CarrierPhaseFactor(0, 1, 2, 10, satellite, 0, 0.25, noise);
+phaseArm = gtsam.CarrierPhaseFactorArm(0, 1, 2, 10, satellite, origin, 0, 0.25, noise);
+phaseLocal = gtsam.CarrierPhaseFactorArm(0, 1, 2, 10, satellite, origin, pose, 0, 0.25, noise);
+assert(phase.evaluateError(origin, 0, 3) == 0.75);
+assert(phaseArm.evaluateError(pose, 0, 3) == 0.75);
+assert(phaseLocal.evaluateError(pose, 0, 3) == 0.75);
+
 ranges = std.vectorPseudorangeMeasurement;
 ranges.push_back(gtsam.PseudorangeMeasurement(9, satellite));
 ranges.push_back(gtsam.PseudorangeMeasurement(12, satellite));

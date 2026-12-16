@@ -1126,8 +1126,10 @@ TEST(TestPseudorangeFactor, BatchMatchesTypedMeasurements) {
   struct ScalarCode : gnss::MeasurementFactor<Model, gnss::PointReceiver> {
     using Base = MeasurementFactor;
     ScalarCode(const PseudorangeMeasurement& row, const SharedNoiseModel& noise)
-        : Base(noise, {0, 1}, {{row.satellitePosition, row.satelliteClockBias},
-                              row.measuredPseudorange, row.sigma}) {}
+        : Base(noise, {0, 1},
+               {{row.satellitePosition, row.satelliteClockBias},
+                row.measuredPseudorange,
+                row.sigma}) {}
   };
 
   const auto rows = sampleMeasurements(sample::kReceiverPos, 1.2e-5, 150.0);

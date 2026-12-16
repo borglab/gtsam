@@ -151,12 +151,12 @@ struct CarrierPhase {
 };
 
 /**
- * RangeRate prediction expressed as range rate in m/s.
+ * Doppler prediction expressed as range rate in m/s.
  *
  * At a known receiver position, the derivative of the corrected geometric
  * range is affine in receiver velocity. The line of sight and Earth-rotation
  * terms are fixed at construction. The receiver clock drift is in seconds
- * per second. Compare the prediction to a RangeRate shift @f$f_D@f$ in hertz
+ * per second. Compare the prediction to a Doppler shift @f$f_D@f$ in hertz
  * by converting the observation to @f$-\lambda f_D@f$.
  * @ingroup navigation
  */
@@ -173,8 +173,8 @@ struct RangeRate {
    * and receiver position. Optionally return the unit line of sight.
    */
   RangeRate(const Point3& satellitePosition, const Vector3& satelliteVelocity,
-          double satelliteClockDrift, const Point3& receiverPosition,
-          Point3* direction = nullptr) {
+            double satelliteClockDrift, const Point3& receiverPosition,
+            Point3* direction = nullptr) {
     // The receiver position derivative of range is its velocity coefficient.
     Matrix13 gradient;
     Point3 los;
@@ -217,15 +217,15 @@ struct SingleDifference {
 
   /// Fix the two satellite positions and the base antenna position in ECEF.
   SingleDifference(const Point3& satelliteAtRover,
-                          const Point3& satelliteAtBase,
-                          const Point3& basePosition)
+                   const Point3& satelliteAtBase, const Point3& basePosition)
       : satelliteAtRover(satelliteAtRover),
         baseRange(geometricRange(satelliteAtBase, basePosition)) {}
 
   /// Predict the range difference in meters at the rover antenna.
   double operator()(const Point3& roverPosition,
                     OptionalJacobian<1, 3> Hposition = {}) const {
-    return geometricRange(satelliteAtRover, roverPosition, Hposition) - baseRange;
+    return geometricRange(satelliteAtRover, roverPosition, Hposition) -
+           baseRange;
   }
 };
 

@@ -78,8 +78,7 @@ PseudorangeFactor::PseudorangeFactor(const Key receiverPositionKey,
     : PseudorangeFactor(receiverPositionKey, receiverClockBiasKey) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({measuredPseudorange, satellitePosition,
-                             satelliteClockBias, sigma});
+  add({measuredPseudorange, satellitePosition, satelliteClockBias, sigma});
 }
 
 Vector PseudorangeFactor::evaluateError(
@@ -100,7 +99,9 @@ UndifferencedPseudorangeFactor::UndifferencedPseudorangeFactor(
     : Base(model,
            {receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey,
             slantIonoKey},
-           {{{satellitePosition, satelliteClockBias}, tropoWetMapping, ionoCoefficient},
+           {{{satellitePosition, satelliteClockBias},
+             tropoWetMapping,
+             ionoCoefficient},
             measuredPseudorange}) {}
 
 //***************************************************************************
@@ -151,8 +152,7 @@ PseudorangeFactorArm::PseudorangeFactorArm(const Key poseKey,
     : PseudorangeFactorArm(poseKey, receiverClockBiasKey, leverArm) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({measuredPseudorange, satellitePosition,
-                             satelliteClockBias, sigma});
+  add({measuredPseudorange, satellitePosition, satelliteClockBias, sigma});
 }
 
 PseudorangeFactorArm::PseudorangeFactorArm(
@@ -164,8 +164,7 @@ PseudorangeFactorArm::PseudorangeFactorArm(
                            ecef_T_nav) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({measuredPseudorange, satellitePosition,
-                             satelliteClockBias, sigma});
+  add({measuredPseudorange, satellitePosition, satelliteClockBias, sigma});
 }
 
 //***************************************************************************
@@ -178,7 +177,9 @@ UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
     const SharedNoiseModel& model)
     : Base(model,
            {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey},
-           {{{satellitePosition, satelliteClockBias}, tropoWetMapping, ionoCoefficient},
+           {{{satellitePosition, satelliteClockBias},
+             tropoWetMapping,
+             ionoCoefficient},
             measuredPseudorange},
            {gnss::LeverArm(leverArm)}) {}
 
@@ -192,7 +193,9 @@ UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
     const double satelliteClockBias, const SharedNoiseModel& model)
     : Base(model,
            {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey},
-           {{{satellitePosition, satelliteClockBias}, tropoWetMapping, ionoCoefficient},
+           {{{satellitePosition, satelliteClockBias},
+             tropoWetMapping,
+             ionoCoefficient},
             measuredPseudorange},
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 

@@ -301,17 +301,17 @@ For position factors, the receiver state is the antenna position (`Point3`) in E
 
 ### 1. Position without a known base station
 
-All factors in this table estimate receiver position and receiver clock bias in **seconds**. For each satellite, supply its ECEF position, its clock bias in seconds and a measurement in **meters**. The common prediction is $g(p)=\rho(p)+c(dt_r-dt_s)$, where $\rho$ includes the Sagnac correction. Each residual is the prediction minus the measurement.
+All factors in this table estimate receiver position in meters and receiver clock bias in **seconds**. For each satellite, supply its ECEF position, its clock bias in seconds and a measurement in **meters**. The common prediction is $g(p)=\rho(p)+c(dt_r-dt_s)$, where $\rho$ includes the Sagnac correction. Each residual is the prediction minus the measurement.
 
 | Model | Pseudorange | Carrier phase |
 | --- | --- | --- |
-| [Standalone](doc/gnss/GnssFactors.ipynb) | `PseudorangeFactor` batches satellites at one epoch. | `CarrierPhaseFactor` adds an ambiguity in **meters** for one satellite. |
+| [Standalone](doc/gnss/GnssFactors.ipynb) | `PseudorangeFactor` batches satellites at one epoch. | `CarrierPhaseFactor` adds $\lambda N$ for one satellite, with $N$ in **cycles**. |
 | [Undifferenced (PPP)](doc/gnss/UndifferencedGnssFactors.ipynb) | `UndifferencedPseudorangeFactor` adds $m_w Z+\mu I$. | `UndifferencedCarrierPhaseFactor` adds $m_w Z-\mu I+\lambda N$. |
 | [Differential](../../python/gtsam/examples/navigation/DifferentialPseudorangeExample.ipynb) | `DifferentialPseudorangeFactor` subtracts an estimated correction in meters for one satellite. A base and rover can share its key. | — |
 
 In precise point positioning (PPP), code and phase share a zenith wet delay $Z$ and a satellite-specific slant ionospheric delay $I$, both in meters. The wet mapping $m_w$, ionospheric coefficient $\mu$ and wavelength $\lambda$ are known. The phase ambiguity $N$ is in **cycles**. A code and phase pair can share the same clock and delay keys.
 
-The standalone and PPP rows use the same receiver geometry. With $Z=I=0$ and standalone ambiguity $A=\lambda N$, the two rows predict identical code and phase residuals. Their phase ambiguity derivatives reflect the units of the corresponding keys. The derivative is $1$ for $A$ in meters and $\lambda$ for $N$ in cycles.
+With $Z=I=0$, standalone and PPP factors predict the same residuals and Jacobians for their shared variables. Both phase factors take observations in meters and have ambiguity derivative $\lambda$. When migrating a standalone factor from the deprecated meter-valued constructor, pass the wavelength after the satellite clock bias and divide the old ambiguity estimate and its standard deviation by $\lambda$.
 
 ### 2. Velocity from Doppler
 

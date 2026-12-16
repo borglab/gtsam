@@ -163,11 +163,13 @@ TEST(GnssModels, SingleDifference) {
                       Hposition, 1e-8));
 }
 
+// Co-located antennas see the same geometric range.
 TEST(GnssModels, ZeroBaseline) {
   const gnss::SingleDifference code(kSatellite, kSatellite, kReceiver);
   EXPECT_DOUBLES_EQUAL(0.0, code(kReceiver), 1e-12);
 }
 
+// Wet delays agree for code and phase while the ionospheric signs differ.
 TEST(GnssModels, AtmosphericDelays) {
   const gnss::Pseudorange code(kSatellite, kSatelliteClock);
   const gnss::CarrierPhase phase(kSatellite, kSatelliteClock, kWavelength);
@@ -187,6 +189,7 @@ TEST(GnssModels, AtmosphericDelays) {
   EXPECT_DOUBLES_EQUAL(kWavelength, Hcycles(0, 0), 1e-12);
 }
 
+// The residual forwards derivatives without applying the observation sigma.
 TEST(GnssModels, UnweightedObservation) {
   const gnss::Pseudorange code(kSatellite, kSatelliteClock);
   const gnss::Observation<gnss::Differential<gnss::Pseudorange>> row{
@@ -197,6 +200,7 @@ TEST(GnssModels, UnweightedObservation) {
   EXPECT_DOUBLES_EQUAL(-1.0, H(0, 0), 1e-12);
 }
 
+// Clock differencing keeps both derivatives. Satellite differencing cancels drift.
 TEST(GnssModels, RateDifferences) {
   const gnss::RangeRate a(Vector3(1, 2, 3), 0.2), b(Vector3(0, 1, 2), 0.4);
   const gnss::ClockDifference<gnss::RangeRate> clock(a, 0.5);
@@ -213,6 +217,7 @@ TEST(GnssModels, RateDifferences) {
   EXPECT(assert_equal(numericalDerivative11(pair, velocity), H, 1e-8));
 }
 
+// The ambiguity derivative is positive for rover minus base.
 TEST(GnssModels, PhaseDifference) {
   const Point3 satelliteAtBase = kSatellite - 0.2 * kSatelliteVelocity;
   const gnss::CycleAmbiguity<gnss::SingleDifference> phase(
@@ -230,6 +235,7 @@ TEST(GnssModels, PhaseDifference) {
                       Hambiguity, 1e-8));
 }
 
+// Both phase predictions require a finite positive wavelength.
 TEST(GnssModels, InvalidParameters) {
   for (double invalid : {0.0, -0.2, std::numeric_limits<double>::infinity(),
                          std::numeric_limits<double>::quiet_NaN()}) {

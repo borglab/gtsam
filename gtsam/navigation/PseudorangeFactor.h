@@ -99,7 +99,8 @@ struct Epoch<Pseudorange> {
   /// Prepare the fixed satellite model and the observed range in meters.
   static Observation<Pseudorange> observation(const Measurement& row) {
     return {{row.satellitePosition, row.satelliteClockBias},
-            row.measuredPseudorange, row.sigma};
+            row.measuredPseudorange,
+            row.sigma};
   }
 
   /// The clock derivative is constant across satellites.
@@ -294,7 +295,9 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
   /// Fixed mapping from zenith wet delay to delay along the signal path.
   inline double tropoMapping() const { return observation_.model.tropoMapping; }
   /// Frequency coefficient before the observable determines the sign.
-  inline double ionoCoefficient() const { return observation_.model.ionoCoefficient; }
+  inline double ionoCoefficient() const {
+    return observation_.model.ionoCoefficient;
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -378,7 +381,9 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   /// Fixed mapping from zenith wet delay to delay along the signal path.
   inline double tropoMapping() const { return observation_.model.tropoMapping; }
   /// Frequency coefficient before the observable determines the sign.
-  inline double ionoCoefficient() const { return observation_.model.ionoCoefficient; }
+  inline double ionoCoefficient() const {
+    return observation_.model.ionoCoefficient;
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -467,7 +472,8 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializeRange(ar, observation_.measured, observation_.model.pseudorange);
+    gnss::serializeRange(ar, observation_.measured,
+                         observation_.model.pseudorange);
   }
 #endif
 };
@@ -652,7 +658,8 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializeRange(ar, observation_.measured, observation_.model.pseudorange);
+    gnss::serializeRange(ar, observation_.measured,
+                         observation_.model.pseudorange);
     ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
   }

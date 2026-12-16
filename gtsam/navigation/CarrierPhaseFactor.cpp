@@ -24,9 +24,23 @@ CarrierPhaseFactor::CarrierPhaseFactor(
     const Key receiverPositionKey, const Key receiverClockBiasKey,
     const Key ambiguityKey, const double measuredCarrierPhaseMeters,
     const Point3& satellitePosition, const double satelliteClockBias,
-    const SharedNoiseModel& model)
+    double wavelength, const SharedNoiseModel& model)
     : Base(model, {receiverPositionKey, receiverClockBiasKey, ambiguityKey},
-           {{satellitePosition, satelliteClockBias, 1.0}, measuredCarrierPhaseMeters}) {}
+           {{satellitePosition, satelliteClockBias, wavelength},
+            measuredCarrierPhaseMeters}) {}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+CarrierPhaseFactor::CarrierPhaseFactor(const Key receiverPositionKey,
+                                       const Key receiverClockBiasKey,
+                                       const Key ambiguityKey,
+                                       const double measuredCarrierPhaseMeters,
+                                       const Point3& satellitePosition,
+                                       const double satelliteClockBias,
+                                       const SharedNoiseModel& model)
+    : CarrierPhaseFactor(receiverPositionKey, receiverClockBiasKey,
+                         ambiguityKey, measuredCarrierPhaseMeters,
+                         satellitePosition, satelliteClockBias, 1.0, model) {}
+#endif
 
 //***************************************************************************
 void CarrierPhaseFactor::print(const std::string& s,
@@ -35,6 +49,7 @@ void CarrierPhaseFactor::print(const std::string& s,
   gtsam::print(observation_.measured, "carrier phase (m): ");
   gtsam::print(Vector(observation_.model.pseudorange.satellitePosition),
                "sat position (ECEF meters): ");
+  gtsam::print(observation_.model.wavelength, "ambiguity scale: ");
   gtsam::print(observation_.model.pseudorange.satelliteClockBias,
                "sat clock bias (s): ");
 }
@@ -58,7 +73,9 @@ UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
     : Base(model,
            {receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey,
             slantIonoKey, ambiguityKey},
-           {{{satellitePosition, satelliteClockBias, lambda_}, tropoWetMapping, ionoCoefficient},
+           {{{satellitePosition, satelliteClockBias, lambda_},
+             tropoWetMapping,
+             ionoCoefficient},
             measuredCarrierPhaseMeters}) {}
 
 //***************************************************************************
@@ -94,7 +111,9 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     : Base(model,
            {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
             ambiguityKey},
-           {{{satellitePosition, satelliteClockBias, lambda_}, tropoWetMapping, ionoCoefficient},
+           {{{satellitePosition, satelliteClockBias, lambda_},
+             tropoWetMapping,
+             ionoCoefficient},
             measuredCarrierPhaseMeters},
            {gnss::LeverArm(leverArm)}) {}
 
@@ -110,7 +129,9 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     : Base(model,
            {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
             ambiguityKey},
-           {{{satellitePosition, satelliteClockBias, lambda_}, tropoWetMapping, ionoCoefficient},
+           {{{satellitePosition, satelliteClockBias, lambda_},
+             tropoWetMapping,
+             ionoCoefficient},
             measuredCarrierPhaseMeters},
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
@@ -145,21 +166,47 @@ bool UndifferencedCarrierPhaseFactorArm::equals(const NonlinearFactor& expected,
 CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Key ambiguityKey,
     const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
-    const Point3& leverArm, const double satelliteClockBias,
+    const Point3& leverArm, const double satelliteClockBias, double wavelength,
     const SharedNoiseModel& model)
     : Base(model, {poseKey, receiverClockBiasKey, ambiguityKey},
-           {{satellitePosition, satelliteClockBias, 1.0}, measuredCarrierPhaseMeters},
+           {{satellitePosition, satelliteClockBias, wavelength},
+            measuredCarrierPhaseMeters},
            {gnss::LeverArm(leverArm)}) {}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+CarrierPhaseFactorArm::CarrierPhaseFactorArm(
+    const Key poseKey, const Key receiverClockBiasKey, const Key ambiguityKey,
+    const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
+    const Point3& leverArm, const double satelliteClockBias,
+    const SharedNoiseModel& model)
+    : CarrierPhaseFactorArm(poseKey, receiverClockBiasKey, ambiguityKey,
+                            measuredCarrierPhaseMeters, satellitePosition,
+                            leverArm, satelliteClockBias, 1.0, model) {}
+#endif
 
 //***************************************************************************
 CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Key ambiguityKey,
     const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
     const Point3& leverArm, const Pose3& ecef_T_nav,
-    const double satelliteClockBias, const SharedNoiseModel& model)
+    const double satelliteClockBias, double wavelength,
+    const SharedNoiseModel& model)
     : Base(model, {poseKey, receiverClockBiasKey, ambiguityKey},
-           {{satellitePosition, satelliteClockBias, 1.0}, measuredCarrierPhaseMeters},
+           {{satellitePosition, satelliteClockBias, wavelength},
+            measuredCarrierPhaseMeters},
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+CarrierPhaseFactorArm::CarrierPhaseFactorArm(
+    const Key poseKey, const Key receiverClockBiasKey, const Key ambiguityKey,
+    const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
+    const Point3& leverArm, const Pose3& ecef_T_nav,
+    const double satelliteClockBias, const SharedNoiseModel& model)
+    : CarrierPhaseFactorArm(poseKey, receiverClockBiasKey, ambiguityKey,
+                            measuredCarrierPhaseMeters, satellitePosition,
+                            leverArm, ecef_T_nav, satelliteClockBias, 1.0,
+                            model) {}
+#endif
 
 //***************************************************************************
 void CarrierPhaseFactorArm::print(const std::string& s,
@@ -168,6 +215,7 @@ void CarrierPhaseFactorArm::print(const std::string& s,
   gtsam::print(observation_.measured, "carrier phase (m): ");
   gtsam::print(Vector(observation_.model.pseudorange.satellitePosition),
                "sat position (ECEF meters): ");
+  gtsam::print(observation_.model.wavelength, "ambiguity scale: ");
   gtsam::print(observation_.model.pseudorange.satelliteClockBias,
                "sat clock bias (s): ");
   gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");

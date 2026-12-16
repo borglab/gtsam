@@ -580,7 +580,7 @@ TEST(DoubleDifferencePseudorangeFactorArm, Serialization) {
 
 /* ************************************************************************* */
 TEST(CarrierPhaseFactor, Serialization) {
-  CarrierPhaseFactor f(0, 1, 2, kPr, kSat1, 1e-4, kGnss);
+  CarrierPhaseFactor f(0, 1, 2, kPr, kSat1, 1e-4, kLam, kGnss);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
@@ -588,11 +588,24 @@ TEST(CarrierPhaseFactor, Serialization) {
 
 /* ************************************************************************* */
 TEST(CarrierPhaseFactorArm, Serialization) {
-  CarrierPhaseFactorArm f(0, 1, 2, kPr, kSat1, kLever, 1e-4, kGnss);
+  CarrierPhaseFactorArm f(0, 1, 2, kPr, kSat1, kLever, 1e-4, kLam, kGnss);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
 }
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+/* ************************************************************************* */
+// Round-tripping a deprecated constructor preserves its unit ambiguity slope.
+TEST(CarrierPhaseFactor, LegacyMeterSerialization) {
+  const CarrierPhaseFactor input(0, 1, 2, kPr, kSat1, 1e-4, kGnss);
+  CarrierPhaseFactor restored;
+  roundtrip(input, restored);
+  Matrix H;
+  restored.evaluateError(Point3::Zero(), 0.0, 3.0, nullptr, nullptr, &H);
+  EXPECT_DOUBLES_EQUAL(1.0, H(0, 0), 1e-12);
+}
+#endif
 
 /* ************************************************************************* */
 // Loading the original flat fields must reconstruct both phase predictions.

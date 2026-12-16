@@ -550,7 +550,17 @@ virtual class CarrierPhaseFactor : gtsam::NoiseModelFactor {
                       double measuredCarrierPhaseMeters,
                       const gtsam::Point3& satellitePosition,
                       double satelliteClockBias,
+                      double wavelength,
                       const gtsam::noiseModel::Base* model);
+@GNSS_LEGACY_BEGIN@
+  CarrierPhaseFactor(gtsam::Key receiverPositionKey,
+                      gtsam::Key receiverClockBiasKey,
+                      gtsam::Key ambiguityKey,
+                      double measuredCarrierPhaseMeters,
+                      const gtsam::Point3& satellitePosition,
+                      double satelliteClockBias,
+                      const gtsam::noiseModel::Base* model);
+@GNSS_LEGACY_END@
 
   // Testable
 
@@ -634,7 +644,29 @@ virtual class CarrierPhaseFactorArm : gtsam::NoiseModelFactor {
                          const gtsam::Point3& satellitePosition,
                          const gtsam::Point3& leverArm,
                          double satelliteClockBias,
+                         double wavelength,
                          const gtsam::noiseModel::Base* model);
+@GNSS_LEGACY_BEGIN@
+  CarrierPhaseFactorArm(gtsam::Key poseKey,
+                         gtsam::Key receiverClockBiasKey,
+                         gtsam::Key ambiguityKey,
+                         double measuredCarrierPhaseMeters,
+                         const gtsam::Point3& satellitePosition,
+                         const gtsam::Point3& leverArm,
+                         double satelliteClockBias,
+                         const gtsam::noiseModel::Base* model);
+@GNSS_LEGACY_END@
+  CarrierPhaseFactorArm(gtsam::Key poseKey,
+                         gtsam::Key receiverClockBiasKey,
+                         gtsam::Key ambiguityKey,
+                         double measuredCarrierPhaseMeters,
+                         const gtsam::Point3& satellitePosition,
+                         const gtsam::Point3& leverArm,
+                         const gtsam::Pose3& ecef_T_nav,
+                         double satelliteClockBias,
+                         double wavelength,
+                         const gtsam::noiseModel::Base* model);
+@GNSS_LEGACY_BEGIN@
   CarrierPhaseFactorArm(gtsam::Key poseKey,
                          gtsam::Key receiverClockBiasKey,
                          gtsam::Key ambiguityKey,
@@ -644,6 +676,7 @@ virtual class CarrierPhaseFactorArm : gtsam::NoiseModelFactor {
                          const gtsam::Pose3& ecef_T_nav,
                          double satelliteClockBias,
                          const gtsam::noiseModel::Base* model);
+@GNSS_LEGACY_END@
 
   // Testable
 

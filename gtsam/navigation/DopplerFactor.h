@@ -115,14 +115,17 @@ struct Epoch<ClockDifference<RangeRate>> {
   /// Return drift in s/s and the range-rate derivatives w.r.t. both biases.
   auto clock(double previous, double current) const {
     const double coefficient = C_LIGHT / dt;
-    return std::make_pair(ClockDifference<RangeRate>::Drift{(current - previous) / dt},
-                          std::array{-coefficient, coefficient});
+    return std::make_pair(
+        ClockDifference<RangeRate>::Drift{(current - previous) / dt},
+        std::array{-coefficient, coefficient});
   }
 
   /// Prepare a range-rate observation with this epoch's clock interval.
-  Observation<ClockDifference<RangeRate>> observation(const Measurement& row) const {
+  Observation<ClockDifference<RangeRate>> observation(
+      const Measurement& row) const {
     return {{{row.velocityGradient, row.satelliteRate}, dt},
-            row.measRangeRate, row.sigma};
+            row.measRangeRate,
+            row.sigma};
   }
 };
 
@@ -131,7 +134,8 @@ struct Epoch<ClockDifference<RangeRate>> {
 inline double DopplerMeasurement::residual(const Vector3& velocity,
                                            double clockRate) const {
   return gnss::RangeRate(velocityGradient, satelliteRate)(
-             velocity, clockRate / gnss::C_LIGHT) - measRangeRate;
+             velocity, clockRate / gnss::C_LIGHT) -
+         measRangeRate;
 }
 
 /**
@@ -159,8 +163,8 @@ inline double DopplerMeasurement::residual(const Vector3& velocity,
  * @ingroup navigation
  */
 class GTSAM_EXPORT DopplerFactor
-    : public gnss::BatchedMeasurementFactor<gnss::ClockDifference<gnss::RangeRate>,
-                                            gnss::VelocityReceiver> {
+    : public gnss::BatchedMeasurementFactor<
+          gnss::ClockDifference<gnss::RangeRate>, gnss::VelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -246,8 +250,8 @@ struct traits<DopplerFactor> : public Testable<DopplerFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT DopplerFactorArm
-    : public gnss::BatchedMeasurementFactor<gnss::ClockDifference<gnss::RangeRate>,
-                                            gnss::PoseVelocityReceiver> {
+    : public gnss::BatchedMeasurementFactor<
+          gnss::ClockDifference<gnss::RangeRate>, gnss::PoseVelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -435,7 +439,8 @@ struct Epoch<BetweenSatellites<RangeRate>> {
   using Clocks = std::tuple<>;
 
   /// The record folds the satellite rates into the corrected measurement.
-  static Observation<BetweenSatellites<RangeRate>> observation(const Measurement& row) {
+  static Observation<BetweenSatellites<RangeRate>> observation(
+      const Measurement& row) {
     return {BetweenSatellites<RangeRate>(RangeRate(row.velocityGradient, 0.0)),
             -row.offset, row.sigma};
   }
@@ -448,7 +453,8 @@ struct Epoch<BetweenSatellites<RangeRate>> {
 
 inline double SingleDifferenceDopplerMeasurement::residual(
     const Vector3& velocity) const {
-  return gnss::Epoch<gnss::BetweenSatellites<gnss::RangeRate>>::observation(*this)
+  return gnss::Epoch<gnss::BetweenSatellites<gnss::RangeRate>>::observation(
+             *this)
       .residual(velocity);
 }
 
@@ -556,7 +562,8 @@ struct traits<SingleDifferenceDopplerFactor>
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
     : public gnss::BatchedMeasurementFactor<
-          gnss::BetweenSatellites<gnss::RangeRate>, gnss::PoseVelocityReceiver> {
+          gnss::BetweenSatellites<gnss::RangeRate>,
+          gnss::PoseVelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 

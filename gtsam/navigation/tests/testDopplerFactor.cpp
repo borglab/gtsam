@@ -39,7 +39,7 @@ TEST(DopplerMeasurement, GeometryAndStorage) {
   const Vector3 velocity(0.3, -0.1, 0.05);
   const double drift = 4.5e-9;
   const gnss::RangeRate geometry(sample::kSatPos, satelliteVelocity, 1.2e-9,
-                               sample::kReceiverPos);
+                                 sample::kReceiverPos);
   const DopplerMeasurement first(-1500.0, kLambdaL1, sample::kSatPos,
                                  satelliteVelocity, sample::kReceiverPos,
                                  1.2e-9);
@@ -47,7 +47,8 @@ TEST(DopplerMeasurement, GeometryAndStorage) {
   second.measRangeRate += 2.0;
   const double prediction = geometry(velocity, drift);
   EXPECT_DOUBLES_EQUAL(prediction - first.measRangeRate,
-                       epoch.observation(first).residual(velocity, 0.0, drift), 1e-10);
+                       epoch.observation(first).residual(velocity, 0.0, drift),
+                       1e-10);
   EXPECT_DOUBLES_EQUAL(prediction - second.measRangeRate,
                        epoch.observation(second).residual(velocity, 0.0, drift),
                        1e-10);
