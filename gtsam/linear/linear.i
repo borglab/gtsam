@@ -708,7 +708,7 @@ class GaussianFactorGraph {
                                 gtsam::DefaultKeyFormatter) const;
   bool equals(const gtsam::GaussianFactorGraph& fg, double tol) const;
   size_t size() const;
-  const std::shared_ptr<gtsam::GaussianFactor> at(size_t idx) const;
+  const gtsam::GaussianFactor* at(size_t idx) const;
   gtsam::KeySet keys() const;
   gtsam::KeyVector keyVector() const;
   bool exists(size_t idx) const;

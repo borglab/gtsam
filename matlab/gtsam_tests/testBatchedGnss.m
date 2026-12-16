@@ -15,6 +15,34 @@ assert(phase.evaluateError(origin, 0, 3) == 0.75);
 assert(phaseArm.evaluateError(pose, 0, 3) == 0.75);
 assert(phaseLocal.evaluateError(pose, 0, 3) == 0.75);
 
+% Scalar clocks and ambiguities must stay doubles. Fixed-size linearizations
+% share the JacobianFactor interface regardless of the number of keys.
+state = gtsam.Values;
+state.insertPoint3(0, origin);
+state.insertDouble(1, 0);
+state.insertDouble(2, 3);
+assert(state.atDouble(2) == 3);
+linear = phase.linearize(state);
+assert(isa(linear, 'gtsam.JacobianFactor'));
+J = linear.augmentedJacobian();
+assert(norm(J(end-1:end) - [2.5, -7.5]) < 1e-12);
+
+state.insertDouble(3, 1);
+state.insertDouble(4, 1);
+code = gtsam.UndifferencedPseudorangeFactor(0, 1, 2, 3, 10, satellite, 2, 1, 0, noise);
+carrier = gtsam.UndifferencedCarrierPhaseFactor(0, 1, 2, 3, 4, 10, satellite, 2, 1, 0.25, 0, noise);
+for item = {code, carrier}
+    factor = item{1};
+    graph = gtsam.NonlinearFactorGraph;
+    graph.add(factor);
+    linear = factor.linearize(state);
+    expected = graph.linearize(state);
+    retrieved = expected.at(0);
+    J = linear.augmentedJacobian();
+    assert(norm(J - expected.augmentedJacobian()) < 1e-12);
+    assert(norm(J - retrieved.augmentedJacobian()) < 1e-12);
+end
+
 ranges = std.vectorPseudorangeMeasurement;
 ranges.push_back(gtsam.PseudorangeMeasurement(9, satellite));
 ranges.push_back(gtsam.PseudorangeMeasurement(12, satellite));
