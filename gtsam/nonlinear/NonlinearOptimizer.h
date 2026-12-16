@@ -28,6 +28,7 @@ namespace gtsam {
 namespace internal {
 class CholmodSolver;
 struct NonlinearOptimizerState;
+struct PivotReference;
 }
 class NonlinearMultifrontalSolver;
 
@@ -86,6 +87,9 @@ class GTSAM_EXPORT NonlinearOptimizer {
       graph_;  ///< The graph with nonlinear factors
 
   std::unique_ptr<internal::NonlinearOptimizerState> state_;  ///< PIMPL'd state
+
+  /// Active only during an LM lambda search, including virtual solve calls.
+  const internal::PivotReference* pivotReference_ = nullptr;
 
   /// Solver for multifrontal Cholesky, lazily created
   mutable std::unique_ptr<NonlinearMultifrontalSolver>

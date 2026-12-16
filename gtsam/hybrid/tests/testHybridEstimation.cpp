@@ -150,6 +150,8 @@ TEST(HybridEstimation, ISAM) {
  * Used as a helper to compute q(\mu | M, Z) which is used by
  * both P(X | M, Z) and P(M | Z).
  *
+ * The graph must be unpruned: optimizing a pruned mode throws.
+ *
  * @param graph The HybridGaussianFactorGraph to eliminate.
  * @return AlgebraicDecisionTree<Key>
  */
@@ -179,14 +181,6 @@ AlgebraicDecisionTree<Key> GetProbPrimeTree(
   std::vector<double> probPrimes;
   for (const DiscreteValues& assignment : assignments) {
     VectorValues delta = *delta_tree(assignment);
-
-    // If VectorValues is empty, it means this is a pruned branch.
-    // Set the probPrime to 0.0.
-    if (delta.size() == 0) {
-      probPrimes.push_back(0.0);
-      continue;
-    }
-
     double error = graph.error({delta, assignment});
     probPrimes.push_back(exp(-error));
   }

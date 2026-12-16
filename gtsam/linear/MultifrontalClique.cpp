@@ -43,6 +43,8 @@
 #include <cmath>
 #include <exception>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 
@@ -811,13 +813,17 @@ void MultifrontalClique::fillAb(const GaussianFactorGraph& graph) {
 
 void MultifrontalClique::eliminateInPlace() {
   prepareForElimination();
-  // This path assumes damping has never changed the reusable storage pattern.
   factorize();
 }
 
 void MultifrontalClique::prepareForElimination() {
-  // QR leaf cliques skip info matrix assembly entirely.
-  if (useQR()) return;
+  identityDamping_ = 0.0;
+  if (diagonalDamping_.size()) diagonalDamping_.setZero();
+  // A zero-lambda trial must not inherit the previous QR damping rows.
+  if (useQR()) {
+    Ab_.matrix().bottomRows(static_cast<DenseIndex>(frontalDim)).setZero();
+    return;
+  }
   if (useCompactCholesky()) {
     prepareCompactCholesky();
     return;
@@ -1026,7 +1032,11 @@ void MultifrontalClique::applyDampingQR(
   assert(materializedRows_ == factorRows_);
   const DenseIndex dampRows = static_cast<DenseIndex>(frontalDim);
   assert(Ab_.matrix().rows() >= baseRows + dampRows);
-  Ab_.matrix().middleRows(baseRows, dampRows).setZero();
+  if (dampingParams.diagonalDamping) {
+    diagonalDamping_.resize(dampRows);
+  } else {
+    identityDamping_ = lambda;
+  }
   DenseIndex rowOffset = baseRows;
   for (size_t j = 0; j < numFrontals(); ++j) {
     const DenseIndex blockIndex = static_cast<DenseIndex>(j);
@@ -1050,7 +1060,9 @@ void MultifrontalClique::applyDampingQR(
         diag = diag.cwiseMax(dampingParams.minDiagonal)
                    .cwiseMin(dampingParams.maxDiagonal);
       }
-      block.diagonal() = (diag.array() * lambda).sqrt().matrix();
+      auto increment = diagonalDamping_.segment(rowOffset - baseRows, dim);
+      increment = lambda * diag;
+      block.diagonal() = increment.cwiseSqrt();
     } else {
       block.diagonal().setConstant(std::sqrt(lambda));
     }
@@ -1077,6 +1089,7 @@ void MultifrontalClique::applyDampingCholesky(
 }
 
 void MultifrontalClique::addIdentityDamping(double lambda) {
+  identityDamping_ = lambda;
   const size_t nf = numFrontals();
   for (size_t j = 0; j < nf; ++j) {
     if (useCompactCholesky()) {
@@ -1094,41 +1107,44 @@ void MultifrontalClique::addIdentityDamping(double lambda) {
 
 void MultifrontalClique::addDiagonalDamping(double lambda, double minDiagonal,
                                             double maxDiagonal) {
-  const size_t nf = numFrontals();
-  for (size_t j = 0; j < nf; ++j) {
+  diagonalDamping_.resize(static_cast<DenseIndex>(frontalDim));
+  DenseIndex offset = 0;
+  for (size_t j = 0; j < numFrontals(); ++j) {
+    const DenseIndex dim = static_cast<DenseIndex>(blockDims_.at(j));
+    const DenseIndex index = static_cast<DenseIndex>(j);
+    auto increment = diagonalDamping_.segment(offset, dim);
     if (useCompactCholesky()) {
-      const DenseIndex index = static_cast<DenseIndex>(j);
-      const DenseIndex row = RSd_.offset(index);
-      const DenseIndex dim = static_cast<DenseIndex>(blockDims_.at(j));
-      auto diagonal = RSd_(index).middleRows(row, dim).diagonal();
-      const Vector scaled =
-          lambda * diagonal.cwiseMax(minDiagonal).cwiseMin(maxDiagonal);
-      diagonal += scaled;
+      auto diagonal = RSd_(index).middleRows(offset, dim).diagonal();
+      increment = lambda * diagonal.cwiseMax(minDiagonal).cwiseMin(maxDiagonal);
+      diagonal += increment;
     } else {
-      const Vector scaled =
+      increment =
           lambda *
-          info_.diagonal(j).cwiseMax(minDiagonal).cwiseMin(maxDiagonal);
-      info_.addToDiagonalBlock(j, scaled);
+          info_.diagonal(index).cwiseMax(minDiagonal).cwiseMin(maxDiagonal);
+      info_.addToDiagonalBlock(index, increment);
     }
+    offset += dim;
   }
 }
 
 void MultifrontalClique::addExactDiagonalDamping(
     double lambda, const VectorValues& hessianDiagonal, double minDiagonal,
     double maxDiagonal) {
-  const size_t nf = numFrontals();
-  for (size_t j = 0; j < nf; ++j) {
-    const Key key = orderedKeys_.at(j);
-    const Vector diag =
-        hessianDiagonal.at(key).cwiseMax(minDiagonal).cwiseMin(maxDiagonal);
+  diagonalDamping_.resize(static_cast<DenseIndex>(frontalDim));
+  DenseIndex offset = 0;
+  for (size_t j = 0; j < numFrontals(); ++j) {
+    const DenseIndex dim = static_cast<DenseIndex>(blockDims_.at(j));
+    const DenseIndex index = static_cast<DenseIndex>(j);
+    auto increment = diagonalDamping_.segment(offset, dim);
+    increment = lambda * hessianDiagonal.at(orderedKeys_.at(j))
+                             .cwiseMax(minDiagonal)
+                             .cwiseMin(maxDiagonal);
     if (useCompactCholesky()) {
-      const DenseIndex index = static_cast<DenseIndex>(j);
-      const DenseIndex row = RSd_.offset(index);
-      const DenseIndex dim = static_cast<DenseIndex>(blockDims_.at(j));
-      RSd_(index).middleRows(row, dim).diagonal() += lambda * diag;
+      RSd_(index).middleRows(offset, dim).diagonal() += increment;
     } else {
-      info_.addToDiagonalBlock(j, lambda * diag);
+      info_.addToDiagonalBlock(index, increment);
     }
+    offset += dim;
   }
 }
 
@@ -1785,6 +1801,45 @@ double MultifrontalClique::constantTermError() const {
     }
   }
   return constantError;
+}
+
+double MultifrontalClique::checkPivots(
+    const VectorValues& originalDiagonal) const {
+  const DenseIndex frontalCount = static_cast<DenseIndex>(numFrontals());
+  double minimum = std::numeric_limits<double>::infinity();
+  if (frontalCount == 0) return minimum;
+  assert(RSdReady_);
+  const double tolerance =
+      useQR() ? internal::CholeskyCheck::qrMinimumNormalizedPivotSquared
+              : internal::CholeskyCheck::minimumNormalizedPivotSquared;
+  const auto R = RSd_.range(0, frontalCount);
+  DenseIndex row = 0;
+  for (DenseIndex frontalIndex = 0; frontalIndex < frontalCount;
+       ++frontalIndex) {
+    const Key key = orderedKeys_[frontalIndex];
+    const DenseIndex dim = RSd_(frontalIndex).cols();
+    const auto entry = originalDiagonal.find(key);
+    if (entry == originalDiagonal.end()) {
+      row += dim;
+      continue;
+    }
+    const Vector& diagonal = entry->second;
+    if (diagonal.size() != dim) {
+      throw std::invalid_argument("Pivot reference dimension mismatch");
+    }
+    for (DenseIndex i = 0; i < dim; ++i, ++row) {
+      const double pivot = std::abs(R(row, row));
+      const double damping =
+          identityDamping_ +
+          (diagonalDamping_.size() ? diagonalDamping_(row) : 0.0);
+      const double reference = diagonal(i) + damping;
+      if (!internal::CholeskyCheck::accept(pivot, reference, tolerance)) {
+        throw IndeterminateSystemException(key);
+      }
+      minimum = std::min(minimum, (pivot / reference) * pivot);
+    }
+  }
+  return minimum;
 }
 
 void MultifrontalClique::print(const std::string& s,

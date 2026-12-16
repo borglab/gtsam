@@ -97,7 +97,13 @@ MultifrontalSolver::PrecomputedData NonlinearMultifrontalSolver::Precompute(
 
 /* ************************************************************************* */
 void NonlinearMultifrontalSolver::load(const GaussianFactorGraph& graph) {
+  hasExactHessianDiagonal_ = false;
   MultifrontalSolver::load(graph);
+  refreshDampingDiagonal(graph);
+}
+
+void NonlinearMultifrontalSolver::refreshDampingDiagonal(
+    const GaussianFactorGraph& graph) {
   if (dampingParams_.diagonalDamping && dampingParams_.exactHessianDiagonal) {
     exactHessianDiagonal_ = graph.hessianDiagonal();
     hasExactHessianDiagonal_ = true;
@@ -116,6 +122,7 @@ void NonlinearMultifrontalSolver::eliminateInPlace(double lambda) {
   }
 
   eliminated_ = false;
+  hasDeltaError_ = false;
   if (lambda <= 0.0) {
     MultifrontalSolver::eliminateInPlace();
   } else {
@@ -132,22 +139,9 @@ void NonlinearMultifrontalSolver::eliminateInPlace(double lambda) {
 /* ************************************************************************* */
 void NonlinearMultifrontalSolver::eliminateInPlace(
     const GaussianFactorGraph& graph, double lambda) {
-  eliminated_ = false;
-  if (lambda <= 0.0) {
-    MultifrontalSolver::eliminateInPlace(graph);
-    return;
-  }
-
+  hasExactHessianDiagonal_ = false;
   prepareLoad(graph);
-
-  // Calculate the exact Hessian diagonal if needed.
-  if (dampingParams_.diagonalDamping && dampingParams_.exactHessianDiagonal) {
-    exactHessianDiagonal_ = graph.hessianDiagonal();
-    hasExactHessianDiagonal_ = true;
-  } else {
-    hasExactHessianDiagonal_ = false;
-    exactHessianDiagonal_ = VectorValues();
-  }
+  refreshDampingDiagonal(graph);
 
   // Run bottom-up elimination with damping.
   runBottomUp(

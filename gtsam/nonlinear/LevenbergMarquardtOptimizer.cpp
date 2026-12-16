@@ -25,6 +25,7 @@
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/linearExceptions.h>
+#include <gtsam/linear/internal/PivotCheck.h>
 #include <gtsam/base/Vector.h>
 #if GTSAM_USE_BOOST_FEATURES
 #include <gtsam/base/timing.h>
@@ -145,10 +146,17 @@ bool LevenbergMarquardtOptimizer::tryLambda(const GaussianFactorGraph& linear,
   VectorValues delta;
 
   bool systemSolvedSuccessfully;
+  Key failedKey = 0;
+  const double trialLambda = currentState->lambda;
   try {
     // ============ This is where most computation happens !! =================
     if (nonlinearMultifrontalSolver_) {
       nonlinearMultifrontalSolver_->eliminateInPlace(currentState->lambda);
+      if (pivotReference_ && &pivotReference_->linear == &linear) {
+        nonlinearMultifrontalSolver_->checkPivots(pivotReference_->diagonal);
+      } else {
+        nonlinearMultifrontalSolver_->checkPivots(linear);
+      }
       delta = nonlinearMultifrontalSolver_->updateSolution();
     } else {
       // Build damped system for this lambda (adds prior factors that make it
@@ -159,7 +167,8 @@ bool LevenbergMarquardtOptimizer::tryLambda(const GaussianFactorGraph& linear,
     }
     systemSolvedSuccessfully = true;
     // ========================================================================
-  } catch (const IndeterminateSystemException&) {
+  } catch (const IndeterminateSystemException& failure) {
+    failedKey = failure.nearbyVariable();
     systemSolvedSuccessfully = false;
   }
 
@@ -267,9 +276,18 @@ bool LevenbergMarquardtOptimizer::tryLambda(const GaussianFactorGraph& linear,
     // check if lambda is too big
     if (modifiedState->lambda >= params_.lambdaUpperBound) {
       if (params_.verbosity >= NonlinearOptimizerParams::TERMINATION ||
-          params_.verbosityLM == LevenbergMarquardtParams::SUMMARY)
-        cout << "Warning:  Levenberg-Marquardt giving up because "
-                "cannot decrease error with maximum lambda" << endl;
+          params_.verbosityLM >= LevenbergMarquardtParams::SUMMARY) {
+        if (!systemSolvedSuccessfully) {
+          cout << "Warning: Levenberg-Marquardt reached the damping limit "
+                  "after an indeterminate solve near variable "
+               << DefaultKeyFormatter(failedKey)
+               << " at lambda = " << trialLambda << endl;
+        } else {
+          cout << "Warning:  Levenberg-Marquardt giving up because "
+                  "cannot decrease error with maximum lambda"
+               << endl;
+        }
+      }
       return true;
     } else {
       return false;  // only case where we will keep trying
@@ -313,18 +331,40 @@ GaussianFactorGraph::shared_ptr LevenbergMarquardtOptimizer::iterate() {
     }
   }
 
-  // Only calculate diagonal of Hessian (expensive) once per outer iteration, if we need it
-  VectorValues sqrtHessianDiagonal;
-  if (params_.dampingParams.diagonalDamping && !useMultifrontal) {
-    sqrtHessianDiagonal = linear->hessianDiagonal();
+  // Reuse exact damping data except when the pivot reference must omit
+  // hard constraint rows. Local damping depends on the current Schur update.
+  const bool checkPivots = params_.isMultifrontal() || params_.isSequential();
+  const bool buildDiagonal =
+      params_.dampingParams.diagonalDamping && !useMultifrontal;
+  VectorValues undamped, sqrtHessianDiagonal;
+  const VectorValues* exact =
+      useMultifrontal ? nonlinearMultifrontalSolver_->exactHessianDiagonal()
+                      : nullptr;
+  if (buildDiagonal) {
+    undamped = linear->hessianDiagonal();
+    exact = &undamped;
+    sqrtHessianDiagonal = undamped;
     for (auto& [key, value] : sqrtHessianDiagonal) {
       value = value.cwiseMax(params_.dampingParams.minDiagonal)
                   .cwiseMin(params_.dampingParams.maxDiagonal)
                   .cwiseSqrt();
     }
   }
+  if (checkPivots && (!exact || hasConstraints(*linear))) {
+    undamped = internal::unconstrainedHessianDiagonal(*linear);
+    exact = &undamped;
+  }
 
-  // Keep increasing lambda until we make make progress
+  // Keep the reference alive only for this search. In particular, a public
+  // tryLambda() call after iterate() must not reuse the previous graph.
+  const internal::PivotReference reference{*linear, exact ? *exact : undamped};
+  struct ResetReference {
+    const internal::PivotReference*& active;
+    ~ResetReference() { active = nullptr; }
+  } reset{pivotReference_};
+  pivotReference_ = checkPivots ? &reference : nullptr;
+
+  // Keep increasing lambda until we make progress
   while (!tryLambda(*linear, sqrtHessianDiagonal)) {
     auto newState = static_cast<const State*>(state_.get());
     writeLogFile(newState->error);

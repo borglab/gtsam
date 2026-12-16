@@ -19,10 +19,14 @@
 
 #include <gtsam/nonlinear/BatchFixedLagSmoother.h>
 #include <gtsam/nonlinear/LinearContainerFactor.h>
+#include <gtsam/linear/GaussianBayesNet.h>
+#include <gtsam/linear/GaussianBayesTree.h>
 #include <gtsam/linear/GaussianJunctionTree.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/GaussianFactor.h>
+#include <gtsam/linear/internal/PivotCheck.h>
 
+#include <algorithm>
 #include <stdexcept>
 
 using namespace std;
@@ -271,6 +275,12 @@ void BatchFixedLagSmoother::reorder(const KeyVector& marginalizeKeys) {
 
 /* ************************************************************************* */
 FixedLagSmoother::Result BatchFixedLagSmoother::optimize() {
+  const bool useQR =
+      parameters_.linearSolverType ==
+          NonlinearOptimizerParams::MULTIFRONTAL_QR ||
+      parameters_.linearSolverType == NonlinearOptimizerParams::SEQUENTIAL_QR;
+  const double tolerance = useQR ? GaussianBayesNet::qrPivotTolerance
+                                 : GaussianBayesNet::choleskyPivotTolerance;
 
   // Create output result structure
   Result result;
@@ -308,7 +318,11 @@ FixedLagSmoother::Result BatchFixedLagSmoother::optimize() {
       // Linearize graph around the linearization point
       GaussianFactorGraph linearFactorGraph = *factors_.linearize(theta_);
 
-      // Keep increasing lambda until we make make progress
+      const VectorValues diagonal =
+          internal::unconstrainedHessianDiagonal(linearFactorGraph);
+      const internal::PivotReference reference{linearFactorGraph, diagonal};
+
+      // Keep increasing lambda until we make progress
       while (true) {
 
         // Add prior factors at the current solution
@@ -332,9 +346,19 @@ FixedLagSmoother::Result BatchFixedLagSmoother::optimize() {
         result.intermediateSteps++;
 
         gttic(solve);
-        // Solve Damped Gaussian Factor Graph
-        newDelta = dampedFactorGraph.optimize(ordering_,
-            parameters_.getEliminationFunction());
+        try {
+          const auto tree = dampedFactorGraph.eliminateMultifrontal(
+              ordering_, parameters_.getEliminationFunction());
+          tree->checkPivots(reference.forGraph(dampedFactorGraph), tolerance);
+          newDelta = tree->optimize();
+        } catch (const IndeterminateSystemException&) {
+          // A failed trial has no candidate to retract or marginalize.
+          // Propagate a persistent failure once damping cannot increase.
+          const double next = std::min(lambdaUpperBound, lambda * lambdaFactor);
+          if (!(next > lambda)) throw;
+          lambda = next;
+          continue;
+        }
         // update the evalpoint with the new delta
         evalpoint = theta_.retract(newDelta);
         gttoc(solve);

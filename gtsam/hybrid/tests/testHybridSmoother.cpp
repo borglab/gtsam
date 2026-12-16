@@ -16,10 +16,12 @@
  */
 
 #include <gtsam/discrete/DiscreteBayesNet.h>
+#include <gtsam/geometry/Pose2.h>
 #include <gtsam/hybrid/HybridNonlinearFactorGraph.h>
 #include <gtsam/hybrid/HybridNonlinearISAM.h>
 #include <gtsam/hybrid/HybridSmoother.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/inference/inferenceExceptions.h>
 #include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/GaussianBayesTree.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
@@ -170,6 +172,174 @@ TEST(HybridSmoother, IncrementalSmoother) {
     expected_continuous.insert(X(k), measurements[k]);
   }
   EXPECT(assert_equal(expected_continuous, result));
+}
+
+/****************************************************************************/
+// Relinearizing a linear problem moves the linearization point to the current
+// estimate, which is already exact. So the estimate must not change, and the
+// new Bayes net's solution must be zero. Applying the step twice would move the
+// estimate by the step again.
+TEST(HybridSmoother, RelinearizeKeepsEstimate) {
+  using namespace estimation_fixture;
+
+  size_t K = 5;
+  HybridNonlinearFactorGraph graph;
+  Values initial;
+  Switching switching = InitializeEstimationProblem(
+      K, 1.0, 0.1, measurements, "1/1 1/1", &graph, &initial);
+
+  HybridSmoother smoother;
+  for (size_t k = 1; k < K; k++) {
+    if (k > 1) graph.push_back(switching.modeChain.at(k - 1));
+    graph.push_back(switching.binaryFactors.at(k - 1));
+    graph.push_back(switching.unaryFactors.at(k));
+    initial.insert(X(k), switching.linearizationPoint.at<double>(X(k)));
+    smoother.update(graph, initial, 5);
+    graph.resize(0);
+  }
+
+  auto estimate = [&smoother]() {
+    return smoother.linearizationPoint().retract(
+        smoother.optimize().continuous());
+  };
+  const Values before = estimate();
+  const DiscreteValues mpe = smoother.optimize().discrete();
+  // The initial values are not the solution, so there is a step to apply.
+  EXPECT(smoother.optimize().continuous().norm() > 1e-3);
+
+  smoother.relinearize();
+  EXPECT(assert_equal(before, smoother.linearizationPoint(), 1e-9));
+  EXPECT(assert_equal(before, estimate(), 1e-9));
+  EXPECT_DOUBLES_EQUAL(0.0, smoother.optimize().continuous().norm(), 1e-9);
+  EXPECT(assert_equal(mpe, smoother.optimize().discrete()));
+
+  // Relinearizing again changes nothing.
+  smoother.relinearize();
+  EXPECT(assert_equal(before, estimate(), 1e-9));
+}
+
+/****************************************************************************/
+// After relinearize, an update linearizes its factors at the smoother's point
+// for keys it already has, whatever guess the caller passes for them. A scalar
+// starts at 0 with a unit prior at 2; after relinearizing, an equally weighted
+// prior at 4 must give the mean 3, both when the caller resubmits the original
+// guess 0 and when it passes the refreshed point 2.
+TEST(HybridSmoother, UpdateAfterRelinearizeKeepsPoint) {
+  const auto unit = noiseModel::Isotropic::Sigma(1, 1.0);
+  Values original;
+  original.insert(X(0), 0.0);
+
+  for (const bool refreshed : {false, true}) {
+    HybridSmoother smoother;
+    HybridNonlinearFactorGraph first;
+    first.emplace_shared<PriorFactor<double>>(X(0), 2.0, unit);
+    smoother.update(first, original);
+    smoother.relinearize();
+
+    HybridNonlinearFactorGraph second;
+    second.emplace_shared<PriorFactor<double>>(X(0), 4.0, unit);
+    smoother.update(second,
+                    refreshed ? smoother.linearizationPoint() : original);
+
+    const Values estimate =
+        smoother.linearizationPoint().retract(smoother.optimize().continuous());
+    EXPECT_DOUBLES_EQUAL(3.0, estimate.at<double>(X(0)), 1e-9);
+  }
+}
+
+/****************************************************************************/
+// A relinearization whose elimination fails must leave the smoother as it was,
+// with the old point still paired with the old Bayes net. Two independent
+// scalars start at 0 with unit priors at 2 and 1; an ordering without the
+// second makes elimination throw, and a full ordering then still gives 2.
+TEST(HybridSmoother, FailedRelinearizeKeepsState) {
+  const auto unit = noiseModel::Isotropic::Sigma(1, 1.0);
+  HybridNonlinearFactorGraph graph;
+  graph.emplace_shared<PriorFactor<double>>(X(0), 2.0, unit);
+  graph.emplace_shared<PriorFactor<double>>(X(1), 1.0, unit);
+  Values initial;
+  initial.insert(X(0), 0.0);
+  initial.insert(X(1), 0.0);
+
+  HybridSmoother smoother;
+  smoother.update(graph, initial);
+  auto estimate = [&smoother]() {
+    return smoother.linearizationPoint().retract(
+        smoother.optimize().continuous());
+  };
+  const Values point = smoother.linearizationPoint();
+  const Values before = estimate();
+
+  CHECK_EXCEPTION(smoother.relinearize(Ordering(KeyVector{X(0)})),
+                  InconsistentEliminationRequested);
+  EXPECT(assert_equal(point, smoother.linearizationPoint()));
+  EXPECT(assert_equal(before, estimate()));
+
+  smoother.relinearize(Ordering(KeyVector{X(0), X(1)}));
+  EXPECT_DOUBLES_EQUAL(2.0, estimate().at<double>(X(0)), 1e-9);
+}
+
+/****************************************************************************/
+// On a nonlinear problem each relinearization is a Gauss-Newton step from the
+// current estimate. So after the first update and i relinearizations, the
+// estimate is i + 1 Gauss-Newton iterations from the initial values, and it
+// converges to the exact solution of a pose chain whose measurements agree.
+// Applying a step twice would overshoot after the first relinearization.
+TEST(HybridSmoother, RelinearizeIsGaussNewton) {
+  const DiscreteKey m0(M(0), 2);
+  const Pose2 odometry(1.0, 0.0, M_PI_2);
+  auto tight = noiseModel::Isotropic::Sigma(3, 0.1);
+  auto loose = noiseModel::Isotropic::Sigma(3, 10.0);
+  auto prior = std::make_shared<PriorFactor<Pose2>>(X(0), Pose2(), tight);
+  auto between01 =
+      std::make_shared<BetweenFactor<Pose2>>(X(0), X(1), odometry, tight);
+  auto between12 =
+      std::make_shared<BetweenFactor<Pose2>>(X(1), X(2), odometry, tight);
+
+  // The second odometry measurement is tight or loose, and tight is likelier.
+  HybridNonlinearFactorGraph graph;
+  graph.push_back(prior);
+  graph.push_back(between01);
+  std::vector<NoiseModelFactor::shared_ptr> components{
+      std::make_shared<BetweenFactor<Pose2>>(X(1), X(2), odometry, loose),
+      between12};
+  graph.emplace_shared<HybridNonlinearFactor>(m0, components);
+  graph.push_back(DecisionTreeFactor(m0, "1 9"));
+
+  Values initial;
+  initial.insert(X(0), Pose2(0.2, -0.3, 0.4));
+  initial.insert(X(1), Pose2(1.5, 0.6, 1.0));
+  initial.insert(X(2), Pose2(0.3, 1.7, 2.5));
+
+  // Gauss-Newton on the tight measurements alone.
+  NonlinearFactorGraph tightGraph;
+  tightGraph.push_back(prior);
+  tightGraph.push_back(between01);
+  tightGraph.push_back(between12);
+  Values gaussNewton = initial;
+  auto gaussNewtonStep = [&]() {
+    gaussNewton =
+        gaussNewton.retract(tightGraph.linearize(gaussNewton)->optimize());
+  };
+
+  HybridSmoother smoother;
+  smoother.update(graph, initial);
+  gaussNewtonStep();
+  for (size_t i = 0; i < 5; i++) {
+    const HybridValues delta = smoother.optimize();
+    EXPECT_LONGS_EQUAL(1, delta.discrete().at(M(0)));
+    EXPECT(assert_equal(
+        gaussNewton, smoother.linearizationPoint().retract(delta.continuous()),
+        1e-9));
+    smoother.relinearize();
+    gaussNewtonStep();
+  }
+
+  Values expected;
+  expected.insert(X(0), Pose2());
+  expected.insert(X(1), odometry);
+  expected.insert(X(2), odometry * odometry);
+  EXPECT(assert_equal(expected, gaussNewton, 1e-6));
 }
 
 /****************************************************************************/

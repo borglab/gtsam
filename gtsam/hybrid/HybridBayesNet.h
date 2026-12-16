@@ -169,6 +169,8 @@ class GTSAM_EXPORT HybridBayesNet : public BayesNet<HybridConditional> {
    *
    * @param assignment An assignment of discrete values.
    * @return Values
+   * @throws std::runtime_error if the assignment selects a component that
+   * pruning removed.
    */
   VectorValues optimize(const DiscreteValues &assignment) const;
 

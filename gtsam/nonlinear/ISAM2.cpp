@@ -23,7 +23,9 @@
 #include <gtsam/base/debug.h>
 #include <gtsam/base/timing.h>
 #include <gtsam/inference/BayesTree-inst.h>
+#include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/NoiseModel.h>
+#include <gtsam/linear/internal/PivotCheck.h>
 #include <gtsam/linear/GaussianBayesTreeQueries.h>
 #include <gtsam/nonlinear/LinearContainerFactor.h>
 
@@ -38,6 +40,13 @@
 using namespace std;
 
 namespace gtsam {
+
+// Use the same normalized pivot thresholds as the batch optimizers.
+static double pivotTolerance(const ISAM2Params& params) {
+  return params.factorization == ISAM2Params::QR
+             ? GaussianBayesNet::qrPivotTolerance
+             : GaussianBayesNet::choleskyPivotTolerance;
+}
 
 // Instantiate base class
 template class BayesTree<ISAM2Clique>;
@@ -77,7 +86,7 @@ size_t ISAM2::treeNnz() const {
 /* ************************************************************************* */
 GaussianFactorGraph ISAM2::relinearizeAffectedFactors(
     const ISAM2UpdateParams& updateParams, const FastList<Key>& affectedKeys,
-    const KeySet& relinKeys) {
+    const KeySet& relinKeys, GaussianFactorGraph* crossingFactors) {
   gttic(relinearizeAffectedFactors);
   FactorIndexSet candidates =
       UpdateImpl::GetAffectedFactors(affectedKeys, variableIndex_);
@@ -119,6 +128,10 @@ GaussianFactorGraph ISAM2::relinearizeAffectedFactors(
         }
       }
       if (linearFactor) linearized.push_back(linearFactor);
+    } else if (crossingFactors && params_.cacheLinearizedFactors &&
+               linearFactors_[idx]) {
+      // The candidate set contains each incident factor index only once.
+      crossingFactors->push_back(linearFactors_[idx]);
     }
   }
   gttoc(check_candidates_and_linearize);
@@ -259,6 +272,11 @@ void ISAM2::recalculateBatch(const ISAM2UpdateParams& updateParams,
           GaussianEliminationTree(*linearized, affectedFactorsVarIndex, order))
           .eliminate(params_.getEliminationFunction())
           .first;
+  internal::HardColumns hardColumns;
+  const auto diagonal =
+      internal::unconstrainedHessianDiagonal(*linearized, &hardColumns);
+  internal::checkTreePivots(*bayesTree, diagonal, pivotTolerance(params_),
+                            &hardColumns);
   gttoc(eliminate);
 
   gttic(insert);
@@ -296,8 +314,24 @@ void ISAM2::recalculateIncremental(const ISAM2UpdateParams& updateParams,
   affectedAndNewKeys.insert(affectedAndNewKeys.end(),
                             result->observedKeys.begin(),
                             result->observedKeys.end());
-  GaussianFactorGraph factors =
-      relinearizeAffectedFactors(updateParams, affectedAndNewKeys, relinKeys);
+  // Cached factors that connect affected keys to orphan subtrees contribute
+  // to the original diagonal for pivot checks only. Adding them to the solve
+  // would double-count their contribution through the cached Schur complements.
+  GaussianFactorGraph crossingFactors;
+  GaussianFactorGraph factors = relinearizeAffectedFactors(
+      updateParams, affectedAndNewKeys, relinKeys, &crossingFactors);
+
+  // Before adding Schur summaries, gather the original information incident
+  // on the new frontals. Without a cache an orphan can hide original rows.
+  const bool checkOriginal = params_.cacheLinearizedFactors || orphans->empty();
+  VectorValues originalDiagonal;
+  internal::HardColumns hardColumns;
+  if (checkOriginal) {
+    originalDiagonal =
+        internal::unconstrainedHessianDiagonal(factors, &hardColumns);
+    internal::addUnconstrainedDiagonal(crossingFactors, 0, originalDiagonal,
+                                       &hardColumns);
+  }
 
   if (debug) {
     factors.print("Relinearized factors: ");
@@ -384,6 +418,11 @@ void ISAM2::recalculateIncremental(const ISAM2UpdateParams& updateParams,
   auto bayesTree = ISAM2JunctionTree(etree)
                        .eliminate(params_.getEliminationFunction())
                        .first;
+  // The new tree's node index excludes the reattached orphan subtrees.
+  if (checkOriginal) {
+    internal::checkTreePivots(*bayesTree, originalDiagonal,
+                              pivotTolerance(params_), &hardColumns);
+  }
   gttoc(reorder_and_eliminate);
 
   gttic(reassemble);
