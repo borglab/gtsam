@@ -19,6 +19,7 @@
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/navigation/GnssDifferencedMeasurementFactor.h>
 #include <gtsam/navigation/GnssMeasurementFactor.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
@@ -446,10 +447,10 @@ struct traits<CarrierPhaseFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
-    : public gnss::MeasurementFactor<gnss::DoubleDifference<gnss::CarrierPhase>,
-                                     gnss::PointReceiver, Vector1> {
+    : public gnss::DifferencedMeasurementFactor<
+          gnss::CycleAmbiguity<gnss::SingleDifference>, gnss::PointReceiver> {
  private:
-  using Base = MeasurementFactor;
+  using Base = DifferencedMeasurementFactor;
 
  public:
   using Base::evaluateError;
@@ -486,7 +487,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    observation_.serializeFields(ar);
+    Base::serializeFields(ar);
   }
 #endif
 };
@@ -507,10 +508,10 @@ struct traits<DoubleDifferenceCarrierPhaseFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
-    : public gnss::MeasurementFactor<gnss::DoubleDifference<gnss::CarrierPhase>,
-                                     gnss::PoseReceiver, Vector1> {
+    : public gnss::DifferencedMeasurementFactor<
+          gnss::CycleAmbiguity<gnss::SingleDifference>, gnss::PoseReceiver> {
  private:
-  using Base = MeasurementFactor;
+  using Base = DifferencedMeasurementFactor;
 
  public:
   using Base::evaluateError;
@@ -563,7 +564,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    observation_.serializeFields(ar);
+    Base::serializeFields(ar);
     ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
   }

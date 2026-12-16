@@ -334,42 +334,16 @@ bool SingleDifferencePseudorangeMeasurement::equals(
 }
 
 //***************************************************************************
-// DoubleDifference<Pseudorange>
+// Joint noise for double-difference code
 //***************************************************************************
 namespace gnss {
 
-DoubleDifferenceCodeMeasurement::DoubleDifferenceCodeMeasurement(
-    const Point3& basePos,
-    const SingleDifferencePseudorangeMeasurement& reference,
-    const std::vector<SingleDifferencePseudorangeMeasurement>& targets)
-    : basePos_(basePos) {
-  satellites_.reserve(1 + targets.size());
-  append(reference);
-  for (const auto& target : targets) append(target);
-}
-
-void DoubleDifferenceCodeMeasurement::append(
-    const SingleDifferencePseudorangeMeasurement& measurement) {
-  const double sigma = measurement.sigma;
-  if (!std::isfinite(sigma) || sigma < 0 ||
-      (sigma == 0 && !satellites_.empty())) {
-    throw std::invalid_argument(
-        "DD sigmas must be finite and positive except for a fixed reference");
-  }
-  satellites_.push_back({{measurement.satRov, measurement.satBase, basePos_},
-                         measurement.pseudorange,
-                         sigma});
-}
-
-SharedNoiseModel DoubleDifferenceCodeMeasurement::makeNoiseModel(
-    const noiseModel::mEstimator::Base::shared_ptr& robust) const {
-  if (satellites_.empty()) {
-    throw std::logic_error("Missing DD reference satellite");
-  }
-  const auto n = static_cast<Eigen::Index>(satellites_.size() - 1);
+SharedNoiseModel sharedReferenceNoise(
+    double refSigma, const std::vector<Observation<SingleDifference>>& targets,
+    const noiseModel::mEstimator::Base::shared_ptr& robust) {
+  const auto n = static_cast<Eigen::Index>(targets.size());
   Vector sigmas(n);
-  for (Eigen::Index i = 0; i < n; ++i) sigmas(i) = satellites_[i + 1].sigma;
-  const double refSigma = satellites_.front().sigma;
+  for (Eigen::Index i = 0; i < n; ++i) sigmas(i) = targets[i].sigma;
   SharedNoiseModel model;
   if (refSigma == 0.0 || n == 0) {
     model = noiseModel::Diagonal::Sigmas(sigmas, false);
@@ -393,84 +367,6 @@ SharedNoiseModel DoubleDifferenceCodeMeasurement::makeNoiseModel(
   return robust ? noiseModel::Robust::Create(robust, model) : model;
 }
 
-void DoubleDifferenceCodeMeasurement::add(
-    const SingleDifferencePseudorangeMeasurement& target,
-    SharedNoiseModel& model) {
-  if (satellites_.empty()) {
-    throw std::logic_error("A DD target requires a reference satellite");
-  }
-  noiseModel::mEstimator::Base::shared_ptr robust;
-  const bool extendScalar =
-      satellites_.size() == 2 && satellites_.front().sigma == 0.0;
-  double sigma = 1.0;
-  if (extendScalar) {
-    // A scalar constructor stores its original 1-D noise model verbatim.
-    extractScalarNoiseModel(model, sigma, robust);
-    if (!(sigma > 0.0) || !std::isfinite(sigma)) {
-      throw std::invalid_argument("Cannot extend a constrained DD observation");
-    }
-  } else if (const auto wrapper =
-                 std::dynamic_pointer_cast<noiseModel::Robust>(model)) {
-    robust = wrapper->robust();
-  }
-  append(target);
-  if (extendScalar) satellites_[1].sigma = sigma;
-  model = makeNoiseModel(robust);
-}
-
-Vector DoubleDifference<Pseudorange>::residual(const Measurement& batch,
-                                               const Point3& antenna,
-                                               OptionalMatrixType H,
-                                               const Matrix36* Hpose) {
-  const auto& satellites = batch.satellites_;
-  const auto n = static_cast<Eigen::Index>(satellites.size()) - 1;
-  if (n < 0) throw std::logic_error("Missing DD reference satellite");
-  Vector errors(n);
-  if (H) H->resize(n, Hpose ? 6 : 3);
-  if (n == 0) return errors;
-
-  // The shared differential clock cancels in reference minus target.
-  Matrix13 Href, Htarget;
-  const auto& ref = satellites.front();
-  const double refRange = ref.geometry(antenna, H ? &Href : nullptr);
-  for (Eigen::Index i = 0; i < n; ++i) {
-    const auto& target = satellites[i + 1];
-    const double targetRange =
-        target.geometry(antenna, H ? &Htarget : nullptr);
-    errors(i) =
-        (refRange - targetRange) - (ref.pseudorange - target.pseudorange);
-    if (H) {
-      if (Hpose) {
-        H->row(i) = (Href - Htarget) * (*Hpose);
-      } else {
-        H->row(i) = Href - Htarget;
-      }
-    }
-  }
-  return errors;
-}
-
-bool DoubleDifferenceCodeMeasurement::equals(
-    const DoubleDifferenceCodeMeasurement& other, double tol) const {
-  if (!traits<Point3>::Equals(basePos_, other.basePos_, tol) ||
-      satellites_.size() != other.satellites_.size()) {
-    return false;
-  }
-  for (size_t i = 0; i < satellites_.size(); ++i) {
-    const auto& a = satellites_[i];
-    const auto& b = other.satellites_[i];
-    if (!traits<Point3>::Equals(a.geometry.satelliteAtRover,
-                                b.geometry.satelliteAtRover, tol) ||
-        !traits<double>::Equals(a.geometry.baseRange, b.geometry.baseRange,
-                                tol) ||
-        !traits<double>::Equals(a.pseudorange, b.pseudorange, tol) ||
-        (i == 0 && !traits<double>::Equals(a.sigma, b.sigma, tol))) {
-      return false;
-    }
-  }
-  return true;
-}
-
 }  // namespace gnss
 
 //***************************************************************************
@@ -479,7 +375,7 @@ DoubleDifferencePseudorangeFactor::DoubleDifferencePseudorangeFactor(
     const SingleDifferencePseudorangeMeasurement& reference,
     const std::vector<SingleDifferencePseudorangeMeasurement>& targets,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(positionKey, {basePos, reference, targets}, robust) {}
+    : Base(positionKey, basePos, reference, targets, robust) {}
 
 DoubleDifferencePseudorangeFactor::DoubleDifferencePseudorangeFactor(
     const Key positionKey, const double prRovRef, const double prBaseRef,
@@ -487,10 +383,9 @@ DoubleDifferencePseudorangeFactor::DoubleDifferencePseudorangeFactor(
     const Point3& satRefRov, const Point3& satTargetRov,
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const SharedNoiseModel& model)
-    : Base(model, positionKey,
-           {basePos,
-            {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
-            {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}}}) {}
+    : Base(model, positionKey, basePos,
+           {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
+           {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}}) {}
 
 //***************************************************************************
 void DoubleDifferencePseudorangeFactor::print(
@@ -504,8 +399,7 @@ void DoubleDifferencePseudorangeFactor::print(
 bool DoubleDifferencePseudorangeFactor::equals(const NonlinearFactor& expected,
                                                double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) &&
-         measurement_.equals(e->measurement_, tol);
+  return e != nullptr && Base::equals(*e, tol) && sameCode(*e, tol);
 }
 
 //***************************************************************************
@@ -514,7 +408,7 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const SingleDifferencePseudorangeMeasurement& reference,
     const std::vector<SingleDifferencePseudorangeMeasurement>& targets,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(poseKey, {basePos, reference, targets}, robust,
+    : Base(poseKey, basePos, reference, targets, robust,
            {gnss::LeverArm(leverArm)}) {}
 
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
@@ -523,7 +417,7 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const SingleDifferencePseudorangeMeasurement& reference,
     const std::vector<SingleDifferencePseudorangeMeasurement>& targets,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(poseKey, {basePos, reference, targets}, robust,
+    : Base(poseKey, basePos, reference, targets, robust,
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
@@ -533,10 +427,9 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const Point3& leverArm,
     const SharedNoiseModel& model)
-    : Base(model, poseKey,
-           {basePos,
-            {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
-            {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}}},
+    : Base(model, poseKey, basePos,
+           {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
+           {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}},
            {gnss::LeverArm(leverArm)}) {}
 
 //***************************************************************************
@@ -547,10 +440,9 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const Point3& leverArm, const Pose3& ecef_T_nav,
     const SharedNoiseModel& model)
-    : Base(model, poseKey,
-           {basePos,
-            {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
-            {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}}},
+    : Base(model, poseKey, basePos,
+           {prRovRef, prBaseRef, satRefRov, satRefBase, 0.0},
+           {{prRovTarget, prBaseTarget, satTargetRov, satTargetBase}},
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 //***************************************************************************
@@ -565,8 +457,7 @@ void DoubleDifferencePseudorangeFactorArm::print(
 bool DoubleDifferencePseudorangeFactorArm::equals(
     const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) &&
-         measurement_.equals(e->measurement_, tol) &&
+  return e != nullptr && Base::equals(*e, tol) && sameCode(*e, tol) &&
          receiver_.arm.equals(e->receiver_.arm, tol);
 }
 

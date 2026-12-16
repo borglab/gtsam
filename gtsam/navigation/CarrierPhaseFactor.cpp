@@ -194,17 +194,17 @@ DoubleDifferenceCarrierPhaseFactor::DoubleDifferenceCarrierPhaseFactor(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const double lam, const SharedNoiseModel& model)
     : Base(model, {positionKey, ambRefKey, ambTargetKey},
-           {{cpRovRefMeters, cpBaseRefMeters, cpRovTargetMeters,
-             cpBaseTargetMeters, satRefRov, satTargetRov, satRefBase,
-             satTargetBase, basePos},
-            lam}) {}
+           {cpRovRefMeters, cpBaseRefMeters, cpRovTargetMeters,
+            cpBaseTargetMeters, satRefRov, satTargetRov, satRefBase,
+            satTargetBase, basePos},
+           lam) {}
 
 //***************************************************************************
 void DoubleDifferenceCarrierPhaseFactor::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   std::cout << (s.empty() ? "" : s + " ")
             << "DoubleDifferenceCarrierPhaseFactor\n";
-  std::cout << "  lam: " << observation_.wavelength() << "\n";
+  std::cout << "  lam: " << wavelength() << "\n";
   Base::print("", keyFormatter);
 }
 
@@ -212,8 +212,7 @@ void DoubleDifferenceCarrierPhaseFactor::print(
 bool DoubleDifferenceCarrierPhaseFactor::equals(
     const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) &&
-         observation_.equals(e->observation_, tol);
+  return e != nullptr && Base::equals(*e, tol) && samePhase(*e, tol);
 }
 
 //***************************************************************************
@@ -226,11 +225,10 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const Point3& basePos, const double lam, const Point3& leverArm,
     const SharedNoiseModel& model)
     : Base(model, {poseKey, ambRefKey, ambTargetKey},
-           {{cpRovRefMeters, cpBaseRefMeters, cpRovTargetMeters,
-             cpBaseTargetMeters, satRefRov, satTargetRov, satRefBase,
-             satTargetBase, basePos},
-            lam},
-           {gnss::LeverArm(leverArm)}) {}
+           {cpRovRefMeters, cpBaseRefMeters, cpRovTargetMeters,
+            cpBaseTargetMeters, satRefRov, satTargetRov, satRefBase,
+            satTargetBase, basePos},
+           lam, {gnss::LeverArm(leverArm)}) {}
 
 //***************************************************************************
 DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
@@ -242,18 +240,17 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const Point3& basePos, const double lam, const Point3& leverArm,
     const Pose3& ecef_T_nav, const SharedNoiseModel& model)
     : Base(model, {poseKey, ambRefKey, ambTargetKey},
-           {{cpRovRefMeters, cpBaseRefMeters, cpRovTargetMeters,
-             cpBaseTargetMeters, satRefRov, satTargetRov, satRefBase,
-             satTargetBase, basePos},
-            lam},
-           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
+           {cpRovRefMeters, cpBaseRefMeters, cpRovTargetMeters,
+            cpBaseTargetMeters, satRefRov, satTargetRov, satRefBase,
+            satTargetBase, basePos},
+           lam, {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 //***************************************************************************
 void DoubleDifferenceCarrierPhaseFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   std::cout << (s.empty() ? "" : s + " ")
             << "DoubleDifferenceCarrierPhaseFactorArm\n";
-  std::cout << "  lam: " << observation_.wavelength() << "\n";
+  std::cout << "  lam: " << wavelength() << "\n";
   Base::print("", keyFormatter);
 }
 
@@ -261,8 +258,7 @@ void DoubleDifferenceCarrierPhaseFactorArm::print(
 bool DoubleDifferenceCarrierPhaseFactorArm::equals(
     const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) &&
-         observation_.equals(e->observation_, tol) &&
+  return e != nullptr && Base::equals(*e, tol) && samePhase(*e, tol) &&
          receiver_.arm.equals(e->receiver_.arm, tol);
 }
 

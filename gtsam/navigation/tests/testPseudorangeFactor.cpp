@@ -976,29 +976,29 @@ TEST(DoubleDifferencePseudorangeFactorArm, BatchedJacobians) {
   EXPECT_CORRECT_FACTOR_JACOBIANS(localFactor, values, 1e-3, 1e-5);
 }
 
-// A default-constructed batch has no reference for its noise model.
+// A default-constructed factor has no reference to extend.
 TEST(DoubleDifferencePseudorangeFactor, MissingReference) {
-  const gnss::DoubleDifference<gnss::Pseudorange>::Measurement batch;
-  CHECK_EXCEPTION(batch.makeNoiseModel(nullptr), std::logic_error);
+  DoubleDifferencePseudorangeFactor factor;
+  CHECK_EXCEPTION(factor.add(Measurement{}), std::logic_error);
+  CHECK_EXCEPTION(factor.evaluateError(dd::kTruePos), std::logic_error);
 }
 
-// Rejecting a target must leave the cached sigma and scalar model unchanged.
+// Rejecting a target must leave the scalar noise and observations unchanged.
 TEST(DoubleDifferencePseudorangeFactor, RejectedScalarExtension) {
-  auto [reference, first, second] = Observations{};
-  reference.sigma = 0.0;
-  gnss::DoubleDifference<gnss::Pseudorange>::Measurement batch(
-      dd::kBasePos, reference, {first});
-  const auto before = batch.makeNoiseModel(nullptr);
   const auto scalar = noiseModel::Isotropic::Sigma(1, 3.0);
-  SharedNoiseModel model = scalar;
+  DoubleDifferencePseudorangeFactor factor(
+      0, 1.0, 2.0, 3.0, 4.0, dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase,
+      dd::kSatTargetBase, dd::kBasePos, scalar);
+  const auto before = factor.evaluateError(dd::kTruePos);
+  Measurement second(5.0, 6.0, dd::kSatTargetRov, dd::kSatTargetBase, 2.0);
   auto invalid = second;
   invalid.sigma = 0.0;
-  CHECK_EXCEPTION(batch.add(invalid, model), std::invalid_argument);
-  CHECK(model == scalar);
-  CHECK(before->equals(*batch.makeNoiseModel(nullptr)));
-
-  batch.add(second, model);
-  EXPECT(assert_equal(Vector2(3.0, second.sigma), model->sigmas()));
+  CHECK_EXCEPTION(factor.add(invalid), std::invalid_argument);
+  CHECK(factor.noiseModel() == scalar);
+  EXPECT(assert_equal(before, factor.evaluateError(dd::kTruePos)));
+  factor.add(second);
+  EXPECT(
+      assert_equal(Vector2(3.0, second.sigma), factor.noiseModel()->sigmas()));
 }
 
 // Only the reference can have zero variance.

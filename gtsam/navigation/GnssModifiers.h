@@ -149,7 +149,10 @@ struct CycleAmbiguity;
 template <>
 struct CycleAmbiguity<SingleDifference> {
   SingleDifference range;
-  double wavelength;
+  double wavelength = 1.0;
+
+  /// Default for factor deserialization.
+  CycleAmbiguity() = default;
 
   /// Fix the geometric difference and signal wavelength in m/cycle.
   CycleAmbiguity(const SingleDifference& range, double wavelength)
