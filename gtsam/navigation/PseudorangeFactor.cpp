@@ -78,8 +78,8 @@ PseudorangeFactor::PseudorangeFactor(const Key receiverPositionKey,
     : PseudorangeFactor(receiverPositionKey, receiverClockBiasKey) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  measurements_.emplace_back(measuredPseudorange, satellitePosition,
-                             satelliteClockBias, sigma);
+  add({measuredPseudorange, satellitePosition,
+                             satelliteClockBias, sigma});
 }
 
 Vector PseudorangeFactor::evaluateError(
@@ -151,8 +151,8 @@ PseudorangeFactorArm::PseudorangeFactorArm(const Key poseKey,
     : PseudorangeFactorArm(poseKey, receiverClockBiasKey, leverArm) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  measurements_.emplace_back(measuredPseudorange, satellitePosition,
-                             satelliteClockBias, sigma);
+  add({measuredPseudorange, satellitePosition,
+                             satelliteClockBias, sigma});
 }
 
 PseudorangeFactorArm::PseudorangeFactorArm(
@@ -164,8 +164,8 @@ PseudorangeFactorArm::PseudorangeFactorArm(
                            ecef_T_nav) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  measurements_.emplace_back(measuredPseudorange, satellitePosition,
-                             satelliteClockBias, sigma);
+  add({measuredPseudorange, satellitePosition,
+                             satelliteClockBias, sigma});
 }
 
 //***************************************************************************

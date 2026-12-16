@@ -99,7 +99,7 @@ namespace gnss {
  * Only the antenna velocity and the clock rate vary during optimization.
  */
 template <>
-struct Standalone<RangeRate> {
+struct Epoch<ClockDifference<RangeRate>> {
   using Measurement = DopplerMeasurement;
   using Clocks = std::tuple<double, double>;
   double dt = 1.0;  ///< Time between the two clock epochs in seconds.
@@ -108,22 +108,21 @@ struct Standalone<RangeRate> {
   void print() const { gtsam::print(dt, "epoch interval dt (s): "); }
 
   /// Compare the time intervals used to estimate clock drift.
-  bool equals(const Standalone& other, double tol) const {
+  bool equals(const Epoch& other, double tol) const {
     return traits<double>::Equals(dt, other.dt, tol);
   }
 
   /// Return drift in s/s and the range-rate derivatives w.r.t. both biases.
   auto clock(double previous, double current) const {
     const double coefficient = C_LIGHT / dt;
-    return std::make_pair((current - previous) / dt,
+    return std::make_pair(ClockDifference<RangeRate>::Drift{(current - previous) / dt},
                           std::array{-coefficient, coefficient});
   }
 
-  /// Evaluate the affine range-rate model with its antenna derivative.
-  static double residual(const Measurement& row, const Vector3& velocity,
-                         double drift, Matrix13* H) {
-    const RangeRate geometry(row.velocityGradient, row.satelliteRate);
-    return geometry(velocity, drift, H) - row.measRangeRate;
+  /// Prepare a range-rate observation with this epoch's clock interval.
+  Observation<ClockDifference<RangeRate>> observation(const Measurement& row) const {
+    return {{{row.velocityGradient, row.satelliteRate}, dt},
+            row.measRangeRate, row.sigma};
   }
 };
 
@@ -131,8 +130,8 @@ struct Standalone<RangeRate> {
 
 inline double DopplerMeasurement::residual(const Vector3& velocity,
                                            double clockRate) const {
-  return gnss::Standalone<gnss::RangeRate>::residual(
-      *this, velocity, clockRate / gnss::C_LIGHT, nullptr);
+  return gnss::RangeRate(velocityGradient, satelliteRate)(
+             velocity, clockRate / gnss::C_LIGHT) - measRangeRate;
 }
 
 /**
@@ -160,7 +159,7 @@ inline double DopplerMeasurement::residual(const Vector3& velocity,
  * @ingroup navigation
  */
 class GTSAM_EXPORT DopplerFactor
-    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::RangeRate>,
+    : public gnss::BatchedMeasurementFactor<gnss::ClockDifference<gnss::RangeRate>,
                                             gnss::VelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
@@ -208,7 +207,7 @@ class GTSAM_EXPORT DopplerFactor
   /// Unit line-of-sight vector (receiver -> satellite) of the first measurement.
   const Point3& lineOfSight() const;
   /// Epoch interval t_k - t_{k-1} [s].
-  inline double dt() const { return model_.dt; }
+  inline double dt() const { return epoch_.dt; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -216,9 +215,8 @@ class GTSAM_EXPORT DopplerFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    ar& boost::serialization::make_nvp("dt_", model_.dt);
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
-    ar& BOOST_SERIALIZATION_NVP(robust_);
+    ar& boost::serialization::make_nvp("dt_", epoch_.dt);
+    Base::serializeMeasurements(ar);
   }
 #endif
 };
@@ -248,7 +246,7 @@ struct traits<DopplerFactor> : public Testable<DopplerFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT DopplerFactorArm
-    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::RangeRate>,
+    : public gnss::BatchedMeasurementFactor<gnss::ClockDifference<gnss::RangeRate>,
                                             gnss::PoseVelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
@@ -320,7 +318,7 @@ class GTSAM_EXPORT DopplerFactorArm
   /// Unit line-of-sight vector (receiver -> satellite) of the first measurement.
   const Point3& lineOfSight() const;
   /// Epoch interval t_k - t_{k-1} [s].
-  inline double dt() const { return model_.dt; }
+  inline double dt() const { return epoch_.dt; }
   /// Lever arm in the body frame [m].
   inline const Point3& leverArm() const { return receiver_.arm.b; }
   /// Optional ECEF-from-nav transform.
@@ -334,12 +332,11 @@ class GTSAM_EXPORT DopplerFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    ar& boost::serialization::make_nvp("dt_", model_.dt);
+    ar& boost::serialization::make_nvp("dt_", epoch_.dt);
     ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
     ar& boost::serialization::make_nvp("leverVel_", receiver_.leverVelocity);
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
-    ar& BOOST_SERIALIZATION_NVP(robust_);
+    Base::serializeMeasurements(ar);
   }
 #endif
 };
@@ -431,34 +428,28 @@ struct traits<SingleDifferenceDopplerMeasurement>
 
 namespace gnss {
 
-/// A satellite pair observed by the same receiver at one epoch.
-template <class Geometry>
-struct BetweenSatellitesRows;
-
-/// A satellite pair cancels the common clock rate and retains only velocity.
+/// Single-difference Doppler records have no receiver clock keys.
 template <>
-struct BetweenSatellitesRows<RangeRate> {
+struct Epoch<BetweenSatellites<RangeRate>> {
   using Measurement = SingleDifferenceDopplerMeasurement;
   using Clocks = std::tuple<>;
 
-  /// No clock bias keys contribute to a satellite difference.
-  static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
-
-  /// Evaluate target minus reference using the precomputed gradient.
-  static double residual(const Measurement& row, const Vector3& velocity,
-                         double, Matrix13* H) {
-    // The stored offset already includes both satellite and observed rates.
-    const RangeRate geometry(row.velocityGradient, 0.0);
-    return geometry(velocity, 0.0, H) + row.offset;
+  /// The record folds the satellite rates into the corrected measurement.
+  static Observation<BetweenSatellites<RangeRate>> observation(const Measurement& row) {
+    return {BetweenSatellites<RangeRate>(RangeRate(row.velocityGradient, 0.0)),
+            -row.offset, row.sigma};
   }
+
+  /// No shared clock term or clock derivatives.
+  static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
 };
 
 }  // namespace gnss
 
 inline double SingleDifferenceDopplerMeasurement::residual(
     const Vector3& velocity) const {
-  return gnss::BetweenSatellitesRows<gnss::RangeRate>::residual(*this, velocity, 0.0,
-                                                         nullptr);
+  return gnss::Epoch<gnss::BetweenSatellites<gnss::RangeRate>>::observation(*this)
+      .residual(velocity);
 }
 
 /**
@@ -484,7 +475,7 @@ inline double SingleDifferenceDopplerMeasurement::residual(
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactor
     : public gnss::BatchedMeasurementFactor<
-          gnss::BetweenSatellitesRows<gnss::RangeRate>, gnss::VelocityReceiver> {
+          gnss::BetweenSatellites<gnss::RangeRate>, gnss::VelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -536,8 +527,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
-    ar& BOOST_SERIALIZATION_NVP(robust_);
+    Base::serializeMeasurements(ar);
   }
 #endif
 };
@@ -566,7 +556,7 @@ struct traits<SingleDifferenceDopplerFactor>
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
     : public gnss::BatchedMeasurementFactor<
-          gnss::BetweenSatellitesRows<gnss::RangeRate>, gnss::PoseVelocityReceiver> {
+          gnss::BetweenSatellites<gnss::RangeRate>, gnss::PoseVelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -645,8 +635,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
     Base::serializeBase(ar, *this);
     ar& boost::serialization::make_nvp("arm_", receiver_.arm);
     ar& boost::serialization::make_nvp("leverVel_", receiver_.leverVelocity);
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
-    ar& BOOST_SERIALIZATION_NVP(robust_);
+    Base::serializeMeasurements(ar);
   }
 #endif
 };

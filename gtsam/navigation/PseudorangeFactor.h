@@ -88,24 +88,21 @@ struct traits<PseudorangeMeasurement>
 
 namespace gnss {
 
-/// Standalone code uses the same equation for a scalar factor and a batch.
+/// Code observations share a single clock bias in seconds.
 template <>
-struct Standalone<Pseudorange> {
+struct Epoch<Pseudorange> {
   using Measurement = PseudorangeMeasurement;
-  using Variables = std::tuple<double>;
-  using Clocks = Variables;
+  using Clocks = std::tuple<double>;
 
-  /// The code model takes receiver bias in seconds with derivative c.
-  static auto clock(double bias) {
-    return std::make_pair(bias, std::array{C_LIGHT});
+  /// Prepare the fixed satellite model and the observed range in meters.
+  static Observation<Pseudorange> observation(const Measurement& row) {
+    return {{row.satellitePosition, row.satelliteClockBias},
+            row.measuredPseudorange, row.sigma};
   }
 
-  /// Subtract the observed code from the predicted pseudorange in meters.
-  static double residual(const Measurement& row, const Point3& antenna,
-                         double bias, OptionalJacobian<1, 3> Hantenna,
-                         OptionalJacobian<1, 1> Hclock = {}) {
-    const Pseudorange geometry(row.satellitePosition, row.satelliteClockBias);
-    return geometry(antenna, bias, Hantenna, Hclock) - row.measuredPseudorange;
+  /// The clock derivative is constant across satellites.
+  static auto clock(double bias) {
+    return std::make_pair(bias, std::array{C_LIGHT});
   }
 };
 
@@ -139,7 +136,7 @@ struct Standalone<Pseudorange> {
  * Performance", Second Edition, 2012.
  */
 class GTSAM_EXPORT PseudorangeFactor
-    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::Pseudorange>,
+    : public gnss::BatchedMeasurementFactor<gnss::Pseudorange,
                                             gnss::PointReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
@@ -206,8 +203,7 @@ class GTSAM_EXPORT PseudorangeFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
-    ar& BOOST_SERIALIZATION_NVP(robust_);
+    Base::serializeMeasurements(ar);
   }
 #endif
 };
@@ -500,7 +496,7 @@ struct traits<DifferentialPseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT PseudorangeFactorArm
-    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::Pseudorange>,
+    : public gnss::BatchedMeasurementFactor<gnss::Pseudorange,
                                             gnss::PoseReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
@@ -578,8 +574,7 @@ class GTSAM_EXPORT PseudorangeFactorArm
     Base::serializeBase(ar, *this);
     ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
-    ar& BOOST_SERIALIZATION_NVP(robust_);
+    Base::serializeMeasurements(ar);
   }
 #endif
 };

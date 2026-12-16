@@ -33,8 +33,7 @@ using namespace gtsam::gnss_test;
 
 // A Doppler record holds fixed data. Only the geometry predicts a rate.
 TEST(DopplerMeasurement, GeometryAndStorage) {
-  using Model = gnss::Standalone<gnss::RangeRate>;
-  static_assert(std::is_same_v<Model::Measurement, DopplerMeasurement>);
+  const gnss::Epoch<gnss::ClockDifference<gnss::RangeRate>> epoch{1.0};
   static_assert(!std::is_invocable_v<DopplerMeasurement, Vector3, double>);
   const Vector3 satelliteVelocity(-1200.0, 2400.0, 800.0);
   const Vector3 velocity(0.3, -0.1, 0.05);
@@ -48,9 +47,9 @@ TEST(DopplerMeasurement, GeometryAndStorage) {
   second.measRangeRate += 2.0;
   const double prediction = geometry(velocity, drift);
   EXPECT_DOUBLES_EQUAL(prediction - first.measRangeRate,
-                       Model::residual(first, velocity, drift, nullptr), 1e-10);
+                       epoch.observation(first).residual(velocity, 0.0, drift), 1e-10);
   EXPECT_DOUBLES_EQUAL(prediction - second.measRangeRate,
-                       Model::residual(second, velocity, drift, nullptr),
+                       epoch.observation(second).residual(velocity, 0.0, drift),
                        1e-10);
 }
 
@@ -88,10 +87,6 @@ TEST(TestDopplerFactor, Model) {
   const double expected = rangeRate - (-kLambdaL1 * measDoppler);
   EXPECT_DOUBLES_EQUAL(expected, error, 1e-6);
   const auto& row = factor.measurements().front();
-  EXPECT_DOUBLES_EQUAL(error,
-                       gnss::Standalone<gnss::RangeRate>::residual(
-                           row, rcvVel, rcvClkDrift, nullptr),
-                       1e-6);
   EXPECT_DOUBLES_EQUAL(error, row.residual(rcvVel, kCLight * rcvClkDrift),
                        1e-6);
 

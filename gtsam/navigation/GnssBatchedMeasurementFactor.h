@@ -18,6 +18,8 @@
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/navigation/GnssBatchNoise.h>
 #include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/navigation/GnssModifiers.h>
+#include <gtsam/navigation/GnssObservation.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <array>
@@ -30,22 +32,23 @@
 
 namespace gtsam::gnss {
 
+/// Convert public records and prepare the clock arguments shared by a batch.
+template <class Model>
+struct Epoch;
+
 /**
  * Independent scalar observations of the same antenna position or velocity.
  *
- * The factor owns a vector of Model::Measurement records. Receiver::States
- * supplies the leading keys and Model::Clocks appends the clock keys.
- * The model computes the shared clock input and residual derivatives once
- * per epoch. Model::residual takes one record by reference and evaluates
- * the unwhitened residual with an optional antenna derivative.
+ * Receiver::States supplies the leading keys. Epoch<Model> converts input
+ * records to observations and prepares the shared clock terms once per call.
  *
- * @tparam Model Defines the measurement type, clock mapping and residual.
+ * @tparam Model Scalar prediction at the receiver antenna.
  * @tparam Receiver Maps graph variables to antenna coordinates in ECEF.
  * @tparam States Tuple of receiver variable types in key order.
  * @tparam Clocks Tuple of clock bias types following the receiver variables.
  */
 template <class Model, class Receiver, class States = typename Receiver::States,
-          class Clocks = typename Model::Clocks>
+          class Clocks = typename Epoch<Model>::Clocks>
 class BatchedMeasurementFactor;
 
 /// Expand the receiver and clock signatures into one typed evaluation.
@@ -54,14 +57,17 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
                                std::tuple<Clocks...>> : public NonlinearFactor {
  protected:
   using Base = NonlinearFactor;
-  using Measurement = typename Model::Measurement;
+  using Measurement = typename Epoch<Model>::Measurement;
   using Robust = noiseModel::mEstimator::Base::shared_ptr;
   using Variables = std::tuple<States..., Clocks...>;
   inline static constexpr std::array<int, sizeof...(States) + sizeof...(Clocks)>
       widths{traits<States>::dimension..., traits<Clocks>::dimension...};
 
+  std::vector<Observation<Model>> observations_;
   Receiver receiver_;
-  Model model_;
+  Epoch<Model> epoch_;
+  // Keep the public const-reference view, including raw Doppler LOS data.
+  // Only observations_ is read when computing residuals and Jacobians.
   std::vector<Measurement> measurements_;
   Robust robust_;
 
@@ -70,12 +76,22 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
   BatchedMeasurementFactor(const std::array<Key, widths.size()>& keys,
                            std::vector<Measurement> measurements,
                            const Robust& robust, const Receiver& receiver = {},
-                           const Model& model = {})
+                           const Epoch<Model>& epoch = {})
       : Base(KeyVector(keys.begin(), keys.end())),
         receiver_(receiver),
-        model_(model),
+        epoch_(epoch),
         measurements_(std::move(measurements)),
-        robust_(robust) {}
+        robust_(robust) {
+    prepareObservations();
+  }
+
+  void prepareObservations() {
+    observations_.clear();
+    observations_.reserve(measurements_.size());
+    for (const auto& row : measurements_) {
+      observations_.push_back(epoch_.observation(row));
+    }
+  }
 
   /// Evaluate unwhitened rows in insertion order with optional Jacobian blocks.
   Vector evaluateRows(const States&... states, const Clocks&... clocks,
@@ -102,6 +118,14 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
+  /// Preserve the flat records in archives and rebuild derived observations.
+  template <class Archive>
+  void serializeMeasurements(Archive& ar) {
+    ar& BOOST_SERIALIZATION_NVP(measurements_);
+    ar& BOOST_SERIALIZATION_NVP(robust_);
+    if constexpr (Archive::is_loading::value) prepareObservations();
+  }
+
   /// Preserve the direct archive relationship to NonlinearFactor.
   template <class Archive, class Derived>
   static void serializeBase(Archive& ar, Derived& factor) {
@@ -113,11 +137,17 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
  public:
   /// Append an observation to the same receiver epoch.
   void add(const Measurement& measurement) {
-    measurements_.push_back(measurement);
+    observations_.push_back(epoch_.observation(measurement));
+    try {
+      measurements_.push_back(measurement);
+    } catch (...) {
+      observations_.pop_back();
+      throw;
+    }
   }
 
   /// Return the number of observations.
-  size_t dim() const override { return measurements_.size(); }
+  size_t dim() const override { return observations_.size(); }
 
   /// Return the measurements in residual order.
   const std::vector<Measurement>& measurements() const { return measurements_; }
@@ -130,7 +160,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
       const std::string& s = "",
       const KeyFormatter& formatter = DefaultKeyFormatter) const override {
     Base::print(s, formatter);
-    if constexpr (!std::is_empty_v<Model>) model_.print();
+    if constexpr (!std::is_empty_v<Epoch<Model>>) epoch_.print();
     if constexpr (!std::is_empty_v<Receiver>) receiver_.print();
     std::cout << "  measurements: " << dim() << '\n';
     for (const auto& row : measurements_) row.print();
@@ -143,8 +173,8 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     const auto* other =
         dynamic_cast<const BatchedMeasurementFactor*>(&expected);
     if (!other || !Base::equals(*other, tol)) return false;
-    if constexpr (!std::is_empty_v<Model>) {
-      if (!model_.equals(other->model_, tol)) return false;
+    if constexpr (!std::is_empty_v<Epoch<Model>>) {
+      if (!epoch_.equals(other->epoch_, tol)) return false;
     }
     if constexpr (!std::is_empty_v<Receiver>) {
       if (!receiver_.equals(other->receiver_, tol)) return false;
@@ -155,23 +185,22 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
 
   /// Sum losses without constructing a residual vector.
   double error(const Values& values) const override {
-    if (measurements_.empty()) return 0.0;
+    if (observations_.empty()) return 0.0;
     return withValues(
         values,
         [&](const States&... states, const Clocks&... clocks) {
           const Vector3 antenna = receiver_(states..., nullptr);
-          const auto clock = model_.clock(clocks...);
-          return batchedError(
-              measurements_, robust_, [&](const Measurement& row) {
-                return Model::residual(row, antenna, clock.first, nullptr);
-              });
+          const auto clock = epoch_.clock(clocks...);
+          return batchedError(observations_, robust_, [&](const auto& row) {
+            return residualAt(row, antenna, clock.first, nullptr);
+          });
         },
         std::make_index_sequence<widths.size()>{});
   }
 
   /// Write the whitened rows directly into one Jacobian factor.
   GaussianFactor::shared_ptr linearize(const Values& values) const override {
-    if (measurements_.empty()) return std::make_shared<JacobianFactor>();
+    if (observations_.empty()) return std::make_shared<JacobianFactor>();
     const auto n = static_cast<Eigen::Index>(dim());
     VerticalBlockMatrix Ab{widths, n, true};
     auto b = Ab(widths.size());
@@ -181,7 +210,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
           evaluate(
               states..., clocks..., true,
               [&](Eigen::Index i, double residual) {
-                return whitenRow(residual, measurements_[i].sigma, robust_,
+                return whitenRow(residual, observations_[i].sigma, robust_,
                                  b(i, 0));
               },
               [&](Eigen::Index i, size_t j, const auto& row) {
@@ -203,6 +232,17 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     return function(values.at<std::tuple_element_t<I, Variables>>(keys_[I])...);
   }
 
+  // A satellite pair has no clock argument.
+  template <class Clock>
+  static double residualAt(const Observation<Model>& row,
+                           const Vector3& antenna, Clock clock, Matrix13* H) {
+    if constexpr (sizeof...(Clocks) == 0) {
+      return row.residual(antenna, H);
+    } else {
+      return row.residual(antenna, clock, H);
+    }
+  }
+
   // Both evaluation paths use the same chain rule. The residual writer
   // returns one for raw rows and the row scale for a linearization.
   template <class Residual, class Block>
@@ -211,12 +251,12 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     typename Receiver::Frame frame;
     const Vector3 antenna =
         receiver_(states..., derivatives ? &frame : nullptr);
-    const auto [term, coefficients] = model_.clock(clocks...);
-    const auto n = static_cast<Eigen::Index>(measurements_.size());
+    const auto [term, coefficients] = epoch_.clock(clocks...);
+    const auto n = static_cast<Eigen::Index>(dim());
     for (Eigen::Index i = 0; i < n; ++i) {
       Matrix13 gradient;
-      const double error = Model::residual(measurements_[i], antenna, term,
-                                           derivatives ? &gradient : nullptr);
+      const double error = residualAt(observations_[i], antenna, term,
+                                      derivatives ? &gradient : nullptr);
       const double scale = residual(i, error);
       if (!derivatives) continue;
       size_t j = 0;

@@ -40,6 +40,17 @@ struct ClockDifference<RangeRate> {
     }
   }
 
+  /// A shared epoch drift already computed from the two biases.
+  struct Drift {
+    double value;
+  };
+
+  /// Reuse the same clock difference for all observations at an epoch.
+  double operator()(const Vector3& velocity, Drift drift,
+                    OptionalJacobian<1, 3> Hvelocity = {}) const {
+    return rangeRate(velocity, drift.value, Hvelocity);
+  }
+
   /// Predict range rate with clock derivatives in previous, current order.
   double operator()(const Vector3& velocity, double previous, double current,
                     OptionalJacobian<1, 3> Hvelocity = {},
@@ -47,7 +58,7 @@ struct ClockDifference<RangeRate> {
                     OptionalJacobian<1, 1> Hcurrent = {}) const {
     if (Hprevious) (*Hprevious)(0, 0) = -C_LIGHT / dt;
     if (Hcurrent) (*Hcurrent)(0, 0) = C_LIGHT / dt;
-    return rangeRate(velocity, (current - previous) / dt, Hvelocity);
+    return (*this)(velocity, Drift{(current - previous) / dt}, Hvelocity);
   }
 };
 

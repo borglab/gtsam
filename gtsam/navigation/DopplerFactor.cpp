@@ -98,9 +98,9 @@ DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
     : DopplerFactor(velocityKey, clockBiasPrevKey, clockBiasCurrKey, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  measurements_.emplace_back(measuredDoppler, wavelength, satellitePosition,
+  add({measuredDoppler, wavelength, satellitePosition,
                              satelliteVelocity, receiverPosition,
-                             satelliteClockDrift, sigma);
+                             satelliteClockDrift, sigma});
 }
 
 Vector DopplerFactor::evaluateError(const Vector3& velocity,
@@ -165,9 +165,9 @@ DopplerFactorArm::DopplerFactorArm(
                        leverArm, angularVelocity, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  measurements_.emplace_back(measuredDoppler, wavelength, satellitePosition,
+  add({measuredDoppler, wavelength, satellitePosition,
                              satelliteVelocity, receiverPosition,
-                             satelliteClockDrift, sigma);
+                             satelliteClockDrift, sigma});
 }
 
 DopplerFactorArm::DopplerFactorArm(
@@ -182,9 +182,9 @@ DopplerFactorArm::DopplerFactorArm(
                        leverArm, ecef_T_nav, angularVelocity, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  measurements_.emplace_back(measuredDoppler, wavelength, satellitePosition,
+  add({measuredDoppler, wavelength, satellitePosition,
                              satelliteVelocity, receiverPosition,
-                             satelliteClockDrift, sigma);
+                             satelliteClockDrift, sigma});
 }
 
 Vector DopplerFactorArm::evaluateError(
@@ -282,11 +282,11 @@ SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
     : SingleDifferenceDopplerFactor(velocityKey) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  measurements_.emplace_back(
+  add({
       measuredDopplerTarget, measuredDopplerRef, wavelengthTarget,
       wavelengthRef, satellitePosTarget, satelliteVelTarget, satellitePosRef,
       satelliteVelRef, receiverPosition, satelliteClkDriftTarget,
-      satelliteClkDriftRef, sigma);
+      satelliteClkDriftRef, sigma});
 }
 
 Vector SingleDifferenceDopplerFactor::evaluateError(
@@ -340,11 +340,11 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
                                        angularVelocity) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  measurements_.emplace_back(
+  add({
       measuredDopplerTarget, measuredDopplerRef, wavelengthTarget,
       wavelengthRef, satellitePosTarget, satelliteVelTarget, satellitePosRef,
       satelliteVelRef, receiverPosition, satelliteClkDriftTarget,
-      satelliteClkDriftRef, sigma);
+      satelliteClkDriftRef, sigma});
 }
 
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
@@ -361,11 +361,11 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
                                        ecef_T_nav, angularVelocity) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  measurements_.emplace_back(
+  add({
       measuredDopplerTarget, measuredDopplerRef, wavelengthTarget,
       wavelengthRef, satellitePosTarget, satelliteVelTarget, satellitePosRef,
       satelliteVelRef, receiverPosition, satelliteClkDriftTarget,
-      satelliteClkDriftRef, sigma);
+      satelliteClkDriftRef, sigma});
 }
 
 Vector SingleDifferenceDopplerFactorArm::evaluateError(
