@@ -19,6 +19,8 @@
 #include <gtsam/base/MatrixConstants.h>
 #include <gtsam/navigation/GalileanPreintegration.h>
 
+#include <stdexcept>
+
 namespace gtsam {
 
 //------------------------------------------------------------------------------
@@ -33,6 +35,26 @@ void GalileanPreintegration::resetIntegration() {
   deltaTij_ = 0.0;
   preintMatrix_ = Gal3::Identity();
   biasJacobian_.setZero();
+}
+
+//------------------------------------------------------------------------------
+void GalileanPreintegration::mergeWith(const GalileanPreintegration& pim12,
+                                       Matrix9* H1, Matrix9* H2) {
+  if (!matchesParamsWith(pim12)) {
+    throw std::domain_error(
+        "Cannot merge pre-integrated measurements with different params");
+  }
+  if (biasHat_.vector() != pim12.biasHat_.vector()) {
+    throw std::domain_error("IMU intervals must share a bias linearization");
+  }
+
+  // Both bias Jacobians are right corrections, so the earlier one is
+  // transported by the same adjoint as the mean.
+  Matrix10 transition;
+  preintMatrix_ = internal::composeIntervals(
+      preintMatrix_, pim12.preintMatrix_, H1, H2, &transition);
+  biasJacobian_ = transition * biasJacobian_ + pim12.biasJacobian_;
+  deltaTij_ += pim12.deltaTij_;
 }
 
 //------------------------------------------------------------------------------

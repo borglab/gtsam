@@ -1192,9 +1192,9 @@ TEST_PIM(ImuFactor, MergeRotatedSensorBiasJacobian) {
 
   using TangentPIM = PreintegratedImuMeasurementsT<TangentPreintegration>;
   if constexpr (std::is_same_v<PIM, TangentPIM>) {
-    CHECK_EXCEPTION(Factor::Merge(first, second), std::domain_error);
+    CHECK_EXCEPTION(PIM::Merge(first, second), std::domain_error);
   } else {
-    Factor::Merge(first, second).biasCorrectedDelta(biasHat, actual);
+    PIM::Merge(first, second).biasCorrectedDelta(biasHat, actual);
     EXPECT(assert_equal(expected, actual, 1e-8));
   }
 }
@@ -1218,7 +1218,7 @@ TEST_PIM(ImuFactor, MergeInRotatingFrameAtPredictedAttitude) {
 
     const NavState initial(Rot3::Rx(M_PI_2), Point3(1, 2, 3),
                            Vector3(0.5, -0.2, 0.1));
-    const PIM merged = Factor::Merge(first, second);
+    const PIM merged = PIM::Merge(first, second);
     const Rot3 attitude = merged.predict(initial, Bias()).attitude();
     EXPECT(assert_equal(attitude, serial.predict(initial, Bias()).attitude(),
                         1e-10));
@@ -1253,14 +1253,17 @@ TEST_PIM(ImuFactor, MergeMountedSensorIntervals) {
 
   using TangentPIM = PreintegratedImuMeasurementsT<TangentPreintegration>;
   if constexpr (std::is_same_v<PIM, TangentPIM>) {
-    CHECK_EXCEPTION(Factor::Merge(first, second), std::domain_error);
+    CHECK_EXCEPTION(PIM::Merge(first, second), std::domain_error);
     return;
   }
 
-  const PIM prefix = Factor::Merge(first, second);
-  const PIM merged = Factor::Merge(prefix, third);
-  const PIM regrouped = Factor::Merge(first, Factor::Merge(second, third));
+  const PIM prefix = PIM::Merge(first, second);
+  const PIM merged = PIM::Merge(prefix, third);
+  const PIM regrouped = PIM::Merge(first, PIM::Merge(second, third));
   const PIM empty(params, bias);
+
+  // The factor overload only forwards to the measurement merge.
+  EXPECT(assert_equal(prefix, Factor::Merge(first, second), 1e-12));
 
   // Serial and merged Jacobians can share an error, so perturb the bias and
   // replay the raw observations as an independent reference.
@@ -1272,8 +1275,8 @@ TEST_PIM(ImuFactor, MergeMountedSensorIntervals) {
   const Matrix96 expectedJacobian =
       numericalDerivative11<Vector9, Bias>(reintegrate, bias);
 
-  for (const auto& result : {merged, regrouped, Factor::Merge(empty, merged),
-                             Factor::Merge(merged, empty)}) {
+  for (const auto& result : {merged, regrouped, PIM::Merge(empty, merged),
+                             PIM::Merge(merged, empty)}) {
     EXPECT_DOUBLES_EQUAL(full.deltaTij(), result.deltaTij(), 1e-12);
     EXPECT(assert_equal(full.deltaXij(), result.deltaXij(), 1e-10));
     EXPECT(assert_equal(full.preintMeasCov(), result.preintMeasCov(), 1e-12));
@@ -1289,9 +1292,41 @@ TEST_PIM(ImuFactor, MergeMountedSensorIntervals) {
   const auto f12 = std::make_shared<Factor>(X(1), V(1), X(2), V(2), B(0), third);
   const Factor expected(X(0), V(0), X(2), V(2), B(0), full);
   EXPECT(assert_equal(expected, *Factor::Merge(f01, f12), 1e-8));
-  CHECK_EXCEPTION(Factor::Merge(first, PIM(params, Bias())), std::domain_error);
-  CHECK_EXCEPTION(Factor::Merge(first, PIM(testing::Params(), bias)),
+  CHECK_EXCEPTION(PIM::Merge(first, PIM(params, Bias())), std::domain_error);
+  CHECK_EXCEPTION(PIM::Merge(first, PIM(testing::Params(), bias)),
                   std::domain_error);
+  CHECK_EXCEPTION(Factor::Merge(first, PIM(params, Bias())), std::domain_error);
+}
+
+/* ************************************************************************* */
+// The backend returns the Jacobians and the measurement class propagates the
+// covariance with them. The factor overload must give the same result.
+TEST_PIM(ImuFactor, MergeWithPropagatesCovariance) {
+  using Factor = ImuFactorT<PIM>;
+  auto params = testing::Params();
+  const Bias bias(Vector3(0.02, -0.01, 0.03), Vector3(0.01, 0.02, -0.01));
+  PIM first(params, bias), second(params, bias);
+  for (int i = 0; i < 12; ++i) {
+    PIM& chunk = i < 5 ? first : second;
+    chunk.integrateMeasurement(Vector3(0.2, -0.1 * i, 9.7),
+                               Vector3(0.1, -0.3, 0.05 * i), 0.02);
+  }
+
+  PIM merged = first;
+  Matrix9 H1, H2;
+  merged.mergeWith(second, &H1, &H2);
+  const Matrix9 expectedCovariance =
+      H1 * first.preintMeasCov() * H1.transpose() +
+      H2 * second.preintMeasCov() * H2.transpose();
+  EXPECT(assert_equal(expectedCovariance, merged.preintMeasCov(), 1e-14));
+  if constexpr (!std::is_same_v<PIM,
+                                PreintegratedImuMeasurementsT<
+                                    TangentPreintegration>>) {
+    EXPECT(assert_equal(Matrix9(I_9x9), H2));
+  }
+
+  EXPECT(assert_equal(merged, PIM::Merge(first, second), 1e-12));
+  EXPECT(assert_equal(merged, Factor::Merge(first, second), 1e-12));
 }
 
 /* ************************************************************************* */
@@ -1337,10 +1372,11 @@ struct ImuFactorMergeTest {
         pim12.integrateMeasurement(accel_meas, omega_meas, deltaT);
       }
     }
-    auto actual_pim02 = ImuFactor::Merge(pim01, pim12);
+    auto actual_pim02 = PreintegratedImuMeasurements::Merge(pim01, pim12);
     EXPECT(assert_equal(pim02_expected.preintegrated(),
                         actual_pim02.preintegrated(), tol));
     EXPECT(assert_equal(pim02_expected, actual_pim02, tol));
+    EXPECT(assert_equal(actual_pim02, ImuFactor::Merge(pim01, pim12), 1e-12));
 
     auto factor01 =
         std::make_shared<ImuFactor>(X(0), V(0), X(1), V(1), B(0), pim01);

@@ -242,6 +242,8 @@ TEST_PIM(ImuFactorWithGravity, Merge) {
 
   auto f02 = DirectionFactor::Merge(f01, f12);
   DOUBLES_EQUAL(2.0, f02->preintegratedMeasurements().deltaTij(), 1e-9);
+  EXPECT(assert_equal(PIM::Merge(pim01, pim12),
+                      f02->preintegratedMeasurements(), 1e-12));
   DOUBLES_EQUAL(f01->gravityMagnitude(), f02->gravityMagnitude(), 1e-9);
   EXPECT(f02->template key<1>() == X(1));
   EXPECT(f02->template key<3>() == X(3));

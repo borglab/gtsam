@@ -30,7 +30,9 @@
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
+#include <stdexcept>
 #include <type_traits>  // For std::is_same, std::enable_if
+#include <utility>      // For std::declval
 
 namespace gtsam {
 
@@ -62,6 +64,18 @@ typedef ManifoldPreintegration DefaultPreintegrationType;
  * on Manifold for Efficient Visual-Inertial Maximum-a-Posteriori Estimation",
  *     Robotics: Science and Systems (RSS), 2015.
  */
+
+namespace internal {
+/// Detects backends that append a consecutive interval with mergeWith.
+template <class Backend, class = void>
+struct HasIntervalMerge : std::false_type {};
+
+template <class Backend>
+struct HasIntervalMerge<
+    Backend, std::void_t<decltype(std::declval<Backend&>().mergeWith(
+                 std::declval<const Backend&>(), std::declval<Matrix9*>(),
+                 std::declval<Matrix9*>()))>> : std::true_type {};
+}  // namespace internal
 
 /**
  * PreintegratedImuMeasurements accumulates (integrates) the IMU measurements
@@ -207,24 +221,45 @@ public:
     return physicalChart * preintMeasCov_ * physicalChart.transpose();
   }
 
-  /// Merge in a different set of measurements and update bias derivatives accordingly
-  /// This method is specific to TangentPreintegration backend.
+  /**
+   * Append the consecutive, statistically independent interval `pim12`.
+   *
+   * The backend merges the increment and its bias derivatives, and returns
+   * the Jacobians H1 and H2 of the merged increment with respect to the two
+   * intervals, in the coordinates of the stored covariance. The covariance is
+   * then propagated as H1 P01 H1^T + H2 P12 H2^T. H1 and H2 must not be null.
+   */
   template <typename PB = PreintegrationType,
-             // This method is only callable when PreintegrationType is TangentPreintegration.
-             typename = typename std::enable_if<std::is_same<PB, TangentPreintegration>::value>::type>
-  void mergeWith(const PreintegratedImuMeasurementsT<TangentPreintegration>& pim12, Matrix9* H1, Matrix9* H2) {
-    // The `this->PreintegrationType::mergeWith` implies calling TangentPreintegration's mergeWith.
-    // Since pim12 is PreintegratedImuMeasurementsT<TangentPreintegration>, it is a TangentPreintegration.
+            typename = std::enable_if_t<internal::HasIntervalMerge<PB>::value>>
+  void mergeWith(const PreintegratedImuMeasurementsT& pim12, Matrix9* H1,
+                 Matrix9* H2) {
     this->PreintegrationType::mergeWith(pim12, H1, H2);
     // NOTE(gareth): Temporary P is needed as of Eigen 3.3
     const Matrix9 P = *H1 * preintMeasCov_ * H1->transpose();
     preintMeasCov_ = P + *H2 * pim12.preintMeasCov_ * H2->transpose();
   }
 
- private:
-  /// Append an independent, consecutive interval after checking its parameters.
-  void appendInterval(const PreintegratedImuMeasurementsT& next);
+  /**
+   * Compose consecutive, statistically independent intervals 0-1 and 1-2.
+   * Both must share the same parameters. Manifold, Lie group and Galilean
+   * increments require identical bias linearization points. The tangent
+   * backend retains its first-order bias adjustment and sensor restriction.
+   */
+  template <typename PB = PreintegrationType,
+            typename = std::enable_if_t<internal::HasIntervalMerge<PB>::value>>
+  static PreintegratedImuMeasurementsT Merge(
+      const PreintegratedImuMeasurementsT& pim01,
+      const PreintegratedImuMeasurementsT& pim12) {
+    if (!pim01.matchesParamsWith(pim12))
+      throw std::domain_error(
+          "Cannot merge PreintegratedImuMeasurements with different params");
+    PreintegratedImuMeasurementsT pim02 = pim01;
+    Matrix9 H1, H2;
+    pim02.mergeWith(pim12, &H1, &H2);
+    return pim02;
+  }
 
+ private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
   /// Serialization function
   friend class boost::serialization::access;
@@ -237,16 +272,17 @@ public:
 #endif
 };
 
-class GalileanPreintegration;
-
 namespace internal {
-/// Only these ordinary PIMs support interval composition (not combined PIMs).
+/// Ordinary PIMs whose backend can append an interval (not combined PIMs).
 template <class PIM>
-inline constexpr bool supportsImuMerge =
-    std::is_same_v<PIM, PreintegratedImuMeasurementsT<TangentPreintegration>> ||
-    std::is_same_v<PIM, PreintegratedImuMeasurementsT<ManifoldPreintegration>> ||
-    std::is_same_v<PIM, PreintegratedImuMeasurementsT<LieGroupPreintegration>> ||
-    std::is_same_v<PIM, PreintegratedImuMeasurementsT<GalileanPreintegration>>;
+struct SupportsImuMerge : std::false_type {};
+
+template <class Backend>
+struct SupportsImuMerge<PreintegratedImuMeasurementsT<Backend>>
+    : HasIntervalMerge<Backend> {};
+
+template <class PIM>
+inline constexpr bool supportsImuMerge = SupportsImuMerge<PIM>::value;
 }  // namespace internal
 
 // For backward compatibility (so that the compiler flag GTSAM_TANGENT_PREINTEGRATION still
@@ -369,23 +405,12 @@ public:
                         OptionalMatrixType H3, OptionalMatrixType H4,
                         OptionalMatrixType H5) const override;
 
-  /**
-   * Compose consecutive, statistically independent preintegrated intervals.
-   * Both must share the same parameters. Manifold, Lie group and Galilean
-   * increments require identical bias linearization points. The tangent
-   * backend retains its first-order bias adjustment and sensor restriction.
-   */
+  /// Forward to PreintegratedImuMeasurementsT::Merge, kept for compatibility.
   template <typename MethodPIMArg = PIM,
             typename = std::enable_if_t<internal::supportsImuMerge<MethodPIMArg>>>
   static MethodPIMArg Merge(const MethodPIMArg& pim01,
                             const MethodPIMArg& pim12) {
-    if (!pim01.matchesParamsWith(pim12))
-      throw std::domain_error(
-          "Cannot merge PreintegratedImuMeasurements with different params");
-
-    MethodPIMArg pim02 = pim01;
-    pim02.appendInterval(pim12);
-    return pim02;
+    return MethodPIMArg::Merge(pim01, pim12);
   }
 
   /**
@@ -409,8 +434,8 @@ public:
       throw std::domain_error(
           "ImuFactor::Merge: intermediate pose, velocity keys need to match up");
 
-    auto merged = Merge(f01->preintegratedMeasurements(),
-                        f12->preintegratedMeasurements());
+    auto merged = MethodPIMArg::Merge(f01->preintegratedMeasurements(),
+                                      f12->preintegratedMeasurements());
     return std::make_shared<ImuFactorT<MethodPIMArg>>(
         f01->template key<1>(), f01->template key<2>(), f12->template key<3>(),
         f12->template key<4>(), f01->template key<5>(), merged);

@@ -209,58 +209,6 @@ void PreintegratedImuMeasurementsT<PreintegrationType>::integrateMeasurement(
 }
 
 //------------------------------------------------------------------------------
-template <class PreintegrationType>
-void PreintegratedImuMeasurementsT<PreintegrationType>::appendInterval(
-    const PreintegratedImuMeasurementsT& next) {
-  if constexpr (std::is_same_v<PreintegrationType, TangentPreintegration>) {
-    Matrix9 H1, H2;
-    mergeWith(next, &H1, &H2);
-  } else {
-    if (this->biasHat().vector() != next.biasHat().vector())
-      throw std::domain_error("IMU intervals must share a bias linearization");
-
-    // Gal(3) composition includes the transport term v01 * dt12 in p02.
-    // For right perturbations the first interval transforms by Ad(T12^-1)
-    // and the second enters with identity. Time is deterministic.
-    const Gal3 first(this->deltaRij(), this->deltaPij(), this->deltaVij(),
-                     this->deltaTij());
-    const Gal3 second(next.deltaRij(), next.deltaPij(), next.deltaVij(),
-                      next.deltaTij());
-    Gal3::Jacobian transition;
-    const Gal3 merged = first.compose(second, transition);
-
-    // Use the same projection to NavState ordering as serial integration.
-    const Matrix9 F = internal::navStateBlocks(transition);
-    preintMeasCov_ = F * preintMeasCov_ * F.transpose() + next.preintMeasCov_;
-
-    if constexpr (std::is_same_v<PreintegrationType, GalileanPreintegration>) {
-      this->biasJacobian_ =
-          transition * this->biasJacobian_ + next.biasJacobian_;
-      this->preintMatrix_ = merged;
-    } else {
-      // Manifold and Lie group store translational derivatives in the
-      // initial frame. Differentiate the composition in that frame.
-      const Matrix3 R = first.rotation().matrix();
-      const Matrix3 J = this->delRdelBiasOmega_;
-      const double dt = next.deltaTij();
-      this->delPdelBiasAcc_ += dt * this->delVdelBiasAcc_ +
-                               R * next.delPdelBiasAcc_;
-      this->delPdelBiasOmega_ +=
-          dt * this->delVdelBiasOmega_ +
-          R * (next.delPdelBiasOmega_ - skewSymmetric(second.position()) * J);
-      this->delVdelBiasAcc_ += R * next.delVdelBiasAcc_;
-      this->delVdelBiasOmega_ +=
-          R * (next.delVdelBiasOmega_ - skewSymmetric(second.velocity()) * J);
-      this->delRdelBiasOmega_ =
-          second.rotation().transpose() * J + next.delRdelBiasOmega_;
-      this->deltaXij_ =
-          NavState(merged.rotation(), merged.position(), merged.velocity());
-    }
-    this->deltaTij_ += next.deltaTij();
-  }
-}
-
-//------------------------------------------------------------------------------
 // ImuFactorT methods
 //------------------------------------------------------------------------------
 template <class PIM>

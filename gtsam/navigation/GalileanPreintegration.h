@@ -35,24 +35,6 @@
 
 namespace gtsam {
 
-namespace internal {
-/// Gal(3) tangent blocks holding NavState's (rotation, position, velocity).
-inline constexpr int kGal3BlockForNavState[3] = {0, 6, 3};
-
-/// Restrict a Gal(3) tangent map to NavState blocks, dropping time.
-inline Matrix9 navStateBlocks(const Eigen::Matrix<double, 10, 10>& gal3) {
-  Matrix9 result;
-  for (Eigen::Index row = 0; row < 3; ++row) {
-    for (Eigen::Index column = 0; column < 3; ++column) {
-      result.block<3, 3>(3 * row, 3 * column) =
-          gal3.block<3, 3>(kGal3BlockForNavState[row],
-                           kGal3BlockForNavState[column]);
-    }
-  }
-  return result;
-}
-}  // namespace internal
-
 /**
  * IMU preintegration on Gal(3) using GTSAM's left-invariant local error.
  *
@@ -117,6 +99,15 @@ class GTSAM_EXPORT GalileanPreintegration : public PreintegrationBase {
 
   /** Reset the mean, elapsed time, and bias Jacobian. */
   void resetIntegration() override;
+
+  /**
+   * Append the consecutive, independent interval `pim12` to this one.
+   * Both must share parameters and bias linearization point. H1 and H2 are
+   * the Jacobians of the merged increment with respect to the two intervals,
+   * in the NavState chart of the stored covariance; H2 is the identity.
+   */
+  void mergeWith(const GalileanPreintegration& pim12, Matrix9* H1,
+                 Matrix9* H2);
 
   void print(const std::string& s = "GalileanPreintegration") const override;
   bool equals(const GalileanPreintegration& other, double tol = 1e-9) const;
