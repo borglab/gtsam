@@ -229,9 +229,8 @@ inline Matrix9 navStateBlocks(const Eigen::Matrix<double, 10, 10>& gal3) {
   Matrix9 result;
   for (Eigen::Index row = 0; row < 3; ++row) {
     for (Eigen::Index column = 0; column < 3; ++column) {
-      result.block<3, 3>(3 * row, 3 * column) =
-          gal3.block<3, 3>(kGal3BlockForNavState[row],
-                           kGal3BlockForNavState[column]);
+      result.block<3, 3>(3 * row, 3 * column) = gal3.block<3, 3>(
+          kGal3BlockForNavState[row], kGal3BlockForNavState[column]);
     }
   }
   return result;
@@ -247,9 +246,9 @@ inline Matrix9 navStateBlocks(const Eigen::Matrix<double, 10, 10>& gal3) {
  * is deterministic. H1 and H2 are the NavState-chart restrictions used by the
  * stored covariance; `transition` optionally returns the full 10D map.
  */
-inline Gal3 composeIntervals(const Gal3& T01, const Gal3& T12, Matrix9* H1,
-                             Matrix9* H2,
-                             Eigen::Matrix<double, 10, 10>* transition = nullptr) {
+inline Gal3 composeIntervals(
+    const Gal3& T01, const Gal3& T12, Matrix9* H1, Matrix9* H2,
+    Eigen::Matrix<double, 10, 10>* transition = nullptr) {
   Eigen::Matrix<double, 10, 10> T02_H_T01;
   const Gal3 T02 = T01.compose(T12, T02_H_T01);
   if (H1) *H1 = navStateBlocks(T02_H_T01);

@@ -106,8 +106,7 @@ class GTSAM_EXPORT GalileanPreintegration : public PreintegrationBase {
    * the Jacobians of the merged increment with respect to the two intervals,
    * in the NavState chart of the stored covariance; H2 is the identity.
    */
-  void mergeWith(const GalileanPreintegration& pim12, Matrix9* H1,
-                 Matrix9* H2);
+  void mergeWith(const GalileanPreintegration& pim12, Matrix9* H1, Matrix9* H2);
 
   void print(const std::string& s = "GalileanPreintegration") const override;
   bool equals(const GalileanPreintegration& other, double tol = 1e-9) const;

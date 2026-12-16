@@ -28,6 +28,7 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/linear/FixedJacobianFactor.h>
 #include <gtsam/linear/Sampler.h>
+#include <gtsam/navigation/CombinedImuFactor.h>
 #include <gtsam/navigation/ImuFactor.h>
 #include <gtsam/navigation/ScenarioRunner.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
@@ -1160,10 +1161,24 @@ TEST_PIM(ImuFactor, bodyPSensorWithBias) {
 }
 
 /* ************************************************************************* */
+// Ordinary measurements can merge intervals. Combined measurements must not,
+// since the backend merge leaves their 15x15 covariance unchanged.
+template <class Backend>
+constexpr bool kOnlyOrdinaryPimsMerge =
+    internal::HasIntervalMerge<PreintegratedImuMeasurementsT<Backend>>::value &&
+    internal::supportsImuMerge<PreintegratedImuMeasurementsT<Backend>> &&
+    !internal::HasIntervalMerge<
+        PreintegratedCombinedMeasurementsT<Backend>>::value &&
+    !internal::supportsImuMerge<PreintegratedCombinedMeasurementsT<Backend>>;
+static_assert(kOnlyOrdinaryPimsMerge<TangentPreintegration>);
+static_assert(kOnlyOrdinaryPimsMerge<ManifoldPreintegration>);
+static_assert(kOnlyOrdinaryPimsMerge<LieGroupPreintegration>);
+static_assert(kOnlyOrdinaryPimsMerge<GalileanPreintegration>);
+
+/* ************************************************************************* */
 // A sensor yawed by 90 degrees measures along body y with its x axis. Compare
 // with reintegration, since serial and merged Jacobians can share an error.
 TEST_PIM(ImuFactor, MergeRotatedSensorBiasJacobian) {
-  using Factor = ImuFactorT<PIM>;
   auto params = testing::Params();
   params->body_P_sensor = Pose3(Rot3::Rz(M_PI_2), Point3(0, 0, 0));
   const double dt = 0.1;
@@ -1319,9 +1334,8 @@ TEST_PIM(ImuFactor, MergeWithPropagatesCovariance) {
       H1 * first.preintMeasCov() * H1.transpose() +
       H2 * second.preintMeasCov() * H2.transpose();
   EXPECT(assert_equal(expectedCovariance, merged.preintMeasCov(), 1e-14));
-  if constexpr (!std::is_same_v<PIM,
-                                PreintegratedImuMeasurementsT<
-                                    TangentPreintegration>>) {
+  using TangentPIM = PreintegratedImuMeasurementsT<TangentPreintegration>;
+  if constexpr (!std::is_same_v<PIM, TangentPIM>) {
     EXPECT(assert_equal(Matrix9(I_9x9), H2));
   }
 

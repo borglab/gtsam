@@ -250,9 +250,10 @@ public:
   static PreintegratedImuMeasurementsT Merge(
       const PreintegratedImuMeasurementsT& pim01,
       const PreintegratedImuMeasurementsT& pim12) {
-    if (!pim01.matchesParamsWith(pim12))
+    if (!pim01.matchesParamsWith(pim12)) {
       throw std::domain_error(
           "Cannot merge PreintegratedImuMeasurements with different params");
+    }
     PreintegratedImuMeasurementsT pim02 = pim01;
     Matrix9 H1, H2;
     pim02.mergeWith(pim12, &H1, &H2);

@@ -51,8 +51,8 @@ void GalileanPreintegration::mergeWith(const GalileanPreintegration& pim12,
   // Both bias Jacobians are right corrections, so the earlier one is
   // transported by the same adjoint as the mean.
   Matrix10 transition;
-  preintMatrix_ = internal::composeIntervals(
-      preintMatrix_, pim12.preintMatrix_, H1, H2, &transition);
+  preintMatrix_ = internal::composeIntervals(preintMatrix_, pim12.preintMatrix_,
+                                             H1, H2, &transition);
   biasJacobian_ = transition * biasJacobian_ + pim12.biasJacobian_;
   deltaTij_ += pim12.deltaTij_;
 }

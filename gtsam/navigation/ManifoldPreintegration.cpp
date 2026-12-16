@@ -168,8 +168,8 @@ void ManifoldPreintegration::mergeWith(const ManifoldPreintegration& pim12,
   delVdelBiasOmega_ +=
       R01 * (pim12.delVdelBiasOmega_ -
              skewSymmetric(second.velocity()) * R01_H_biasOmega);
-  delRdelBiasOmega_ = second.rotation().transpose() * R01_H_biasOmega +
-                      pim12.delRdelBiasOmega_;
+  delRdelBiasOmega_ =
+      second.rotation().transpose() * R01_H_biasOmega + pim12.delRdelBiasOmega_;
 
   deltaXij_ = NavState(merged.rotation(), merged.position(), merged.velocity());
   deltaTij_ += dt12;

@@ -117,8 +117,7 @@ public:
    * in the NavState chart of the stored covariance; H2 is the identity.
    * LieGroupPreintegration shares this storage and inherits the merge.
    */
-  void mergeWith(const ManifoldPreintegration& pim12, Matrix9* H1,
-                 Matrix9* H2);
+  void mergeWith(const ManifoldPreintegration& pim12, Matrix9* H1, Matrix9* H2);
 
   /** Dummy clone for MATLAB */
   virtual std::shared_ptr<ManifoldPreintegration> clone() const {
