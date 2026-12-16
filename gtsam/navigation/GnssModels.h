@@ -10,7 +10,7 @@
  * -------------------------------------------------------------------------- */
 
 /**
- * @file GnssGeometry.h
+ * @file GnssModels.h
  * Predictions for GNSS observations in Earth-centered, Earth-fixed coordinates.
  *
  * Constructors take known quantities. Each call evaluates one prediction and
@@ -97,7 +97,7 @@ struct Pseudorange {
   Point3 satellitePosition = Point3::Zero();  ///< Satellite ECEF position (m).
   double satelliteClockBias = 0.0;            ///< Satellite clock bias (s).
 
-  /// Initialize empty geometry for factor deserialization.
+  /// Initialize an empty model for factor deserialization.
   Pseudorange() = default;
 
   /// Fix the satellite position in ECEF and satellite clock bias in seconds.
@@ -127,7 +127,7 @@ struct CarrierPhase {
   Pseudorange pseudorange;  ///< Code prediction.
   double wavelength = 1.0;  ///< Wavelength in meters per cycle.
 
-  /// Initialize empty geometry for factor deserialization.
+  /// Initialize an empty model for factor deserialization.
   CarrierPhase() = default;
 
   /// Fix the satellite position, clock bias and positive wavelength in m/cycle.
@@ -148,28 +148,28 @@ struct CarrierPhase {
 };
 
 /**
- * Doppler prediction expressed as range rate in m/s.
+ * RangeRate prediction expressed as range rate in m/s.
  *
  * At a known receiver position, the derivative of the corrected geometric
  * range is affine in receiver velocity. The line of sight and Earth-rotation
  * terms are fixed at construction. The receiver clock drift is in seconds
- * per second. Compare the prediction to a Doppler shift @f$f_D@f$ in hertz
+ * per second. Compare the prediction to a RangeRate shift @f$f_D@f$ in hertz
  * by converting the observation to @f$-\lambda f_D@f$.
  * @ingroup navigation
  */
-struct Doppler {
+struct RangeRate {
   Vector3 velocityGradient{0, 0, 0};  ///< ECEF derivative including Sagnac.
   double satelliteRate = 0.0;  ///< Satellite motion and clock term (m/s).
 
   /// Reuse the fixed range-rate coefficients of a prepared observation.
-  Doppler(const Vector3& velocityGradient, double satelliteRate)
+  RangeRate(const Vector3& velocityGradient, double satelliteRate)
       : velocityGradient(velocityGradient), satelliteRate(satelliteRate) {}
 
   /**
    * Fix the satellite position and velocity, satellite clock drift in s/s,
    * and receiver position. Optionally return the unit line of sight.
    */
-  Doppler(const Point3& satellitePosition, const Vector3& satelliteVelocity,
+  RangeRate(const Point3& satellitePosition, const Vector3& satelliteVelocity,
           double satelliteClockDrift, const Point3& receiverPosition,
           Point3* direction = nullptr) {
     // The receiver position derivative of range is its velocity coefficient.
@@ -200,66 +200,29 @@ struct Doppler {
 };
 
 /**
- * Rover-minus-base pseudorange for one satellite and a fixed base station.
- *
- * Each receiver uses the satellite position at its own observation time.
- * The prediction is @f$\rho(s_r,p_r)-\rho(s_b,p_b)+c\Delta dt@f$, where
- * @f$\Delta dt@f$ is the rover clock bias minus the base clock bias.
- * The base range is constant and the common satellite clock term cancels.
+ * Geometric rover-minus-base range for one satellite. The two satellite
+ * positions correspond to the respective transmission times. Both code and
+ * phase use this prediction after the common receiver clock cancels.
  * @ingroup navigation
  */
-struct DifferentialPseudorange {
+struct SingleDifference {
   Point3 satelliteAtRover{0, 0, 0};  ///< Satellite at rover epoch (ECEF, m).
   double baseRange = 0.0;            ///< Corrected base range in meters.
 
-  /// Initialize empty geometry for batch deserialization.
-  DifferentialPseudorange() = default;
+  /// Initialize an empty model for batch deserialization.
+  SingleDifference() = default;
 
   /// Fix the two satellite positions and the base antenna position in ECEF.
-  DifferentialPseudorange(const Point3& satelliteAtRover,
+  SingleDifference(const Point3& satelliteAtRover,
                           const Point3& satelliteAtBase,
                           const Point3& basePosition)
       : satelliteAtRover(satelliteAtRover),
         baseRange(geometricRange(satelliteAtBase, basePosition)) {}
 
-  /// Predict the code difference in meters at the rover position.
-  double operator()(const Point3& position, double differentialClockBias,
-                    OptionalJacobian<1, 3> Hposition = {},
-                    OptionalJacobian<1, 1> Hclock = {}) const {
-    if (Hclock) (*Hclock)(0, 0) = C_LIGHT;
-    const double roverRange =
-        geometricRange(satelliteAtRover, position, Hposition);
-    return (roverRange - baseRange) + C_LIGHT * differentialClockBias;
-  }
-};
-
-/**
- * Rover-minus-base carrier phase for one satellite on a common frequency.
- *
- * The prediction is @f$\Delta P+\lambda\Delta N@f$. The signed ambiguity
- * difference @f$\Delta N@f$ is in cycles and follows the same subtraction
- * order as the clock difference and DifferentialPseudorange.
- * @ingroup navigation
- */
-struct DifferentialCarrierPhase {
-  DifferentialPseudorange pseudorange;  ///< Code prediction.
-  double wavelength;                    ///< Wavelength in meters per cycle.
-
-  /// Fix the satellite and base geometry and positive wavelength in m/cycle.
-  DifferentialCarrierPhase(const Point3& satelliteAtRover,
-                           const Point3& satelliteAtBase,
-                           const Point3& basePosition, double wavelength)
-      : pseudorange(satelliteAtRover, satelliteAtBase, basePosition),
-        wavelength(checkedWavelength(wavelength)) {}
-
-  /// Predict the phase difference in meters with the ambiguity in cycles.
-  double operator()(const Point3& position, double differentialClockBias,
-                    double ambiguity, OptionalJacobian<1, 3> Hposition = {},
-                    OptionalJacobian<1, 1> Hclock = {},
-                    OptionalJacobian<1, 1> Hambiguity = {}) const {
-    if (Hambiguity) (*Hambiguity)(0, 0) = wavelength;
-    return pseudorange(position, differentialClockBias, Hposition, Hclock) +
-           wavelength * ambiguity;
+  /// Predict the range difference in meters at the rover antenna.
+  double operator()(const Point3& roverPosition,
+                    OptionalJacobian<1, 3> Hposition = {}) const {
+    return geometricRange(satelliteAtRover, roverPosition, Hposition) - baseRange;
   }
 };
 

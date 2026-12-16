@@ -99,7 +99,7 @@ namespace gnss {
  * Only the antenna velocity and the clock rate vary during optimization.
  */
 template <>
-struct Standalone<Doppler> {
+struct Standalone<RangeRate> {
   using Measurement = DopplerMeasurement;
   using Clocks = std::tuple<double, double>;
   double dt = 1.0;  ///< Time between the two clock epochs in seconds.
@@ -122,7 +122,7 @@ struct Standalone<Doppler> {
   /// Evaluate the affine range-rate model with its antenna derivative.
   static double residual(const Measurement& row, const Vector3& velocity,
                          double drift, Matrix13* H) {
-    const Doppler geometry(row.velocityGradient, row.satelliteRate);
+    const RangeRate geometry(row.velocityGradient, row.satelliteRate);
     return geometry(velocity, drift, H) - row.measRangeRate;
   }
 };
@@ -131,7 +131,7 @@ struct Standalone<Doppler> {
 
 inline double DopplerMeasurement::residual(const Vector3& velocity,
                                            double clockRate) const {
-  return gnss::Standalone<gnss::Doppler>::residual(
+  return gnss::Standalone<gnss::RangeRate>::residual(
       *this, velocity, clockRate / gnss::C_LIGHT, nullptr);
 }
 
@@ -160,7 +160,7 @@ inline double DopplerMeasurement::residual(const Vector3& velocity,
  * @ingroup navigation
  */
 class GTSAM_EXPORT DopplerFactor
-    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::Doppler>,
+    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::RangeRate>,
                                             gnss::VelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
@@ -248,7 +248,7 @@ struct traits<DopplerFactor> : public Testable<DopplerFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT DopplerFactorArm
-    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::Doppler>,
+    : public gnss::BatchedMeasurementFactor<gnss::Standalone<gnss::RangeRate>,
                                             gnss::PoseVelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
@@ -433,11 +433,11 @@ namespace gnss {
 
 /// A satellite pair observed by the same receiver at one epoch.
 template <class Geometry>
-struct SingleDifference;
+struct BetweenSatellites;
 
 /// A satellite pair cancels the common clock rate and retains only velocity.
 template <>
-struct SingleDifference<Doppler> {
+struct BetweenSatellites<RangeRate> {
   using Measurement = SingleDifferenceDopplerMeasurement;
   using Clocks = std::tuple<>;
 
@@ -448,7 +448,7 @@ struct SingleDifference<Doppler> {
   static double residual(const Measurement& row, const Vector3& velocity,
                          double, Matrix13* H) {
     // The stored offset already includes both satellite and observed rates.
-    const Doppler geometry(row.velocityGradient, 0.0);
+    const RangeRate geometry(row.velocityGradient, 0.0);
     return geometry(velocity, 0.0, H) + row.offset;
   }
 };
@@ -457,7 +457,7 @@ struct SingleDifference<Doppler> {
 
 inline double SingleDifferenceDopplerMeasurement::residual(
     const Vector3& velocity) const {
-  return gnss::SingleDifference<gnss::Doppler>::residual(*this, velocity, 0.0,
+  return gnss::BetweenSatellites<gnss::RangeRate>::residual(*this, velocity, 0.0,
                                                          nullptr);
 }
 
@@ -484,7 +484,7 @@ inline double SingleDifferenceDopplerMeasurement::residual(
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactor
     : public gnss::BatchedMeasurementFactor<
-          gnss::SingleDifference<gnss::Doppler>, gnss::VelocityReceiver> {
+          gnss::BetweenSatellites<gnss::RangeRate>, gnss::VelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -566,7 +566,7 @@ struct traits<SingleDifferenceDopplerFactor>
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
     : public gnss::BatchedMeasurementFactor<
-          gnss::SingleDifference<gnss::Doppler>, gnss::PoseVelocityReceiver> {
+          gnss::BetweenSatellites<gnss::RangeRate>, gnss::PoseVelocityReceiver> {
  private:
   using Base = BatchedMeasurementFactor;
 

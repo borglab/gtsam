@@ -219,8 +219,9 @@ struct DoubleDifference;
 class DoubleDifferencePhaseMeasurement {
   // Keep the original observations for equality and the flat archive format.
   DoubleDifferenceData data_;
-  DifferentialCarrierPhase reference_;
-  DifferentialCarrierPhase target_;
+  SingleDifference reference_;
+  SingleDifference target_;
+  double wavelength_;
 
  public:
   friend struct DoubleDifference<CarrierPhase>;
@@ -233,12 +234,12 @@ class DoubleDifferencePhaseMeasurement {
   DoubleDifferencePhaseMeasurement(const DoubleDifferenceData& data,
                                    double wavelength)
       : data_(data),
-        reference_(data.satRefRov, data.satRefBase, data.basePos, wavelength),
-        target_(data.satTargetRov, data.satTargetBase, data.basePos,
-                wavelength) {}
+        reference_(data.satRefRov, data.satRefBase, data.basePos),
+        target_(data.satTargetRov, data.satTargetBase, data.basePos),
+        wavelength_(checkedWavelength(wavelength)) {}
 
   /// Common signal wavelength in meters per cycle.
-  double wavelength() const { return reference_.wavelength; }
+  double wavelength() const { return wavelength_; }
 
   /// Compare both observations, receiver geometry and wavelength.
   bool equals(const DoubleDifferencePhaseMeasurement& other, double tol) const {
@@ -287,14 +288,14 @@ struct DoubleDifference<CarrierPhase> {
                          double reference, double target,
                          OptionalJacobian<1, 3> Hantenna, Matrix* Hreference,
                          Matrix* Htarget) {
-    // The same differential clock enters both predictions and cancels.
     Matrix13 Href, Htgt;
-    const double refPhase = row.reference_(
-        antenna, 0.0, reference, Hantenna ? &Href : nullptr, {}, Hreference);
-    const double targetPhase = row.target_(
-        antenna, 0.0, target, Hantenna ? &Htgt : nullptr, {}, Htarget);
+    const double refPhase = row.reference_(antenna, Hantenna ? &Href : nullptr) +
+                            row.wavelength_ * reference;
+    const double targetPhase = row.target_(antenna, Hantenna ? &Htgt : nullptr) +
+                               row.wavelength_ * target;
     if (Hantenna) *Hantenna = Href - Htgt;
-    if (Htarget) (*Htarget)(0, 0) *= -1.0;
+    if (Hreference) *Hreference = Matrix1::Constant(row.wavelength_);
+    if (Htarget) *Htarget = Matrix1::Constant(-row.wavelength_);
     return (refPhase - targetPhase) - row.data_.observed();
   }
 };

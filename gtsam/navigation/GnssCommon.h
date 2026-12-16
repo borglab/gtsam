@@ -15,7 +15,7 @@
  *
  *  Receiver models map graph variables to ECEF antenna positions or
  *  velocities and project observation derivatives back to those variables
- *  in key order. GnssGeometry.h supplies the satellite predictions.
+ *  in key order. GnssModels.h supplies the satellite predictions.
  *  @date   April 14, 2026
  **/
 #pragma once
@@ -28,7 +28,7 @@
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/navigation/GnssBatchNoise.h>
-#include <gtsam/navigation/GnssGeometry.h>
+#include <gtsam/navigation/GnssModels.h>
 
 #include <optional>
 #include <tuple>
@@ -76,8 +76,8 @@ inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,
  * antenna ECEF position.
  *
  * Both carrier-phase DD factors retain these fields for comparison and
- * serialization. Their DifferentialCarrierPhase predictions cache the
- * fixed base ranges. Batched code uses DifferentialPseudorange directly.
+ * serialization. Their single-difference predictions cache the
+ * fixed base ranges. Batched code uses SingleDifference directly.
  */
 struct GTSAM_EXPORT DoubleDifferenceData {
   double rovRef = 0;      ///< Rover observation for ref satellite [m].

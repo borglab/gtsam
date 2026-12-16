@@ -438,11 +438,11 @@ Vector DoubleDifference<Pseudorange>::residual(const Measurement& batch,
   // The shared differential clock cancels in reference minus target.
   Matrix13 Href, Htarget;
   const auto& ref = satellites.front();
-  const double refRange = ref.geometry(antenna, 0.0, H ? &Href : nullptr);
+  const double refRange = ref.geometry(antenna, H ? &Href : nullptr);
   for (Eigen::Index i = 0; i < n; ++i) {
     const auto& target = satellites[i + 1];
     const double targetRange =
-        target.geometry(antenna, 0.0, H ? &Htarget : nullptr);
+        target.geometry(antenna, H ? &Htarget : nullptr);
     errors(i) =
         (refRange - targetRange) - (ref.pseudorange - target.pseudorange);
     if (H) {

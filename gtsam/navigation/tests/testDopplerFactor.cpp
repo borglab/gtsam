@@ -33,13 +33,13 @@ using namespace gtsam::gnss_test;
 
 // A Doppler record holds fixed data. Only the geometry predicts a rate.
 TEST(DopplerMeasurement, GeometryAndStorage) {
-  using Model = gnss::Standalone<gnss::Doppler>;
+  using Model = gnss::Standalone<gnss::RangeRate>;
   static_assert(std::is_same_v<Model::Measurement, DopplerMeasurement>);
   static_assert(!std::is_invocable_v<DopplerMeasurement, Vector3, double>);
   const Vector3 satelliteVelocity(-1200.0, 2400.0, 800.0);
   const Vector3 velocity(0.3, -0.1, 0.05);
   const double drift = 4.5e-9;
-  const gnss::Doppler geometry(sample::kSatPos, satelliteVelocity, 1.2e-9,
+  const gnss::RangeRate geometry(sample::kSatPos, satelliteVelocity, 1.2e-9,
                                sample::kReceiverPos);
   const DopplerMeasurement first(-1500.0, kLambdaL1, sample::kSatPos,
                                  satelliteVelocity, sample::kReceiverPos,
@@ -89,7 +89,7 @@ TEST(TestDopplerFactor, Model) {
   EXPECT_DOUBLES_EQUAL(expected, error, 1e-6);
   const auto& row = factor.measurements().front();
   EXPECT_DOUBLES_EQUAL(error,
-                       gnss::Standalone<gnss::Doppler>::residual(
+                       gnss::Standalone<gnss::RangeRate>::residual(
                            row, rcvVel, rcvClkDrift, nullptr),
                        1e-6);
   EXPECT_DOUBLES_EQUAL(error, row.residual(rcvVel, kCLight * rcvClkDrift),

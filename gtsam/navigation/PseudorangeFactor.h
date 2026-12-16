@@ -757,7 +757,7 @@ class GTSAM_EXPORT DoubleDifferenceCodeMeasurement {
    * the cached base range. The rover position still varies with the state.
    */
   struct Satellite {
-    DifferentialPseudorange geometry;
+    SingleDifference geometry;
     double pseudorange;
     double sigma;
 

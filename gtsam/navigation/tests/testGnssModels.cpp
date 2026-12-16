@@ -9,13 +9,13 @@
 
  * -------------------------------------------------------------------------- */
 
-// Tests for the five GNSS prediction functions and their analytical
+// Tests for the four GNSS prediction functions and their analytical
 // derivatives.
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/numericalDerivative.h>
-#include <gtsam/navigation/GnssGeometry.h>
+#include <gtsam/navigation/GnssModels.h>
 
 #include <limits>
 #include <stdexcept>
@@ -23,7 +23,7 @@
 using namespace gtsam;
 
 /* ************************************************************************* */
-namespace gnss_geometry {
+namespace gnss_models {
 
 constexpr double kLightSpeed = 299792458.0;
 constexpr double kEarthRate = 7.2921151467e-5;
@@ -38,7 +38,7 @@ const Vector3 kSatelliteVelocity(-1200.0, 2400.0, 800.0);
 const Point3 kBase(-3962100.0, 3349350.0, 3698180.0);
 
 // Requesting the line of sight must leave the range and Jacobian unchanged.
-TEST(GnssGeometry, GeometricRange) {
+TEST(GnssModels, GeometricRange) {
   Point3 direction, e;
   Matrix13 H, HwithDirection;
   const double range = gnss::geometricRange(kSatellite, kReceiver);
@@ -57,7 +57,7 @@ TEST(GnssGeometry, GeometricRange) {
 
 // Check both clock signs and the Earth-rotation term against the range
 // equation.
-TEST(GnssGeometry, Pseudorange) {
+TEST(GnssModels, Pseudorange) {
   const gnss::Pseudorange code(kSatellite, kSatelliteClock);
   const double sagnac =
       kEarthRate / kLightSpeed *
@@ -77,7 +77,7 @@ TEST(GnssGeometry, Pseudorange) {
 }
 
 // At coincident points the position derivative follows the zero convention.
-TEST(GnssGeometry, CoincidentPositions) {
+TEST(GnssModels, CoincidentPositions) {
   const gnss::Pseudorange code(kReceiver, kClock);
   Matrix13 Hposition = Matrix13::Ones();
   EXPECT_DOUBLES_EQUAL(0.0, code(kReceiver, kClock, Hposition), 1e-9);
@@ -85,7 +85,7 @@ TEST(GnssGeometry, CoincidentPositions) {
 }
 
 // The phase prediction adds a signed cycle ambiguity to the code prediction.
-TEST(GnssGeometry, CarrierPhase) {
+TEST(GnssModels, CarrierPhase) {
   const gnss::Pseudorange code(kSatellite, kSatelliteClock);
   const gnss::CarrierPhase phase(kSatellite, kSatelliteClock, kWavelength);
   Matrix13 Hposition;
@@ -109,10 +109,10 @@ TEST(GnssGeometry, CarrierPhase) {
 }
 
 // Differentiate the physical prediction with respect to velocity and drift.
-TEST(GnssGeometry, Doppler) {
+TEST(GnssModels, RangeRate) {
   const Vector3 velocity(4.1, -2.0, 0.5);
   const double drift = -1.1e-9;
-  const gnss::Doppler rate(kSatellite, kSatelliteVelocity, 3.5e-9, kReceiver);
+  const gnss::RangeRate rate(kSatellite, kSatelliteVelocity, 3.5e-9, kReceiver);
   Matrix13 Hvelocity;
   Matrix1 Hdrift;
   rate(velocity, drift, Hvelocity, Hdrift);
@@ -124,16 +124,16 @@ TEST(GnssGeometry, Doppler) {
 }
 
 // With stationary endpoints only the difference in clock drift remains.
-TEST(GnssGeometry, StationaryDoppler) {
+TEST(GnssModels, StationaryRangeRate) {
   const double satelliteDrift = 1e-9, receiverDrift = 3e-9;
-  const gnss::Doppler rate(kSatellite, Vector3::Zero(), satelliteDrift,
+  const gnss::RangeRate rate(kSatellite, Vector3::Zero(), satelliteDrift,
                            kReceiver);
   EXPECT_DOUBLES_EQUAL(kLightSpeed * (receiverDrift - satelliteDrift),
                        rate(Vector3::Zero(), receiverDrift), 1e-12);
 }
 
 // Differentiate the range while both endpoints move and both clocks drift.
-TEST(GnssGeometry, DopplerIsPseudorangeTimeDerivative) {
+TEST(GnssModels, RangeRateIsPseudorangeTimeDerivative) {
   const double satelliteDrift = 2.3e-9, receiverDrift = -1.1e-9;
   const Vector3 velocity(8.0, -3.0, 2.0);
   const auto range = [&](double time) {
@@ -143,94 +143,39 @@ TEST(GnssGeometry, DopplerIsPseudorangeTimeDerivative) {
   };
   const double h = 0.05;
   const double expected = (range(h) - range(-h)) / (2 * h);
-  const gnss::Doppler rate(kSatellite, kSatelliteVelocity, satelliteDrift,
+  const gnss::RangeRate rate(kSatellite, kSatelliteVelocity, satelliteDrift,
                            kReceiver);
   EXPECT_DOUBLES_EQUAL(expected, rate(velocity, receiverDrift), 1e-6);
 }
 
 // Use different satellite positions at the rover and base observation times.
-TEST(GnssGeometry, DifferentialPseudorange) {
+TEST(GnssModels, SingleDifference) {
   const Point3 satelliteAtBase = kSatellite - 0.2 * kSatelliteVelocity;
-  const gnss::DifferentialPseudorange difference(kSatellite, satelliteAtBase,
+  const gnss::SingleDifference difference(kSatellite, satelliteAtBase,
                                                  kBase);
   const gnss::Pseudorange rover(kSatellite, kSatelliteClock);
   const gnss::Pseudorange base(satelliteAtBase, kSatelliteClock);
-  const double baseClock = 0.9e-6, delta = kClock - baseClock;
   Matrix13 Hposition;
-  Matrix1 Hclock;
-  EXPECT_DOUBLES_EQUAL(rover(kReceiver, kClock) - base(kBase, baseClock),
-                       difference(kReceiver, delta, Hposition, Hclock), 1e-8);
-  EXPECT(assert_equal(numericalDerivative21(difference, kReceiver, delta, 1.0),
+  EXPECT_DOUBLES_EQUAL(rover(kReceiver, kClock) - base(kBase, kClock),
+                       difference(kReceiver, Hposition), 1e-8);
+  EXPECT(assert_equal(numericalDerivative11(difference, kReceiver, 1.0),
                       Hposition, 1e-8));
-  EXPECT(assert_equal(numericalDerivative22(difference, kReceiver, delta, 1e-4),
-                      Hclock, 1e-4));
 }
 
-// Rover minus base also determines the sign of the ambiguity in cycles.
-TEST(GnssGeometry, DifferentialCarrierPhase) {
-  const Point3 satelliteAtBase = kSatellite - 0.2 * kSatelliteVelocity;
-  const gnss::DifferentialCarrierPhase phase(kSatellite, satelliteAtBase, kBase,
-                                             kWavelength);
-  const gnss::CarrierPhase rover(kSatellite, kSatelliteClock, kWavelength);
-  const gnss::CarrierPhase base(satelliteAtBase, kSatelliteClock, kWavelength);
-  const double baseClock = 0.9e-6, delta = kClock - baseClock;
-  const double baseAmbiguity = 8.5, cycles = kAmbiguity - baseAmbiguity;
-  Matrix13 Hposition;
-  Matrix1 Hclock, Hambiguity;
-  const double expected = rover(kReceiver, kClock, kAmbiguity) -
-                          base(kBase, baseClock, baseAmbiguity);
-  EXPECT_DOUBLES_EQUAL(
-      expected, phase(kReceiver, delta, cycles, Hposition, Hclock, Hambiguity),
-      1e-8);
-  EXPECT(
-      assert_equal(numericalDerivative31(phase, kReceiver, delta, cycles, 1.0),
-                   Hposition, 1e-8));
-  EXPECT(
-      assert_equal(numericalDerivative32(phase, kReceiver, delta, cycles, 1e-4),
-                   Hclock, 1e-4));
-  EXPECT(
-      assert_equal(numericalDerivative33(phase, kReceiver, delta, cycles, 1.0),
-                   Hambiguity, 1e-8));
+TEST(GnssModels, ZeroBaseline) {
+  const gnss::SingleDifference code(kSatellite, kSatellite, kReceiver);
+  EXPECT_DOUBLES_EQUAL(0.0, code(kReceiver), 1e-12);
 }
 
-// With a zero baseline only the differential clock and ambiguity remain.
-TEST(GnssGeometry, ZeroBaseline) {
-  const gnss::DifferentialPseudorange code(kSatellite, kSatellite, kReceiver);
-  const gnss::DifferentialCarrierPhase phase(kSatellite, kSatellite, kReceiver,
-                                             kWavelength);
-  Matrix1 Hambiguity;
-  EXPECT_DOUBLES_EQUAL(0.0, code(kReceiver, 0.0), 1e-12);
-  EXPECT_DOUBLES_EQUAL(kLightSpeed * kClock, code(kReceiver, kClock), 1e-12);
-  EXPECT_DOUBLES_EQUAL(kWavelength * kAmbiguity,
-                       phase(kReceiver, 0.0, kAmbiguity, {}, {}, Hambiguity),
-                       1e-12);
-  EXPECT_DOUBLES_EQUAL(kWavelength, Hambiguity(0, 0), 1e-15);
-}
-
-// The common receiver clock cancels when two satellite differences are
-// subtracted.
-TEST(GnssGeometry, DoubleDifferenceCancelsClock) {
-  const Point3 target(-11000000, 18000000, 15300000);
-  const gnss::DifferentialPseudorange first(kSatellite, kSatellite, kBase);
-  const gnss::DifferentialPseudorange second(target, target, kBase);
-  EXPECT_DOUBLES_EQUAL(first(kReceiver, 0.0) - second(kReceiver, 0.0),
-                       first(kReceiver, kClock) - second(kReceiver, kClock),
-                       1e-10);
-}
-
-// Both carrier models require a finite, positive wavelength.
-TEST(GnssGeometry, InvalidParameters) {
+TEST(GnssModels, InvalidParameters) {
   for (double invalid : {0.0, -0.2, std::numeric_limits<double>::infinity(),
                          std::numeric_limits<double>::quiet_NaN()}) {
     CHECK_EXCEPTION(gnss::CarrierPhase(kSatellite, kSatelliteClock, invalid),
                     std::invalid_argument);
-    CHECK_EXCEPTION(
-        gnss::DifferentialCarrierPhase(kSatellite, kSatellite, kBase, invalid),
-        std::invalid_argument);
   }
 }
 
-}  // namespace gnss_geometry
+}  // namespace gnss_models
 /* ************************************************************************* */
 
 int main() {

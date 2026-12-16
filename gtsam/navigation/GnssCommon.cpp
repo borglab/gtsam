@@ -28,11 +28,11 @@ namespace gnss {
 //*****************************************************************************
 double DoubleDifferenceData::model(const Point3& rcv,
                                    OptionalJacobian<1, 3> H_rcv) const {
-  const DifferentialPseudorange reference(satRefRov, satRefBase, basePos);
-  const DifferentialPseudorange target(satTargetRov, satTargetBase, basePos);
+  const SingleDifference reference(satRefRov, satRefBase, basePos);
+  const SingleDifference target(satTargetRov, satTargetBase, basePos);
   Matrix13 Href, Htarget;
-  const double refRange = reference(rcv, 0.0, H_rcv ? &Href : nullptr);
-  const double targetRange = target(rcv, 0.0, H_rcv ? &Htarget : nullptr);
+  const double refRange = reference(rcv, H_rcv ? &Href : nullptr);
+  const double targetRange = target(rcv, H_rcv ? &Htarget : nullptr);
   if (H_rcv) *H_rcv = Href - Htarget;
   return refRange - targetRange;
 }
