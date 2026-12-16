@@ -35,13 +35,10 @@
 
 namespace gtsam {
 
-/**
- * Storage for the common fields of a pseudorange observation.
- *
- * Aliased to the shared GnssMeasurementBase.  In this alias the
- * `measurement_` field stores the pseudorange measurement in meters.
- */
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+/// @deprecated Use gnss::Observation<gnss::Pseudorange>.
 using PseudorangeBase = GnssMeasurementBase;
+#endif
 
 /**
  * Single satellite pseudorange observation for PseudorangeFactor[Arm].
@@ -54,35 +51,7 @@ using PseudorangeBase = GnssMeasurementBase;
  *
  * @ingroup navigation
  */
-struct GTSAM_EXPORT PseudorangeMeasurement {
-  double measuredPseudorange = 0.0;   ///< Measured pseudorange [m].
-  Point3 satellitePosition{0, 0, 0};  ///< Satellite ECEF position [m].
-  double satelliteClockBias = 0.0;    ///< Satellite clock bias [s].
-  double sigma = 1.0;                 ///< 1-D standard deviation [m], > 0.
-
-  PseudorangeMeasurement() = default;
-  PseudorangeMeasurement(double measuredPseudorange,
-                         const Point3& satellitePosition,
-                         double satelliteClockBias = 0.0, double sigma = 1.0);
-
-  /// Print the measurement.
-  void print(const std::string& s = "") const;
-
-  /// Check equality up to a tolerance.
-  bool equals(const PseudorangeMeasurement& other, double tol = 1e-9) const;
-
- private:
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-  friend class boost::serialization::access;
-  template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_NVP(measuredPseudorange);
-    ar& BOOST_SERIALIZATION_NVP(satellitePosition);
-    ar& BOOST_SERIALIZATION_NVP(satelliteClockBias);
-    ar& BOOST_SERIALIZATION_NVP(sigma);
-  }
-#endif
-};
+using PseudorangeMeasurement = gnss::Observation<gnss::Pseudorange>;
 
 template <>
 struct traits<PseudorangeMeasurement>
@@ -95,15 +64,6 @@ template <>
 struct Epoch<Pseudorange> {
   using Measurement = PseudorangeMeasurement;
   using Clocks = std::tuple<double>;
-
-  /// Prepare the fixed satellite model and the observed range in meters.
-  template <class Receiver = PointReceiver>
-  static Observation<Pseudorange> observation(const Measurement& row,
-                                              const Receiver& = {}) {
-    return {{row.satellitePosition, row.satelliteClockBias},
-            row.measuredPseudorange,
-            row.sigma};
-  }
 
   /// The clock derivative is constant across satellites.
   static auto clock(double bias) {
@@ -734,30 +694,6 @@ GTSAM_EXPORT SharedNoiseModel sharedReferenceNoise(
     double refSigma, const std::vector<Observation<SingleDifference>>& targets,
     const noiseModel::mEstimator::Base::shared_ptr& robust);
 
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-/// Preserve the flat satellite fields of existing code factor archives.
-template <class Archive>
-void serialize(Archive& ar, Observation<SingleDifference>& row, unsigned int) {
-  using boost::serialization::make_nvp;
-  ar& make_nvp("satRov", row.model.satelliteAtRover);
-  ar& make_nvp("baseRange", row.model.baseRange);
-  ar& make_nvp("pseudorange", row.measured);
-  ar& make_nvp("sigma", row.sigma);
-}
-
-/// The original archive packs the reference and targets in one vector.
-struct CodeArchive {
-  Point3 basePos_;
-  std::vector<Observation<SingleDifference>> satellites_;
-
-  template <class Archive>
-  void serialize(Archive& ar, unsigned int) {
-    ar& BOOST_SERIALIZATION_NVP(basePos_);
-    ar& BOOST_SERIALIZATION_NVP(satellites_);
-  }
-};
-#endif
-
 /// Code observations share a fixed base and one receiver key.
 template <class Receiver>
 class DifferencedMeasurementFactor<SingleDifference, Receiver>
@@ -808,39 +744,17 @@ class DifferencedMeasurementFactor<SingleDifference, Receiver>
   }
 
   bool sameCode(const DifferencedMeasurementFactor& other, double tol) const {
-    // The factor's joint noise model already compares the target variances.
-    const auto same = [tol](const Row& a, const Row& b) {
-      return traits<Point3>::Equals(a.model.satelliteAtRover,
-                                    b.model.satelliteAtRover, tol) &&
-             traits<double>::Equals(a.model.baseRange, b.model.baseRange,
-                                    tol) &&
-             traits<double>::Equals(a.measured, b.measured, tol);
-    };
     return traits<Point3>::Equals(basePos_, other.basePos_, tol) &&
            traits<double>::Equals(this->reference_.sigma,
                                   other.reference_.sigma, tol) &&
-           same(this->reference_, other.reference_) &&
-           std::equal(this->targets_.begin(), this->targets_.end(),
-                      other.targets_.begin(), other.targets_.end(), same);
+           this->sameRows(other, tol);
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   template <class Archive>
   void serializeFields(Archive& ar) {
-    CodeArchive data;
-    if constexpr (Archive::is_saving::value) {
-      data.basePos_ = basePos_;
-      data.satellites_.push_back(this->reference_);
-      data.satellites_.insert(data.satellites_.end(), this->targets_.begin(),
-                              this->targets_.end());
-    }
-    ar& boost::serialization::make_nvp("dd_", data);
-    if constexpr (Archive::is_loading::value) {
-      basePos_ = data.basePos_;
-      this->reference_ = data.satellites_.at(0);
-      this->targets_.assign(data.satellites_.begin() + 1,
-                            data.satellites_.end());
-    }
+    ar& BOOST_SERIALIZATION_NVP(basePos_);
+    this->serializeRows(ar);
   }
 #endif
 

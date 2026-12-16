@@ -18,7 +18,9 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/numericalDerivative.h>
+#include <gtsam/navigation/CarrierPhaseFactor.h>
 #include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/navigation/PseudorangeFactor.h>
 
 #include <cmath>
 
@@ -114,6 +116,34 @@ TEST(TestGnssGeometricRange, LegacyGeodist) {
   EXPECT_DOUBLES_EQUAL(range, legacyRange, 1e-9);
   EXPECT(assert_equal(direction, legacyDirection, 1e-12));
   EXPECT(assert_equal(H, legacyH, 1e-12));
+}
+
+// The 4.3 aliases and double difference use the same physical inputs.
+TEST(TestGnssCommon, LegacyObservations) {
+  const PseudorangeBase code{10.0, kSatelliteEcef, 0.0};
+  const CarrierPhaseBase phase = code;
+  const gnss::DoubleDifferenceData data{
+      code.measurement_, 3.0, phase.measurement_, 4.0, code.satPos_,
+      phase.satPos_, code.satPos_, phase.satPos_, kReceiverEcef};
+  EXPECT_DOUBLES_EQUAL(1.0, data.observed(), 1e-12);
+  Matrix13 H;
+  EXPECT_DOUBLES_EQUAL(0.0, data.model(kReceiverEcef, H), 1e-12);
+  EXPECT_DOUBLES_EQUAL(0.0, H.norm(), 1e-12);
+  EXPECT(data.equals(data, 1e-12));
+}
+
+// Compare the 4.3 row projection with the full antenna derivative.
+TEST(TestGnssCommon, LegacyPoseFrame) {
+  const Pose3 pose(Rot3::Rx(0.2), Point3(3, 2, 1));
+  const Pose3 nav(Rot3::Rz(-0.4), kReceiverEcef);
+  const gnss::LeverArm arm(Point3(0.3, 0.2, 0.1), nav);
+  gnss::LeverArm::PoseFrame frame;
+  const Point3 antenna = arm.antennaPosition(pose, &frame);
+  Matrix36 H;
+  EXPECT(assert_equal(antenna, gnss::PoseReceiver{arm}(pose, H), 1e-8));
+  const Matrix13 gradient = (Matrix13() << 0.3, 0.4, 0.5).finished();
+  EXPECT(assert_equal(Matrix16(gradient * H),
+                      arm.antennaPoseJacobian(gradient, frame), 1e-12));
 }
 #endif
 

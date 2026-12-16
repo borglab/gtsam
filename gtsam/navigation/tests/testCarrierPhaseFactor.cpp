@@ -532,6 +532,20 @@ TEST(StandaloneGnss, ZeroAtmosphere) {
 // *************************************************************************
 // DoubleDifferenceCarrierPhaseFactor tests
 // *************************************************************************
+// Equality depends on the two measured differences and the wavelength.
+TEST(TestDoubleDifferenceCarrierPhaseFactor, PreparedObservations) {
+  const auto makeFactor = [](double ref, double base, double lambda) {
+    return DoubleDifferenceCarrierPhaseFactor(
+        0, 1, 2, ref, base, 30.0, 25.0, dd::kSatRefRov, dd::kSatTargetRov,
+        dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos, lambda);
+  };
+  const auto factor = makeFactor(12.0, 10.0, kLambdaL1);
+  EXPECT(factor.equals(makeFactor(22.0, 20.0, kLambdaL1)));
+  EXPECT(!factor.equals(makeFactor(23.0, 20.0, kLambdaL1)));
+  EXPECT(!factor.equals(makeFactor(12.0, 10.0, kLambdaL5)));
+}
+
+// A matching measured double difference gives zero residual.
 TEST(TestDoubleDifferenceCarrierPhaseFactor, ZeroError) {
   // Build observations that give zero error at the true position.
   const double ambRef = 100.0;

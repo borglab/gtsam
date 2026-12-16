@@ -1088,8 +1088,8 @@ TEST(TestPseudorangeFactor, BatchedMatchesMultipleScalarFactors) {
     batched.add(m);
     const auto model = noiseModel::Diagonal::Sigmas(Vector1(m.sigma));
     individualGraph.emplace_shared<PseudorangeFactor>(
-        Key(0), Key(1), m.measuredPseudorange, m.satellitePosition,
-        m.satelliteClockBias, model);
+        Key{0}, Key{1}, m.measured, m.model.satellitePosition,
+        m.model.satelliteClockBias, model);
   }
   EXPECT_LONGS_EQUAL(2, static_cast<long>(batched.size()));
   EXPECT_LONGS_EQUAL(6, static_cast<long>(batched.dim()));
@@ -1118,6 +1118,18 @@ TEST(TestPseudorangeFactor, BatchedMatchesMultipleScalarFactors) {
                        1e-12);
 }
 
+// The public measurement vector moves directly into the factor.
+TEST(TestPseudorangeFactor, ObservationStorage) {
+  auto rows = sampleMeasurements(sample::kReceiverPos, 1.2e-5, 150.0);
+  const gnss::Observation<gnss::Pseudorange>* first = rows.data();
+  const PseudorangeFactor factor(0, 1, std::move(rows));
+  EXPECT(first == factor.measurements().data());
+  const auto& row = factor.measurements().front();
+  EXPECT_DOUBLES_EQUAL(row.residual(sample::kReceiverPos, 1.2e-5),
+                       factor.evaluateError(sample::kReceiverPos, 1.2e-5)[0],
+                       1e-9);
+}
+
 // Compare independent typed noise-model factors with the batch path for
 // different standard deviations and a robustly downweighted satellite.
 TEST(TestPseudorangeFactor, BatchMatchesTypedMeasurements) {
@@ -1125,10 +1137,7 @@ TEST(TestPseudorangeFactor, BatchMatchesTypedMeasurements) {
   struct ScalarCode : gnss::MeasurementFactor<Model, gnss::PointReceiver> {
     using Base = MeasurementFactor;
     ScalarCode(const PseudorangeMeasurement& row, const SharedNoiseModel& noise)
-        : Base(noise, {0, 1},
-               {{row.satellitePosition, row.satelliteClockBias},
-                row.measuredPseudorange,
-                row.sigma}) {}
+        : Base(noise, {0, 1}, row) {}
   };
 
   const auto rows = sampleMeasurements(sample::kReceiverPos, 1.2e-5, 150.0);
@@ -1163,8 +1172,8 @@ TEST(TestPseudorangeFactor, BatchedPerSatelliteRobustEquivalence) {
     const auto model = noiseModel::Robust::Create(
         huber, noiseModel::Diagonal::Sigmas(Vector1(m.sigma)));
     individualGraph.emplace_shared<PseudorangeFactor>(
-        Key(0), Key(1), m.measuredPseudorange, m.satellitePosition,
-        m.satelliteClockBias, model);
+        Key{0}, Key{1}, m.measured, m.model.satellitePosition,
+        m.model.satelliteClockBias, model);
   }
 
   Values initial;
@@ -1202,8 +1211,8 @@ TEST(TestPseudorangeFactorArm, BatchedEquivalenceEcefAndNav) {
     const auto model = noiseModel::Robust::Create(
         huber, noiseModel::Diagonal::Sigmas(Vector1(m.sigma)));
     indivEcef.emplace_shared<PseudorangeFactorArm>(
-        Key(0), Key(1), m.measuredPseudorange, m.satellitePosition, leverArm,
-        m.satelliteClockBias, model);
+        Key{0}, Key{1}, m.measured, m.model.satellitePosition, leverArm,
+        m.model.satelliteClockBias, model);
   }
   Values valEcef;
   valEcef.insert(Key(0), ecefPose * Pose3(Rot3::RzRyRx(0.02, -0.01, 0.03),
@@ -1227,8 +1236,8 @@ TEST(TestPseudorangeFactorArm, BatchedEquivalenceEcefAndNav) {
     const auto model = noiseModel::Robust::Create(
         huber, noiseModel::Diagonal::Sigmas(Vector1(m.sigma)));
     indivNav.emplace_shared<PseudorangeFactorArm>(
-        Key(0), Key(1), m.measuredPseudorange, m.satellitePosition, leverArm,
-        ecef_T_nav, m.satelliteClockBias, model);
+        Key{0}, Key{1}, m.measured, m.model.satellitePosition, leverArm,
+        ecef_T_nav, m.model.satelliteClockBias, model);
   }
   Values valNav;
   valNav.insert(Key(0), navPose * Pose3(Rot3::RzRyRx(0.02, -0.01, 0.03),

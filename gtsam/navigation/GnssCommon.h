@@ -35,11 +35,8 @@
 
 namespace gtsam {
 
-/**
- * Flat observation storage exposed by PseudorangeBase and CarrierPhaseBase.
- *
- * Measurement models use gnss::Pseudorange for their fixed geometry.
- */
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+/// @deprecated Use gnss::Observation with a Pseudorange or CarrierPhase model.
 struct GnssMeasurementBase {
   /// Measurement in meters (pseudorange, or carrier phase * wavelength).
   double measurement_;
@@ -48,6 +45,7 @@ struct GnssMeasurementBase {
   /// Satellite clock bias in seconds.
   double satClkBias_;
 };
+#endif
 
 namespace gnss {
 
@@ -61,22 +59,8 @@ inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,
                       OptionalJacobian<1, 3> H_rcv = {}) {
   return geometricRange(sat, rcv, H_rcv, &e);
 }
-#endif
 
-/**
- * Shared geometry data for double-difference factors.
- *
- * Holds the four undifferenced observations (rover/base, ref/target satellite),
- * the corresponding satellite ECEF positions at rover and base observation
- * times, and the known base station ECEF position.  The struct owns the
- * computation of the observed double-difference and of the geometric DD model
- * range with Sagnac correction and its Jacobian with respect to the rover
- * or antenna ECEF position.
- *
- * Both carrier-phase DD factors retain these fields for comparison and
- * serialization. Their single-difference predictions cache the
- * fixed base ranges. Batched code uses SingleDifference directly.
- */
+/// @deprecated Use reference and target observations of gnss::SingleDifference.
 struct GTSAM_EXPORT DoubleDifferenceData {
   double rovRef = 0;      ///< Rover observation for ref satellite [m].
   double baseRef = 0;     ///< Base  observation for ref satellite [m].
@@ -106,20 +90,9 @@ struct GTSAM_EXPORT DoubleDifferenceData {
 
   bool equals(const DoubleDifferenceData& other, double tol) const;
 };
+#endif
 
-/**
- * Lever-arm helper for GNSS factors that key on a body Pose3.
- *
- * Owns the lever arm (body-frame translation from the body origin to the GNSS
- * antenna) and an optional ecef_T_nav transform.  Centralizes the two
- * operations that every "Arm" GNSS factor needs:
- *
- *   1. Map a body Pose3 (optionally expressed in a local nav frame) plus a
- *      lever arm to an ECEF antenna position.
- *   2. Push a 1x3 Jacobian w.r.t. the antenna position back through the lever
- *      arm and (optional) ecef_T_nav compose to produce the 1x6 Jacobian
- *      w.r.t. the pose tangent.
- */
+/// Body-frame antenna offset and optional navigation-to-ECEF transform.
 struct GTSAM_EXPORT LeverArm {
   Point3 b{0, 0, 0};                  ///< Lever arm in body frame [m].
   std::optional<Pose3> ecef_T_nav;    ///< Optional ECEF-from-nav transform.
@@ -129,35 +102,22 @@ struct GTSAM_EXPORT LeverArm {
   LeverArm(const Point3& leverArm, const Pose3& nav)
       : b(leverArm), ecef_T_nav(nav) {}
 
-  /// Intermediate quantities cached by antennaPosition() so antennaPoseJacobian
-  /// can compute the pose Jacobian without recomputing the rotation/compose.
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use PoseReceiver with an optional 3-by-6 Jacobian.
   struct PoseFrame {
     Matrix3 ecef_R_body;  ///< Rotation of the body in ECEF.
     Matrix66 H_compose;   ///< d(ecef_T_body)/d(pose) (only used if has_nav).
     bool has_nav = false;
   };
 
-  /**
-   * Compute the antenna ECEF position for `pose`.
-   *
-   * If `frame` is non-null it is filled with the chain-rule data needed by
-   * antennaPoseJacobian().  Pass null when no Jacobian is required.
-   */
+  /// @deprecated Use PoseReceiver{arm}(pose, H) for the position and Jacobian.
   Point3 antennaPosition(const Pose3& pose,
                          PoseFrame* frame = nullptr) const;
 
-  /**
-   * Compute the 3x6 Jacobian d(antenna position)/d(pose tangent), using the
-   * cached frame from antennaPosition().
-   */
-  Matrix36 antennaPoseJacobian(const PoseFrame& frame) const;
-
-  /**
-   * Convert a 1x3 Jacobian (d/d antenna position) into a 1x6 Jacobian w.r.t.
-   * the pose tangent space, using the cached frame from antennaPosition().
-   */
+  /// @deprecated Multiply the antenna gradient by the PoseReceiver Jacobian.
   Matrix16 antennaPoseJacobian(const Matrix13& H_antenna,
                                const PoseFrame& frame) const;
+#endif
 
   /// Print the body-frame offset and optional ECEF frame transformation.
   void print() const;
@@ -214,9 +174,7 @@ struct PointReceiver {
  * @f]
  * Without `ecef_T_nav`, the pose maps body coordinates directly to ECEF.
  *
- * gnss::LeverArm computes the position and its 3-by-6 derivative with
- * respect to the pose tangent. MeasurementFactor uses that derivative for
- * both code and phase.
+ * The 3-by-6 derivative maps pose increments to antenna displacement in ECEF.
  */
 struct PoseReceiver {
   using State = Pose3;
@@ -240,12 +198,10 @@ struct PoseReceiver {
 
   /// Return the antenna position and optional pose derivative.
   Point3 operator()(const Pose3& pose, OptionalJacobian<3, 6> H) const {
-    // In ECEF, transformFrom also supplies the full antenna Jacobian.
-    if (!arm.ecef_T_nav) return pose.transformFrom(arm.b, H);
-    LeverArm::PoseFrame frame;
-    const Point3 antenna = arm.antennaPosition(pose, H ? &frame : nullptr);
-    if (H) *H = arm.antennaPoseJacobian(frame);
-    return antenna;
+    const Point3 antenna = pose.transformFrom(arm.b, H);
+    if (!arm.ecef_T_nav) return antenna;
+    if (H) *H = arm.ecef_T_nav->rotation().matrix() * (*H);
+    return arm.ecef_T_nav->transformFrom(antenna);
   }
 };
 
@@ -260,9 +216,7 @@ struct PoseVelocityReceiver {
   using States = std::tuple<Pose3, Vector3>;
 
   /// Only the rotation derivative varies with the state.
-  struct Frame {
-    Matrix3 rotation;
-  };
+  using Frame = Matrix3;
 
   LeverArm arm;
   Vector3 leverVelocity = Vector3::Zero();
@@ -294,15 +248,14 @@ struct PoseVelocityReceiver {
   /// Compute antenna velocity in the same frame as the prepared gradients.
   Vector3 operator()(const Pose3& pose, const Vector3& velocity,
                      Frame* frame) const {
-    return velocity + pose.rotation().rotate(
-                          leverVelocity, frame ? &frame->rotation : nullptr);
+    return velocity + pose.rotation().rotate(leverVelocity, frame);
   }
 
   /// Emit the pose and velocity Jacobian rows in graph key order.
   template <class Emit>
   void project(const Matrix13& gradient, const Frame& frame, Emit emit) const {
     Matrix16 pose;
-    pose.head<3>() = gradient * frame.rotation;
+    pose.head<3>() = gradient * frame;
     pose.tail<3>().setZero();
     emit(pose);
     emit(gradient);

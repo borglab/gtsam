@@ -27,13 +27,9 @@ namespace gtsam {
 //***************************************************************************
 // PseudorangeMeasurement
 //***************************************************************************
-PseudorangeMeasurement::PseudorangeMeasurement(
-    const double measuredPseudorange, const Point3& satellitePosition,
-    const double satelliteClockBias, const double sigma)
-    : measuredPseudorange(measuredPseudorange),
-      satellitePosition(satellitePosition),
-      satelliteClockBias(satelliteClockBias),
-      sigma(sigma) {
+gnss::Observation<gnss::Pseudorange>::Observation(
+    const Pseudorange& model, double measured, double sigma)
+    : model(model), measured(measured), sigma(sigma) {
   if (!(sigma > 0.0)) {
     throw std::invalid_argument(
         "PseudorangeMeasurement: sigma must be positive");
@@ -42,20 +38,16 @@ PseudorangeMeasurement::PseudorangeMeasurement(
 
 void PseudorangeMeasurement::print(const std::string& s) const {
   if (!s.empty()) std::cout << s << '\n';
-  gtsam::print(measuredPseudorange, "  pseudorange (m): ");
-  gtsam::print(Vector(satellitePosition), "  sat position (ECEF meters): ");
-  gtsam::print(satelliteClockBias, "  sat clock bias (s): ");
+  gtsam::print(measured, "  pseudorange (m): ");
+  gtsam::print(Vector(model.satellitePosition),
+               "  sat position (ECEF meters): ");
+  gtsam::print(model.satelliteClockBias, "  sat clock bias (s): ");
   gtsam::print(sigma, "  sigma (m): ");
 }
 
 bool PseudorangeMeasurement::equals(const PseudorangeMeasurement& other,
                                     double tol) const {
-  return traits<double>::Equals(measuredPseudorange, other.measuredPseudorange,
-                                tol) &&
-         traits<Point3>::Equals(satellitePosition, other.satellitePosition,
-                                tol) &&
-         traits<double>::Equals(satelliteClockBias, other.satelliteClockBias,
-                                tol) &&
+  return gnss::sameObservation(*this, other, tol) &&
          traits<double>::Equals(sigma, other.sigma, tol);
 }
 

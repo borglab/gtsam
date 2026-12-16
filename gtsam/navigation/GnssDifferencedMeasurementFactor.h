@@ -20,10 +20,44 @@
 #include <gtsam/navigation/GnssObservation.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 
+#include <algorithm>
 #include <array>
 #include <vector>
 
 namespace gtsam::gnss {
+
+/// Compare the satellite position and the fixed base range.
+inline bool sameModel(const SingleDifference& a, const SingleDifference& b,
+                      double tol) {
+  return traits<Point3>::Equals(a.satelliteAtRover, b.satelliteAtRover, tol) &&
+         traits<double>::Equals(a.baseRange, b.baseRange, tol);
+}
+
+/// Phase predictions also depend on the signal wavelength.
+inline bool sameModel(const CycleAmbiguity<SingleDifference>& a,
+                      const CycleAmbiguity<SingleDifference>& b, double tol) {
+  return sameModel(a.range, b.range, tol) &&
+         traits<double>::Equals(a.wavelength, b.wavelength, tol);
+}
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+/// Save the prepared geometry without the raw base observations.
+template <class Archive>
+void serialize(Archive& ar, SingleDifference& model, unsigned int) {
+  using boost::serialization::make_nvp;
+  ar& make_nvp("satelliteAtRover", model.satelliteAtRover);
+  ar& make_nvp("baseRange", model.baseRange);
+}
+
+/// Save the phase geometry and its ambiguity scale.
+template <class Archive>
+void serialize(Archive& ar, CycleAmbiguity<SingleDifference>& model,
+               unsigned int) {
+  ar& boost::serialization::make_nvp("range", model.range);
+  ar& boost::serialization::make_nvp("wavelength", model.wavelength);
+  if constexpr (Archive::is_loading::value) checkedWavelength(model.wavelength);
+}
+#endif
 
 /// Code has one receiver key. Phase also has a key for each ambiguity.
 template <class Model, class Receiver>
@@ -45,6 +79,15 @@ class DifferencedRows : public Base {
                   const std::array<Key, Base::N>& keys,
                   const Receiver& receiver)
       : Base(noise, keys), receiver_(receiver) {}
+
+  // The joint noise model accounts for the target variances.
+  bool sameRows(const DifferencedRows& other, double tol) const {
+    return sameObservation(reference_, other.reference_, tol) &&
+           std::equal(targets_.begin(), targets_.end(), other.targets_.begin(),
+                      other.targets_.end(), [tol](const Row& a, const Row& b) {
+                        return sameObservation(a, b, tol);
+                      });
+  }
 
   // The same row loop writes unwhitened errors or an augmented system.
   template <bool Derivatives, class Evaluate, class Write>
@@ -92,6 +135,12 @@ class DifferencedRows : public Base {
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
+  template <class Archive>
+  void serializeRows(Archive& ar) {
+    ar& BOOST_SERIALIZATION_NVP(reference_);
+    ar& BOOST_SERIALIZATION_NVP(targets_);
+  }
+
   template <class Archive, class Derived>
   static void serializeBase(Archive& ar, Derived& factor) {
     ar& boost::serialization::make_nvp(
@@ -112,52 +161,31 @@ class DifferencedMeasurementFactor<CycleAmbiguity<SingleDifference>, Receiver>
       NoiseModelFactorT<Vector1, typename Receiver::State, double, double>>;
   using typename Base::Row;
   using typename Base::State;
-  // Preserve the four original phases and transmission positions for archives.
-  DoubleDifferenceData data_;
-
-  void preparePhase(double wavelength) {
-    const auto& d = data_;
-    this->reference_ = {{{d.satRefRov, d.satRefBase, d.basePos}, wavelength},
-                        d.rovRef - d.baseRef};
-    this->targets_ = {
-        {{{d.satTargetRov, d.satTargetBase, d.basePos}, wavelength},
-         d.rovTarget - d.baseTarget}};
-  }
 
  protected:
   DifferencedMeasurementFactor() = default;
 
   DifferencedMeasurementFactor(const SharedNoiseModel& noise,
                                const std::array<Key, 3>& keys,
-                               const DoubleDifferenceData& data,
-                               double wavelength, const Receiver& receiver = {})
-      : Base(noise, keys, receiver), data_(data) {
-    preparePhase(wavelength);
+                               const Row& reference, const Row& target,
+                               const Receiver& receiver = {})
+      : Base(noise, keys, receiver) {
+    this->reference_ = reference;
+    this->targets_.push_back(target);
   }
 
   double wavelength() const { return this->reference_.model.wavelength; }
 
-  bool samePhase(const DifferencedMeasurementFactor& other, double tol) const {
-    return data_.equals(other.data_, tol) &&
-           traits<double>::Equals(wavelength(), other.wavelength(), tol);
-  }
-
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   template <class Archive>
   void serializeFields(Archive& ar) {
-    using boost::serialization::make_nvp;
-    double lambda = wavelength();
-    ar& make_nvp("cpRovRef_", data_.rovRef);
-    ar& make_nvp("cpBaseRef_", data_.baseRef);
-    ar& make_nvp("cpRovTarget_", data_.rovTarget);
-    ar& make_nvp("cpBaseTarget_", data_.baseTarget);
-    ar& make_nvp("satRefRov_", data_.satRefRov);
-    ar& make_nvp("satTargetRov_", data_.satTargetRov);
-    ar& make_nvp("satRefBase_", data_.satRefBase);
-    ar& make_nvp("satTargetBase_", data_.satTargetBase);
-    ar& make_nvp("basePos_", data_.basePos);
-    ar& make_nvp("lam_", lambda);
-    if constexpr (Archive::is_loading::value) preparePhase(lambda);
+    this->serializeRows(ar);
+    if constexpr (Archive::is_loading::value) {
+      if (this->targets_.size() != 1 ||
+          this->targets_.front().model.wavelength != wavelength())
+        throw std::invalid_argument("DD phase requires one target with the "
+                                    "same wavelength as the reference");
+    }
   }
 #endif
 

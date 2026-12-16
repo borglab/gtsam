@@ -646,7 +646,7 @@ TEST(CarrierPhaseFactor, LegacyMeterSerialization) {
 #endif
 
 /* ************************************************************************* */
-// Loading the original flat fields must reconstruct both phase predictions.
+// Restored reference and target observations give the same phase residual.
 TEST(DoubleDifferenceCarrierPhaseFactor, Serialization) {
   DoubleDifferenceCarrierPhaseFactor f(0, 1, 2, kPr, kPr + 1, kPr + 2, kPr + 3,
                                        kSat1, kSat2, kSat3, kSat4, kBase, kLam,

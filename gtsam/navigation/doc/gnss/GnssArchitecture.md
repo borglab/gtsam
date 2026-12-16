@@ -264,7 +264,7 @@ struct CycleAmbiguity<SingleDifference> {
 
 ## 3. Observations
 
-Public constructors unpack records such as `PseudorangeMeasurement` into internal observations. [`GnssMeasurementBase`](../../GnssCommon.h), also named `PseudorangeBase` and `CarrierPhaseBase`, holds the common measurement, satellite position and clock bias. Inside the factor, `Observation<Model>` pairs a model containing the fixed satellite data with a measured value $z$ and standard deviation $\sigma$.
+`Observation<Model>` pairs a model containing the fixed satellite data with a measured value $z$ and standard deviation $\sigma$.
 
 ```cpp
 template <class Model>
@@ -279,6 +279,14 @@ struct Observation {
   }
 };
 ```
+
+C++, Python and MATLAB use the public name `PseudorangeMeasurement` for a code observation.
+
+```cpp
+using PseudorangeMeasurement = gnss::Observation<gnss::Pseudorange>;
+```
+
+The pseudorange factor stores the input vector directly. Each C++ entry exposes `measured`, `model.satellitePosition`, `model.satelliteClockBias` and `sigma`. For Doppler, the factor prepares velocity gradients in the receiver frame and supplies the clock interval when needed. For single-difference code, it uses the base position to compute the fixed base range.
 
 `residual` returns $r=h(x)-z$ and forwards Jacobian arguments unchanged. The table shows the conversion from receiver units to stored values. Supply phase in meters. Doppler constructors convert hertz to m/s using the signal wavelength $\lambda$ in meters per cycle. Supply $\sigma$ in the stored units.
 
@@ -323,11 +331,13 @@ A [`BatchedMeasurementFactor`](../../GnssBatchedMeasurementFactor.h) groups obse
 template <class Model, class Receiver>
 class BatchedMeasurementFactor {
  protected:
-  std::vector<Observation<Model>> observations_;
+  using Measurement = typename Epoch<Model>::Measurement;
+  std::vector<Measurement> measurements_;
   Receiver receiver_;
+  const std::vector<Observation<Model>>& observations() const;
 
  public:
-  void add(const Observation<Model>& observation);
+  void add(const Measurement& measurement);
 };
 ```
 
@@ -412,7 +422,7 @@ struct PointReceiver {
 
 ### 5.2. `PoseReceiver`
 
-The pose key $T$ replaces $p$. The antenna position $p=t+Rb$ has a $3\times6$ Jacobian in pose tangent coordinates.
+The pose key $T$ replaces $p$. The antenna position $p=t+Rb$ has a $3\times6$ Jacobian in pose tangent coordinates. In a local navigation frame, `ecef_T_nav` transforms the antenna position and its rotation multiplies the Jacobian on the left.
 
 ```cpp
 struct PoseReceiver {
@@ -440,9 +450,7 @@ The keys $T,v_o$ replace $v$. For known body angular velocity $\omega$, the rece
 ```cpp
 struct PoseVelocityReceiver {
   using States = std::tuple<Pose3, Vector3>;
-  struct Frame {
-    Matrix3 rotation;
-  };
+  using Frame = Matrix3;
 
   LeverArm arm;
   Vector3 leverVelocity;

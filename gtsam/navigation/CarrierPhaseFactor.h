@@ -24,43 +24,14 @@
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-#include <boost/serialization/version.hpp>
-#endif
-
 #include <optional>
 #include <string>
 
 namespace gtsam {
 
-/**
- * Storage for the common fields of a carrier phase observation.
- *
- * Aliased to the shared GnssMeasurementBase.  In this alias the `measurement_`
- * field stores the carrier phase measurement in meters (= lambda * phi_cycles).
- *
- * Clock biases are in seconds (same convention as PseudorangeFactorArm).
- * The ambiguity key holds cycles. The wavelength scales it to meters.
- */
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+/// @deprecated Use gnss::Observation<gnss::CarrierPhase>.
 using CarrierPhaseBase = GnssMeasurementBase;
-
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-namespace gnss {
-
-/// Version zero used a meter-valued key, so its coefficient is always one.
-template <class Archive>
-void serializeAmbiguityScale(Archive& ar, unsigned int version,
-                             CarrierPhase& phase) {
-  if (version > 0) {
-    ar& boost::serialization::make_nvp("ambiguityScale_", phase.wavelength);
-    if constexpr (Archive::is_loading::value)
-      checkedWavelength(phase.wavelength);
-  } else if constexpr (Archive::is_loading::value) {
-    phase.wavelength = 1.0;
-  }
-}
-
-}  // namespace gnss
 #endif
 
 /**
@@ -145,11 +116,9 @@ class GTSAM_EXPORT CarrierPhaseFactor
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int version) {
+  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializeRange(ar, observation_.measured,
-                         observation_.model.pseudorange);
-    gnss::serializeAmbiguityScale(ar, version, observation_.model);
+    gnss::serializeRange(ar, observation_.measured, observation_.model);
   }
 #endif
 };
@@ -457,11 +426,9 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int version) {
+  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializeRange(ar, observation_.measured,
-                         observation_.model.pseudorange);
-    gnss::serializeAmbiguityScale(ar, version, observation_.model);
+    gnss::serializeRange(ar, observation_.measured, observation_.model);
     using boost::serialization::make_nvp;
     ar& make_nvp("bL_", receiver_.arm.b);
     ar& make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
@@ -642,8 +609,3 @@ struct traits<DoubleDifferenceCarrierPhaseFactorArm>
     : public Testable<DoubleDifferenceCarrierPhaseFactorArm> {};
 
 }  // namespace gtsam
-
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactor, 1)
-BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactorArm, 1)
-#endif

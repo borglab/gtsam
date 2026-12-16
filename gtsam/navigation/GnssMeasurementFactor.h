@@ -79,6 +79,14 @@ void serializeRange(Archive& ar, double& measured, Pseudorange& code) {
   ar& make_nvp("satClkBias_", code.satelliteClockBias);
 }
 
+/// Store the measured phase in meters and its ambiguity scale in m/cycle.
+template <class Archive>
+void serializeRange(Archive& ar, double& measured, CarrierPhase& phase) {
+  serializeRange(ar, measured, phase.pseudorange);
+  ar& boost::serialization::make_nvp("wavelength", phase.wavelength);
+  if constexpr (Archive::is_loading::value) checkedWavelength(phase.wavelength);
+}
+
 /// Serialize the PPP observation and optional antenna geometry as flat fields.
 template <class Archive, class Model>
 void serializePpp(Archive& ar, Observation<Undifferenced<Model>>& observation,

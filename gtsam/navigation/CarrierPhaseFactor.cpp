@@ -242,10 +242,10 @@ DoubleDifferenceCarrierPhaseFactor::DoubleDifferenceCarrierPhaseFactor(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const double lam, const SharedNoiseModel& model)
     : Base(model, {positionKey, ambRefKey, ambTargetKey},
-           {cpRovRefMeters, cpBaseRefMeters, cpRovTargetMeters,
-            cpBaseTargetMeters, satRefRov, satTargetRov, satRefBase,
-            satTargetBase, basePos},
-           lam) {}
+           {{{satRefRov, satRefBase, basePos}, lam},
+            cpRovRefMeters - cpBaseRefMeters},
+           {{{satTargetRov, satTargetBase, basePos}, lam},
+            cpRovTargetMeters - cpBaseTargetMeters}) {}
 
 //***************************************************************************
 void DoubleDifferenceCarrierPhaseFactor::print(
@@ -260,7 +260,7 @@ void DoubleDifferenceCarrierPhaseFactor::print(
 bool DoubleDifferenceCarrierPhaseFactor::equals(
     const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) && samePhase(*e, tol);
+  return e != nullptr && Base::equals(*e, tol) && sameRows(*e, tol);
 }
 
 //***************************************************************************
@@ -273,10 +273,11 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const Point3& basePos, const double lam, const Point3& leverArm,
     const SharedNoiseModel& model)
     : Base(model, {poseKey, ambRefKey, ambTargetKey},
-           {cpRovRefMeters, cpBaseRefMeters, cpRovTargetMeters,
-            cpBaseTargetMeters, satRefRov, satTargetRov, satRefBase,
-            satTargetBase, basePos},
-           lam, {gnss::LeverArm(leverArm)}) {}
+           {{{satRefRov, satRefBase, basePos}, lam},
+            cpRovRefMeters - cpBaseRefMeters},
+           {{{satTargetRov, satTargetBase, basePos}, lam},
+            cpRovTargetMeters - cpBaseTargetMeters},
+           {gnss::LeverArm(leverArm)}) {}
 
 //***************************************************************************
 DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
@@ -288,10 +289,11 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const Point3& basePos, const double lam, const Point3& leverArm,
     const Pose3& ecef_T_nav, const SharedNoiseModel& model)
     : Base(model, {poseKey, ambRefKey, ambTargetKey},
-           {cpRovRefMeters, cpBaseRefMeters, cpRovTargetMeters,
-            cpBaseTargetMeters, satRefRov, satTargetRov, satRefBase,
-            satTargetBase, basePos},
-           lam, {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
+           {{{satRefRov, satRefBase, basePos}, lam},
+            cpRovRefMeters - cpBaseRefMeters},
+           {{{satTargetRov, satTargetBase, basePos}, lam},
+            cpRovTargetMeters - cpBaseTargetMeters},
+           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 //***************************************************************************
 void DoubleDifferenceCarrierPhaseFactorArm::print(
@@ -306,7 +308,7 @@ void DoubleDifferenceCarrierPhaseFactorArm::print(
 bool DoubleDifferenceCarrierPhaseFactorArm::equals(
     const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) && samePhase(*e, tol) &&
+  return e != nullptr && Base::equals(*e, tol) && sameRows(*e, tol) &&
          receiver_.arm.equals(e->receiver_.arm, tol);
 }
 

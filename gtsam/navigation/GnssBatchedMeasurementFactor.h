@@ -64,12 +64,14 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
   inline static constexpr std::array<int, sizeof...(States) + sizeof...(Clocks)>
       widths{traits<States>::dimension..., traits<Clocks>::dimension...};
 
-  std::vector<Observation<Model>> observations_;
+  // Pseudorange inputs are already observations. Only Doppler needs a cache
+  // of predictions prepared for this receiver frame and clock interval.
+  using Row = Observation<Model>;
+  static constexpr bool direct = std::is_same_v<Measurement, Row>;
+  std::vector<Measurement> measurements_;
+  std::conditional_t<direct, std::tuple<>, std::vector<Row>> prepared_;
   Receiver receiver_;
   Epoch<Model> epoch_;
-  // Keep the public const-reference view, including raw Doppler LOS data.
-  // Only observations_ is read when computing residuals and Jacobians.
-  std::vector<Measurement> measurements_;
   Robust robust_;
 
   BatchedMeasurementFactor() = default;
@@ -79,19 +81,27 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
                            const Robust& robust, const Receiver& receiver = {},
                            const Epoch<Model>& epoch = {})
       : Base(KeyVector(keys.begin(), keys.end())),
+        measurements_(std::move(measurements)),
         receiver_(receiver),
         epoch_(epoch),
-        measurements_(std::move(measurements)),
         robust_(robust) {
     prepareObservations();
   }
 
   void prepareObservations() {
-    observations_.clear();
-    observations_.reserve(measurements_.size());
-    for (const auto& row : measurements_) {
-      observations_.push_back(epoch_.observation(row, receiver_));
+    if constexpr (!direct) {
+      prepared_.clear();
+      prepared_.reserve(measurements_.size());
+      for (const auto& row : measurements_)
+        prepared_.push_back(epoch_.observation(row, receiver_));
     }
+  }
+
+  const std::vector<Row>& observations() const {
+    if constexpr (direct)
+      return measurements_;
+    else
+      return prepared_;
   }
 
   /// Evaluate unwhitened rows in insertion order with optional Jacobian blocks.
@@ -109,7 +119,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
       const Vector3 antenna = receiver_(states..., nullptr);
       const auto [term, coefficients] = epoch_.clock(clocks...);
       for (Eigen::Index i = 0; i < n; ++i)
-        errors(i) = residualAt(observations_[i], antenna, term, nullptr);
+        errors(i) = residualAt(observations()[i], antenna, term, nullptr);
       size_t j = sizeof...(States);
       for (double coefficient : coefficients) {
         if (blocks[j]) blocks[j]->setConstant(coefficient);
@@ -129,7 +139,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-  /// Preserve the flat records in archives and rebuild derived observations.
+  /// Store each input once and recompute derived gradients on load.
   template <class Archive>
   void serializeMeasurements(Archive& ar) {
     ar& BOOST_SERIALIZATION_NVP(measurements_);
@@ -148,17 +158,20 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
  public:
   /// Append an observation to the same receiver epoch.
   void add(const Measurement& measurement) {
-    observations_.push_back(epoch_.observation(measurement, receiver_));
-    try {
-      measurements_.push_back(measurement);
-    } catch (...) {
-      observations_.pop_back();
-      throw;
+    measurements_.push_back(measurement);
+    if constexpr (!direct) {
+      try {
+        prepared_.push_back(
+            epoch_.observation(measurements_.back(), receiver_));
+      } catch (...) {
+        measurements_.pop_back();
+        throw;
+      }
     }
   }
 
   /// Return the number of observations.
-  size_t dim() const override { return observations_.size(); }
+  size_t dim() const override { return observations().size(); }
 
   /// Return the measurements in residual order.
   const std::vector<Measurement>& measurements() const { return measurements_; }
@@ -196,13 +209,13 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
 
   /// Sum losses without constructing a residual vector.
   double error(const Values& values) const override {
-    if (observations_.empty()) return 0.0;
+    if (observations().empty()) return 0.0;
     return withValues(
         values,
         [&](const States&... states, const Clocks&... clocks) {
           const Vector3 antenna = receiver_(states..., nullptr);
           const auto clock = epoch_.clock(clocks...);
-          return batchedError(observations_, robust_, [&](const auto& row) {
+          return batchedError(observations(), robust_, [&](const auto& row) {
             return residualAt(row, antenna, clock.first, nullptr);
           });
         },
@@ -211,7 +224,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
 
   /// Write the whitened rows directly into one Jacobian factor.
   GaussianFactor::shared_ptr linearize(const Values& values) const override {
-    if (observations_.empty()) return std::make_shared<JacobianFactor>();
+    if (observations().empty()) return std::make_shared<JacobianFactor>();
     const auto n = static_cast<Eigen::Index>(dim());
     VerticalBlockMatrix Ab{widths, n, true};
     auto b = Ab(widths.size());
@@ -221,7 +234,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
           evaluate(
               states..., clocks...,
               [&](Eigen::Index i, double residual) {
-                return whitenRow(residual, observations_[i].sigma, robust_,
+                return whitenRow(residual, observations()[i].sigma, robust_,
                                  b(i, 0));
               },
               [&](Eigen::Index i, size_t j, const auto& row) {
@@ -266,7 +279,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     for (Eigen::Index i = 0; i < n; ++i) {
       Matrix13 gradient;
       const double error =
-          residualAt(observations_[i], antenna, term, &gradient);
+          residualAt(observations()[i], antenna, term, &gradient);
       const double scale = residual(i, error);
       size_t j = 0;
       gradient *= scale;
