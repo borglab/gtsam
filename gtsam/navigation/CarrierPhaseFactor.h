@@ -60,7 +60,7 @@ using CarrierPhaseBase = GnssMeasurementBase;
  * @ingroup navigation
  */
 class GTSAM_EXPORT CarrierPhaseFactor
-    : public gnss::MeasurementFactor<gnss::Standalone<gnss::CarrierPhase>,
+    : public gnss::MeasurementFactor<gnss::CarrierPhase,
                                      gnss::PointReceiver, Vector1> {
  private:
   using Base = MeasurementFactor;
@@ -113,7 +113,7 @@ class GTSAM_EXPORT CarrierPhaseFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializeRange(ar, measurement_.measured, measurement_.geometry);
+    gnss::serializeRange(ar, observation_.measured, observation_.model.pseudorange);
   }
 #endif
 };
@@ -157,7 +157,7 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
-    : public gnss::MeasurementFactor<gnss::UndifferencedRows<gnss::CarrierPhase>,
+    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::CarrierPhase>,
                                      gnss::PointReceiver> {
  private:
   using Base = MeasurementFactor;
@@ -202,11 +202,11 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
               double tol = 1e-9) const override;
 
   /// Fixed mapping from zenith wet delay to delay along the signal path.
-  inline double tropoMapping() const { return measurement_.tropoMapping; }
+  inline double tropoMapping() const { return observation_.model.tropoMapping; }
   /// Frequency coefficient before the observable determines the sign.
-  inline double ionoCoefficient() const { return measurement_.ionoCoefficient; }
+  inline double ionoCoefficient() const { return observation_.model.ionoCoefficient; }
   /// Wavelength in meters per cycle of phase ambiguity.
-  inline double wavelength() const { return measurement_.geometry.wavelength; }
+  inline double wavelength() const { return observation_.model.model.wavelength; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -214,7 +214,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializePpp(ar, measurement_);
+    gnss::serializePpp(ar, observation_);
   }
 #endif
 };
@@ -240,7 +240,7 @@ struct traits<UndifferencedCarrierPhaseFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
-    : public gnss::MeasurementFactor<gnss::UndifferencedRows<gnss::CarrierPhase>,
+    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::CarrierPhase>,
                                      gnss::PoseReceiver> {
  private:
   using Base = MeasurementFactor;
@@ -288,11 +288,11 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
     return receiver_.arm.ecef_T_nav;
   }
   /// Fixed mapping from zenith wet delay to delay along the signal path.
-  inline double tropoMapping() const { return measurement_.tropoMapping; }
+  inline double tropoMapping() const { return observation_.model.tropoMapping; }
   /// Frequency coefficient before the observable determines the sign.
-  inline double ionoCoefficient() const { return measurement_.ionoCoefficient; }
+  inline double ionoCoefficient() const { return observation_.model.ionoCoefficient; }
   /// Wavelength in meters per cycle of phase ambiguity.
-  inline double wavelength() const { return measurement_.geometry.wavelength; }
+  inline double wavelength() const { return observation_.model.model.wavelength; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -300,7 +300,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializePpp(ar, measurement_, &receiver_.arm);
+    gnss::serializePpp(ar, observation_, &receiver_.arm);
   }
 #endif
 };
@@ -333,7 +333,7 @@ struct traits<UndifferencedCarrierPhaseFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT CarrierPhaseFactorArm
-    : public gnss::MeasurementFactor<gnss::Standalone<gnss::CarrierPhase>,
+    : public gnss::MeasurementFactor<gnss::CarrierPhase,
                                      gnss::PoseReceiver, Vector1> {
  private:
   using Base = MeasurementFactor;
@@ -396,7 +396,7 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializeRange(ar, measurement_.measured, measurement_.geometry);
+    gnss::serializeRange(ar, observation_.measured, observation_.model.pseudorange);
     using boost::serialization::make_nvp;
     ar& make_nvp("bL_", receiver_.arm.b);
     ar& make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
@@ -486,7 +486,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    measurement_.serializeFields(ar);
+    observation_.serializeFields(ar);
   }
 #endif
 };
@@ -563,7 +563,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    measurement_.serializeFields(ar);
+    observation_.serializeFields(ar);
     ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
   }

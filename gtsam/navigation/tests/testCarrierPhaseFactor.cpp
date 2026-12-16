@@ -333,24 +333,19 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, EcefTnavConsistency) {
 // Both standalone observables use the same range and clock derivatives.
 // The standalone phase ambiguity adds meters directly to the range.
 TEST(StandaloneGnss, CodeAndPhase) {
-  using Code = gnss::Standalone<gnss::Pseudorange>;
-  using Phase = gnss::Standalone<gnss::CarrierPhase>;
-  static_assert(std::is_empty_v<Code> && std::is_empty_v<Phase>);
-  const Code::Measurement code(sample::kPseudorange, sample::kSatPos,
-                               sample::kSatClkBias);
-  const Phase::Measurement phase{{sample::kSatPos, sample::kSatClkBias},
-                                 sample::kPseudorange};
+  const gnss::Observation<gnss::Pseudorange> code{
+      {sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange};
+  const gnss::Observation<gnss::CarrierPhase> phase{
+      {sample::kSatPos, sample::kSatClkBias, kLambdaL1}, sample::kPseudorange};
   Matrix13 Hcode, Hphase;
-  Matrix1 Hclock;
-  Matrix Hambiguity;
-  const double c = Code::residual(code, sample::kReceiverPos,
-                                  sample::kReceiverClock, Hcode, Hclock);
-  const double p =
-      Phase::residual(phase, sample::kReceiverPos, sample::kReceiverClock, 5.25,
-                      Hphase, {}, &Hambiguity);
-  EXPECT_DOUBLES_EQUAL(5.25, p - c, 1e-8);
+  Matrix1 Hclock, Hambiguity;
+  const double c = code.residual(sample::kReceiverPos, sample::kReceiverClock,
+                                 Hcode, Hclock);
+  const double p = phase.residual(sample::kReceiverPos, sample::kReceiverClock,
+                                  5.25, Hphase, nullptr, Hambiguity);
+  EXPECT_DOUBLES_EQUAL(kLambdaL1 * 5.25, p - c, 1e-8);
   EXPECT_DOUBLES_EQUAL(gnss::C_LIGHT, Hclock(0, 0), 1e-12);
-  EXPECT_DOUBLES_EQUAL(1.0, Hambiguity(0, 0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(kLambdaL1, Hambiguity(0, 0), 1e-12);
   EXPECT(assert_equal(Hcode, Hphase));
 }
 
@@ -359,16 +354,14 @@ TEST(StandaloneGnss, CodeAndPhase) {
 TEST(GnssMeasurementFactor, ReceiverOnly) {
   struct Range {
     using Variables = std::tuple<>;
-    using Measurement = double;
-    static double residual(const Measurement& measured, const Point3& antenna,
-                           OptionalJacobian<1, 3> H) {
-      return norm3(antenna, H) - measured;
+    double operator()(const Point3& antenna, OptionalJacobian<1, 3> H) const {
+      return norm3(antenna, H);
     }
   };
   struct RangeFactor
       : gnss::MeasurementFactor<Range, gnss::PointReceiver> {
     using Base = MeasurementFactor;
-    RangeFactor() : Base(noiseModel::Unit::Create(1), {7}, 4.0) {}
+    RangeFactor() : Base(noiseModel::Unit::Create(1), {7}, {{}, 4.0}) {}
   };
 
   const RangeFactor factor;

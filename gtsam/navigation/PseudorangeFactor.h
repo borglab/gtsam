@@ -250,7 +250,7 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactor
-    : public gnss::MeasurementFactor<gnss::UndifferencedRows<gnss::Pseudorange>,
+    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::Pseudorange>,
                                      gnss::PointReceiver> {
  private:
   using Base = MeasurementFactor;
@@ -294,9 +294,9 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
               double tol = 1e-9) const override;
 
   /// Fixed mapping from zenith wet delay to delay along the signal path.
-  inline double tropoMapping() const { return measurement_.tropoMapping; }
+  inline double tropoMapping() const { return observation_.model.tropoMapping; }
   /// Frequency coefficient before the observable determines the sign.
-  inline double ionoCoefficient() const { return measurement_.ionoCoefficient; }
+  inline double ionoCoefficient() const { return observation_.model.ionoCoefficient; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -304,7 +304,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializePpp(ar, measurement_);
+    gnss::serializePpp(ar, observation_);
   }
 #endif
 };
@@ -330,7 +330,7 @@ struct traits<UndifferencedPseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
-    : public gnss::MeasurementFactor<gnss::UndifferencedRows<gnss::Pseudorange>,
+    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::Pseudorange>,
                                      gnss::PoseReceiver> {
  private:
   using Base = MeasurementFactor;
@@ -378,9 +378,9 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
     return receiver_.arm.ecef_T_nav;
   }
   /// Fixed mapping from zenith wet delay to delay along the signal path.
-  inline double tropoMapping() const { return measurement_.tropoMapping; }
+  inline double tropoMapping() const { return observation_.model.tropoMapping; }
   /// Frequency coefficient before the observable determines the sign.
-  inline double ionoCoefficient() const { return measurement_.ionoCoefficient; }
+  inline double ionoCoefficient() const { return observation_.model.ionoCoefficient; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -388,7 +388,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializePpp(ar, measurement_, &receiver_.arm);
+    gnss::serializePpp(ar, observation_, &receiver_.arm);
   }
 #endif
 };
@@ -435,7 +435,7 @@ struct traits<UndifferencedPseudorangeFactorArm>
  * Performance", Second Edition, 2012.
  */
 class GTSAM_EXPORT DifferentialPseudorangeFactor
-    : public gnss::MeasurementFactor<gnss::DifferentialRows<gnss::Pseudorange>,
+    : public gnss::MeasurementFactor<gnss::Differential<gnss::Pseudorange>,
                                      gnss::PointReceiver, Vector1> {
  private:
   using Base = MeasurementFactor;
@@ -469,7 +469,7 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializeRange(ar, measurement_.measured, measurement_.geometry);
+    gnss::serializeRange(ar, observation_.measured, observation_.model.pseudorange);
   }
 #endif
 };
@@ -609,7 +609,7 @@ struct traits<PseudorangeFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DifferentialPseudorangeFactorArm
-    : public gnss::MeasurementFactor<gnss::DifferentialRows<gnss::Pseudorange>,
+    : public gnss::MeasurementFactor<gnss::Differential<gnss::Pseudorange>,
                                      gnss::PoseReceiver, Vector1> {
  private:
   using Base = MeasurementFactor;
@@ -655,7 +655,7 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializeRange(ar, measurement_.measured, measurement_.geometry);
+    gnss::serializeRange(ar, observation_.measured, observation_.model.pseudorange);
     ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
   }

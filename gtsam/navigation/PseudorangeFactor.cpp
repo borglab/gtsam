@@ -100,19 +100,17 @@ UndifferencedPseudorangeFactor::UndifferencedPseudorangeFactor(
     : Base(model,
            {receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey,
             slantIonoKey},
-           {{satellitePosition, satelliteClockBias},
-            measuredPseudorange,
-            tropoWetMapping,
-            ionoCoefficient}) {}
+           {{{satellitePosition, satelliteClockBias}, tropoWetMapping, ionoCoefficient},
+            measuredPseudorange}) {}
 
 //***************************************************************************
 void UndifferencedPseudorangeFactor::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measurement_.measured, "pseudorange (m): ");
-  gtsam::print(Vector(measurement_.geometry.satellitePosition),
+  gtsam::print(observation_.measured, "pseudorange (m): ");
+  gtsam::print(Vector(observation_.model.model.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(measurement_.geometry.satelliteClockBias,
+  gtsam::print(observation_.model.model.satelliteClockBias,
                "sat clock bias (s): ");
   gtsam::print(tropoMapping(), "tropo wet mapping: ");
   gtsam::print(ionoCoefficient(), "iono coefficient: ");
@@ -123,7 +121,7 @@ bool UndifferencedPseudorangeFactor::equals(const NonlinearFactor& expected,
                                          double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
-         measurement_.equals(e->measurement_, tol);
+         gnss::sameObservation(observation_, e->observation_, tol);
 }
 
 //***************************************************************************
@@ -180,10 +178,8 @@ UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
     const SharedNoiseModel& model)
     : Base(model,
            {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey},
-           {{satellitePosition, satelliteClockBias},
-            measuredPseudorange,
-            tropoWetMapping,
-            ionoCoefficient},
+           {{{satellitePosition, satelliteClockBias}, tropoWetMapping, ionoCoefficient},
+            measuredPseudorange},
            {gnss::LeverArm(leverArm)}) {}
 
 //***************************************************************************
@@ -196,20 +192,18 @@ UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
     const double satelliteClockBias, const SharedNoiseModel& model)
     : Base(model,
            {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey},
-           {{satellitePosition, satelliteClockBias},
-            measuredPseudorange,
-            tropoWetMapping,
-            ionoCoefficient},
+           {{{satellitePosition, satelliteClockBias}, tropoWetMapping, ionoCoefficient},
+            measuredPseudorange},
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 //***************************************************************************
 void UndifferencedPseudorangeFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measurement_.measured, "pseudorange (m): ");
-  gtsam::print(Vector(measurement_.geometry.satellitePosition),
+  gtsam::print(observation_.measured, "pseudorange (m): ");
+  gtsam::print(Vector(observation_.model.model.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(measurement_.geometry.satelliteClockBias,
+  gtsam::print(observation_.model.model.satelliteClockBias,
                "sat clock bias (s): ");
   gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");
   gtsam::print(tropoMapping(), "tropo wet mapping: ");
@@ -225,7 +219,7 @@ bool UndifferencedPseudorangeFactorArm::equals(const NonlinearFactor& expected,
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
          receiver_.arm.equals(e->receiver_.arm, tol) &&
-         measurement_.equals(e->measurement_, tol);
+         gnss::sameObservation(observation_, e->observation_, tol);
 }
 
 //***************************************************************************
@@ -244,16 +238,16 @@ DifferentialPseudorangeFactor::DifferentialPseudorangeFactor(
     : Base(model,
            {receiverPositionKey, receiverClockBiasKey,
             differentialCorrectionKey},
-           {{satellitePosition, satelliteClockBias}, measuredPseudorange}) {}
+           {{{satellitePosition, satelliteClockBias}}, measuredPseudorange}) {}
 
 //***************************************************************************
 void DifferentialPseudorangeFactor::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measurement_.measured, "pseudorange (m): ");
-  gtsam::print(Vector(measurement_.geometry.satellitePosition),
+  gtsam::print(observation_.measured, "pseudorange (m): ");
+  gtsam::print(Vector(observation_.model.pseudorange.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(measurement_.geometry.satelliteClockBias,
+  gtsam::print(observation_.model.pseudorange.satelliteClockBias,
                "sat clock bias (s): ");
 }
 
@@ -262,7 +256,7 @@ bool DifferentialPseudorangeFactor::equals(const NonlinearFactor& expected,
                                            double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
-         measurement_.equals(e->measurement_, tol);
+         gnss::sameObservation(observation_, e->observation_, tol);
 }
 
 //***************************************************************************
@@ -272,7 +266,7 @@ DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
     const Point3& satellitePosition, const Point3& leverArm,
     const double satelliteClockBias, const SharedNoiseModel& model)
     : Base(model, {poseKey, receiverClockBiasKey, differentialCorrectionKey},
-           {{satellitePosition, satelliteClockBias}, measuredPseudorange},
+           {{{satellitePosition, satelliteClockBias}}, measuredPseudorange},
            {gnss::LeverArm(leverArm)}) {}
 
 //***************************************************************************
@@ -283,17 +277,17 @@ DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
     const Pose3& ecef_T_nav, const double satelliteClockBias,
     const SharedNoiseModel& model)
     : Base(model, {poseKey, receiverClockBiasKey, differentialCorrectionKey},
-           {{satellitePosition, satelliteClockBias}, measuredPseudorange},
+           {{{satellitePosition, satelliteClockBias}}, measuredPseudorange},
            {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
 
 //***************************************************************************
 void DifferentialPseudorangeFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
   Base::print(s, keyFormatter);
-  gtsam::print(measurement_.measured, "pseudorange (m): ");
-  gtsam::print(Vector(measurement_.geometry.satellitePosition),
+  gtsam::print(observation_.measured, "pseudorange (m): ");
+  gtsam::print(Vector(observation_.model.pseudorange.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(measurement_.geometry.satelliteClockBias,
+  gtsam::print(observation_.model.pseudorange.satelliteClockBias,
                "sat clock bias (s): ");
   gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");
   if (receiver_.arm.ecef_T_nav) {
@@ -306,7 +300,7 @@ bool DifferentialPseudorangeFactorArm::equals(
     const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
-         measurement_.equals(e->measurement_, tol) &&
+         gnss::sameObservation(observation_, e->observation_, tol) &&
          receiver_.arm.equals(e->receiver_.arm, tol);
 }
 

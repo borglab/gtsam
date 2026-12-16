@@ -27,6 +27,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <tuple>
 
 namespace gtsam::gnss {
 
@@ -94,6 +95,7 @@ inline double checkedWavelength(double wavelength) {
  * @ingroup navigation
  */
 struct Pseudorange {
+  using Variables = std::tuple<double>;
   Point3 satellitePosition = Point3::Zero();  ///< Satellite ECEF position (m).
   double satelliteClockBias = 0.0;            ///< Satellite clock bias (s).
 
@@ -124,6 +126,7 @@ struct Pseudorange {
  * @ingroup navigation
  */
 struct CarrierPhase {
+  using Variables = std::tuple<double, double>;
   Pseudorange pseudorange;  ///< Code prediction.
   double wavelength = 1.0;  ///< Wavelength in meters per cycle.
 

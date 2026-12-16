@@ -13,15 +13,14 @@
  * @file GnssMeasurementFactor.h
  * Position measurement models for code and carrier phase.
  *
- * The geometry predicts code or phase in meters. The model adds
- * the terms specific to its row and observable in the GNSS factor tables.
- * Independently, the receiver maps the first key to the antenna position
- * in Earth-centered, Earth-fixed (ECEF) coordinates. See
- * gtsam::gnss::MeasurementFactor.
+ * A receiver maps the first key to ECEF antenna coordinates. The observation
+ * supplies the unweighted residual and the factor handles the chain rule.
  */
 #pragma once
 
 #include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/navigation/GnssModifiers.h>
+#include <gtsam/navigation/GnssObservation.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 
 #include <array>
@@ -32,8 +31,7 @@
 namespace gtsam::gnss {
 
 /// Compare the fixed satellite data in two range predictions.
-inline bool sameGeometry(const Pseudorange& a, const Pseudorange& b,
-                         double tol) {
+inline bool sameModel(const Pseudorange& a, const Pseudorange& b, double tol) {
   return traits<Point3>::Equals(a.satellitePosition, b.satellitePosition,
                                 tol) &&
          traits<double>::Equals(a.satelliteClockBias, b.satelliteClockBias,
@@ -41,116 +39,34 @@ inline bool sameGeometry(const Pseudorange& a, const Pseudorange& b,
 }
 
 /// Compare the fixed satellite data and signal wavelength.
-inline bool sameGeometry(const CarrierPhase& a, const CarrierPhase& b,
-                         double tol) {
-  return sameGeometry(a.pseudorange, b.pseudorange, tol) &&
+inline bool sameModel(const CarrierPhase& a, const CarrierPhase& b,
+                      double tol) {
+  return sameModel(a.pseudorange, b.pseudorange, tol) &&
          traits<double>::Equals(a.wavelength, b.wavelength, tol);
 }
 
-/// One observed range in meters and the fixed geometry for its signal.
-struct RangeMeasurement {
-  Pseudorange geometry;
-  double measured = 0.0;
+/// Compare PPP signal models and atmospheric coefficients.
+template <class Model>
+bool sameModel(const Undifferenced<Model>& a, const Undifferenced<Model>& b,
+               double tol) {
+  return sameModel(a.model, b.model, tol) &&
+         traits<double>::Equals(a.tropoMapping, b.tropoMapping, tol) &&
+         traits<double>::Equals(a.ionoCoefficient, b.ionoCoefficient, tol);
+}
 
-  /// Compare the observation and the fixed satellite data.
-  bool equals(const RangeMeasurement& other, double tol) const {
-    return sameGeometry(geometry, other.geometry, tol) &&
-           traits<double>::Equals(measured, other.measured, tol);
-  }
-};
+/// Compare the fixed data for code with a shared correction key.
+inline bool sameModel(const Differential<Pseudorange>& a,
+                      const Differential<Pseudorange>& b, double tol) {
+  return sameModel(a.pseudorange, b.pseudorange, tol);
+}
 
-/**
- * Standalone carrier phase estimates the ambiguity directly in meters.
- * Its range and clock terms are the same as for code. No wavelength is
- * required because the observation and the ambiguity share the same units.
- */
-template <>
-struct Standalone<CarrierPhase> {
-  using Measurement = RangeMeasurement;
-  using Variables = std::tuple<double, double>;
-
-  /// Add the meter-valued ambiguity to the code residual.
-  static double residual(const Measurement& row, const Point3& antenna,
-                         double clock, double ambiguity,
-                         OptionalJacobian<1, 3> Hantenna,
-                         OptionalJacobian<1, 1> Hclock, Matrix* Hambiguity) {
-    if (Hambiguity) *Hambiguity = Matrix1::Identity();
-    // error = range + c*(dt_u - dt_s) + ambiguity - measurement
-    return row.geometry(antenna, clock, Hantenna, Hclock) + ambiguity -
-           row.measured;
-  }
-};
-
-/// An undifferenced code or phase observation and atmospheric coefficients.
-template <class Geometry>
-struct PppMeasurement {
-  Geometry geometry;
-  double measured = 0.0;
-  double tropoMapping = 0.0;
-  double ionoCoefficient = 1.0;
-
-  /// Compare the fixed geometry, observation and atmospheric coefficients.
-  bool equals(const PppMeasurement& other, double tol) const {
-    return sameGeometry(geometry, other.geometry, tol) &&
-           traits<double>::Equals(measured, other.measured, tol) &&
-           traits<double>::Equals(tropoMapping, other.tropoMapping, tol) &&
-           traits<double>::Equals(ionoCoefficient, other.ionoCoefficient, tol);
-  }
-};
-
-/**
- * Undifferenced observation of one satellite for precise point positioning.
- *
- * Pseudorange predicts the geometric range and clock term @f$g@f$.
- * Both observables use receiver clock bias in seconds, zenith wet delay
- * @f$Z@f$ and slant ionospheric delay @f$I@f$ in meters, in that order.
- * The unwhitened residual in meters is
- * @f[
- *   e = g(p,dt_r) + m_w Z + s \mu I + A - z.
- * @f]
- * Pseudorange supplies @f$s=+1@f$ and @f$A=0@f$.
- * CarrierPhase supplies @f$s=-1@f$ and @f$A=\lambda N@f$,
- * appending a key for @f$N@f$ in cycles.
- * The wet mapping and frequency coefficient stay fixed during linearization.
- *
- * @tparam Geometry Pseudorange or CarrierPhase. Only phase adds a cycle
- * ambiguity after the shared clock, wet delay and ionosphere keys.
- */
-template <class Geometry,
-          class Ambiguities =
-              std::conditional_t<std::is_same_v<Geometry, CarrierPhase>,
-                                 std::tuple<double>, std::tuple<>>>
-struct UndifferencedRows;
-
-/// Forward the optional ambiguity and its Jacobian to the prediction.
-template <class Geometry, class... Ambiguities>
-struct UndifferencedRows<Geometry, std::tuple<Ambiguities...>> {
-  using Variables = std::tuple<double, double, double, Ambiguities...>;
-
-  using Measurement = PppMeasurement<Geometry>;
-
-  /// Evaluate the residual and the requested derivatives in key order.
-  static double residual(const Measurement& row, const Point3& antenna,
-                         double clock, double wet, double iono,
-                         Ambiguities... ambiguities,
-                         OptionalJacobian<1, 3> Hantenna, Matrix* Hclock,
-                         Matrix* Hwet, Matrix* Hiono,
-                         Jacobian<Ambiguities>... Hambiguities) {
-    // Undifferenced PPP pseudorange model:
-    //   rho = geodist(sat, rcv) + c*(dt_u - dt_s) + m_w*ZTD + mu_f*I_slant
-    // Undifferenced PPP carrier phase model (iono advanced, +lambda*N):
-    //   rho = geodist + c*(dt_u - dt_s) + m_w*ZTD - mu_f*I_slant + lambda*N
-    const double prediction = row.geometry(antenna, clock, ambiguities...,
-                                           Hantenna, Hclock, Hambiguities...);
-    const double signedIono = std::is_same_v<Geometry, CarrierPhase>
-                                  ? -row.ionoCoefficient
-                                  : row.ionoCoefficient;
-    if (Hwet) *Hwet = Matrix1::Constant(row.tropoMapping);
-    if (Hiono) *Hiono = Matrix1::Constant(signedIono);
-    return prediction + row.tropoMapping * wet + signedIono * iono -
-           row.measured;
-  }
-};
+/// Compare scalar observations. The caller's noise model carries the weight.
+template <class Model>
+bool sameObservation(const Observation<Model>& a, const Observation<Model>& b,
+                     double tol) {
+  return sameModel(a.model, b.model, tol) &&
+         traits<double>::Equals(a.measured, b.measured, tol);
+}
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 /// Keep the observation and satellite fields flat in factor archives.
@@ -163,53 +79,27 @@ void serializeRange(Archive& ar, double& measured, Pseudorange& code) {
 }
 
 /// Serialize the PPP observation and optional antenna geometry as flat fields.
-template <class Archive, class Geometry>
-void serializePpp(Archive& ar, PppMeasurement<Geometry>& measurement,
+template <class Archive, class Model>
+void serializePpp(Archive& ar, Observation<Undifferenced<Model>>& observation,
                   LeverArm* arm = nullptr) {
   using boost::serialization::make_nvp;
-  if constexpr (std::is_same_v<Geometry, CarrierPhase>) {
-    serializeRange(ar, measurement.measured, measurement.geometry.pseudorange);
+  if constexpr (std::is_same_v<Model, CarrierPhase>) {
+    serializeRange(ar, observation.measured,
+                   observation.model.model.pseudorange);
   } else {
-    serializeRange(ar, measurement.measured, measurement.geometry);
+    serializeRange(ar, observation.measured, observation.model.model);
   }
   if (arm) {
     ar& make_nvp("bL_", arm->b);
     ar& make_nvp("ecef_T_nav_", arm->ecef_T_nav);
   }
-  ar& make_nvp("tropoMap_", measurement.tropoMapping);
-  ar& make_nvp("ionoCoeff_", measurement.ionoCoefficient);
-  if constexpr (std::is_same_v<Geometry, CarrierPhase>) {
-    ar& make_nvp("lambda_", measurement.geometry.wavelength);
+  ar& make_nvp("tropoMap_", observation.model.tropoMapping);
+  ar& make_nvp("ionoCoeff_", observation.model.ionoCoefficient);
+  if constexpr (std::is_same_v<Model, CarrierPhase>) {
+    ar& make_nvp("lambda_", observation.model.model.wavelength);
   }
 }
 #endif
-
-/// A differential observation retains a satellite correction as a graph key.
-template <class Observable>
-struct DifferentialRows;
-
-/**
- * Code measured at one receiver with a shared correction in meters.
- *
- * The two variables following the receiver are the clock bias in seconds
- * and the correction in meters. A base and rover can share the correction
- * key without fixing either receiver position inside the model.
- */
-template <>
-struct DifferentialRows<Pseudorange> {
-  using Measurement = RangeMeasurement;
-  using Variables = std::tuple<double, double>;
-
-  /// Subtract the satellite correction from the code residual.
-  static double residual(const Measurement& row, const Point3& antenna,
-                         double clock, double correction,
-                         OptionalJacobian<1, 3> Hantenna, Matrix* Hclock,
-                         Matrix* Hcorrection) {
-    if (Hcorrection) *Hcorrection = Matrix1::Constant(-1.0);
-    return row.geometry(antenna, clock, Hantenna, Hclock) - row.measured -
-           correction;
-  }
-};
 
 /// Observations differenced across receivers and then across satellites.
 template <class Observable>
@@ -289,10 +179,12 @@ struct DoubleDifference<CarrierPhase> {
                          OptionalJacobian<1, 3> Hantenna, Matrix* Hreference,
                          Matrix* Htarget) {
     Matrix13 Href, Htgt;
-    const double refPhase = row.reference_(antenna, Hantenna ? &Href : nullptr) +
-                            row.wavelength_ * reference;
-    const double targetPhase = row.target_(antenna, Hantenna ? &Htgt : nullptr) +
-                               row.wavelength_ * target;
+    const double refPhase =
+        row.reference_(antenna, Hantenna ? &Href : nullptr) +
+        row.wavelength_ * reference;
+    const double targetPhase =
+        row.target_(antenna, Hantenna ? &Htgt : nullptr) +
+        row.wavelength_ * target;
     if (Hantenna) *Hantenna = Href - Htgt;
     if (Hreference) *Hreference = Matrix1::Constant(row.wavelength_);
     if (Htarget) *Htarget = Matrix1::Constant(-row.wavelength_);
@@ -300,24 +192,20 @@ struct DoubleDifference<CarrierPhase> {
   }
 };
 
+template <>
+struct Observation<DoubleDifference<CarrierPhase>>
+    : DoubleDifferencePhaseMeasurement {
+  using DoubleDifferencePhaseMeasurement::DoubleDifferencePhaseMeasurement;
+  double residual(const Point3& antenna, double reference, double target,
+                  Matrix13* H, Matrix* Hreference, Matrix* Htarget) const {
+    return DoubleDifference<CarrierPhase>::residual(
+        *this, antenna, reference, target, H, Hreference, Htarget);
+  }
+};
+
 /**
- * Connect a scalar GNSS measurement at the antenna to typed graph variables.
- *
- * The receiver determines the first key. Model::Variables is a tuple of
- * the remaining key types in order. An empty tuple gives a unary factor.
- * Model::residual takes the factor's measurement by const reference, the
- * antenna position and the remaining values, followed by optional Jacobians
- * for the estimated quantities in key order.
- *
- * The model and receiver select the scalar factor.
- *
- * | Model | PointReceiver | PoseReceiver |
- * | --- | --- | --- |
- * | Standalone phase | CarrierPhaseFactor | CarrierPhaseFactorArm |
- * | Differential code | DifferentialPseudorangeFactor | DifferentialPseudorangeFactorArm |
- * | Double-difference phase | DoubleDifferenceCarrierPhaseFactor | DoubleDifferenceCarrierPhaseFactorArm |
- * | PPP code | UndifferencedPseudorangeFactor | UndifferencedPseudorangeFactorArm |
- * | PPP phase | UndifferencedCarrierPhaseFactor | UndifferencedCarrierPhaseFactorArm |
+ * Connect one scalar observation to typed graph variables.
+ * Model::Variables supplies the types of all keys after the receiver.
  *
  * The receiver maps the state @f$x@f$ to the ECEF antenna position @f$p@f$.
  * The model evaluates the residual there. Only the first Jacobian needs the
@@ -348,17 +236,16 @@ class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
   using State = typename Receiver::State;
   using Base = NoiseModelFactorT<Output, State, Variables...>;
 
-  using Measurement = typename Model::Measurement;
-  Measurement measurement_;
+  Observation<Model> observation_;
   Receiver receiver_;
 
   MeasurementFactor() = default;
 
   MeasurementFactor(const SharedNoiseModel& noise,
                     const std::array<Key, Base::N>& keys,
-                    const Measurement& measurement,
+                    const Observation<Model>& observation,
                     const Receiver& receiver = {})
-      : Base(noise, keys), measurement_(measurement), receiver_(receiver) {}
+      : Base(noise, keys), observation_(observation), receiver_(receiver) {}
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   // The archive stores the typed noise-model base and the measurement fields
@@ -380,9 +267,8 @@ class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
     Eigen::Matrix<double, 3, traits<State>::dimension> Hreceiver;
     const Point3 antenna = receiver_(state, Hstate ? &Hreceiver : nullptr);
     Matrix13 Hantenna;
-    const double error =
-        Model::residual(measurement_, antenna, variables...,
-                        Hstate ? &Hantenna : nullptr, Hvariables...);
+    const double error = observation_.residual(
+        antenna, variables..., Hstate ? &Hantenna : nullptr, Hvariables...);
     if (Hstate) {
       receiver_.project(Hantenna, Hreceiver,
                         [&](const auto& row) { *Hstate = row; });
@@ -407,7 +293,8 @@ class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
  * @tparam Receiver PointReceiver or PoseReceiver.
  */
 template <class Model, class Receiver>
-class JointMeasurementFactor : public NoiseModelFactorN<typename Receiver::State> {
+class JointMeasurementFactor
+    : public NoiseModelFactorN<typename Receiver::State> {
  protected:
   using State = typename Receiver::State;
   using Base = NoiseModelFactorN<State>;
