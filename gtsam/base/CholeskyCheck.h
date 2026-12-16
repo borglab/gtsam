@@ -21,6 +21,9 @@ struct CholeskyCheck {
   // elimination order, and roundoff in singular systems with widely varying
   // weights can exceed this threshold. Passing does not establish full rank.
   // iSAM2 also checks new frontals globally when original rows are available.
+  // Batch Gauss-Newton, Dogleg and LM solves also estimate the smallest
+  // eigenvalue of the scaled system, which catches some of these cases
+  // (internal::ScaledEigenvalueCheck).
   static constexpr double minimumNormalizedPivotSquared = 0x1p-36;
 
   // Local roundoff safeguard for whitened QR pivots |R(i,i)| / sqrt(D(i)).
