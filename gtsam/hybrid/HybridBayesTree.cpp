@@ -28,7 +28,9 @@
 #include <gtsam/inference/BayesTreeCliqueBase-inst.h>
 #include <gtsam/linear/GaussianJunctionTree.h>
 
+#include <atomic>
 #include <memory>
+#include <stdexcept>
 
 namespace gtsam {
 
@@ -90,8 +92,11 @@ struct HybridAssignmentData {
   GaussianBayesTree::sharedNode parentClique_;
   // The gaussian bayes tree that will be recursively created.
   GaussianBayesTree* gaussianbayesTree_;
-  // Flag indicating if all the nodes are valid. Used in optimize().
-  bool valid_;
+  // Set when any clique's component for the assignment was pruned.
+  // Every clique's data points to this one flag, owned by `choose`, because a
+  // clique can only mark its parent's data and `choose` reads only the root's.
+  // Atomic since sibling subtrees may be visited on different threads.
+  std::atomic<bool>* pruned_;
 
   /**
    * @brief Construct a new Hybrid Assignment Data object.
@@ -99,16 +104,15 @@ struct HybridAssignmentData {
    * @param assignment The MPE assignment for the optimal Gaussian cliques.
    * @param parentClique The clique from the parent node of the current node.
    * @param gbt The Gaussian Bayes Tree being generated during tree traversal.
+   * @param pruned The flag set when a pruned component is selected.
    */
   HybridAssignmentData(const DiscreteValues& assignment,
                        const GaussianBayesTree::sharedNode& parentClique,
-                       GaussianBayesTree* gbt, bool valid = true)
+                       GaussianBayesTree* gbt, std::atomic<bool>* pruned)
       : assignment_(assignment),
         parentClique_(parentClique),
         gaussianbayesTree_(gbt),
-        valid_(valid) {}
-
-  bool isValid() const { return valid_; }
+        pruned_(pruned) {}
 
   /**
    * @brief A function used during tree traversal that operates on each node
@@ -142,13 +146,14 @@ struct HybridAssignmentData {
       parentData.gaussianbayesTree_->addClique(clique,
                                                parentData.parentClique_);
     } else {
-      parentData.valid_ = false;
+      *parentData.pruned_ = true;
     }
 
     // Create new HybridAssignmentData where the current node is the parent
     // This will be passed down to the children nodes
     HybridAssignmentData data(parentData.assignment_, clique,
-                              parentData.gaussianbayesTree_, parentData.valid_);
+                              parentData.gaussianbayesTree_,
+                              parentData.pruned_);
     return data;
   }
 };
@@ -157,7 +162,8 @@ struct HybridAssignmentData {
 GaussianBayesTree HybridBayesTree::choose(
     const DiscreteValues& assignment) const {
   GaussianBayesTree gbt;
-  HybridAssignmentData rootData(assignment, 0, &gbt);
+  std::atomic<bool> pruned(false);
+  HybridAssignmentData rootData(assignment, nullptr, &gbt, &pruned);
   {
     treeTraversal::no_op visitorPost;
     // Limits OpenMP threads since we're mixing TBB and OpenMP
@@ -167,7 +173,7 @@ GaussianBayesTree HybridBayesTree::choose(
         visitorPost);
   }
 
-  if (!rootData.isValid()) {
+  if (pruned) {
     return GaussianBayesTree();
   }
   return gbt;
@@ -180,15 +186,20 @@ double HybridBayesTree::error(const HybridValues& values) const {
 
 /* ************************************************************************* */
 VectorValues HybridBayesTree::optimize(const DiscreteValues& assignment) const {
-  GaussianBayesTree gbt = this->choose(assignment);
-  // If empty GaussianBayesTree, means a clique is pruned hence invalid
-  if (gbt.size() == 0) {
+  // An empty tree has nothing to solve and nothing pruning could remove.
+  if (roots_.empty()) {
     return VectorValues();
   }
-  VectorValues result = gbt.optimize();
 
-  // Return the optimized bayes net result.
-  return result;
+  GaussianBayesTree gbt = this->choose(assignment);
+  // Otherwise, an empty GaussianBayesTree means the assignment selects a pruned
+  // component, so we throw.
+  if (gbt.size() == 0) {
+    throw std::runtime_error(
+        "HybridBayesTree::optimize: the assignment selects a pruned component");
+  }
+
+  return gbt.optimize();
 }
 
 /* ************************************************************************* */

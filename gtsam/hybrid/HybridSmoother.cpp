@@ -158,12 +158,22 @@ void HybridSmoother::update(const HybridNonlinearFactorGraph& newFactors,
                             const Values& initial,
                             std::optional<size_t> maxNrLeaves,
                             const std::optional<Ordering> given_ordering) {
-  HybridGaussianFactorGraph linearizedFactors = *newFactors.linearize(initial);
+  /* Only new keys take their values from `initial`. Existing keys keep the
+   * stored linearization point, because the Bayes net's conditionals on them
+   * are corrections from it; after relinearize it is no longer the caller's
+   * guess, and linearizing the new factors at that guess would combine
+   * corrections from different points.
+   */
+  for (const auto keyValue : initial) {
+    if (!linearizationPoint_.exists(keyValue.key)) {
+      linearizationPoint_.insert(keyValue.key, keyValue.value);
+    }
+  }
+  HybridGaussianFactorGraph linearizedFactors =
+      *newFactors.linearize(linearizationPoint_);
 
-  // Record the new nonlinear factors and
-  // linearization point for relinearization
+  // Record the new nonlinear factors for relinearization
   allFactors_.push_back(newFactors);
-  linearizationPoint_.insert_or_assign(initial);
 
   const KeySet originalNewFactorKeys = newFactors.keys();
 #ifdef DEBUG_SMOOTHER
@@ -368,27 +378,35 @@ HybridValues HybridSmoother::optimize() const {
   mpe.insert(fixedValues_);
 
   // Given the MPE, compute the optimal continuous values.
-  GaussianBayesNet gbn = hybridBayesNet_.choose(mpe);
-  const VectorValues continuous = gbn.optimize();
-  if (std::find(gbn.begin(), gbn.end(), nullptr) != gbn.end()) {
-    throw std::runtime_error("At least one nullptr factor in hybridBayesNet_");
-  }
+  const VectorValues continuous = hybridBayesNet_.optimize(mpe);
+
   return HybridValues(continuous, mpe);
 }
 
 /* ************************************************************************* */
 void HybridSmoother::relinearize(const std::optional<Ordering> givenOrdering) {
-  allFactors_ = allFactors_.restrict(fixedValues_);
-  HybridGaussianFactorGraph::shared_ptr linearized =
-      allFactors_.linearize(linearizationPoint_);
+  /* Move the linearization point to the current estimate before linearizing.
+   * The Bayes net's conditionals are on corrections from the point it was
+   * linearized at. Moving the point by its solution while keeping that net
+   * leaves the two out of step: later updates combine it with factors
+   * linearized at the new point, and its solution would be added again.
+   */
+  Values point = linearizationPoint_.retract(optimize().continuous());
+
+  // Build the new state in locals and install it only once elimination
+  // succeeds, so a failure leaves the old point and Bayes net in step.
+  HybridNonlinearFactorGraph factors = allFactors_.restrict(fixedValues_);
+  HybridGaussianFactorGraph::shared_ptr linearized = factors.linearize(point);
 
   // Compute ordering if not given
   Ordering ordering = this->maybeComputeOrdering(*linearized, givenOrdering);
 
   HybridBayesNet::shared_ptr bayesNet =
       linearized->eliminateSequential(ordering);
-  HybridValues delta = bayesNet->optimize();
-  linearizationPoint_ = linearizationPoint_.retract(delta.continuous());
+
+  // Assign linearization point and all factors after elimination succeeds.
+  linearizationPoint_ = std::move(point);
+  allFactors_ = std::move(factors);
 
   reInitialize(*bayesNet);
 }
