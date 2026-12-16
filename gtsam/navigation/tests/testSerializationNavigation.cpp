@@ -805,6 +805,17 @@ TEST(DopplerFactor, BatchedSerialization) {
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
   DopplerFactorArm fArm(0, 1, 2, 3, Point3(0.2, -0.1, 0.5), ecef_T_nav,
                         Point3(0.05, -0.02, 0.1), 0.5, f.measurements(), huber);
+  // Rebuild both the navigation-frame gradients and the non-unit clock
+  // interval.
+  DopplerFactorArm restored;
+  roundtrip(fArm, restored);
+  Values values;
+  values.insert(0, Pose3());
+  values.insert(1, Vector3(3.0, 1.0, -2.0));
+  values.insert(2, 1.0e-6);
+  values.insert(3, 1.1e-6);
+  EXPECT(assert_equal(fArm.linearize(values)->augmentedJacobian(),
+                      restored.linearize(values)->augmentedJacobian()));
   EXPECT(equalsObj(fArm));
   EXPECT(equalsXML(fArm));
   EXPECT(equalsBinary(fArm));

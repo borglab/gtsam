@@ -69,6 +69,18 @@ JacobianFactor genericFactor(const SharedDiagonal& model = SharedDiagonal()) {
   return JacobianFactor(terms, kB, model);
 }
 
+// Direct assembly retains the fixed block widths and checks key count.
+TEST(FixedJacobianFactor, DirectAssembly) {
+  Factor factor(kKeys);
+  EXPECT(factor.augmentedJacobian().isZero());
+  for (size_t i = 0; i < kJacobians.size(); ++i)
+    factor.matrixObject()(i) = kJacobians[i];
+  factor.matrixObject()(Factor::arity) = kB;
+  EXPECT(assert_equal(fixedFactor().augmentedJacobian(),
+                      factor.augmentedJacobian()));
+  CHECK_EXCEPTION(Factor(KeyVector{kKey1}), std::invalid_argument);
+}
+
 // Verifies arbitrary-arity residual and diagonal kernels match the generic
 // path.
 TEST(FixedJacobianFactor, QuaternaryResidualAndDiagonalMatchGeneric) {

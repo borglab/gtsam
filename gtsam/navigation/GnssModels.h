@@ -161,7 +161,7 @@ struct CarrierPhase {
  * @ingroup navigation
  */
 struct RangeRate {
-  Vector3 velocityGradient{0, 0, 0};  ///< ECEF derivative including Sagnac.
+  Vector3 velocityGradient{0, 0, 0};  ///< Input-frame gradient with Sagnac.
   double satelliteRate = 0.0;  ///< Satellite motion and clock term (m/s).
 
   /// Reuse the fixed range-rate coefficients of a prepared observation.

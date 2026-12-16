@@ -259,11 +259,9 @@ struct PoseReceiver {
 struct PoseVelocityReceiver {
   using States = std::tuple<Pose3, Vector3>;
 
-  /// Derivatives of the ECEF antenna velocity with respect to body rotation
-  /// and linear velocity. The translation derivative is identically zero.
+  /// Only the rotation derivative varies with the state.
   struct Frame {
     Matrix3 rotation;
-    Matrix3 velocity;
   };
 
   LeverArm arm;
@@ -287,19 +285,17 @@ struct PoseVelocityReceiver {
            traits<Vector3>::Equals(leverVelocity, other.leverVelocity, tol);
   }
 
-  /// Compute the antenna velocity and optional derivatives once per epoch.
+  /// Express the fixed ECEF gradient in the velocity key's frame once.
+  Vector3 velocityGradient(const Vector3& gradient) const {
+    if (arm.ecef_T_nav) return arm.ecef_T_nav->rotation().unrotate(gradient);
+    return gradient;
+  }
+
+  /// Compute antenna velocity in the same frame as the prepared gradients.
   Vector3 operator()(const Pose3& pose, const Vector3& velocity,
                      Frame* frame) const {
-    const Vector3 antenna =
-        velocity + pose.rotation().rotate(leverVelocity,
-                                          frame ? &frame->rotation : nullptr);
-    if (!arm.ecef_T_nav) return antenna;
-    const Matrix3 R = arm.ecef_T_nav->rotation().matrix();
-    if (frame) {
-      frame->rotation = R * frame->rotation;
-      frame->velocity = R;
-    }
-    return R * antenna;
+    return velocity + pose.rotation().rotate(
+                          leverVelocity, frame ? &frame->rotation : nullptr);
   }
 
   /// Emit the pose and velocity Jacobian rows in graph key order.
@@ -309,16 +305,15 @@ struct PoseVelocityReceiver {
     pose.head<3>() = gradient * frame.rotation;
     pose.tail<3>().setZero();
     emit(pose);
-    if (arm.ecef_T_nav) {
-      emit(gradient * frame.velocity);
-    } else {
-      emit(gradient);
-    }
+    emit(gradient);
   }
 };
 
 /// A velocity key directly stores a three-vector in ECEF, like a point key.
-struct VelocityReceiver : PointReceiver {};
+struct VelocityReceiver : PointReceiver {
+  /// Direct velocity keys already use ECEF.
+  static Vector3 velocityGradient(const Vector3& gradient) { return gradient; }
+};
 
 }  // namespace gnss
 }  // namespace gtsam

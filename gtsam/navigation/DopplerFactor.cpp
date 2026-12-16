@@ -23,17 +23,6 @@
 
 namespace gtsam {
 
-namespace {
-
-void checkPositiveDt(const double dt, const char* factorName) {
-  if (!(dt > 0.0) || !std::isfinite(dt)) {
-    throw std::invalid_argument(std::string(factorName) +
-                                ": dt must be finite and positive");
-  }
-}
-
-}  // namespace
-
 //***************************************************************************
 // DopplerMeasurement
 //***************************************************************************
@@ -82,9 +71,7 @@ DopplerFactor::DopplerFactor(
     std::vector<DopplerMeasurement> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({velocityKey, clockBiasPrevKey, clockBiasCurrKey},
-           std::move(measurements), robust, {}, {dt}) {
-  checkPositiveDt(dt, "DopplerFactor");
-}
+           std::move(measurements), robust, {}, {dt}) {}
 
 DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
                              const Key clockBiasCurrKey,
@@ -137,9 +124,7 @@ DopplerFactorArm::DopplerFactorArm(
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey},
            std::move(measurements), robust,
-           {gnss::LeverArm(leverArm), angularVelocity}, {dt}) {
-  checkPositiveDt(dt, "DopplerFactorArm");
-}
+           {gnss::LeverArm(leverArm), angularVelocity}, {dt}) {}
 
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
@@ -149,9 +134,7 @@ DopplerFactorArm::DopplerFactorArm(
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey},
            std::move(measurements), robust,
-           {gnss::LeverArm(leverArm, ecef_T_nav), angularVelocity}, {dt}) {
-  checkPositiveDt(dt, "DopplerFactorArm");
-}
+           {gnss::LeverArm(leverArm, ecef_T_nav), angularVelocity}, {dt}) {}
 
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,

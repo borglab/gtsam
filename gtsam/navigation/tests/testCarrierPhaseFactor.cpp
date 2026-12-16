@@ -25,6 +25,7 @@
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/factorTesting.h>
 
+#include <array>
 #include <cmath>
 #include <type_traits>
 
@@ -65,6 +66,34 @@ TEST(TestCarrierPhaseFactor, AmbiguityEffect) {
   EXPECT_DOUBLES_EQUAL(kLambdaL1, H(0, 0), 1e-12);
   CHECK_EXCEPTION(CarrierPhaseFactor(0, 1, 2, range, satPos, 0.0, 0.0),
                   std::invalid_argument);
+}
+
+// Direct assembly and typed fallback must agree with GTSAM's noise handling.
+TEST(TestCarrierPhaseFactor, ScalarNoiseModels) {
+  Values values;
+  values.insert(0, sample::kReceiverPos);
+  values.insert(1, sample::kReceiverClock);
+  values.insert(2, 42.0);
+  const auto gaussian = noiseModel::Isotropic::Sigma(1, 0.4);
+  const auto robust = noiseModel::Robust::Create(
+      noiseModel::mEstimator::Huber::Create(1.5), gaussian);
+  const auto constrained = noiseModel::Constrained::All(1);
+  for (const auto& model :
+       std::array<SharedNoiseModel, 3>{gaussian, robust, constrained}) {
+    const CarrierPhaseFactor factor(0, 1, 2, sample::kPseudorange,
+                                    sample::kSatPos, sample::kSatClkBias,
+                                    kLambdaL1, model);
+    EXPECT_DOUBLES_EQUAL(factor.NoiseModelFactor::error(values),
+                         factor.error(values), 1e-9);
+    const auto expected = factor.NoiseModelFactor::linearize(values);
+    const auto actual = factor.linearize(values);
+    EXPECT(assert_equal(expected->augmentedJacobian(),
+                        actual->augmentedJacobian()));
+    using Linear = FixedJacobianFactor<1, 3, 1, 1>;
+    const auto jacobian = std::dynamic_pointer_cast<Linear>(actual);
+    CHECK(jacobian);
+    EXPECT(jacobian->isConstrained() == model->isConstrained());
+  }
 }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -391,6 +420,12 @@ TEST(GnssMeasurementFactor, ReceiverOnly) {
   const double error = factor.evaluateError(Point3(3, 4, 0), &H)[0];
   EXPECT_DOUBLES_EQUAL(1.0, error, 1e-12);
   EXPECT(assert_equal(Matrix13{0.6, 0.8, 0.0}, H));
+  Values values;
+  values.insert(7, Point3(3, 4, 0));
+  EXPECT_DOUBLES_EQUAL(0.5, factor.error(values), 1e-12);
+  EXPECT(assert_equal(
+      factor.NoiseModelFactor::linearize(values)->augmentedJacobian(),
+      factor.linearize(values)->augmentedJacobian()));
 }
 
 // *************************************************************************
@@ -540,6 +575,9 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, Jacobians) {
   values.insert(Key(0), dd::kTruePos);
   values.insert(Key(1), 100.0);  // ambRef
   values.insert(Key(2), 200.0);  // ambTarget
+  EXPECT(assert_equal(
+      factor.NoiseModelFactor::linearize(values)->augmentedJacobian(),
+      factor.linearize(values)->augmentedJacobian()));
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
 }
 

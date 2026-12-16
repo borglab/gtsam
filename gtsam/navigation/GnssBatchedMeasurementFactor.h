@@ -43,7 +43,8 @@ struct Epoch;
  * records to observations and prepares the shared clock terms once per call.
  *
  * @tparam Model Scalar prediction at the receiver antenna.
- * @tparam Receiver Maps graph variables to antenna coordinates in ECEF.
+ * @tparam Receiver Maps graph variables to the antenna coordinates used by the
+ * observations.
  * @tparam States Tuple of receiver variable types in key order.
  * @tparam Clocks Tuple of clock bias types following the receiver variables.
  */
@@ -89,7 +90,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     observations_.clear();
     observations_.reserve(measurements_.size());
     for (const auto& row : measurements_) {
-      observations_.push_back(epoch_.observation(row));
+      observations_.push_back(epoch_.observation(row, receiver_));
     }
   }
 
@@ -103,17 +104,27 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     for (size_t j = 0; j < blocks.size(); ++j) {
       if (blocks[j]) blocks[j]->resize(n, widths[j]);
     }
-    const bool derivatives =
-        ((Hstates != nullptr) || ...) || ((Hclocks != nullptr) || ...);
-    evaluate(
-        states..., clocks..., derivatives,
-        [&](Eigen::Index i, double error) {
-          errors(i) = error;
-          return 1.0;
-        },
-        [&](Eigen::Index i, size_t j, const auto& row) {
-          if (blocks[j]) blocks[j]->row(i) = row;
-        });
+    if (!((Hstates != nullptr) || ...)) {
+      // No state derivatives. A requested clock column is constant across rows.
+      const Vector3 antenna = receiver_(states..., nullptr);
+      const auto [term, coefficients] = epoch_.clock(clocks...);
+      for (Eigen::Index i = 0; i < n; ++i)
+        errors(i) = residualAt(observations_[i], antenna, term, nullptr);
+      size_t j = sizeof...(States);
+      for (double coefficient : coefficients) {
+        if (blocks[j]) blocks[j]->setConstant(coefficient);
+        ++j;
+      }
+      return errors;
+    }
+    const auto store = [&](Eigen::Index i, double error) {
+      errors(i) = error;
+      return 1.0;
+    };
+    const auto block = [&](Eigen::Index i, size_t j, const auto& row) {
+      if (blocks[j]) blocks[j]->row(i) = row;
+    };
+    evaluate(states..., clocks..., store, block);
     return errors;
   }
 
@@ -137,7 +148,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
  public:
   /// Append an observation to the same receiver epoch.
   void add(const Measurement& measurement) {
-    observations_.push_back(epoch_.observation(measurement));
+    observations_.push_back(epoch_.observation(measurement, receiver_));
     try {
       measurements_.push_back(measurement);
     } catch (...) {
@@ -208,7 +219,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
         values,
         [&](const States&... states, const Clocks&... clocks) {
           evaluate(
-              states..., clocks..., true,
+              states..., clocks...,
               [&](Eigen::Index i, double residual) {
                 return whitenRow(residual, observations_[i].sigma, robust_,
                                  b(i, 0));
@@ -247,18 +258,16 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
   // returns one for raw rows and the row scale for a linearization.
   template <class Residual, class Block>
   void evaluate(const States&... states, const Clocks&... clocks,
-                bool derivatives, Residual residual, Block block) const {
+                Residual residual, Block block) const {
     typename Receiver::Frame frame;
-    const Vector3 antenna =
-        receiver_(states..., derivatives ? &frame : nullptr);
+    const Vector3 antenna = receiver_(states..., &frame);
     const auto [term, coefficients] = epoch_.clock(clocks...);
     const auto n = static_cast<Eigen::Index>(dim());
     for (Eigen::Index i = 0; i < n; ++i) {
       Matrix13 gradient;
-      const double error = residualAt(observations_[i], antenna, term,
-                                      derivatives ? &gradient : nullptr);
+      const double error =
+          residualAt(observations_[i], antenna, term, &gradient);
       const double scale = residual(i, error);
-      if (!derivatives) continue;
       size_t j = 0;
       gradient *= scale;
       receiver_.project(gradient, frame,

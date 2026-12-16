@@ -97,7 +97,9 @@ struct Epoch<Pseudorange> {
   using Clocks = std::tuple<double>;
 
   /// Prepare the fixed satellite model and the observed range in meters.
-  static Observation<Pseudorange> observation(const Measurement& row) {
+  template <class Receiver = PointReceiver>
+  static Observation<Pseudorange> observation(const Measurement& row,
+                                              const Receiver& = {}) {
     return {{row.satellitePosition, row.satelliteClockBias},
             row.measuredPseudorange,
             row.sigma};
@@ -872,11 +874,21 @@ class DifferencedMeasurementFactor<SingleDifference, Receiver>
 
   /// Subtract each unweighted target residual from the common reference.
   Vector evaluateError(const State& state, Matrix* Hstate) const override {
-    return this->template differences<Vector>(
-        state, Hstate,
-        [](const Row& row, const Point3& antenna, bool, Matrix13* H) {
-          return row.residual(antenna, H);
+    return this->template errors<Vector>(state, Hstate, code);
+  }
+
+  /// Whiten the receiver columns and signed residuals together.
+  GaussianFactor::shared_ptr linearize(const Values& values) const override {
+    return linearizeGaussian<JacobianFactor, Base>(
+        *this, values, this->targets_.size(),
+        [&](const State& state, Matrix& Ab) {
+          this->fillRows(state, Ab, code);
         });
+  }
+
+ private:
+  static double code(const Row& row, const Point3& antenna, bool, Matrix13* H) {
+    return row.residual(antenna, H);
   }
 };
 

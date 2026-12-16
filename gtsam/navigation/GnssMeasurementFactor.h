@@ -18,6 +18,7 @@
  */
 #pragma once
 
+#include <gtsam/linear/FixedJacobianFactor.h>
 #include <gtsam/navigation/GnssCommon.h>
 #include <gtsam/navigation/GnssModifiers.h>
 #include <gtsam/navigation/GnssObservation.h>
@@ -101,6 +102,55 @@ void serializePpp(Archive& ar, Observation<Undifferenced<Model>>& observation,
 }
 #endif
 
+/// Avoid allocating a residual vector for a scalar isotropic observation.
+template <class Factor, class Evaluate, size_t... I>
+double scalarError(const Factor& factor, const Values& values,
+                   Evaluate evaluate, std::index_sequence<I...>) {
+  const auto* noise =
+      dynamic_cast<const noiseModel::Isotropic*>(factor.noiseModel().get());
+  if (!noise || noise->dim() != 1)
+    return factor.NoiseModelFactor::error(values);
+  if (!factor.active(values)) return 0.0;
+
+  const double residual =
+      evaluate(values.at<typename Factor::template ValueType<I + 1>>(
+          factor.keys()[I])...);
+  const double invSigma = noise->invsigma(0);
+  return noise->loss(residual * residual * invSigma * invSigma);
+}
+
+/// Assemble the receiver block, scalar columns and signed RHS in one matrix.
+/// Only Gaussian whitening acts identically on every column. Delegate other
+/// models (including robust losses and constraints) to the typed factor.
+template <class Linear, class TypedFactor, class Fill>
+GaussianFactor::shared_ptr linearizeGaussian(const TypedFactor& factor,
+                                             const Values& values, size_t rows,
+                                             Fill fill) {
+  const auto* gaussian =
+      dynamic_cast<const noiseModel::Gaussian*>(factor.noiseModel().get());
+  if (!gaussian || gaussian->isConstrained() || gaussian->dim() != rows ||
+      rows == 0)
+    return factor.TypedFactor::linearize(values);
+  if (!factor.active(values)) return nullptr;
+
+  using State = typename TypedFactor::X1;
+  std::shared_ptr<JacobianFactor> result;
+  if constexpr (std::is_same_v<Linear, JacobianFactor>) {
+    // Only double-difference code has a variable number of rows.
+    const std::array widths{traits<State>::dimension};
+    result = std::make_shared<JacobianFactor>(
+        factor.keys(),
+        VerticalBlockMatrix(widths, static_cast<Eigen::Index>(rows), true),
+        nullptr);
+  } else {
+    result = std::make_shared<Linear>(factor.keys());
+  }
+  Matrix& Ab = result->matrixObject().matrix();
+  fill(values.at<State>(factor.keys()[0]), Ab);
+  gaussian->WhitenInPlace(Ab);
+  return result;
+}
+
 /**
  * Connect one scalar observation to typed graph variables.
  * Model::Variables supplies the types of all keys after the receiver.
@@ -108,7 +158,7 @@ void serializePpp(Archive& ar, Observation<Undifferenced<Model>>& observation,
  * The receiver maps the state @f$x@f$ to the ECEF antenna position @f$p@f$.
  * The model evaluates the residual there. Only the first Jacobian needs the
  * chain rule @f$H_x = H_p\,\partial p/\partial x@f$. All other Jacobians
- * pass through unchanged. NoiseModelFactorT handles whitening.
+ * pass through unchanged. The factor noise model handles whitening.
  *
  * @tparam Model Defines the measurement type, unwhitened residual in meters and
  * the requested derivatives.
@@ -162,7 +212,10 @@ class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
   Output evaluateError(const State& state, const Variables&... variables,
                        Matrix* Hstate,
                        Jacobian<Variables>... Hvariables) const override {
-    Eigen::Matrix<double, 3, traits<State>::dimension> Hreceiver;
+    if (!Hstate && (!Hvariables && ...)) {
+      return Vector1(residual(state, variables...));
+    }
+    typename Receiver::Frame Hreceiver;
     const Point3 antenna = receiver_(state, Hstate ? &Hreceiver : nullptr);
     Matrix13 Hantenna;
     const double error = observation_.residual(
@@ -172,6 +225,46 @@ class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
                         [&](const auto& row) { *Hstate = row; });
     }
     return Vector1(error);
+  }
+
+  /// Compute the cost without requesting any derivatives.
+  double error(const Values& values) const override {
+    return scalarError(
+        *this, values,
+        [&](const State& state, const Variables&... variables) {
+          return residual(state, variables...);
+        },
+        std::make_index_sequence<Base::N>{});
+  }
+
+  /// Evaluate one row directly into the augmented Jacobian.
+  GaussianFactor::shared_ptr linearize(const Values& values) const override {
+    using Linear = FixedJacobianFactor<1, traits<State>::dimension,
+                                       traits<Variables>::dimension...>;
+    return linearizeGaussian<Linear, Base>(
+        *this, values, 1, [&](const State& state, Matrix& Ab) {
+          fillRow(state, values, Ab, std::index_sequence_for<Variables...>{});
+        });
+  }
+
+ private:
+  double residual(const State& state, const Variables&... variables) const {
+    return observation_.residual(receiver_(state, nullptr), variables...,
+                                 nullptr, Jacobian<Variables>{}...);
+  }
+
+  template <size_t... I>
+  void fillRow(const State& state, const Values& values, Matrix& Ab,
+               std::index_sequence<I...>) const {
+    constexpr int width = traits<State>::dimension;
+    typename Receiver::Frame frame;
+    const Point3 antenna = receiver_(state, &frame);
+    Matrix13 gradient;
+    Ab(0, width + sizeof...(I)) = -observation_.residual(
+        antenna, values.at<Variables>(this->keys_[I + 1])..., &gradient,
+        Eigen::Ref<Matrix1>(Ab.block<1, 1>(0, width + I))...);
+    receiver_.project(gradient, frame,
+                      [&](const auto& row) { Ab.block<1, width>(0, 0) = row; });
   }
 };
 

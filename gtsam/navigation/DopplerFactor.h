@@ -23,7 +23,9 @@
 #include <gtsam/navigation/GnssCommon.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
+#include <cmath>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -102,7 +104,25 @@ template <>
 struct Epoch<ClockDifference<RangeRate>> {
   using Measurement = DopplerMeasurement;
   using Clocks = std::tuple<double, double>;
-  double dt = 1.0;  ///< Time between the two clock epochs in seconds.
+  double dt;           ///< Time between the two clock epochs in seconds.
+  double coefficient;  ///< Range-rate derivative with respect to current bias.
+
+  /// Cache the common clock derivative once for this epoch.
+  Epoch(double interval = 1.0) : dt(interval) {
+    if (!(dt > 0.0) || !std::isfinite(dt))
+      throw std::invalid_argument("Doppler dt must be finite and positive");
+    coefficient = C_LIGHT / dt;
+  }
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  /// Archives store only the interval, not the derived coefficient.
+  template <class Archive>
+  void serializeInterval(Archive& ar) {
+    double interval = dt;
+    ar& boost::serialization::make_nvp("dt_", interval);
+    if constexpr (Archive::is_loading::value) *this = Epoch(interval);
+  }
+#endif
 
   /// Print the clock interval.
   void print() const { gtsam::print(dt, "epoch interval dt (s): "); }
@@ -114,18 +134,17 @@ struct Epoch<ClockDifference<RangeRate>> {
 
   /// Return drift in s/s and the range-rate derivatives w.r.t. both biases.
   auto clock(double previous, double current) const {
-    const double coefficient = C_LIGHT / dt;
     return std::make_pair(
         ClockDifference<RangeRate>::Drift{(current - previous) / dt},
         std::array{-coefficient, coefficient});
   }
 
   /// Prepare a range-rate observation with this epoch's clock interval.
+  template <class Receiver = VelocityReceiver>
   Observation<ClockDifference<RangeRate>> observation(
-      const Measurement& row) const {
-    return {{{row.velocityGradient, row.satelliteRate}, dt},
-            row.measRangeRate,
-            row.sigma};
+      const Measurement& row, const Receiver& receiver = {}) const {
+    const Vector3 gradient = receiver.velocityGradient(row.velocityGradient);
+    return {{{gradient, row.satelliteRate}, dt}, row.measRangeRate, row.sigma};
   }
 };
 
@@ -219,7 +238,7 @@ class GTSAM_EXPORT DopplerFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    ar& boost::serialization::make_nvp("dt_", epoch_.dt);
+    epoch_.serializeInterval(ar);
     Base::serializeMeasurements(ar);
   }
 #endif
@@ -336,7 +355,7 @@ class GTSAM_EXPORT DopplerFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    ar& boost::serialization::make_nvp("dt_", epoch_.dt);
+    epoch_.serializeInterval(ar);
     ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
     ar& boost::serialization::make_nvp("leverVel_", receiver_.leverVelocity);
@@ -439,10 +458,12 @@ struct Epoch<BetweenSatellites<RangeRate>> {
   using Clocks = std::tuple<>;
 
   /// The record folds the satellite rates into the corrected measurement.
+  template <class Receiver = VelocityReceiver>
   static Observation<BetweenSatellites<RangeRate>> observation(
-      const Measurement& row) {
-    return {BetweenSatellites<RangeRate>(RangeRate(row.velocityGradient, 0.0)),
-            -row.offset, row.sigma};
+      const Measurement& row, const Receiver& receiver = {}) {
+    const Vector3 gradient = receiver.velocityGradient(row.velocityGradient);
+    return {BetweenSatellites<RangeRate>(RangeRate(gradient, 0.0)), -row.offset,
+            row.sigma};
   }
 
   /// No shared clock term or clock derivatives.

@@ -15,7 +15,7 @@
  */
 #pragma once
 
-#include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/navigation/GnssMeasurementFactor.h>
 #include <gtsam/navigation/GnssModifiers.h>
 #include <gtsam/navigation/GnssObservation.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
@@ -46,29 +46,49 @@ class DifferencedRows : public Base {
                   const Receiver& receiver)
       : Base(noise, keys), receiver_(receiver) {}
 
-  // The callback supplies the satellite-specific arguments, if any.
-  template <class Output, class Evaluate>
-  Output differences(const State& state, Matrix* Hstate,
-                     Evaluate evaluate) const {
+  // The same row loop writes unwhitened errors or an augmented system.
+  template <bool Derivatives, class Evaluate, class Write>
+  void differences(const State& state, Evaluate evaluate, Write write,
+                   Matrix* Hstate = nullptr) const {
     if (!this->noiseModel_)
       throw std::logic_error("Missing DD reference satellite");
     typename Receiver::Frame frame;
-    const Point3 antenna = receiver_(state, Hstate ? &frame : nullptr);
-    const auto n = static_cast<Eigen::Index>(targets_.size());
-    Output errors(n);
-    if (Hstate) Hstate->resize(n, traits<State>::dimension);
+    const Point3 antenna = receiver_(state, Derivatives ? &frame : nullptr);
     Matrix13 Href, Htarget;
     const double reference =
-        evaluate(reference_, antenna, true, Hstate ? &Href : nullptr);
+        evaluate(reference_, antenna, true, Derivatives ? &Href : nullptr);
+    const auto n = static_cast<Eigen::Index>(targets_.size());
     for (Eigen::Index i = 0; i < n; ++i) {
-      errors(i) = reference - evaluate(targets_[i], antenna, false,
-                                       Hstate ? &Htarget : nullptr);
-      if (Hstate) {
-        receiver_.project(Href - Htarget, frame,
-                          [&](const auto& row) { Hstate->row(i) = row; });
+      write(i, reference - evaluate(targets_[i], antenna, false,
+                                    Derivatives ? &Htarget : nullptr));
+      if constexpr (Derivatives) {
+        receiver_.project(Href - Htarget, frame, [&](const auto& row) {
+          Hstate->template block<1, traits<State>::dimension>(i, 0) = row;
+        });
       }
     }
-    return errors;
+  }
+
+  template <class Output, class Evaluate>
+  Output errors(const State& state, Matrix* Hstate, Evaluate evaluate) const {
+    const auto n = static_cast<Eigen::Index>(targets_.size());
+    Output result(n);
+    const auto write = [&](Eigen::Index i, double value) { result(i) = value; };
+    if (Hstate) {
+      Hstate->resize(n, traits<State>::dimension);
+      differences<true>(state, evaluate, write, Hstate);
+    } else {
+      differences<false>(state, evaluate, write);
+    }
+    return result;
+  }
+
+  template <class Evaluate>
+  void fillRows(const State& state, Matrix& Ab, Evaluate evaluate) const {
+    differences<true>(
+        state, evaluate,
+        [&](Eigen::Index i, double value) { Ab(i, Ab.cols() - 1) = -value; },
+        &Ab);
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -148,16 +168,44 @@ class DifferencedMeasurementFactor<CycleAmbiguity<SingleDifference>, Receiver>
   Vector1 evaluateError(const State& state, const double& reference,
                         const double& target, Matrix* Hstate,
                         Matrix* Hreference, Matrix* Htarget) const override {
-    return this->template differences<Vector1>(
-        state, Hstate,
-        [&](const Row& row, const Point3& antenna, bool isReference,
-            Matrix13* H) {
-          if (isReference)
-            return row.residual(antenna, reference, H, Hreference);
-          const double value = row.residual(antenna, target, H, Htarget);
-          if (Htarget) *Htarget *= -1.0;
-          return value;
+    if (Hreference) *Hreference = Matrix1::Constant(wavelength());
+    if (Htarget) *Htarget = Matrix1::Constant(-wavelength());
+    return this->template errors<Vector1>(state, Hstate,
+                                          phase(reference, target));
+  }
+
+  /// Compute the phase cost without projecting either satellite gradient.
+  double error(const Values& values) const override {
+    return scalarError(
+        *this, values,
+        [&](const State& state, double reference, double target) {
+          return evaluateError(state, reference, target, nullptr, nullptr,
+                               nullptr)[0];
+        },
+        std::make_index_sequence<Base::N>{});
+  }
+
+  /// Write both constant ambiguity columns beside the receiver derivative.
+  GaussianFactor::shared_ptr linearize(const Values& values) const override {
+    using Linear = FixedJacobianFactor<1, traits<State>::dimension, 1, 1>;
+    return linearizeGaussian<Linear, Base>(
+        *this, values, this->targets_.size(),
+        [&](const State& state, Matrix& Ab) {
+          constexpr int width = traits<State>::dimension;
+          Ab(0, width) = wavelength();
+          Ab(0, width + 1) = -wavelength();
+          this->fillRows(state, Ab,
+                         phase(values.at<double>(this->keys_[1]),
+                               values.at<double>(this->keys_[2])));
         });
+  }
+
+ private:
+  static auto phase(double reference, double target) {
+    return [reference, target](const Row& row, const Point3& antenna,
+                               bool isReference, Matrix13* H) {
+      return row.residual(antenna, isReference ? reference : target, H);
+    };
   }
 };
 

@@ -157,7 +157,7 @@ struct ClockDifference<RangeRate> {
 };
 ```
 
-The clock derivatives are $-c/\Delta t$ and $+c/\Delta t$ in key order.
+The epoch caches $c/\Delta t$. The clock derivatives are $-c/\Delta t$ and $+c/\Delta t$ in key order.
 
 ### 2.2. `Undifferenced`
 
@@ -385,7 +385,7 @@ Only the ambiguity difference is observable. The residual derivatives with respe
 
 ## 5. Receiver coordinates and derivatives
 
-The four [receiver types](../../GnssCommon.h) supply the antenna phase center's position $p$ or velocity $v$ in ECEF. Standard factors estimate these directly.
+The four [receiver types](../../GnssCommon.h) supply the antenna phase center's position $p$ or velocity $v$. Standard factors estimate these directly in ECEF.
 
 An `Arm` factor uses the body state and a calibrated **lever arm** $b$ from body origin to antenna phase center. This fixed vector is expressed in body coordinates in meters and has no graph key.
 
@@ -396,7 +396,7 @@ struct LeverArm {
 };
 ```
 
-Here $T=(R,t)$ maps body coordinates to ECEF and $v_o$ is the body origin's ECEF velocity. For a local navigation frame, supply `ecef_T_nav`. Its full transform acts on position and its rotation alone acts on velocity.
+Here $T=(R,t)$ maps body coordinates to ECEF and $v_o$ is the body origin's ECEF velocity. For a local navigation frame, supply `ecef_T_nav`. Its full transform acts on position. For velocity, the inverse rotation maps the fixed ECEF range-rate gradient into the navigation frame once per observation.
 
 ### 5.1. `PointReceiver`
 
@@ -428,7 +428,9 @@ struct PoseReceiver {
 The velocity key stores $v$ directly, also with identity derivative.
 
 ```cpp
-struct VelocityReceiver : PointReceiver {};
+struct VelocityReceiver : PointReceiver {
+  static Vector3 velocityGradient(const Vector3& gradient);
+};
 ```
 
 ### 5.4. `PoseVelocityReceiver`
@@ -439,19 +441,20 @@ The keys $T,v_o$ replace $v$. For known body angular velocity $\omega$, the rece
 struct PoseVelocityReceiver {
   using States = std::tuple<Pose3, Vector3>;
   struct Frame {
-    Matrix3 rotation, velocity;
+    Matrix3 rotation;
   };
 
   LeverArm arm;
   Vector3 leverVelocity;
 
   PoseVelocityReceiver(const LeverArm& arm, const Vector3& angularVelocity);
+  Vector3 velocityGradient(const Vector3& gradient) const;
   Vector3 operator()(const Pose3& pose, const Vector3& velocity,
                      Frame* frame) const;
 };
 ```
 
-`Frame` holds rotation and velocity derivatives. The translation derivative is zero.
+`Frame` holds the rotation derivative. The translation derivative is zero. With navigation-to-ECEF rotation $Q$, the observation stores $Q^\mathsf{T}a$ so that $a^\mathsf{T}Qv=(Q^\mathsf{T}a)^\mathsf{T}v$ (Section 1.3). This coefficient is also the derivative with respect to $v_o$.
 
 Section 6 omits the suffixes `Factor`, `FactorArm` and `Receiver`. Append the **additional keys** to the selected receiver's keys in the order shown.
 
