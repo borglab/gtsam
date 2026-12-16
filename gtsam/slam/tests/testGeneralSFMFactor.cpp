@@ -44,6 +44,12 @@ using namespace gtsam;
 using symbol_shorthand::X;
 using symbol_shorthand::L;
 
+/* ************************************************************************* */
+// testGeneralSFMFactor_Cal3Bundler.cpp defines a Graph helper with the same
+// member signatures. Each file keeps its fixture in its own namespace so the
+// linker cannot merge the two when the slam tests share one executable.
+namespace general_sfm_cal3_s2 {
+
 typedef PinholeCamera<Cal3_S2> GeneralCamera;
 typedef GeneralSFMFactor<GeneralCamera, Point3> Projection;
 typedef NonlinearEquality<GeneralCamera> CameraConstraint;
@@ -618,6 +624,8 @@ TEST(GeneralSFMFactor, SphericalRobustGradient) {
     }
   }
 }
+
+}  // namespace general_sfm_cal3_s2
 
 /* ************************************************************************* */
 int main() {
