@@ -271,6 +271,9 @@ class PreintegratedImuMeasurements {
       const gtsam::imuBias::ConstantBias& bias,
       gtsam::OptionalJacobian<9, 9> H1 = nullptr,
       gtsam::OptionalJacobian<9, 6> H2 = nullptr) const;
+  static gtsam::PreintegratedImuMeasurements Merge(
+      const gtsam::PreintegratedImuMeasurements& pim01,
+      const gtsam::PreintegratedImuMeasurements& pim12);
 
   // enabling serialization functionality
   void serialize() const;
@@ -322,6 +325,7 @@ class PreintegratedImuMeasurementsT {
       const gtsam::imuBias::ConstantBias& bias_i,
       gtsam::OptionalJacobian<9, 9> H1 = nullptr,
       gtsam::OptionalJacobian<9, 6> H2 = nullptr) const;
+  static This Merge(const This& pim01, const This& pim12);
 };
 
 typedef gtsam::PreintegratedImuMeasurementsT<
@@ -345,6 +349,9 @@ virtual class ImuFactor: gtsam::NoiseModelFactor {
 
   // Standard Interface
   const gtsam::PreintegratedImuMeasurements& preintegratedMeasurements() const;
+  @pybind_lambda
+  static gtsam::ImuFactor* Merge(
+      const gtsam::ImuFactor* f01, const gtsam::ImuFactor* f12);
   gtsam::Vector9 evaluateError(const gtsam::Pose3& pose_i,
       const gtsam::Vector3& vel_i,
       const gtsam::Pose3& pose_j, const gtsam::Vector3& vel_j,
@@ -396,6 +403,9 @@ virtual class GalileanImuFactor: gtsam::NoiseModelFactor {
   // Standard Interface
   const gtsam::PreintegratedImuMeasurementsG&
   preintegratedMeasurements() const;
+  @pybind_lambda
+  static gtsam::GalileanImuFactor* Merge(
+      const gtsam::GalileanImuFactor* f01, const gtsam::GalileanImuFactor* f12);
   gtsam::Vector evaluateError(
       const gtsam::Pose3& pose_i, const gtsam::Vector3& vel_i,
       const gtsam::Pose3& pose_j, const gtsam::Vector3& vel_j,
@@ -441,6 +451,8 @@ virtual class ImuFactorWithGravityT : gtsam::NoiseModelFactor {
 
   // Standard Interface
   const PIM& preintegratedMeasurements() const;
+  @pybind_lambda
+  static This* Merge(const This* f01, const This* f12);
   double gravityMagnitude() const;
   gtsam::Vector evaluateError(const gtsam::Pose3& pose_i,
       const gtsam::Vector3& vel_i, const gtsam::Pose3& pose_j,
