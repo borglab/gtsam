@@ -43,27 +43,33 @@ for item = {code, carrier}
     assert(norm(J - retrieved.augmentedJacobian()) < 1e-12);
 end
 
-code = gtsam.gnss.Pseudorange(satellite);
-phase = gtsam.gnss.CarrierPhase(satellite, 0, 0.25);
-rate = gtsam.gnss.RangeRate(satellite, origin, 0, origin);
-model = gtsam.gnss.SingleDifference(satellite, satellite, origin);
-models = {code, phase, rate, model, ...
-    gtsam.gnss.UndifferencedPseudorange(code, 2, 1), ...
-    gtsam.gnss.UndifferencedCarrierPhase(phase, 2, 1), ...
-    gtsam.gnss.DifferentialPseudorange(code), ...
-    gtsam.gnss.ClockDifferenceRangeRate(rate, 0.5), ...
-    gtsam.gnss.InterSatRangeRate(rate, rate), ...
-    gtsam.gnss.CycleAmbiguitySingleDifference(model, 0.25)};
-for k = 1:numel(models)
-    name = strrep(class(models{k}), 'gtsam.gnss.', 'gtsam.gnss.Observation');
-    row = feval(name, models{k}, 9, 0.5);
-    assert(isa(row.model, class(models{k})));
+% Each flat observation appends the measured value and optional sigma.
+cases = {
+    'Pseudorange', {satellite, 0}
+    'CarrierPhase', {satellite, 0, 0.25}
+    'RangeRate', {satellite, origin, 0, origin}
+    'SingleDifference', {satellite, satellite, origin}
+    'UndifferencedPseudorange', {satellite, 0, 2, 1}
+    'UndifferencedCarrierPhase', {satellite, 0, 0.25, 2, 1}
+    'DifferentialPseudorange', {satellite, 0}
+    'ClockDifferenceRangeRate', {satellite, origin, 0, origin, 0.5}
+    'InterSatRangeRate', {satellite, origin, 0, satellite, origin, 0, origin}
+    'CycleAmbiguitySingleDifference', {satellite, satellite, origin, 0.25}
+};
+for k = 1:size(cases, 1)
+    inputs = cases{k, 2};
+    model = feval(['gtsam.gnss.' cases{k, 1}], inputs{:});
+    name = ['gtsam.gnss.Observation' cases{k, 1}];
+    row = feval(name, inputs{:}, 9, 0.5);
+    assert(isa(row.model, class(model)));
     assert(row.measured == 9 && row.sigma == 0.5);
+    unit = feval(name, inputs{:}, 9);
+    assert(unit.sigma == 1);
 end
 
 ranges = std.vectorObservationPseudorange;
-ranges.push_back(gtsam.gnss.ObservationPseudorange(code, 9));
-ranges.push_back(gtsam.gnss.ObservationPseudorange(code, 12));
+ranges.push_back(gtsam.gnss.ObservationPseudorange(satellite, 0, 9));
+ranges.push_back(gtsam.gnss.ObservationPseudorange(satellite, 0, 12));
 assert(ranges.at(0).measured == 9);
 rangeFactor = gtsam.PseudorangeFactor(key, 2, ranges, huber);
 assert(rangeFactor.keys().front() == key);
@@ -73,10 +79,10 @@ assert(isequal(rangeFactor.evaluateError(origin, 0), [1; -2]));
 assert(isequal(rangeArm.evaluateError(gtsam.Pose3(), 0), [1; -2]));
 
 % Reference and targets share a base station but have distinct uncertainties.
-ref = gtsam.gnss.ObservationSingleDifference(model, 0, 0.5);
+ref = gtsam.gnss.ObservationSingleDifference(satellite, satellite, origin, 0, 0.5);
 targets = std.vectorObservationSingleDifference;
-targets.push_back(gtsam.gnss.ObservationSingleDifference(model, 1));
-targets.push_back(gtsam.gnss.ObservationSingleDifference(model, -2, 2));
+targets.push_back(gtsam.gnss.ObservationSingleDifference(satellite, satellite, origin, 1));
+targets.push_back(gtsam.gnss.ObservationSingleDifference(satellite, satellite, origin, -2, 2));
 assert(targets.at(1).sigma == 2);
 dd = gtsam.DoubleDifferencePseudorangeFactor(key, ref, targets);
 arm = gtsam.DoubleDifferencePseudorangeFactorArm(key, origin, ref, targets, huber);
@@ -95,16 +101,16 @@ covariance = [1.25 0.25; 0.25 4.25];
 assert(abs(dd.error(values) - 0.5 * residual' * (covariance \ residual)) < 1e-12);
 
 rates = std.vectorObservationRangeRate;
-rates.push_back(gtsam.gnss.doppler(2, 0.5, satellite, origin, origin));
+rates.push_back(gtsam.gnss.ObservationRangeRate(satellite, origin, 0, origin, -1));
 rateFactor = gtsam.DopplerFactor(1, 2, 3, 1, rates);
 rateArm = gtsam.DopplerFactorArm(0, 1, 2, 3, origin, origin, 1, rates, huber);
 assert(rateFactor.size() == 3 && rateFactor.dim() == 1);
 assert(rateFactor.evaluateError(origin, 0, 0) == 1);
 assert(rateArm.evaluateError(gtsam.Pose3(), origin, 0, 0) == 1);
 
-reference = gtsam.gnss.doppler(1, 0.5, satellite, origin, origin);
 pairs = std.vectorObservationInterSatRangeRate;
-pairs.push_back(gtsam.gnss.interSat(rates.at(0), reference));
+pairs.push_back(gtsam.gnss.ObservationInterSatRangeRate( ...
+    satellite, origin, 0, satellite, origin, 0, origin, -1 - (-0.5)));
 sd = gtsam.SingleDifferenceDopplerFactor(key, pairs);
 assert(sd.evaluateError(origin) == 0.5);
 end

@@ -80,7 +80,13 @@ struct Epoch<ClockDifference<RangeRate>> {
 
   /// Add the time interval shared by the epoch.
   Observation<ClockDifference<RangeRate>> observation(const Input& row) const {
-    return {{row.model, dt}, row.measured, row.sigma};
+    // Reuse the affine coefficients already computed from the satellite state.
+    Observation<ClockDifference<RangeRate>> result;
+    result.model.rangeRate = row.model;
+    result.model.dt = dt;
+    result.measured = row.measured;
+    result.sigma = row.sigma;
+    return result;
   }
 };
 

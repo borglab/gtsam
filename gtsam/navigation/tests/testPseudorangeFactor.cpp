@@ -873,10 +873,10 @@ namespace batched_dd {
 using Row = gnss::Observation<gnss::SingleDifference>;
 
 struct Observations {
-  Row reference{{dd::kSatRefRov, dd::kSatRefBase, dd::kBasePos}, 1, 0.5};
-  Row first{{dd::kSatTargetRov, dd::kSatTargetBase, dd::kBasePos}, 1};
-  Row second{
-      {Point3(2e7, 1e7, 1e7), Point3(2e7, 1e7, 1e7 + 50), dd::kBasePos}, 10, 2};
+  Row reference{dd::kSatRefRov, dd::kSatRefBase, dd::kBasePos, 1, 0.5};
+  Row first{dd::kSatTargetRov, dd::kSatTargetBase, dd::kBasePos, 1};
+  Row second{Point3(2e7, 1e7, 1e7), Point3(2e7, 1e7, 1e7 + 50), dd::kBasePos,
+             10, 2};
 };
 
 // Compare the full correlated cost and normal equations to a dense reference.
@@ -912,10 +912,10 @@ TEST(DoubleDifferencePseudorangeFactor, SharedReference) {
 // Opposite residuals cancel the common noise even with a very weak reference.
 TEST(DoubleDifferencePseudorangeFactor, WeakReference) {
   const Point3 satellite(0, 0, 10), origin(0, 0, 0);
-  const gnss::SingleDifference model(satellite, satellite, origin);
-  const Row ref(model, 0, 1e9);
-  const DoubleDifferencePseudorangeFactor factor(0, ref,
-                                                 {{model, 1}, {model, -1}});
+  const Row ref(satellite, satellite, origin, 0, 1e9);
+  const DoubleDifferencePseudorangeFactor factor(
+      0, ref,
+      {{satellite, satellite, origin, 1}, {satellite, satellite, origin, -1}});
   Values values;
   values.insert(0, origin);
   EXPECT_DOUBLES_EQUAL(1.0, factor.error(values), 1e-12);
@@ -990,7 +990,7 @@ TEST(DoubleDifferencePseudorangeFactor, RejectedScalarExtension) {
       0, 1.0, 2.0, 3.0, 4.0, dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase,
       dd::kSatTargetBase, dd::kBasePos, scalar);
   const auto before = factor.evaluateError(dd::kTruePos);
-  Row second({dd::kSatTargetRov, dd::kSatTargetBase, dd::kBasePos}, -1, 2);
+  Row second(dd::kSatTargetRov, dd::kSatTargetBase, dd::kBasePos, -1, 2);
   auto invalid = second;
   invalid.sigma = 0.0;
   CHECK_EXCEPTION(factor.add(invalid), std::invalid_argument);
@@ -1003,8 +1003,7 @@ TEST(DoubleDifferencePseudorangeFactor, RejectedScalarExtension) {
 
 // Only the reference can have zero variance.
 TEST(DoubleDifferencePseudorangeFactor, InvalidWeights) {
-  THROWS_EXCEPTION(
-      Row({dd::kSatRefRov, dd::kSatRefBase, dd::kBasePos}, -1, -1));
+  THROWS_EXCEPTION(Row(dd::kSatRefRov, dd::kSatRefBase, dd::kBasePos, -1, -1));
   auto [reference, first, invalid] = Observations{};
   invalid.sigma = 0;
   DoubleDifferencePseudorangeFactor factor(0, reference, {first});
@@ -1039,8 +1038,7 @@ std::vector<gnss::Observation<gnss::Pseudorange>> sampleMeasurements(
     const double range = gnss::geometricRange(sats[i], trueAntennaPos);
     double pr = range + kCLight * (trueClockBias - satClks[i]) + noise[i];
     if (i == 5) pr += outlierOffset;
-    measurements.emplace_back(gnss::Pseudorange(sats[i], satClks[i]), pr,
-                              sigmas[i]);
+    measurements.emplace_back(sats[i], satClks[i], pr, sigmas[i]);
   }
   return measurements;
 }
@@ -1060,8 +1058,8 @@ TEST(TestPseudorangeFactor, AsymmetricNoiseMatchesNoiseModel) {
     const auto model =
         noiseModel::Robust::Create(tukey, noiseModel::Unit::Create(1));
     PseudorangeFactor factor(0, 1, 7.0, satellite, 0.0, model);
-    factor.add({{satellite}, 13.0});
-    factor.add({{satellite}, 9.0});
+    factor.add({satellite, 0.0, 13.0});
+    factor.add({satellite, 0.0, 9.0});
     const Vector errors = factor.evaluateError(receiver, 0.0);
     const Matrix actual = factor.linearize(values)->augmentedJacobian();
     double expected = 0;
@@ -1267,9 +1265,9 @@ TEST(TestPseudorangeFactor, EmptyAndValidation) {
   CHECK(empty.linearize(values) != nullptr);
 
   THROWS_EXCEPTION(
-      gnss::Observation<gnss::Pseudorange>({sample::kSatPos}, 2.0e7, 0.0));
+      gnss::Observation<gnss::Pseudorange>(sample::kSatPos, 0.0, 2.0e7, 0.0));
   THROWS_EXCEPTION(
-      gnss::Observation<gnss::Pseudorange>({sample::kSatPos}, 2.0e7, -1.0));
+      gnss::Observation<gnss::Pseudorange>(sample::kSatPos, 0.0, 2.0e7, -1.0));
 }
 
 }  // namespace batched_pseudorange

@@ -118,50 +118,137 @@ class RangeRate {
   RangeRate(const gtsam::Point3& satellitePosition, const gtsam::Vector3& satelliteVelocity,
             double satelliteClockDrift, const gtsam::Point3& receiverPosition);
 };
+
 template<M = {gtsam::gnss::RangeRate}>
 class InterSat {
-  InterSat(const M& target, const M& reference);
-};
-template<M = {gtsam::gnss::RangeRate}>
-class ClockDifference {
-  ClockDifference(const M& rate, double dt);
-};
-template<M = {gtsam::gnss::Pseudorange, gtsam::gnss::CarrierPhase}>
-class Undifferenced {
-  Undifferenced(const M& model, double tropoMapping, double ionoCoefficient);
-};
-template<M = {gtsam::gnss::Pseudorange}>
-class Differential {
-  Differential(const M& model);
-};
-template<M = {gtsam::gnss::SingleDifference}>
-class CycleAmbiguity {
-  CycleAmbiguity(const M& range, double wavelength);
+  InterSat(const gtsam::Point3& targetPosition, const gtsam::Vector3& targetVelocity,
+           double targetClockDrift, const gtsam::Point3& referencePosition,
+           const gtsam::Vector3& referenceVelocity, double referenceClockDrift,
+           const gtsam::Point3& receiverPosition);
 };
 
-template<M = {gtsam::gnss::Pseudorange, gtsam::gnss::CarrierPhase,
-              gtsam::gnss::SingleDifference, gtsam::gnss::RangeRate,
-              gtsam::gnss::ClockDifference<gtsam::gnss::RangeRate>,
-              gtsam::gnss::InterSat<gtsam::gnss::RangeRate>,
-              gtsam::gnss::Undifferenced<gtsam::gnss::Pseudorange>,
-              gtsam::gnss::Undifferenced<gtsam::gnss::CarrierPhase>,
-              gtsam::gnss::Differential<gtsam::gnss::Pseudorange>,
-              gtsam::gnss::CycleAmbiguity<gtsam::gnss::SingleDifference>}>
+template<M = {gtsam::gnss::RangeRate}>
+class ClockDifference {
+  ClockDifference(const gtsam::Point3& satellitePosition,
+                  const gtsam::Vector3& satelliteVelocity, double satelliteClockDrift,
+                  const gtsam::Point3& receiverPosition, double dt);
+};
+
+template<M = {gtsam::gnss::Pseudorange}>
+class Undifferenced {
+  Undifferenced(const gtsam::Point3& satellitePosition, double satelliteClockBias,
+                double tropoMapping, double ionoCoefficient);
+};
+
+template<M = {gtsam::gnss::CarrierPhase}>
+class Undifferenced {
+  Undifferenced(const gtsam::Point3& satellitePosition, double satelliteClockBias,
+                double wavelength, double tropoMapping, double ionoCoefficient);
+};
+
+template<M = {gtsam::gnss::Pseudorange}>
+class Differential {
+  Differential(const gtsam::Point3& satellitePosition, double satelliteClockBias);
+};
+
+template<M = {gtsam::gnss::SingleDifference}>
+class CycleAmbiguity {
+  CycleAmbiguity(const gtsam::Point3& satelliteAtRover,
+                 const gtsam::Point3& satelliteAtBase, const gtsam::Point3& basePosition,
+                 double wavelength);
+};
+
+// Group observations by flat constructor signature. The model parameters
+// precede the measured value and the optional standard deviation.
+template<M = {gtsam::gnss::Pseudorange,
+              gtsam::gnss::Differential<gtsam::gnss::Pseudorange>}>
 class Observation {
-  Observation(const M& model, double measured, double sigma = 1.0);
+  Observation(const gtsam::Point3& satellitePosition, double satelliteClockBias,
+              double measured, double sigma = 1.0);
   M model;
   double measured;
   double sigma;
 };
 
-gtsam::gnss::Observation<gtsam::gnss::RangeRate> doppler(
-    double measuredDoppler, double wavelength,
-    const gtsam::Point3& satellitePosition, const gtsam::Vector3& satelliteVelocity,
-    const gtsam::Point3& receiverPosition, double satelliteClockDrift = 0.0,
-    double sigma = 1.0);
-gtsam::gnss::Observation<gtsam::gnss::InterSat<gtsam::gnss::RangeRate>> interSat(
-    const gtsam::gnss::Observation<gtsam::gnss::RangeRate>& target,
-    const gtsam::gnss::Observation<gtsam::gnss::RangeRate>& reference);
+template<M = {gtsam::gnss::CarrierPhase}>
+class Observation {
+  Observation(const gtsam::Point3& satellitePosition, double satelliteClockBias,
+              double wavelength, double measured, double sigma = 1.0);
+  M model;
+  double measured;
+  double sigma;
+};
+
+template<M = {gtsam::gnss::SingleDifference}>
+class Observation {
+  Observation(const gtsam::Point3& satelliteAtRover, const gtsam::Point3& satelliteAtBase,
+              const gtsam::Point3& basePosition, double measured, double sigma = 1.0);
+  M model;
+  double measured;
+  double sigma;
+};
+
+template<M = {gtsam::gnss::RangeRate}>
+class Observation {
+  Observation(const gtsam::Point3& satellitePosition,
+              const gtsam::Vector3& satelliteVelocity, double satelliteClockDrift,
+              const gtsam::Point3& receiverPosition, double measured, double sigma = 1.0);
+  M model;
+  double measured;
+  double sigma;
+};
+
+template<M = {gtsam::gnss::InterSat<gtsam::gnss::RangeRate>}>
+class Observation {
+  Observation(const gtsam::Point3& targetPosition, const gtsam::Vector3& targetVelocity,
+              double targetClockDrift, const gtsam::Point3& referencePosition,
+              const gtsam::Vector3& referenceVelocity, double referenceClockDrift,
+              const gtsam::Point3& receiverPosition, double measured, double sigma = 1.0);
+  M model;
+  double measured;
+  double sigma;
+};
+
+template<M = {gtsam::gnss::ClockDifference<gtsam::gnss::RangeRate>}>
+class Observation {
+  Observation(const gtsam::Point3& satellitePosition,
+              const gtsam::Vector3& satelliteVelocity, double satelliteClockDrift,
+              const gtsam::Point3& receiverPosition, double dt, double measured,
+              double sigma = 1.0);
+  M model;
+  double measured;
+  double sigma;
+};
+
+template<M = {gtsam::gnss::Undifferenced<gtsam::gnss::Pseudorange>}>
+class Observation {
+  Observation(const gtsam::Point3& satellitePosition, double satelliteClockBias,
+              double tropoMapping, double ionoCoefficient, double measured,
+              double sigma = 1.0);
+  M model;
+  double measured;
+  double sigma;
+};
+
+template<M = {gtsam::gnss::Undifferenced<gtsam::gnss::CarrierPhase>}>
+class Observation {
+  Observation(const gtsam::Point3& satellitePosition, double satelliteClockBias,
+              double wavelength, double tropoMapping, double ionoCoefficient,
+              double measured, double sigma = 1.0);
+  M model;
+  double measured;
+  double sigma;
+};
+
+template<M = {gtsam::gnss::CycleAmbiguity<gtsam::gnss::SingleDifference>}>
+class Observation {
+  Observation(const gtsam::Point3& satelliteAtRover, const gtsam::Point3& satelliteAtBase,
+              const gtsam::Point3& basePosition, double wavelength, double measured,
+              double sigma = 1.0);
+  M model;
+  double measured;
+  double sigma;
+};
 }
 
 #include <gtsam/navigation/PseudorangeFactor.h>

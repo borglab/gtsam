@@ -22,20 +22,20 @@
 
 namespace gtsam::gnss {
 
-template <class Model>
+template <class Model, class Inputs = typename Model::Parameters>
 struct ClockDifference;
 
 /// Estimate receiver drift from consecutive clock biases in seconds.
-template <>
-struct ClockDifference<RangeRate> {
+template <class... Args>
+struct ClockDifference<RangeRate, std::tuple<Args...>> {
+  using Parameters = std::tuple<Args..., double>;
   RangeRate rangeRate;
   double dt = 1.0;
 
   ClockDifference() = default;
 
   /// Fix the range-rate coefficients and epoch interval in seconds.
-  ClockDifference(const RangeRate& rate, double interval)
-      : rangeRate(rate), dt(interval) {
+  ClockDifference(Args... args, double dt) : rangeRate(args...), dt(dt) {
     if (!(dt > 0.0) || !std::isfinite(dt)) {
       throw std::invalid_argument(
           "GNSS epoch interval must be finite and positive");
@@ -65,15 +65,16 @@ struct ClockDifference<RangeRate> {
 };
 
 /// PPP estimates a zenith wet delay and a slant ionosphere delay in meters.
-template <class Model,
+template <class Model, class Inputs = typename Model::Parameters,
           class Ambiguities =
               std::conditional_t<std::is_same_v<Model, CarrierPhase>,
                                  std::tuple<double>, std::tuple<>>>
 struct Undifferenced;
 
 /// Only phase appends an ambiguity in cycles after the two atmospheric delays.
-template <class Model, class... Ambiguities>
-struct Undifferenced<Model, std::tuple<Ambiguities...>> {
+template <class Model, class... Args, class... Ambiguities>
+struct Undifferenced<Model, std::tuple<Args...>, std::tuple<Ambiguities...>> {
+  using Parameters = std::tuple<Args..., double, double>;
   using Variables = std::tuple<double, double, double, Ambiguities...>;
   Model model;
   double tropoMapping = 0.0;
@@ -82,8 +83,8 @@ struct Undifferenced<Model, std::tuple<Ambiguities...>> {
   Undifferenced() = default;
 
   /// Fix the wet mapping and frequency-dependent ionosphere coefficient.
-  Undifferenced(const Model& model, double tropoMapping, double ionoCoefficient)
-      : model(model),
+  Undifferenced(Args... args, double tropoMapping, double ionoCoefficient)
+      : model(args...),
         tropoMapping(tropoMapping),
         ionoCoefficient(ionoCoefficient) {}
 
@@ -110,19 +111,20 @@ struct Undifferenced<Model, std::tuple<Ambiguities...>> {
   }
 };
 
-template <class Model>
+template <class Model, class Inputs = typename Model::Parameters>
 struct Differential;
 
 /// One receiver and one satellite with an explicit shared correction in meters.
-template <>
-struct Differential<Pseudorange> {
+template <class... Args>
+struct Differential<Pseudorange, std::tuple<Args...>> {
+  using Parameters = std::tuple<Args...>;
   using Variables = std::tuple<double, double>;
   Pseudorange pseudorange;
 
   Differential() = default;
 
   /// Use a standalone pseudorange and an explicit satellite correction.
-  Differential(const Pseudorange& code) : pseudorange(code) {}
+  Differential(Args... args) : pseudorange(args...) {}
 
   /// Subtract the satellite correction from the code prediction.
   double operator()(const Point3& position, double clock, double correction,
@@ -140,14 +142,26 @@ struct InterSat;
 /// Difference two affine range rates at one receiver, cancelling clock drift.
 template <>
 struct InterSat<RangeRate> {
+  using Parameters =
+      std::tuple<const Point3&, const Vector3&, double, const Point3&,
+                 const Vector3&, double, const Point3&>;
   RangeRate difference;
 
   InterSat() = default;
 
-  /// Cache target minus reference in ECEF.
-  InterSat(const RangeRate& target, const RangeRate& reference)
-      : difference(target.velocityGradient - reference.velocityGradient,
-                   target.satelliteRate - reference.satelliteRate) {}
+  /// Cache target minus reference at one shared receiver position in ECEF.
+  InterSat(const Point3& targetPosition, const Vector3& targetVelocity,
+           double targetClockDrift, const Point3& referencePosition,
+           const Vector3& referenceVelocity, double referenceClockDrift,
+           const Point3& receiverPosition) {
+    const RangeRate target(targetPosition, targetVelocity, targetClockDrift,
+                           receiverPosition);
+    const RangeRate reference(referencePosition, referenceVelocity,
+                              referenceClockDrift, receiverPosition);
+    difference.velocityGradient =
+        target.velocityGradient - reference.velocityGradient;
+    difference.satelliteRate = target.satelliteRate - reference.satelliteRate;
+  }
 
   /// Predict the range-rate difference in m/s.
   double operator()(const Vector3& velocity,
@@ -156,12 +170,13 @@ struct InterSat<RangeRate> {
   }
 };
 
-template <class Model>
+template <class Model, class Inputs = typename Model::Parameters>
 struct CycleAmbiguity;
 
 /// Rover-minus-base phase for one satellite with a cycle ambiguity.
-template <>
-struct CycleAmbiguity<SingleDifference> {
+template <class... Args>
+struct CycleAmbiguity<SingleDifference, std::tuple<Args...>> {
+  using Parameters = std::tuple<Args..., double>;
   SingleDifference range;
   double wavelength = 1.0;
 
@@ -169,8 +184,8 @@ struct CycleAmbiguity<SingleDifference> {
   CycleAmbiguity() = default;
 
   /// Fix the geometric difference and signal wavelength in m/cycle.
-  CycleAmbiguity(const SingleDifference& range, double wavelength)
-      : range(range), wavelength(checkedWavelength(wavelength)) {}
+  CycleAmbiguity(Args... args, double wavelength)
+      : range(args...), wavelength(checkedWavelength(wavelength)) {}
 
   /// Predict phase in meters at the rover antenna.
   double operator()(const Point3& position, double cycles,

@@ -16,7 +16,8 @@
  * Constructors take known quantities. Each call evaluates one prediction and
  * optionally its derivatives with respect to the estimated state. Positions
  * are in meters, velocities in m/s, clock biases in seconds and ambiguities
- * in cycles. The geometric range includes the first-order Sagnac correction.
+ * in cycles. Parameters lists the fixed constructor inputs in order.
+ * The geometric range includes the first-order Sagnac correction.
  */
 #pragma once
 
@@ -95,6 +96,7 @@ inline double checkedWavelength(double wavelength) {
  * @ingroup navigation
  */
 struct Pseudorange {
+  using Parameters = std::tuple<const Point3&, double>;
   using Variables = std::tuple<double>;
   Point3 satellitePosition = Point3::Zero();  ///< Satellite ECEF position (m).
   double satelliteClockBias = 0.0;            ///< Satellite clock bias (s).
@@ -126,6 +128,7 @@ struct Pseudorange {
  * @ingroup navigation
  */
 struct CarrierPhase {
+  using Parameters = std::tuple<const Point3&, double, double>;
   using Variables = std::tuple<double, double>;
   Pseudorange pseudorange;  ///< Code prediction.
   double wavelength = 1.0;  ///< Wavelength in meters per cycle.
@@ -161,16 +164,14 @@ struct CarrierPhase {
  * @ingroup navigation
  */
 struct RangeRate {
+  using Parameters =
+      std::tuple<const Point3&, const Vector3&, double, const Point3&>;
   Vector3 velocityGradient{0, 0, 0};  ///< Input-frame gradient with Sagnac.
   double satelliteRate = 0.0;  ///< Satellite motion and clock term (m/s).
 
   Point3 lineOfSight = Point3::Zero();  ///< ECEF direction for Doppler factors.
 
   RangeRate() = default;
-
-  /// Construct an affine prediction from two differenced coefficients.
-  RangeRate(const Vector3& velocityGradient, double satelliteRate)
-      : velocityGradient(velocityGradient), satelliteRate(satelliteRate) {}
 
   /**
    * Fix the satellite position and velocity, satellite clock drift in s/s,
@@ -210,6 +211,7 @@ struct RangeRate {
  * @ingroup navigation
  */
 struct SingleDifference {
+  using Parameters = std::tuple<const Point3&, const Point3&, const Point3&>;
   Point3 satelliteAtRover{0, 0, 0};  ///< Satellite at rover epoch (ECEF, m).
   double baseRange = 0.0;            ///< Corrected base range in meters.
 

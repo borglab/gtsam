@@ -328,7 +328,7 @@ With $Z=I=0$, standalone and PPP factors predict the same residuals and Jacobian
 
 ### 2. Velocity from Doppler
 
-Both factors estimate receiver velocity in m/s and batch observations by epoch. Each observation uses a nominal receiver position, satellite position and velocity, satellite clock drift and wavelength. A Doppler shift $D$ in Hz corresponds to a measured range rate $-\lambda D$ in m/s.
+Both factors estimate receiver velocity in m/s and batch observations by epoch. Supply the satellite position, velocity and clock drift, the nominal receiver position and the measured range rate $-\lambda D$ in m/s to `ObservationRangeRate`. Here $D$ is the Doppler shift in Hz and $\lambda$ is the wavelength in meters per cycle. For `ObservationInterSatRangeRate`, supply both satellite states, one receiver position and the target minus reference range rate.
 
 | Model | Doppler | Clock treatment |
 | --- | --- | --- |

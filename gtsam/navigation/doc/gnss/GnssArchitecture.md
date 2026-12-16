@@ -6,7 +6,7 @@ The C++ excerpts use `gtsam::gnss`. Public factors belong to `gtsam`.
 
 ## 1. Primitive models
 
-A **model** stores fixed inputs. Its `operator()` takes the unknowns $x$ and returns a scalar prediction $h(x)$ with optional Jacobians. Satellite ephemerides supply positions and velocities. Clock products supply satellite biases and drifts. The receiver supplies code, carrier phase and Doppler measurements at each observation time, or **epoch**. The abbreviated declarations show optional Jacobians for selected models.
+A **model** stores fixed inputs. Its `operator()` takes the unknowns $x$ and returns a scalar prediction $h(x)$ with optional Jacobians. Satellite ephemerides supply positions and velocities. Clock products supply satellite biases and drifts. The receiver supplies code, carrier phase and Doppler measurements at each observation time, or **epoch**. Each model lists its fixed constructor inputs in `Parameters`. The abbreviated declarations show optional Jacobians for selected models.
 
 `geometricRange` takes the satellite position $s$ at transmission and antenna position $p$ at reception, both in Earth-centered, Earth-fixed (ECEF) coordinates. The first-order **Sagnac correction** accounts for Earth's rotation at rate $\Omega$ during signal travel at speed $c$.
 
@@ -34,6 +34,7 @@ $$
 
 ```cpp
 struct Pseudorange {
+  using Parameters = std::tuple<const Point3&, double>;
   Point3 satellitePosition;   // s
   double satelliteClockBias;  // b_s
 
@@ -97,16 +98,13 @@ struct RangeRate {
             double satelliteClockDrift,        // ḃ_s
             const Point3& receiverPosition);   // p_0
 
-  RangeRate(const Vector3& velocityGradient,  // a
-            double satelliteRate);            // q
-
   // Ṗ(v, ḃ_r)
   double operator()(const Vector3& velocity,   // v
                     double clockDrift) const;  // ḃ_r
 };
 ```
 
-Here $a^{\mathsf T}=\partial\rho/\partial p$ and $q=(\partial\rho/\partial s)v_s-c\dot b_s$. The constructor accepts these coefficients or computes them at $(s,p_0)$. The fixed $p_0$ has no graph key or Jacobian.
+Here $a^{\mathsf T}=\partial\rho/\partial p$ and $q=(\partial\rho/\partial s)v_s-c\dot b_s$. The constructor computes these coefficients at $(s,p_0)$. The fixed $p_0$ has no graph key or Jacobian.
 
 ### 1.4. `SingleDifference`
 
@@ -131,7 +129,7 @@ Code and phase share this term. The model caches the base range, so only the rov
 
 ## 2. Model modifiers
 
-A **modifier** changes a model's arguments, adds terms or combines predictions. The result is another scalar model. `PseudorangeFactor` and `CarrierPhaseFactor` use their primitives directly.
+A **modifier** changes a model's arguments, adds terms or combines predictions. The result is another scalar model. A single-model modifier takes the original constructor inputs in order, followed by its own fixed parameters. `PseudorangeFactor` and `CarrierPhaseFactor` use their primitives directly.
 
 ### 2.1. `ClockDifference`
 
@@ -228,8 +226,13 @@ template <>
 struct InterSat<RangeRate> {
   RangeRate difference;  // a_i - a_j, q_i - q_j
 
-  InterSat(const RangeRate& target,      // Ṗ_i
-           const RangeRate& reference);  // Ṗ_j
+  InterSat(const Point3& targetPosition,         // s_i
+           const Vector3& targetVelocity,       // v_i
+           double targetClockDrift,             // ḃ_i
+           const Point3& referencePosition,     // s_j
+           const Vector3& referenceVelocity,    // v_j
+           double referenceClockDrift,          // ḃ_j
+           const Point3& receiverPosition);     // p_0
 
   // h_i(v)
   double operator()(const Vector3& velocity) const;  // v
@@ -267,13 +270,16 @@ struct CycleAmbiguity<SingleDifference> {
 `Observation<Model>` pairs a model containing the fixed satellite data with a measured value $z$ and standard deviation $\sigma$.
 
 ```cpp
-template <class Model>
-struct Observation {
+template <class Model, class Inputs = typename Model::Parameters>
+struct Observation;
+
+template <class Model, class... Inputs>
+struct Observation<Model, std::tuple<Inputs...>> {
   Model model;
   double measured;
   double sigma;
 
-  Observation(const Model& model, double measured, double sigma = 1.0);
+  Observation(Inputs... inputs, double measured, double sigma = 1.0);
 
   template <class... Args>
   double residual(Args&&... args) const {
@@ -282,18 +288,21 @@ struct Observation {
 };
 ```
 
-Python and MATLAB expose each C++ `gnss::Observation<Model>` as `gtsam.gnss.ObservationModel`. The constructor takes the model, the measured value and an optional standard deviation.
+C++, Python and MATLAB use the same flat argument order. Append `measured` and optional `sigma` (default 1) to the inputs below. In Python and MATLAB the names belong to `gtsam.gnss`. Prefix the model name with `Observation` for the corresponding observation.
 
-| Batch input | Python and MATLAB type in `gtsam.gnss` |
+| Model | Fixed inputs in constructor order |
 | --- | --- |
-| Pseudorange | `ObservationPseudorange` |
-| Doppler | `ObservationRangeRate` |
-| Single-difference Doppler | `ObservationInterSatRangeRate` |
-| Double-difference pseudorange (reference and targets) | `ObservationSingleDifference` |
+| `Pseudorange`, `DifferentialPseudorange` | $s, b_s$ |
+| `CarrierPhase` | $s, b_s, \lambda$ |
+| `UndifferencedPseudorange` | $s, b_s, m_w, \mu$ |
+| `UndifferencedCarrierPhase` | $s, b_s, \lambda, m_w, \mu$ |
+| `SingleDifference` | $s_R, s_B, p_B$ |
+| `CycleAmbiguitySingleDifference` | $s_R, s_B, p_B, \lambda$ |
+| `RangeRate` | $s, v_s, \dot b_s, p_0$ |
+| `ClockDifferenceRangeRate` | $s, v_s, \dot b_s, p_0, \Delta t$ |
+| `InterSatRangeRate` | $s_i, v_i, \dot b_i, s_j, v_j, \dot b_j, p_0$ |
 
-`doppler` converts a satellite observation from hertz. `interSat(target, reference)` subtracts two range-rate observations and combines their independent standard deviations in quadrature. For double-difference code, each `SingleDifference` model uses the base position to compute its fixed base range.
-
-`residual` returns $r=h(x)-z$ and forwards Jacobian arguments unchanged. The table shows the conversion from receiver units to stored values. Supply phase in meters. Doppler constructors convert hertz to m/s using the signal wavelength $\lambda$ in meters per cycle. Supply $\sigma$ in the stored units.
+`residual` returns $r=h(x)-z$ and forwards Jacobian arguments unchanged. Supply $z$ and $\sigma$ in the stored units below. For `ObservationInterSatRangeRate`, supply $z_i-z_j$ and the standard deviation of that difference (Section 2.4). The scalar Doppler factor constructors accept hertz and wavelength directly.
 
 | Receiver measurement | Input units | Stored value $z$ | Units of $z$, $\sigma$ and $r$ |
 | --- | --- | --- | --- |

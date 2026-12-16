@@ -384,9 +384,9 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, EcefTnavConsistency) {
 // The standalone phase model scales the ambiguity to meters.
 TEST(StandaloneGnss, CodeAndPhase) {
   const gnss::Observation<gnss::Pseudorange> code{
-      {sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange};
+      sample::kSatPos, sample::kSatClkBias, sample::kPseudorange};
   const gnss::Observation<gnss::CarrierPhase> phase{
-      {sample::kSatPos, sample::kSatClkBias, kLambdaL1}, sample::kPseudorange};
+      sample::kSatPos, sample::kSatClkBias, kLambdaL1, sample::kPseudorange};
   Matrix13 Hcode, Hphase;
   Matrix1 Hclock, Hambiguity;
   const double c = code.residual(sample::kReceiverPos, sample::kReceiverClock,
@@ -403,6 +403,7 @@ TEST(StandaloneGnss, CodeAndPhase) {
 // A clock-free model has only the receiver key and its Jacobian.
 TEST(GnssMeasurementFactor, ReceiverOnly) {
   struct Range {
+    using Parameters = std::tuple<>;
     using Variables = std::tuple<>;
     double operator()(const Point3& antenna, OptionalJacobian<1, 3> H) const {
       return norm3(antenna, H);
@@ -411,7 +412,7 @@ TEST(GnssMeasurementFactor, ReceiverOnly) {
   struct RangeFactor
       : gnss::MeasurementFactor<Range, gnss::PointReceiver> {
     using Base = MeasurementFactor;
-    RangeFactor() : Base(noiseModel::Unit::Create(1), {7}, {{}, 4.0}) {}
+    RangeFactor() : Base(noiseModel::Unit::Create(1), {7}, {4.0}) {}
   };
 
   const RangeFactor factor;

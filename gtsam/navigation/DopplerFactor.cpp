@@ -46,9 +46,9 @@ DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
     : DopplerFactor(velocityKey, clockBiasPrevKey, clockBiasCurrKey, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add(gnss::doppler(measuredDoppler, wavelength, satellitePosition,
-                    satelliteVelocity, receiverPosition, satelliteClockDrift,
-                    sigma));
+  add({satellitePosition, satelliteVelocity, satelliteClockDrift,
+       receiverPosition, -gnss::checkedWavelength(wavelength) * measuredDoppler,
+       sigma});
 }
 
 Vector DopplerFactor::evaluateError(const Vector3& velocity,
@@ -109,9 +109,9 @@ DopplerFactorArm::DopplerFactorArm(
                        leverArm, angularVelocity, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add(gnss::doppler(measuredDoppler, wavelength, satellitePosition,
-                    satelliteVelocity, receiverPosition, satelliteClockDrift,
-                    sigma));
+  add({satellitePosition, satelliteVelocity, satelliteClockDrift,
+       receiverPosition, -gnss::checkedWavelength(wavelength) * measuredDoppler,
+       sigma});
 }
 
 DopplerFactorArm::DopplerFactorArm(
@@ -126,9 +126,9 @@ DopplerFactorArm::DopplerFactorArm(
                        leverArm, ecef_T_nav, angularVelocity, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add(gnss::doppler(measuredDoppler, wavelength, satellitePosition,
-                    satelliteVelocity, receiverPosition, satelliteClockDrift,
-                    sigma));
+  add({satellitePosition, satelliteVelocity, satelliteClockDrift,
+       receiverPosition, -gnss::checkedWavelength(wavelength) * measuredDoppler,
+       sigma});
 }
 
 Vector DopplerFactorArm::evaluateError(
@@ -175,13 +175,13 @@ SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
     : SingleDifferenceDopplerFactor(velocityKey) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add(gnss::interSat(
-      gnss::doppler(measuredDopplerTarget, wavelengthTarget, satellitePosTarget,
-                    satelliteVelTarget, receiverPosition,
-                    satelliteClkDriftTarget),
-      gnss::doppler(measuredDopplerRef, wavelengthRef, satellitePosRef,
-                    satelliteVelRef, receiverPosition, satelliteClkDriftRef),
-      sigma));
+  const double target =
+      -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
+  const double reference =
+      -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
+  add({satellitePosTarget, satelliteVelTarget, satelliteClkDriftTarget,
+       satellitePosRef, satelliteVelRef, satelliteClkDriftRef, receiverPosition,
+       target - reference, sigma});
 }
 
 Vector SingleDifferenceDopplerFactor::evaluateError(
@@ -238,13 +238,13 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
                                        angularVelocity) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add(gnss::interSat(
-      gnss::doppler(measuredDopplerTarget, wavelengthTarget, satellitePosTarget,
-                    satelliteVelTarget, receiverPosition,
-                    satelliteClkDriftTarget),
-      gnss::doppler(measuredDopplerRef, wavelengthRef, satellitePosRef,
-                    satelliteVelRef, receiverPosition, satelliteClkDriftRef),
-      sigma));
+  const double target =
+      -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
+  const double reference =
+      -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
+  add({satellitePosTarget, satelliteVelTarget, satelliteClkDriftTarget,
+       satellitePosRef, satelliteVelRef, satelliteClkDriftRef, receiverPosition,
+       target - reference, sigma});
 }
 
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
@@ -261,13 +261,13 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
                                        ecef_T_nav, angularVelocity) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add(gnss::interSat(
-      gnss::doppler(measuredDopplerTarget, wavelengthTarget, satellitePosTarget,
-                    satelliteVelTarget, receiverPosition,
-                    satelliteClkDriftTarget),
-      gnss::doppler(measuredDopplerRef, wavelengthRef, satellitePosRef,
-                    satelliteVelRef, receiverPosition, satelliteClkDriftRef),
-      sigma));
+  const double target =
+      -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
+  const double reference =
+      -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
+  add({satellitePosTarget, satelliteVelTarget, satelliteClkDriftTarget,
+       satellitePosRef, satelliteVelRef, satelliteClkDriftRef, receiverPosition,
+       target - reference, sigma});
 }
 
 Vector SingleDifferenceDopplerFactorArm::evaluateError(

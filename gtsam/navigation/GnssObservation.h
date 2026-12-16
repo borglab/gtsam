@@ -24,14 +24,19 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
 namespace gtsam::gnss {
 
 /// Unweighted observation. The factor chooses the joint or per-row noise.
-template <class Model>
-struct Observation {
+template <class Model, class Inputs = typename Model::Parameters>
+struct Observation;
+
+/// Append the measurement and its standard deviation to the model inputs.
+template <class Model, class... Inputs>
+struct Observation<Model, std::tuple<Inputs...>> {
   Model model;
   double measured = 0.0;
   double sigma = 1.0;
@@ -40,8 +45,8 @@ struct Observation {
 
   /// Pair a prediction and a value in matching units. A fixed DD reference
   /// may have zero variance. All other observations require positive sigma.
-  Observation(const Model& model, double measured, double sigma = 1.0)
-      : model(model), measured(measured), sigma(sigma) {
+  Observation(Inputs... inputs, double measured, double sigma = 1.0)
+      : model(inputs...), measured(measured), sigma(sigma) {
     if (!std::isfinite(sigma) || sigma < 0.0 ||
         (sigma == 0.0 && !std::is_same_v<Model, SingleDifference>))
       throw std::invalid_argument("Invalid GNSS observation sigma");
@@ -53,36 +58,6 @@ struct Observation {
     return model(std::forward<Args>(args)...) - measured;
   }
 };
-
-/// Convert Doppler in Hz to a range-rate observation in m/s.
-inline Observation<RangeRate> doppler(double measuredDoppler, double wavelength,
-                                      const Point3& satellitePosition,
-                                      const Vector3& satelliteVelocity,
-                                      const Point3& receiverPosition,
-                                      double satelliteClockDrift = 0.0,
-                                      double sigma = 1.0) {
-  return {{satellitePosition, satelliteVelocity, satelliteClockDrift,
-           receiverPosition},
-          -checkedWavelength(wavelength) * measuredDoppler,
-          sigma};
-}
-
-/// Subtract two satellite observations with a known standard deviation for
-/// their difference, as supplied to the scalar Doppler factors.
-inline Observation<InterSat<RangeRate>> interSat(
-    const Observation<RangeRate>& target,
-    const Observation<RangeRate>& reference, double sigma) {
-  return {{target.model, reference.model},
-          target.measured - reference.measured,
-          sigma};
-}
-
-/// Propagate independent satellite uncertainties into the difference.
-inline Observation<InterSat<RangeRate>> interSat(
-    const Observation<RangeRate>& target,
-    const Observation<RangeRate>& reference) {
-  return interSat(target, reference, std::hypot(target.sigma, reference.sigma));
-}
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 /// Serialize the fixed data of a pseudorange prediction.

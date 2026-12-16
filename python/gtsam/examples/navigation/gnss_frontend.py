@@ -99,8 +99,8 @@ def dd_observations(frame, data):
 
     For batched pseudoranges, group by (ref, f). Each pr_ref or pr_target
     tuple gives rover and base readings followed by satellite positions.
-    Pair their difference with a SingleDifference model and the base position.
-    The scalar factors accept
+    Supply the satellite positions, base position, rover minus base reading
+    and sigma to ObservationSingleDifference. The scalar factors accept
     the complete observation tuples:
       ``DoubleDifferencePseudorangeFactor(pos, *pr_args, noise)``
       ``DoubleDifferenceCarrierPhaseFactor(pos, ambRef, ambTgt, *cp_args, lam, noise)``
@@ -338,9 +338,11 @@ def doppler_observations(previous, current, data):
     the satellite clock drift is differenced from the same pair. Both factors
     accept the same measurement list::
 
-        observations = doppler_observations(previous, current, data)
-        measurements = [gtsam.gnss.doppler(*o.meas_args, o.sat_drift, sigma * o.w)
-                        for o in observations]
+        measurements = []
+        for o in doppler_observations(previous, current, data):
+            hz, wavelength, position, velocity, receiver = o.meas_args
+            measurements.append(gtsam.gnss.ObservationRangeRate(
+                position, velocity, o.sat_drift, receiver, -wavelength * hz, sigma * o.w))
         factor = DopplerFactor(vel, biasPrev, biasCurr, dt, measurements)
     """
     from cssrlib.gnss import timediff
