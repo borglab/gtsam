@@ -54,7 +54,7 @@ The concrete factors in [PseudorangeFactor.h](../../PseudorangeFactor.h), [Carri
 | `DifferentialPseudorangeFactor` | `Differential<Pseudorange>` | `MeasurementFactor` |
 | `DopplerFactor` | `DopplerMeasurement` | `BatchedMeasurementFactor` |
 | `SingleDifferenceDopplerFactor` | `SingleDifferenceDopplerMeasurement` | `BatchedMeasurementFactor` |
-| `DoubleDifferencePseudorangeFactor` | `DoubleDifferencePseudoranges` | `JointMeasurementFactor` |
+| `DoubleDifferencePseudorangeFactor` | `DoubleDifference<Pseudorange>` | `JointMeasurementFactor` |
 | `DoubleDifferenceCarrierPhaseFactor` | `DoubleDifference<CarrierPhase>` | `MeasurementFactor` |
 
 Each entry has a corresponding `Arm` class. Range observations use `PointReceiver` or `PoseReceiver`. Doppler observations use `VelocityReceiver` or `PoseVelocityReceiver`. For example, the immediate base of `UndifferencedCarrierPhaseFactorArm` is
@@ -144,7 +144,7 @@ $$
        + \sigma_{\rm ref}^2 \mathbf{1}\mathbf{1}^{\mathsf T}.
 $$
 
-`DoubleDifferencePseudoranges` supplies this covariance to `JointMeasurementFactor`. Adding a target updates the joint noise model. GTSAM whitens the whole residual vector and its Jacobian together. With zero reference sigma the covariance is diagonal.
+`DoubleDifference<Pseudorange>` supplies this covariance to `JointMeasurementFactor`. Adding a target updates the joint noise model. GTSAM whitens the whole residual vector and its Jacobian together. With zero reference sigma the covariance is diagonal.
 
 ## Where to make a change
 

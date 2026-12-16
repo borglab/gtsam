@@ -978,7 +978,7 @@ TEST(DoubleDifferencePseudorangeFactorArm, BatchedJacobians) {
 
 // A default-constructed batch has no reference for its noise model.
 TEST(DoubleDifferencePseudorangeFactor, MissingReference) {
-  const gnss::DoubleDifferencePseudoranges batch;
+  const gnss::DoubleDifference<gnss::Pseudorange> batch;
   CHECK_EXCEPTION(batch.makeNoiseModel(nullptr), std::logic_error);
 }
 
@@ -986,7 +986,8 @@ TEST(DoubleDifferencePseudorangeFactor, MissingReference) {
 TEST(DoubleDifferencePseudorangeFactor, RejectedScalarExtension) {
   auto [reference, first, second] = Observations{};
   reference.sigma = 0.0;
-  gnss::DoubleDifferencePseudoranges batch(dd::kBasePos, reference, {first});
+  gnss::DoubleDifference<gnss::Pseudorange> batch(dd::kBasePos, reference,
+                                                  {first});
   const auto before = batch.makeNoiseModel(nullptr);
   const auto scalar = noiseModel::Isotropic::Sigma(1, 3.0);
   SharedNoiseModel model = scalar;

@@ -340,11 +340,11 @@ bool SingleDifferencePseudorangeMeasurement::equals(
 }
 
 //***************************************************************************
-// DoubleDifferencePseudoranges
+// DoubleDifference<Pseudorange>
 //***************************************************************************
 namespace gnss {
 
-DoubleDifferencePseudoranges::DoubleDifferencePseudoranges(
+DoubleDifference<Pseudorange>::DoubleDifference(
     const Point3& basePos,
     const SingleDifferencePseudorangeMeasurement& reference,
     const std::vector<SingleDifferencePseudorangeMeasurement>& targets)
@@ -354,7 +354,7 @@ DoubleDifferencePseudoranges::DoubleDifferencePseudoranges(
   for (const auto& target : targets) append(target);
 }
 
-void DoubleDifferencePseudoranges::append(
+void DoubleDifference<Pseudorange>::append(
     const SingleDifferencePseudorangeMeasurement& measurement) {
   const double sigma = measurement.sigma;
   if (!std::isfinite(sigma) || sigma < 0 ||
@@ -367,7 +367,7 @@ void DoubleDifferencePseudoranges::append(
                          sigma});
 }
 
-SharedNoiseModel DoubleDifferencePseudoranges::makeNoiseModel(
+SharedNoiseModel DoubleDifference<Pseudorange>::makeNoiseModel(
     const noiseModel::mEstimator::Base::shared_ptr& robust) const {
   if (satellites_.empty()) {
     throw std::logic_error("Missing DD reference satellite");
@@ -399,7 +399,7 @@ SharedNoiseModel DoubleDifferencePseudoranges::makeNoiseModel(
   return robust ? noiseModel::Robust::Create(robust, model) : model;
 }
 
-void DoubleDifferencePseudoranges::add(
+void DoubleDifference<Pseudorange>::add(
     const SingleDifferencePseudorangeMeasurement& target,
     SharedNoiseModel& model) {
   if (satellites_.empty()) {
@@ -424,9 +424,9 @@ void DoubleDifferencePseudoranges::add(
   model = makeNoiseModel(robust);
 }
 
-Vector DoubleDifferencePseudoranges::evaluate(const Point3& antenna,
-                                              OptionalMatrixType H,
-                                              const Matrix36* Hpose) const {
+Vector DoubleDifference<Pseudorange>::evaluate(const Point3& antenna,
+                                               OptionalMatrixType H,
+                                               const Matrix36* Hpose) const {
   const auto n = static_cast<Eigen::Index>(satellites_.size()) - 1;
   if (n < 0) throw std::logic_error("Missing DD reference satellite");
   Vector errors(n);
@@ -454,8 +454,8 @@ Vector DoubleDifferencePseudoranges::evaluate(const Point3& antenna,
   return errors;
 }
 
-bool DoubleDifferencePseudoranges::equals(
-    const DoubleDifferencePseudoranges& other, double tol) const {
+bool DoubleDifference<Pseudorange>::equals(const DoubleDifference& other,
+                                           double tol) const {
   if (!traits<Point3>::Equals(basePos_, other.basePos_, tol) ||
       satellites_.size() != other.satellites_.size()) {
     return false;

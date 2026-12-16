@@ -737,15 +737,15 @@ namespace gnss {
  *
  * @ingroup navigation
  */
-class GTSAM_EXPORT DoubleDifferencePseudoranges {
- public:
+template <>
+struct GTSAM_EXPORT DoubleDifference<Pseudorange> {
   using Target = SingleDifferencePseudorangeMeasurement;
 
   /// Default constructor for serialization.
-  DoubleDifferencePseudoranges() = default;
+  DoubleDifference() = default;
 
   /// Cache the fixed base-station ranges, with the reference first.
-  DoubleDifferencePseudoranges(
+  DoubleDifference(
       const Point3& basePos,
       const SingleDifferencePseudorangeMeasurement& reference,
       const std::vector<SingleDifferencePseudorangeMeasurement>& targets);
@@ -763,7 +763,7 @@ class GTSAM_EXPORT DoubleDifferencePseudoranges {
       const noiseModel::mEstimator::Base::shared_ptr& robust) const;
 
   /// Compare cached geometry and observations.
-  bool equals(const DoubleDifferencePseudoranges& other, double tol) const;
+  bool equals(const DoubleDifference& other, double tol) const;
 
  private:
   /**
@@ -845,8 +845,8 @@ class GTSAM_EXPORT DoubleDifferencePseudoranges {
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
-    : public gnss::JointMeasurementFactor<gnss::DoubleDifferencePseudoranges,
-                                          gnss::PointReceiver> {
+    : public gnss::JointMeasurementFactor<
+          gnss::DoubleDifference<gnss::Pseudorange>, gnss::PointReceiver> {
  private:
   using Base = JointMeasurementFactor;
 
@@ -927,8 +927,8 @@ struct traits<DoubleDifferencePseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
-    : public gnss::JointMeasurementFactor<gnss::DoubleDifferencePseudoranges,
-                                          gnss::PoseReceiver> {
+    : public gnss::JointMeasurementFactor<
+          gnss::DoubleDifference<gnss::Pseudorange>, gnss::PoseReceiver> {
  private:
   using Base = JointMeasurementFactor;
 
