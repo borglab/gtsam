@@ -260,7 +260,17 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   UndifferencedCarrierPhaseFactorArm() = default;
   virtual ~UndifferencedCarrierPhaseFactorArm() = default;
 
-  /// Construct with an ECEF pose key.
+  /// Construct a single observation using the body pose and antenna offset.
+  UndifferencedCarrierPhaseFactorArm(
+      Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
+      Key slantIonoKey, Key ambiguityKey, double measuredCarrierPhaseMeters,
+      const Point3& satellitePosition, const gnss::LeverArm& arm,
+      double tropoWetMapping, double ionoCoefficient, double lambda_,
+      double satelliteClockBias = 0.0,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
   UndifferencedCarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       Key slantIonoKey, Key ambiguityKey, double measuredCarrierPhaseMeters,
@@ -269,7 +279,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
       double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /// Construct with a local nav-frame pose key + ecef_T_nav.
+  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
   UndifferencedCarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       Key slantIonoKey, Key ambiguityKey, double measuredCarrierPhaseMeters,
@@ -277,6 +287,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
       const Pose3& ecef_T_nav, double tropoWetMapping, double ionoCoefficient,
       double lambda_, double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+#endif
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -288,12 +299,15 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  /// Vector from the body origin to the antenna in body coordinates, in meters.
-  inline const Point3& leverArm() const { return arm_.b; }
-  /// Transform from local navigation coordinates to ECEF, if supplied.
-  inline const std::optional<Pose3>& ecefTnav() const {
-    return arm_.ecef_T_nav;
-  }
+  /// Antenna configuration shared by all observations in this factor.
+  const gnss::LeverArm& arm() const { return arm_; }
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use arm().b.
+  const Point3& leverArm() const { return arm_.b; }
+  /// @deprecated Use arm().ecef_T_nav.
+  const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
+#endif
   /// Fixed mapping from zenith wet delay to delay along the signal path.
   inline double tropoMapping() const { return observation_.model.tropoMapping; }
   /// Frequency coefficient before the observable determines the sign.
@@ -309,9 +323,9 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+  void serialize(ARCHIVE& ar, const unsigned int version) {
     Base::serializeBase(ar, *this);
-    gnss::serializePpp(ar, observation_, &arm_);
+    gnss::serializePpp(ar, observation_, &arm_, version);
   }
 #endif
 };
@@ -359,36 +373,24 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
 
   virtual ~CarrierPhaseFactorArm() = default;
 
-  /**
-   * Construct a CarrierPhaseFactorArm (ECEF pose key).
-   */
+  /// Use a phase measurement in meters and an ambiguity in cycles.
   CarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key ambiguityKey,
       double measuredCarrierPhaseMeters, const Point3& satellitePosition,
-      const Point3& leverArm, double satelliteClockBias, double wavelength,
+      const gnss::LeverArm& arm, double satelliteClockBias, double wavelength,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Pass a wavelength and use cycles instead of a meter ambiguity.
+  /// @deprecated Pass a gnss::LeverArm and a wavelength for ambiguities in
+  /// cycles.
   CarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key ambiguityKey,
       double measuredCarrierPhaseMeters, const Point3& satellitePosition,
       const Point3& leverArm, double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-#endif
 
-  /**
-   * Construct a CarrierPhaseFactorArm with ecef_T_nav (local nav frame pose).
-   */
-  CarrierPhaseFactorArm(
-      Key poseKey, Key receiverClockBiasKey, Key ambiguityKey,
-      double measuredCarrierPhaseMeters, const Point3& satellitePosition,
-      const Point3& leverArm, const Pose3& ecef_T_nav,
-      double satelliteClockBias, double wavelength,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Pass a wavelength and use cycles instead of a meter ambiguity.
+  /// @deprecated Pass a gnss::LeverArm and a wavelength for ambiguities in
+  /// cycles.
   CarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key ambiguityKey,
       double measuredCarrierPhaseMeters, const Point3& satellitePosition,
@@ -411,24 +413,32 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  /// return the lever arm
-  inline const Point3& leverArm() const { return arm_.b; }
+  /// Antenna configuration shared by all observations in this factor.
+  const gnss::LeverArm& arm() const { return arm_; }
 
-  /// return the optional ecef_T_nav transform
-  inline const std::optional<Pose3>& ecefTnav() const {
-    return arm_.ecef_T_nav;
-  }
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use arm().b.
+  const Point3& leverArm() const { return arm_.b; }
+  /// @deprecated Use arm().ecef_T_nav.
+  const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
+#endif
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+  void serialize(ARCHIVE& ar, const unsigned int version) {
     Base::serializeBase(ar, *this);
-    gnss::serializeRange(ar, observation_.measured, observation_.model);
-    using boost::serialization::make_nvp;
-    ar& make_nvp("bL_", arm_.b);
-    ar& make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
+    if (version == 0) {
+      // In 4.3 the ambiguity key was in meters.
+      gnss::serializeRange(ar, observation_.measured,
+                           observation_.model.pseudorange);
+      if constexpr (ARCHIVE::is_loading::value)
+        observation_.model.wavelength = 1.0;
+    } else {
+      gnss::serializeRange(ar, observation_.measured, observation_.model);
+    }
+    gnss::serializeArm(ar, arm_, version);
   }
 #endif
 };
@@ -552,25 +562,37 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
 
   virtual ~DoubleDifferenceCarrierPhaseFactorArm() = default;
 
+  /// Construct one reference-minus-target double difference.
   DoubleDifferenceCarrierPhaseFactorArm(
-      Key poseKey, Key ambRefKey, Key ambTargetKey,
-      double cpRovRefMeters, double cpBaseRefMeters,
-      double cpRovTargetMeters, double cpBaseTargetMeters,
-      const Point3& satRefRov, const Point3& satTargetRov,
-      const Point3& satRefBase, const Point3& satTargetBase,
-      const Point3& basePos, double lam,
+      Key poseKey, Key ambRefKey, Key ambTargetKey, double cpRovRefMeters,
+      double cpBaseRefMeters, double cpRovTargetMeters,
+      double cpBaseTargetMeters, const Point3& satRefRov,
+      const Point3& satTargetRov, const Point3& satRefBase,
+      const Point3& satTargetBase, const Point3& basePos, double lam,
+      const gnss::LeverArm& arm,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
+  DoubleDifferenceCarrierPhaseFactorArm(
+      Key poseKey, Key ambRefKey, Key ambTargetKey, double cpRovRefMeters,
+      double cpBaseRefMeters, double cpRovTargetMeters,
+      double cpBaseTargetMeters, const Point3& satRefRov,
+      const Point3& satTargetRov, const Point3& satRefBase,
+      const Point3& satTargetBase, const Point3& basePos, double lam,
       const Point3& leverArm,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
+  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
   DoubleDifferenceCarrierPhaseFactorArm(
-      Key poseKey, Key ambRefKey, Key ambTargetKey,
-      double cpRovRefMeters, double cpBaseRefMeters,
-      double cpRovTargetMeters, double cpBaseTargetMeters,
-      const Point3& satRefRov, const Point3& satTargetRov,
-      const Point3& satRefBase, const Point3& satTargetBase,
-      const Point3& basePos, double lam,
+      Key poseKey, Key ambRefKey, Key ambTargetKey, double cpRovRefMeters,
+      double cpBaseRefMeters, double cpRovTargetMeters,
+      double cpBaseTargetMeters, const Point3& satRefRov,
+      const Point3& satTargetRov, const Point3& satRefBase,
+      const Point3& satTargetBase, const Point3& basePos, double lam,
       const Point3& leverArm, const Pose3& ecef_T_nav,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+#endif
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -583,10 +605,15 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  inline const Point3& leverArm() const { return arm_.b; }
-  inline const std::optional<Pose3>& ecefTnav() const {
-    return arm_.ecef_T_nav;
-  }
+  /// Antenna configuration shared by all observations in this factor.
+  const gnss::LeverArm& arm() const { return arm_; }
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use arm().b.
+  const Point3& leverArm() const { return arm_.b; }
+  /// @deprecated Use arm().ecef_T_nav.
+  const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
+#endif
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -595,8 +622,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
     Base::serializeFields(ar);
-    ar& boost::serialization::make_nvp("bL_", arm_.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
+    ar& boost::serialization::make_nvp("arm_", arm_);
   }
 #endif
 };
@@ -606,3 +632,8 @@ struct traits<DoubleDifferenceCarrierPhaseFactorArm>
     : public Testable<DoubleDifferenceCarrierPhaseFactorArm> {};
 
 }  // namespace gtsam
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactorArm, 1)
+#endif

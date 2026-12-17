@@ -80,24 +80,29 @@ const Point3& DopplerFactor::lineOfSight() const {
 //***************************************************************************
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
-    const Key clockBiasCurrKey, const Point3& leverArm,
-    const Point3& angularVelocity, const double dt,
+    const Key clockBiasCurrKey, const gnss::LeverArm& arm, const double dt,
     std::vector<gnss::Observation<gnss::RangeRate>> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey},
-           std::move(measurements), robust,
-           {gnss::LeverArm(leverArm, angularVelocity)}, {dt}) {}
+           std::move(measurements), robust, {arm}, {dt}) {}
 
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
-    const Key clockBiasCurrKey, const Point3& leverArm, const Pose3& ecef_T_nav,
-    const Point3& angularVelocity, const double dt,
-    std::vector<gnss::Observation<gnss::RangeRate>> measurements,
-    const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey},
-           std::move(measurements), robust,
-           {gnss::LeverArm(leverArm, angularVelocity, ecef_T_nav)}, {dt}) {}
+    const Key clockBiasCurrKey, const double measuredDoppler,
+    const double wavelength, const Point3& satellitePosition,
+    const Point3& satelliteVelocity, const Point3& receiverPosition,
+    const gnss::LeverArm& arm, const double dt,
+    const double satelliteClockDrift, const SharedNoiseModel& model)
+    : DopplerFactorArm(poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey,
+                       arm, dt) {
+  double sigma = 1.0;
+  gnss::extractScalarNoiseModel(model, sigma, robust_);
+  add({satellitePosition, satelliteVelocity, satelliteClockDrift,
+       receiverPosition, -gnss::checkedWavelength(wavelength) * measuredDoppler,
+       sigma});
+}
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
     const Key clockBiasCurrKey, const double measuredDoppler,
@@ -106,13 +111,10 @@ DopplerFactorArm::DopplerFactorArm(
     const Point3& leverArm, const Point3& angularVelocity, const double dt,
     const double satelliteClockDrift, const SharedNoiseModel& model)
     : DopplerFactorArm(poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey,
-                       leverArm, angularVelocity, dt) {
-  double sigma = 1.0;
-  gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({satellitePosition, satelliteVelocity, satelliteClockDrift,
-       receiverPosition, -gnss::checkedWavelength(wavelength) * measuredDoppler,
-       sigma});
-}
+                       measuredDoppler, wavelength, satellitePosition,
+                       satelliteVelocity, receiverPosition,
+                       gnss::LeverArm(leverArm, angularVelocity), dt,
+                       satelliteClockDrift, model) {}
 
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
@@ -123,13 +125,11 @@ DopplerFactorArm::DopplerFactorArm(
     const Point3& angularVelocity, const double dt,
     const double satelliteClockDrift, const SharedNoiseModel& model)
     : DopplerFactorArm(poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey,
-                       leverArm, ecef_T_nav, angularVelocity, dt) {
-  double sigma = 1.0;
-  gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({satellitePosition, satelliteVelocity, satelliteClockDrift,
-       receiverPosition, -gnss::checkedWavelength(wavelength) * measuredDoppler,
-       sigma});
-}
+                       measuredDoppler, wavelength, satellitePosition,
+                       satelliteVelocity, receiverPosition,
+                       gnss::LeverArm(leverArm, angularVelocity, ecef_T_nav),
+                       dt, satelliteClockDrift, model) {}
+#endif
 
 Vector DopplerFactorArm::evaluateError(
     const Pose3& pose, const Vector3& velocity, const double& clockBiasPrev,
@@ -208,22 +208,11 @@ const Point3& SingleDifferenceDopplerFactor::velocityCoefficient() const {
 // SingleDifferenceDopplerFactorArm
 //***************************************************************************
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
-    const Key poseKey, const Key velocityKey, const Point3& leverArm,
-    const Point3& angularVelocity,
+    const Key poseKey, const Key velocityKey, const gnss::LeverArm& arm,
     std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
         measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({poseKey, velocityKey}, std::move(measurements), robust,
-           {gnss::LeverArm(leverArm, angularVelocity)}) {}
-
-SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
-    const Key poseKey, const Key velocityKey, const Point3& leverArm,
-    const Pose3& ecef_T_nav, const Point3& angularVelocity,
-    std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
-        measurements,
-    const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({poseKey, velocityKey}, std::move(measurements), robust,
-           {gnss::LeverArm(leverArm, angularVelocity, ecef_T_nav)}) {}
+    : Base({poseKey, velocityKey}, std::move(measurements), robust, {arm}) {}
 
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const Key poseKey, const Key velocityKey, const double measuredDopplerRef,
@@ -231,33 +220,9 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const double wavelengthTarget, const Point3& satellitePosRef,
     const Point3& satelliteVelRef, const Point3& satellitePosTarget,
     const Point3& satelliteVelTarget, const Point3& receiverPosition,
-    const Point3& leverArm, const Point3& angularVelocity,
-    const double satelliteClkDriftRef, const double satelliteClkDriftTarget,
-    const SharedNoiseModel& model)
-    : SingleDifferenceDopplerFactorArm(poseKey, velocityKey, leverArm,
-                                       angularVelocity) {
-  double sigma = 1.0;
-  gnss::extractScalarNoiseModel(model, sigma, robust_);
-  const double reference =
-      -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
-  const double target =
-      -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
-  add({satellitePosRef, satelliteVelRef, satelliteClkDriftRef,
-       satellitePosTarget, satelliteVelTarget, satelliteClkDriftTarget,
-       receiverPosition, reference - target, sigma});
-}
-
-SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
-    const Key poseKey, const Key velocityKey, const double measuredDopplerRef,
-    const double measuredDopplerTarget, const double wavelengthRef,
-    const double wavelengthTarget, const Point3& satellitePosRef,
-    const Point3& satelliteVelRef, const Point3& satellitePosTarget,
-    const Point3& satelliteVelTarget, const Point3& receiverPosition,
-    const Point3& leverArm, const Pose3& ecef_T_nav,
-    const Point3& angularVelocity, const double satelliteClkDriftRef,
+    const gnss::LeverArm& arm, const double satelliteClkDriftRef,
     const double satelliteClkDriftTarget, const SharedNoiseModel& model)
-    : SingleDifferenceDopplerFactorArm(poseKey, velocityKey, leverArm,
-                                       ecef_T_nav, angularVelocity) {
+    : SingleDifferenceDopplerFactorArm(poseKey, velocityKey, arm) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
   const double reference =

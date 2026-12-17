@@ -328,7 +328,7 @@ In the graph, **only ambiguity variables $N$ and $\Delta N$ are expressed in cyc
 
 ## 4. Measurement factors
 
-A **factor** owns the graph keys, observations and noise model. The **receiver** maps the first keys to antenna coordinates (Section 5). The remaining keys supply the model's other arguments. Key sharing and noise correlations determine the factor layout.
+A **factor** owns the graph keys, observations and noise model. The first keys specify the antenna state directly or through a body pose and a fixed offset (`Arm = true`, Section 5). The remaining keys supply the model's other arguments. Key sharing and noise correlations determine the factor layout.
 
 | Layout | When to use it |
 | --- | --- |
@@ -336,18 +336,19 @@ A **factor** owns the graph keys, observations and noise model. The **receiver**
 | Independent | Several independent observations with identical graph keys |
 | Differenced | One or more targets sharing a reference, possibly with satellite-specific keys |
 
-`evaluateError` assembles unweighted residuals and optional Jacobians. The receiver applies the chain rule. `linearize` weights both using the observation standard deviations or the caller's noise model for the final residual.
+`evaluateError` assembles unweighted residuals and optional Jacobians. Each layout applies the chain rule only for `Arm` factors. `linearize` weights both using the observation standard deviations or the caller's noise model for the final residual.
+
+The declarations below show the shared storage and omit the GTSAM base classes and template arguments for the factor signatures.
 
 ### 4.1. Scalar factors
 
 A [`MeasurementFactor`](../../GnssMeasurementFactor.h) stores one observation. The supplied scalar noise model controls weighting, so $\sigma$ never weights the residual a second time. PPP code factors for different satellites share the wet delay key but have distinct ionospheric keys.
 
 ```cpp
-template <class Model, class Receiver>
-class MeasurementFactor {
+template <class Model, bool Arm = false>
+class MeasurementFactor : protected ArmStorage<Arm> {
  protected:
   Observation<Model> observation_;
-  Receiver receiver_;
 };
 ```
 
@@ -356,12 +357,12 @@ class MeasurementFactor {
 A [`BatchedMeasurementFactor`](../../GnssBatchedMeasurementFactor.h) groups observations at one epoch. Pseudoranges from satellites sharing the receiver clock depend on the same position and clock keys.
 
 ```cpp
-template <class Model, class Receiver>
-class BatchedMeasurementFactor {
+template <class Model, bool Arm = false>
+class BatchedMeasurementFactor : protected ArmStorage<Arm> {
  protected:
   using Input = typename Epoch<Model>::Input;
   std::vector<Observation<Model>> observations_;
-  Receiver receiver_;
+  Epoch<Model> epoch_;
 
  public:
   void add(const Input& observation);
@@ -371,7 +372,7 @@ class BatchedMeasurementFactor {
 
 `DopplerFactor` takes `Observation<RangeRate>` inputs. The epoch supplies $\Delta t$ once for the batch and stores each row as `Observation<ClockDifference<RangeRate>>`. Pseudorange and single-difference Doppler store their input observation types directly.
 
-The factor prepares velocity gradients in the receiver frame when inserting observations. At evaluation it computes the antenna state once, normalizes each $r_i$ by $\sigma_i$ and optionally applies a robust estimator per row.
+The factor computes the antenna state and any clock drift once per batch. Weighting divides each $r_i$ by $\sigma_i$ and optionally applies a robust estimator per row.
 
 ### 4.3. Reference differencing
 
@@ -382,13 +383,15 @@ e_i=r_j-r_i=(h_j-h_i)-(z_j-z_i).
 $$
 
 ```cpp
-template <class Model, class Receiver, class Base>
-class DifferencedRows : public Base {
+template <class Model, bool Arm = false>
+class DifferencedMeasurementFactor;
+
+template <class Model, bool Arm, class Base>
+class DifferencedRows : public Base, protected ArmStorage<Arm> {
  protected:
   using Row = Observation<Model>;
   Row reference_;
   std::vector<Row> targets_;
-  Receiver receiver_;
 };
 ```
 
@@ -421,91 +424,89 @@ $$
 e_i=g_j(p_R)-g_i(p_R)+\lambda(\Delta N_j-\Delta N_i)-(z_j-z_i).
 $$
 
-Only the ambiguity difference is observable. The residual derivatives with respect to the two ambiguity keys are $+\lambda$ and $-\lambda$ for both receiver variants. Separate phase factors sharing a noisy reference omit the resulting cross-correlations.
+Only the ambiguity difference is observable. The residual derivatives with respect to the two ambiguity keys are $+\lambda$ and $-\lambda$ for both standard and `Arm` factors. Separate phase factors sharing a noisy reference omit the resulting cross-correlations.
 
-## 5. Receiver coordinates and derivatives
+## 5. Antenna coordinates and derivatives
 
-The four [receiver types](../../GnssCommon.h) supply the antenna phase center's position $p$ or velocity $v$. Standard factors estimate these directly in ECEF.
+Each of the three layouts inherits [`ArmStorage<Arm>`](../../GnssCommon.h). With `Arm = false` the first key is the antenna position (`Point3`) or velocity (`Vector3`) in ECEF. The empty base stores nothing. The factor writes the model gradient directly into the first Jacobian block.
 
-An `Arm` factor uses the body state and a calibrated **lever arm** $b$ from body origin to antenna phase center. This fixed vector is expressed in body coordinates in meters and has no graph key.
+With `Arm = true` the first key is the body pose. Doppler factors also take the body origin's velocity as the second key. Each public `FactorArm` constructor takes a `const gnss::LeverArm& arm`. The factor stores one copy for all rows and exposes it through `const gnss::LeverArm& arm() const`. Its offset $b$ points from the body origin to the antenna phase center in body coordinates (m).
+
+```cpp
+template <bool Arm>
+struct ArmStorage {};
+
+template <>
+struct ArmStorage<true> {
+  LeverArm arm_;
+};
+
+template <bool Arm>
+using PositionState = std::conditional_t<Arm, Pose3, Point3>;
+```
+
+### 5.1. Antenna position
+
+Let $T=(R,t)$ map the body frame into the navigation frame. The fixed transform `ecef_T_nav` maps navigation coordinates into ECEF with rotation $Q$ and translation $d$. Omitting it means $Q=I$ and $d=0$. The ECEF antenna position and its Jacobian in GTSAM's local pose coordinates are
+
+$$
+p=Q(t+Rb)+d,\qquad
+D_Tp=QR\begin{bmatrix}-[b]_\times & I\end{bmatrix}.
+$$
 
 ```cpp
 struct LeverArm {
-  Point3 b;
-  std::optional<Pose3> ecef_T_nav;
+  Point3 b;                         // b
+  std::optional<Pose3> ecef_T_nav;  // (Q, d)
+  Vector3 leverVelocity;            // ω × b
+
+  explicit LeverArm(const Point3& offset,             // b
+                    const std::optional<Pose3>& nav = std::nullopt);
+  LeverArm(const Point3& offset, const Vector3& omega,  // b, ω
+           const std::optional<Pose3>& nav = std::nullopt);
+
+  Point3 operator()(const Pose3& pose,                     // T
+                    OptionalJacobian<3, 6> H = {}) const;  // D_T p
+
+  Vector3 operator()(const Pose3& pose, const Vector3& velocity,  // T, v_o
+                     OptionalJacobian<3, 3> Hrotation = {}) const;  // D_R v_nav
+  Vector3 velocityGradient(const Vector3& gradient) const;  // Qᵀa
 };
 ```
 
-Here $T=(R,t)$ maps body coordinates to ECEF and $v_o$ is the body origin's ECEF velocity. For a local navigation frame, supply `ecef_T_nav`. Its full transform acts on position. For velocity, the inverse rotation maps the fixed ECEF range-rate gradient into the navigation frame once per observation.
+The offset-only form sets `leverVelocity` to zero. The same `LeverArm` can serve code, phase and Doppler factors at one epoch. Position measurements use only $b$ and the optional transform.
 
-### 5.1. `PointReceiver`
+For a row gradient $g=\partial r/\partial p$, the pose block is $gD_Tp$. A double difference uses $g_j-g_i$ in place of $g$.
 
-The position key stores $p$ directly. The derivative is the identity.
+### 5.2. Antenna velocity
 
-```cpp
-struct PointReceiver {
-  using State = Point3;
-  using States = std::tuple<State>;
-  Point3 operator()(const Point3& point, OptionalJacobian<3, 3> H) const;
-};
-```
+For known body angular velocity $\omega$ (rad/s), `LeverArm` caches $w=\omega\times b$. Given the body origin's navigation-frame velocity $v_o$, the second overload returns the antenna velocity in the same frame and optionally its rotation derivative.
 
-### 5.2. `PoseReceiver`
+$$
+v_{\mathrm{nav}}=v_o+Rw,\qquad D_Rv_{\mathrm{nav}}=-R[w]_\times.
+$$
 
-The pose key $T$ replaces $p$. The antenna position $p=t+Rb$ has a $3\times6$ Jacobian in pose tangent coordinates. In a local navigation frame, `ecef_T_nav` transforms the antenna position and its rotation multiplies the Jacobian on the left.
+At insertion, `Epoch<Model>::prepare` rotates the fixed ECEF coefficient $a$ (Section 1.3) into the velocity key's frame. With $g=(Q^\mathsf{T}a)^\mathsf{T}$, the range-rate term is $g v_{\mathrm{nav}}$. The pose and velocity blocks are
 
-```cpp
-struct PoseReceiver {
-  using State = Pose3;
-  using States = std::tuple<State>;
-  LeverArm arm;
-  Point3 operator()(const Pose3& pose, OptionalJacobian<3, 6> H) const;
-};
-```
+$$
+H_T=\begin{bmatrix}gD_Rv_{\mathrm{nav}} & 0_{1\times3}\end{bmatrix},
+\qquad H_{v_o}=g.
+$$
 
-### 5.3. `VelocityReceiver`
+The [pseudorange epoch](../../PseudorangeFactor.h) declares `ArmStates = std::tuple<Pose3>`. Both [Doppler epochs](../../DopplerFactor.h) declare `ArmStates = std::tuple<Pose3, Vector3>`. These argument lists select the corresponding `LeverArm` overload once per batch.
 
-The velocity key stores $v$ directly, also with identity derivative.
-
-```cpp
-struct VelocityReceiver : PointReceiver {
-  static Vector3 velocityGradient(const Vector3& gradient);
-};
-```
-
-### 5.4. `PoseVelocityReceiver`
-
-The keys $T,v_o$ replace $v$. For known body angular velocity $\omega$, the receiver caches $\omega\times b$ in `leverVelocity` and computes $v=v_o+R(\omega\times b)$.
-
-```cpp
-struct PoseVelocityReceiver {
-  using States = std::tuple<Pose3, Vector3>;
-  using Frame = Matrix3;
-
-  LeverArm arm;
-  Vector3 leverVelocity;
-
-  PoseVelocityReceiver(const LeverArm& arm, const Vector3& angularVelocity);
-  Vector3 velocityGradient(const Vector3& gradient) const;
-  Vector3 operator()(const Pose3& pose, const Vector3& velocity,
-                     Frame* frame) const;
-};
-```
-
-`Frame` holds the rotation derivative. The translation derivative is zero. With navigation-to-ECEF rotation $Q$, the observation stores $Q^\mathsf{T}a$ so that $a^\mathsf{T}Qv=(Q^\mathsf{T}a)^\mathsf{T}v$ (Section 1.3). This coefficient is also the derivative with respect to $v_o$.
-
-Section 6 omits the suffixes `Factor`, `FactorArm` and `Receiver`. Append the **additional keys** to the selected receiver's keys in the order shown.
+Section 6 omits the suffixes `Factor` and `FactorArm`. Start with the keys in the selected variant's column and append the **additional keys** in the order shown.
 
 ## 6. Composition of the public factors
 
-| Factor family | Layout | Model | Additional keys | Standard receiver | `Arm` receiver |
+| Factor family | Layout | Model | Additional keys | Standard keys | `Arm` keys |
 | --- | --- | --- | --- | --- | --- |
-| [`Pseudorange`](../../PseudorangeFactor.h) | Independent | `Pseudorange` | $b_r$ | `Point` | `Pose` |
-| [`CarrierPhase`](../../CarrierPhaseFactor.h) | Scalar | `CarrierPhase` | $b_r,N$ | `Point` | `Pose` |
-| [`UndifferencedPseudorange`](../../PseudorangeFactor.h) | Scalar | `Undifferenced<Pseudorange>` | $b_r,Z,I$ | `Point` | `Pose` |
-| [`UndifferencedCarrierPhase`](../../CarrierPhaseFactor.h) | Scalar | `Undifferenced<CarrierPhase>` | $b_r,Z,I,N$ | `Point` | `Pose` |
-| [`DifferentialPseudorange`](../../PseudorangeFactor.h) | Scalar | `Differential<Pseudorange>` | $b_r,\delta_s$ | `Point` | `Pose` |
-| [`Doppler`](../../DopplerFactor.h) | Independent | `ClockDifference<RangeRate>` | $b_{k-1},b_k$ | `Velocity` | `PoseVelocity` |
-| [`SingleDifferenceDoppler`](../../DopplerFactor.h) | Independent | `InterSat<RangeRate>` | None | `Velocity` | `PoseVelocity` |
-| [`DoubleDifferencePseudorange`](../../PseudorangeFactor.h) | Differenced | `SingleDifference` | None | `Point` | `Pose` |
-| [`DoubleDifferenceCarrierPhase`](../../CarrierPhaseFactor.h) | Differenced | `CycleAmbiguity<SingleDifference>` | $\Delta N_j,\Delta N_i$ | `Point` | `Pose` |
+| [`Pseudorange`](../../PseudorangeFactor.h) | Independent | `Pseudorange` | $b_r$ | `Point3` | `Pose3` |
+| [`CarrierPhase`](../../CarrierPhaseFactor.h) | Scalar | `CarrierPhase` | $b_r,N$ | `Point3` | `Pose3` |
+| [`UndifferencedPseudorange`](../../PseudorangeFactor.h) | Scalar | `Undifferenced<Pseudorange>` | $b_r,Z,I$ | `Point3` | `Pose3` |
+| [`UndifferencedCarrierPhase`](../../CarrierPhaseFactor.h) | Scalar | `Undifferenced<CarrierPhase>` | $b_r,Z,I,N$ | `Point3` | `Pose3` |
+| [`DifferentialPseudorange`](../../PseudorangeFactor.h) | Scalar | `Differential<Pseudorange>` | $b_r,\delta_s$ | `Point3` | `Pose3` |
+| [`Doppler`](../../DopplerFactor.h) | Independent | `ClockDifference<RangeRate>` | $b_{k-1},b_k$ | `Vector3` | `Pose3`, `Vector3` |
+| [`SingleDifferenceDoppler`](../../DopplerFactor.h) | Independent | `InterSat<RangeRate>` | None | `Vector3` | `Pose3`, `Vector3` |
+| [`DoubleDifferencePseudorange`](../../PseudorangeFactor.h) | Differenced | `SingleDifference` | None | `Point3` | `Pose3` |
+| [`DoubleDifferenceCarrierPhase`](../../CarrierPhaseFactor.h) | Differenced | `CycleAmbiguity<SingleDifference>` | $\Delta N_j,\Delta N_i$ | `Point3` | `Pose3` |

@@ -224,25 +224,24 @@ class GTSAM_EXPORT DopplerFactorArm
   DopplerFactorArm() = default;
   ~DopplerFactorArm() override = default;
 
-  /// Construct a batched DopplerFactorArm from measurements (ECEF pose key).
+  /// Construct a range-rate batch with a fixed antenna velocity correction.
   DopplerFactorArm(
       Key poseKey, Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey,
-      const Point3& leverArm, const Point3& angularVelocity, double dt,
+      const gnss::LeverArm& arm, double dt,
       std::vector<gnss::Observation<gnss::RangeRate>> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
-  /// Construct a batched DopplerFactorArm from measurements (nav pose key).
-  DopplerFactorArm(
-      Key poseKey, Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey,
-      const Point3& leverArm, const Pose3& ecef_T_nav,
-      const Point3& angularVelocity, double dt,
-      std::vector<gnss::Observation<gnss::RangeRate>> measurements = {},
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
+  /// Construct one range-rate observation from Doppler in hertz.
+  DopplerFactorArm(Key poseKey, Key velocityKey, Key clockBiasPrevKey,
+                   Key clockBiasCurrKey, double measuredDoppler,
+                   double wavelength, const Point3& satellitePosition,
+                   const Point3& satelliteVelocity,
+                   const Point3& receiverPosition, const gnss::LeverArm& arm,
+                   double dt, double satelliteClockDrift = 0.0,
+                   const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /**
-   * Construct a single-satellite DopplerFactorArm with an ECEF pose key
-   * (scalar convenience constructor).
-   */
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Pass a gnss::LeverArm with the offset and angular velocity.
   DopplerFactorArm(Key poseKey, Key velocityKey, Key clockBiasPrevKey,
                    Key clockBiasCurrKey, double measuredDoppler,
                    double wavelength, const Point3& satellitePosition,
@@ -252,10 +251,7 @@ class GTSAM_EXPORT DopplerFactorArm
                    double satelliteClockDrift = 0.0,
                    const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /**
-   * Construct a single-satellite DopplerFactorArm with a local nav-frame pose
-   * key + ecef_T_nav (scalar convenience constructor).
-   */
+  /// @deprecated Pass a gnss::LeverArm with the offset and angular velocity.
   DopplerFactorArm(Key poseKey, Key velocityKey, Key clockBiasPrevKey,
                    Key clockBiasCurrKey, double measuredDoppler,
                    double wavelength, const Point3& satellitePosition,
@@ -264,6 +260,7 @@ class GTSAM_EXPORT DopplerFactorArm
                    const Pose3& ecef_T_nav, const Point3& angularVelocity,
                    double dt, double satelliteClockDrift = 0.0,
                    const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+#endif
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -284,12 +281,15 @@ class GTSAM_EXPORT DopplerFactorArm
   const Point3& lineOfSight() const;
   /// Epoch interval t_k - t_{k-1} [s].
   inline double dt() const { return epoch_.dt; }
-  /// Lever arm in the body frame [m].
-  inline const Point3& leverArm() const { return arm_.b; }
-  /// Optional ECEF-from-nav transform.
-  inline const std::optional<Pose3>& ecefTnav() const {
-    return arm_.ecef_T_nav;
-  }
+  /// Antenna configuration shared by all observations in this factor.
+  const gnss::LeverArm& arm() const { return arm_; }
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use arm().b.
+  const Point3& leverArm() const { return arm_.b; }
+  /// @deprecated Use arm().ecef_T_nav.
+  const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
+#endif
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -450,44 +450,22 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   SingleDifferenceDopplerFactorArm() = default;
   ~SingleDifferenceDopplerFactorArm() override = default;
 
-  /// Construct a batched SingleDifferenceDopplerFactorArm (ECEF pose key).
+  /// Construct a range-rate batch with a fixed antenna velocity correction.
   SingleDifferenceDopplerFactorArm(
-      Key poseKey, Key velocityKey, const Point3& leverArm,
-      const Point3& angularVelocity,
+      Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
       std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
           measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
-  /// Construct a batched SingleDifferenceDopplerFactorArm (nav pose key).
-  SingleDifferenceDopplerFactorArm(
-      Key poseKey, Key velocityKey, const Point3& leverArm,
-      const Pose3& ecef_T_nav, const Point3& angularVelocity,
-      std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
-          measurements = {},
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
-  /// Construct a single-pair SingleDifferenceDopplerFactorArm with an ECEF
-  /// body pose key (scalar convenience constructor).
+  /// Construct one range-rate observation from Doppler in hertz.
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, double measuredDopplerRef,
-      double measuredDopplerTarget, double wavelengthRef, double wavelengthTarget,
-      const Point3& satellitePosRef, const Point3& satelliteVelRef,
-      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
-      const Point3& receiverPosition, const Point3& leverArm,
-      const Point3& angularVelocity, double satelliteClkDriftRef = 0.0,
+      double measuredDopplerTarget, double wavelengthRef,
+      double wavelengthTarget, const Point3& satellitePosRef,
+      const Point3& satelliteVelRef, const Point3& satellitePosTarget,
+      const Point3& satelliteVelTarget, const Point3& receiverPosition,
+      const gnss::LeverArm& arm, double satelliteClkDriftRef = 0.0,
       double satelliteClkDriftTarget = 0.0,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-
-  /// Construct a single-pair SingleDifferenceDopplerFactorArm with a local
-  /// nav-frame pose key and ecef_T_nav (scalar convenience constructor).
-  SingleDifferenceDopplerFactorArm(
-      Key poseKey, Key velocityKey, double measuredDopplerRef,
-      double measuredDopplerTarget, double wavelengthRef, double wavelengthTarget,
-      const Point3& satellitePosRef, const Point3& satelliteVelRef,
-      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
-      const Point3& receiverPosition, const Point3& leverArm,
-      const Pose3& ecef_T_nav, const Point3& angularVelocity,
-      double satelliteClkDriftRef = 0.0, double satelliteClkDriftTarget = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
@@ -504,12 +482,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   double offset() const;
   /// Coefficient of the antenna velocity of the first measurement.
   const Point3& velocityCoefficient() const;
-  /// Antenna lever arm in the body frame [m].
-  inline const Point3& leverArm() const { return arm_.b; }
-  /// Optional ECEF-from-nav transform.
-  inline const std::optional<Pose3>& ecefTnav() const {
-    return arm_.ecef_T_nav;
-  }
+  /// Antenna configuration shared by all observations in this factor.
+  const gnss::LeverArm& arm() const { return arm_; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION

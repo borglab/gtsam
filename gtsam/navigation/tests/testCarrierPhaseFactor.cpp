@@ -104,6 +104,9 @@ TEST(TestCarrierPhaseFactor, LegacyMeterAmbiguity) {
   const CarrierPhaseFactor factor(0, 1, 2, 0.0, origin);
   const CarrierPhaseFactorArm arm(0, 1, 2, 0.0, origin, origin);
   const CarrierPhaseFactorArm local(0, 1, 2, 0.0, origin, origin, Pose3());
+  EXPECT(assert_equal(arm.leverArm(), arm.arm().b));
+  EXPECT(!arm.ecefTnav());
+  EXPECT(local.ecefTnav()->equals(Pose3()));
   Matrix H;
   EXPECT_DOUBLES_EQUAL(
       2.5, factor.evaluateError(origin, 0.0, 2.5, nullptr, nullptr, &H)[0],
@@ -154,8 +157,8 @@ TEST(TestCarrierPhaseFactor, equals) {
 // *************************************************************************
 TEST(TestCarrierPhaseFactorArm, Constructor) {
   const Point3 leverArm(0.5, -0.3, 1.0);
-  const auto factor = CarrierPhaseFactorArm(0, 1, 2, 0.0, Point3::Zero(),
-                                            leverArm, 0.0, kLambdaL1);
+  const auto factor = CarrierPhaseFactorArm(
+      0, 1, 2, 0.0, Point3::Zero(), gnss::LeverArm(leverArm), 0.0, kLambdaL1);
 
   const Pose3 pose(Rot3::Identity(), Point3::Zero());
   const double error = factor.evaluateError(pose, 0.0, 0.0)[0];
@@ -166,9 +169,9 @@ TEST(TestCarrierPhaseFactorArm, Constructor) {
 // *************************************************************************
 TEST(TestCarrierPhaseFactorArm, Jacobians) {
   const Point3 leverArm(0.1, 0.0, -0.5);
-  const auto factor =
-      CarrierPhaseFactorArm(0, 1, 2, sample::kPseudorange, sample::kSatPos,
-                            leverArm, sample::kSatClkBias, kLambdaL1);
+  const auto factor = CarrierPhaseFactorArm(
+      0, 1, 2, sample::kPseudorange, sample::kSatPos, gnss::LeverArm(leverArm),
+      sample::kSatClkBias, kLambdaL1);
 
   Values values;
   values.insert(0, Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), sample::kReceiverPos));
@@ -185,9 +188,9 @@ TEST(TestCarrierPhaseFactorArm, ZeroLeverArm) {
   const auto factorPt =
       CarrierPhaseFactor(0, 1, 2, sample::kPseudorange, sample::kSatPos,
                          sample::kSatClkBias, kLambdaL1);
-  const auto factorArm =
-      CarrierPhaseFactorArm(0, 1, 2, sample::kPseudorange, sample::kSatPos,
-                            Point3::Zero(), sample::kSatClkBias, kLambdaL1);
+  const auto factorArm = CarrierPhaseFactorArm(
+      0, 1, 2, sample::kPseudorange, sample::kSatPos,
+      gnss::LeverArm(Point3::Zero()), sample::kSatClkBias, kLambdaL1);
 
   const double errorPt =
       factorPt.evaluateError(sample::kReceiverPos, clock, cycles)[0];
@@ -202,10 +205,11 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavIdentity) {
   const Point3 satPos(0.0, 0.0, 3.0);
   const double phi = 4.0;
 
-  const auto factorEcef =
-      CarrierPhaseFactorArm(0, 1, 2, phi, satPos, leverArm, 0.0, kLambdaL1);
+  const auto factorEcef = CarrierPhaseFactorArm(
+      0, 1, 2, phi, satPos, gnss::LeverArm(leverArm), 0.0, kLambdaL1);
   const auto factorNav = CarrierPhaseFactorArm(
-      0, 1, 2, phi, satPos, leverArm, Pose3::Identity(), 0.0, kLambdaL1);
+      0, 1, 2, phi, satPos, gnss::LeverArm(leverArm, Pose3::Identity()), 0.0,
+      kLambdaL1);
 
   const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
   const double errorEcef = factorEcef.evaluateError(pose, 1.0, 10.0)[0];
@@ -216,9 +220,9 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavIdentity) {
 // *************************************************************************
 TEST(TestCarrierPhaseFactorArm, EcefTnavIdentityJacobians) {
   const Point3 leverArm(0.5, -0.3, 1.0);
-  const auto factor =
-      CarrierPhaseFactorArm(0, 1, 2, 4.0, Vector3(0.0, 0.0, 3.0), leverArm,
-                            Pose3::Identity(), 0.0, kLambdaL1);
+  const auto factor = CarrierPhaseFactorArm(
+      0, 1, 2, 4.0, Vector3(0.0, 0.0, 3.0),
+      gnss::LeverArm(leverArm, Pose3::Identity()), 0.0, kLambdaL1);
 
   Values values;
   values.insert(0, Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0)));
@@ -233,8 +237,8 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavENUJacobians) {
   const Point3 leverArm(0.1, 0.0, -0.5);
 
   const auto factor = CarrierPhaseFactorArm(
-      0, 1, 2, sample::kPseudorange, sample::kSatPos, leverArm, ecef_T_nav,
-      sample::kSatClkBias, kLambdaL1);
+      0, 1, 2, sample::kPseudorange, sample::kSatPos,
+      gnss::LeverArm(leverArm, ecef_T_nav), sample::kSatClkBias, kLambdaL1);
 
   Values values;
   values.insert(0,
@@ -254,12 +258,12 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavConsistency) {
   const Point3 leverArm(0.1, 0.0, -0.5);
   const double cycles = 1000.0;
 
-  const auto factorEcef =
-      CarrierPhaseFactorArm(0, 1, 2, sample::kPseudorange, sample::kSatPos,
-                            leverArm, sample::kSatClkBias, kLambdaL1);
-  const auto factorNav = CarrierPhaseFactorArm(
-      0, 1, 2, sample::kPseudorange, sample::kSatPos, leverArm, ecef_T_nav,
+  const auto factorEcef = CarrierPhaseFactorArm(
+      0, 1, 2, sample::kPseudorange, sample::kSatPos, gnss::LeverArm(leverArm),
       sample::kSatClkBias, kLambdaL1);
+  const auto factorNav = CarrierPhaseFactorArm(
+      0, 1, 2, sample::kPseudorange, sample::kSatPos,
+      gnss::LeverArm(leverArm, ecef_T_nav), sample::kSatClkBias, kLambdaL1);
 
   const double errorEcef =
       factorEcef.evaluateError(ecef_T_body, sample::kReceiverClock, cycles)[0];
@@ -273,10 +277,11 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavEquals) {
   const Point3 leverArm(0.1, 0.2, 0.3);
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
 
-  const auto f1 = CarrierPhaseFactorArm(1, 2, 3, 0.0, Point3::Zero(), leverArm,
+  const auto f1 = CarrierPhaseFactorArm(
+      1, 2, 3, 0.0, Point3::Zero(), gnss::LeverArm(leverArm), 0.0, kLambdaL1);
+  const auto f2 = CarrierPhaseFactorArm(1, 2, 3, 0.0, Point3::Zero(),
+                                        gnss::LeverArm(leverArm, ecef_T_nav),
                                         0.0, kLambdaL1);
-  const auto f2 = CarrierPhaseFactorArm(1, 2, 3, 0.0, Point3::Zero(), leverArm,
-                                        ecef_T_nav, 0.0, kLambdaL1);
 
   CHECK(!f1.equals(f2));
   CHECK(f2.equals(f2));
@@ -285,24 +290,28 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavEquals) {
 // *************************************************************************
 TEST(TestCarrierPhaseFactorArm, print) {
   const auto factor = CarrierPhaseFactorArm(
-      0, 1, 2, 0.0, Point3::Zero(), Point3(0.1, 0.2, 0.3), 0.0, kLambdaL1);
+      0, 1, 2, 0.0, Point3::Zero(), gnss::LeverArm(Point3(0.1, 0.2, 0.3)), 0.0,
+      kLambdaL1);
   factor.print("test ");
 
-  const auto factorNav =
-      CarrierPhaseFactorArm(0, 1, 2, 0.0, Point3::Zero(), Point3(0.1, 0.2, 0.3),
-                            Pose3::Identity(), 0.0, kLambdaL1);
+  const auto factorNav = CarrierPhaseFactorArm(
+      0, 1, 2, 0.0, Point3::Zero(),
+      gnss::LeverArm(Point3(0.1, 0.2, 0.3), Pose3::Identity()), 0.0, kLambdaL1);
   factorNav.print("test nav ");
 }
 
 // *************************************************************************
 TEST(TestCarrierPhaseFactorArm, equals) {
   const Point3 leverArm(0.1, 0.2, 0.3);
-  const auto f1 = CarrierPhaseFactorArm(1, 2, 3, 100.0, Point3(1, 2, 3),
-                                        leverArm, 0.0, kLambdaL1);
-  const auto f2 = CarrierPhaseFactorArm(1, 2, 3, 100.0, Point3(1, 2, 3),
-                                        leverArm, 0.0, kLambdaL1);
-  const auto f3 = CarrierPhaseFactorArm(1, 2, 3, 100.0, Point3(1, 2, 3),
-                                        leverArm, 999.0, kLambdaL1);
+  const auto f1 =
+      CarrierPhaseFactorArm(1, 2, 3, 100.0, Point3(1, 2, 3),
+                            gnss::LeverArm(leverArm), 0.0, kLambdaL1);
+  const auto f2 =
+      CarrierPhaseFactorArm(1, 2, 3, 100.0, Point3(1, 2, 3),
+                            gnss::LeverArm(leverArm), 0.0, kLambdaL1);
+  const auto f3 =
+      CarrierPhaseFactorArm(1, 2, 3, 100.0, Point3(1, 2, 3),
+                            gnss::LeverArm(leverArm), 999.0, kLambdaL1);
 
   CHECK(f1.equals(f2));
   CHECK(!f1.equals(f3));  // different sat clock bias
@@ -343,7 +352,8 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, Jacobians) {
   const double m_w = 2.9, mu_f = 1.0, lam = kLambdaL1;
   const auto factor = UndifferencedCarrierPhaseFactorArm(
       Key(0), Key(1), Key(2), Key(3), Key(4), sample::kPseudorange,
-      sample::kSatPos, leverArm, m_w, mu_f, lam, sample::kSatClkBias);
+      sample::kSatPos, gnss::LeverArm(leverArm), m_w, mu_f, lam,
+      sample::kSatClkBias);
 
   Values values;
   values.insert(Key(0),
@@ -366,10 +376,11 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, EcefTnavConsistency) {
 
   const auto fEcef = UndifferencedCarrierPhaseFactorArm(
       Key(0), Key(1), Key(2), Key(3), Key(4), sample::kPseudorange,
-      sample::kSatPos, leverArm, m_w, mu_f, lam, sample::kSatClkBias);
+      sample::kSatPos, gnss::LeverArm(leverArm), m_w, mu_f, lam,
+      sample::kSatClkBias);
   const auto fNav = UndifferencedCarrierPhaseFactorArm(
       Key(0), Key(1), Key(2), Key(3), Key(4), sample::kPseudorange,
-      sample::kSatPos, leverArm, ecef_T_nav, m_w, mu_f, lam,
+      sample::kSatPos, gnss::LeverArm(leverArm, ecef_T_nav), m_w, mu_f, lam,
       sample::kSatClkBias);
 
   const double eEcef = fEcef.evaluateError(
@@ -453,13 +464,16 @@ TEST(UndifferencedGnss, SharedAntenna) {
   const Pose3 nav = tokyo::ecefTnav();
   const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3(10, 20, 5));
   const Point3 lever(0.31, 0.0, 0.55);
+  const gnss::LeverArm arm(lever, nav);
   const double mapping = 2.7, mu = 1.28;
-  const UndifferencedPseudorangeFactorArm code(
-      0, 1, 2, 3, sample::kPseudorange, sample::kSatPos, lever, nav, mapping,
-      mu, sample::kSatClkBias);
+  const UndifferencedPseudorangeFactorArm code(0, 1, 2, 3, sample::kPseudorange,
+                                               sample::kSatPos, arm, mapping,
+                                               mu, sample::kSatClkBias);
   const UndifferencedCarrierPhaseFactorArm phase(
-      0, 1, 2, 3, 4, sample::kPseudorange, sample::kSatPos, lever, nav, mapping,
-      mu, kLambdaL1, sample::kSatClkBias);
+      0, 1, 2, 3, 4, sample::kPseudorange, sample::kSatPos, arm, mapping, mu,
+      kLambdaL1, sample::kSatClkBias);
+
+  EXPECT(code.arm().equals(phase.arm(), 1e-12));
 
   Matrix Hcode, Hphase, Hambiguity;
   const double clock = sample::kReceiverClock, wet = 0.12, iono = 3.5;
@@ -542,12 +556,15 @@ TEST(StandaloneGnss, ZeroAtmosphere) {
   const Point3 lever(0.31, 0.0, 0.55);
   const Pose3 nav = tokyo::ecefTnav();
   const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3(10, 20, 5));
-  compare(pose, PseudorangeFactorArm(0, 1, z, sat, lever, nav, bias),
-          CarrierPhaseFactorArm(0, 1, 4, z, sat, lever, nav, bias, kLambdaL1),
-          UndifferencedPseudorangeFactorArm(0, 1, 2, 3, z, sat, lever, nav, 2.7,
-                                            1.2, bias),
-          UndifferencedCarrierPhaseFactorArm(0, 1, 2, 3, 4, z, sat, lever, nav,
-                                             2.7, 1.2, kLambdaL1, bias));
+  compare(pose,
+          PseudorangeFactorArm(0, 1, z, sat, gnss::LeverArm(lever, nav), bias),
+          CarrierPhaseFactorArm(0, 1, 4, z, sat, gnss::LeverArm(lever, nav),
+                                bias, kLambdaL1),
+          UndifferencedPseudorangeFactorArm(
+              0, 1, 2, 3, z, sat, gnss::LeverArm(lever, nav), 2.7, 1.2, bias),
+          UndifferencedCarrierPhaseFactorArm(0, 1, 2, 3, 4, z, sat,
+                                             gnss::LeverArm(lever, nav), 2.7,
+                                             1.2, kLambdaL1, bias));
 }
 
 // *************************************************************************
@@ -652,10 +669,9 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, print) {
 TEST(TestDoubleDifferenceCarrierPhaseFactorArm, Jacobians) {
   const Point3 leverArm(0.1, 0.0, -0.5);
   const auto factor = DoubleDifferenceCarrierPhaseFactorArm(
-      Key(0), Key(1), Key(2),
-      25000000.0, 24999500.0, 22000000.0, 21999800.0,
+      Key{0}, Key{1}, Key{2}, 25000000.0, 24999500.0, 22000000.0, 21999800.0,
       dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, kLambdaL1, leverArm);
+      dd::kBasePos, kLambdaL1, gnss::LeverArm(leverArm));
 
   Values values;
   values.insert(Key(0), Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), dd::kTruePos));
@@ -669,10 +685,9 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, EcefTnavJacobians) {
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
   const Point3 leverArm(0.1, 0.0, -0.5);
   const auto factor = DoubleDifferenceCarrierPhaseFactorArm(
-      Key(0), Key(1), Key(2),
-      25000000.0, 24999500.0, 22000000.0, 21999800.0,
+      Key{0}, Key{1}, Key{2}, 25000000.0, 24999500.0, 22000000.0, 21999800.0,
       dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, kLambdaL1, leverArm, ecef_T_nav);
+      dd::kBasePos, kLambdaL1, gnss::LeverArm(leverArm, ecef_T_nav));
 
   Values values;
   values.insert(Key(0), Pose3(Rot3::RzRyRx(0.05, -0.03, 0.1),
@@ -690,10 +705,9 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, ZeroLeverArm) {
       dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
       dd::kBasePos, kLambdaL1);
   const auto factorArm = DoubleDifferenceCarrierPhaseFactorArm(
-      Key(0), Key(1), Key(2),
-      25000000.0, 24999500.0, 22000000.0, 21999800.0,
+      Key{0}, Key{1}, Key{2}, 25000000.0, 24999500.0, 22000000.0, 21999800.0,
       dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, kLambdaL1, Point3::Zero());
+      dd::kBasePos, kLambdaL1, gnss::LeverArm(Point3::Zero()));
 
   const double errorPt = factorPt.evaluateError(dd::kTruePos, 100.0, 200.0)[0];
   const double errorArm = factorArm.evaluateError(
@@ -710,15 +724,13 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, EcefTnavConsistency) {
   const Point3 leverArm(0.1, 0.0, -0.5);
 
   const auto factorEcef = DoubleDifferenceCarrierPhaseFactorArm(
-      Key(0), Key(1), Key(2),
-      25000000.0, 24999500.0, 22000000.0, 21999800.0,
+      Key{0}, Key{1}, Key{2}, 25000000.0, 24999500.0, 22000000.0, 21999800.0,
       dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, kLambdaL1, leverArm);
+      dd::kBasePos, kLambdaL1, gnss::LeverArm(leverArm));
   const auto factorNav = DoubleDifferenceCarrierPhaseFactorArm(
-      Key(0), Key(1), Key(2),
-      25000000.0, 24999500.0, 22000000.0, 21999800.0,
+      Key{0}, Key{1}, Key{2}, 25000000.0, 24999500.0, 22000000.0, 21999800.0,
       dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, kLambdaL1, leverArm, ecef_T_nav);
+      dd::kBasePos, kLambdaL1, gnss::LeverArm(leverArm, ecef_T_nav));
 
   const double errorEcef =
       factorEcef.evaluateError(ecef_T_body, 100.0, 200.0)[0];
@@ -733,13 +745,13 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, equals) {
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
 
   const auto f1 = DoubleDifferenceCarrierPhaseFactorArm(
-      Key(0), Key(1), Key(2), 100.0, 99.0, 80.0, 79.0,
-      dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, kLambdaL1, leverArm);
+      Key{0}, Key{1}, Key{2}, 100.0, 99.0, 80.0, 79.0, dd::kSatRefRov,
+      dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos,
+      kLambdaL1, gnss::LeverArm(leverArm));
   const auto f2 = DoubleDifferenceCarrierPhaseFactorArm(
-      Key(0), Key(1), Key(2), 100.0, 99.0, 80.0, 79.0,
-      dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, kLambdaL1, leverArm, ecef_T_nav);
+      Key{0}, Key{1}, Key{2}, 100.0, 99.0, 80.0, 79.0, dd::kSatRefRov,
+      dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos,
+      kLambdaL1, gnss::LeverArm(leverArm, ecef_T_nav));
 
   CHECK(!f1.equals(f2));
   CHECK(f1.equals(f1));

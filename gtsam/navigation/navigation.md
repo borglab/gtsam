@@ -306,11 +306,20 @@ The key components are:
 
 ## GNSS
 
-[GNSS factor architecture](doc/gnss/GnssArchitecture.md) explains how the three tables map to C++ measurement models, receiver coordinates and noise handling.
+[GNSS factor architecture](doc/gnss/GnssArchitecture.md) explains how the three tables map to C++ measurement models, antenna coordinates and noise handling.
 
 Use [GPSFactor](doc/GPSFactor.ipynb) when the receiver supplies a position fix. For raw observations, choose a **table** by the state you want to estimate and the availability of a known base station. Choose a **row** by how the model handles shared errors and a **column** by the observable. Append `Arm` to the class name when the antenna is offset from the body origin.
 
-For position factors, the receiver state is the antenna position (`Point3`) in Earth-centered, Earth-fixed (ECEF) coordinates. The `Arm` variants use a body pose (`Pose3`) and a known body-frame offset $b$. The antenna position is $p=t+Rb$. Supply `ecef_T_nav` when the body pose is in a local navigation frame. The same measurement equation applies in either case.
+For position measurements, the first key holds the antenna position (`Point3`) in Earth-centered, Earth-fixed (ECEF) coordinates. An `Arm` factor replaces it with a body pose (`Pose3`). The fixed offset $b$ from body origin to antenna gives $p=t+Rb$ in the pose's frame.
+
+Pass one `gnss::LeverArm` in C++ or `gtsam.gnss.LeverArm` in Python and MATLAB. The factor's `arm()` accessor returns the stored configuration. All nine `Arm` families use the same argument order for this value.
+
+| Body state frame | Position measurements | Doppler with body rate |
+| --- | --- | --- |
+| ECEF | `LeverArm(b)` | `LeverArm(b, omega)` |
+| Local navigation | `LeverArm(b, ecef_T_nav)` | `LeverArm(b, omega, ecef_T_nav)` |
+
+Express `b` in meters and `omega` in rad/s, both in body coordinates. `ecef_T_nav` maps local coordinates into ECEF. Reuse one arm across the [code and phase factors](doc/gnss/UndifferencedGnssFactors.ipynb) and [Doppler observations](doc/gnss/DopplerFactors.ipynb) at an epoch. Construct a new arm when the angular velocity changes.
 
 ### 1. Position without a known base station
 
@@ -337,7 +346,7 @@ For `ObservationInterSatRangeRate`, supply the reference satellite first, the ta
 | [Standalone](doc/gnss/DopplerFactors.ipynb) | `DopplerFactor` | Supply the clock keys in chronological order. The range-rate term is $c(b_k-b_{k-1})/\Delta t$. |
 | [Single difference](doc/gnss/SingleDifferenceDopplerFactors.ipynb) | `SingleDifferenceDopplerFactor` | Difference two satellites observed by one receiver to cancel its clock drift. |
 
-The `Arm` variants also use a pose key and a known body angular velocity $\omega$ to account for the antenna velocity contributed by $R(\omega\times b)$.
+The `Arm` variants take the body pose key first, then the body velocity key, followed by any clock keys. Express the pose and velocity in the same frame. The antenna velocity is $v_o+R(\omega\times b)$, where $v_o$ is the velocity of the body origin. Omitting $\omega$ assumes zero rotational velocity. With `ecef_T_nav`, only its rotation affects the range rate.
 
 ### 3. Position with a known base station
 

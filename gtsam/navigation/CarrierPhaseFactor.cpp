@@ -103,7 +103,7 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
     const Key tropoZenithWetKey, const Key slantIonoKey, const Key ambiguityKey,
     const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
-    const Point3& leverArm, const double tropoWetMapping,
+    const gnss::LeverArm& arm, const double tropoWetMapping,
     const double ionoCoefficient, const double lambda_,
     const double satelliteClockBias, const SharedNoiseModel& model)
     : Base(model,
@@ -111,9 +111,22 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
             ambiguityKey},
            {satellitePosition, satelliteClockBias, lambda_, tropoWetMapping,
             ionoCoefficient, measuredCarrierPhaseMeters},
-           {gnss::LeverArm(leverArm)}) {}
+           {arm}) {}
 
-//***************************************************************************
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
+    const Key poseKey, const Key receiverClockBiasKey,
+    const Key tropoZenithWetKey, const Key slantIonoKey, const Key ambiguityKey,
+    const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
+    const Point3& leverArm, const double tropoWetMapping,
+    const double ionoCoefficient, const double lambda_,
+    const double satelliteClockBias, const SharedNoiseModel& model)
+    : UndifferencedCarrierPhaseFactorArm(
+          poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
+          ambiguityKey, measuredCarrierPhaseMeters, satellitePosition,
+          gnss::LeverArm(leverArm), tropoWetMapping, ionoCoefficient, lambda_,
+          satelliteClockBias, model) {}
+
 UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
     const Key tropoZenithWetKey, const Key slantIonoKey, const Key ambiguityKey,
@@ -122,12 +135,12 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     const double tropoWetMapping, const double ionoCoefficient,
     const double lambda_, const double satelliteClockBias,
     const SharedNoiseModel& model)
-    : Base(model,
-           {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
-            ambiguityKey},
-           {satellitePosition, satelliteClockBias, lambda_, tropoWetMapping,
-            ionoCoefficient, measuredCarrierPhaseMeters},
-           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
+    : UndifferencedCarrierPhaseFactorArm(
+          poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
+          ambiguityKey, measuredCarrierPhaseMeters, satellitePosition,
+          gnss::LeverArm(leverArm, ecef_T_nav), tropoWetMapping,
+          ionoCoefficient, lambda_, satelliteClockBias, model) {}
+#endif
 
 //***************************************************************************
 void UndifferencedCarrierPhaseFactorArm::print(
@@ -159,12 +172,12 @@ bool UndifferencedCarrierPhaseFactorArm::equals(const NonlinearFactor& expected,
 CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Key ambiguityKey,
     const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
-    const Point3& leverArm, const double satelliteClockBias, double wavelength,
-    const SharedNoiseModel& model)
+    const gnss::LeverArm& arm, const double satelliteClockBias,
+    double wavelength, const SharedNoiseModel& model)
     : Base(model, {poseKey, receiverClockBiasKey, ambiguityKey},
            {satellitePosition, satelliteClockBias, wavelength,
             measuredCarrierPhaseMeters},
-           {gnss::LeverArm(leverArm)}) {}
+           {arm}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 CarrierPhaseFactorArm::CarrierPhaseFactorArm(
@@ -174,22 +187,9 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const SharedNoiseModel& model)
     : CarrierPhaseFactorArm(poseKey, receiverClockBiasKey, ambiguityKey,
                             measuredCarrierPhaseMeters, satellitePosition,
-                            leverArm, satelliteClockBias, 1.0, model) {}
-#endif
+                            gnss::LeverArm(leverArm), satelliteClockBias, 1.0,
+                            model) {}
 
-//***************************************************************************
-CarrierPhaseFactorArm::CarrierPhaseFactorArm(
-    const Key poseKey, const Key receiverClockBiasKey, const Key ambiguityKey,
-    const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
-    const Point3& leverArm, const Pose3& ecef_T_nav,
-    const double satelliteClockBias, double wavelength,
-    const SharedNoiseModel& model)
-    : Base(model, {poseKey, receiverClockBiasKey, ambiguityKey},
-           {satellitePosition, satelliteClockBias, wavelength,
-            measuredCarrierPhaseMeters},
-           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Key ambiguityKey,
     const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
@@ -197,8 +197,8 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const double satelliteClockBias, const SharedNoiseModel& model)
     : CarrierPhaseFactorArm(poseKey, receiverClockBiasKey, ambiguityKey,
                             measuredCarrierPhaseMeters, satellitePosition,
-                            leverArm, ecef_T_nav, satelliteClockBias, 1.0,
-                            model) {}
+                            gnss::LeverArm(leverArm, ecef_T_nav),
+                            satelliteClockBias, 1.0, model) {}
 #endif
 
 //***************************************************************************
@@ -263,16 +263,30 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const double cpRovTargetMeters, const double cpBaseTargetMeters,
     const Point3& satRefRov, const Point3& satTargetRov,
     const Point3& satRefBase, const Point3& satTargetBase,
-    const Point3& basePos, const double lam, const Point3& leverArm,
+    const Point3& basePos, const double lam, const gnss::LeverArm& arm,
     const SharedNoiseModel& model)
     : Base(model, {poseKey, ambRefKey, ambTargetKey},
            {satRefRov, satRefBase, basePos, lam,
             cpRovRefMeters - cpBaseRefMeters},
            {satTargetRov, satTargetBase, basePos, lam,
             cpRovTargetMeters - cpBaseTargetMeters},
-           {gnss::LeverArm(leverArm)}) {}
+           {arm}) {}
 
-//***************************************************************************
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
+    const Key poseKey, const Key ambRefKey, const Key ambTargetKey,
+    const double cpRovRefMeters, const double cpBaseRefMeters,
+    const double cpRovTargetMeters, const double cpBaseTargetMeters,
+    const Point3& satRefRov, const Point3& satTargetRov,
+    const Point3& satRefBase, const Point3& satTargetBase,
+    const Point3& basePos, const double lam, const Point3& leverArm,
+    const SharedNoiseModel& model)
+    : DoubleDifferenceCarrierPhaseFactorArm(
+          poseKey, ambRefKey, ambTargetKey, cpRovRefMeters, cpBaseRefMeters,
+          cpRovTargetMeters, cpBaseTargetMeters, satRefRov, satTargetRov,
+          satRefBase, satTargetBase, basePos, lam, gnss::LeverArm(leverArm),
+          model) {}
+
 DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const Key poseKey, const Key ambRefKey, const Key ambTargetKey,
     const double cpRovRefMeters, const double cpBaseRefMeters,
@@ -281,12 +295,12 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const double lam, const Point3& leverArm,
     const Pose3& ecef_T_nav, const SharedNoiseModel& model)
-    : Base(model, {poseKey, ambRefKey, ambTargetKey},
-           {satRefRov, satRefBase, basePos, lam,
-            cpRovRefMeters - cpBaseRefMeters},
-           {satTargetRov, satTargetBase, basePos, lam,
-            cpRovTargetMeters - cpBaseTargetMeters},
-           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
+    : DoubleDifferenceCarrierPhaseFactorArm(
+          poseKey, ambRefKey, ambTargetKey, cpRovRefMeters, cpBaseRefMeters,
+          cpRovTargetMeters, cpBaseTargetMeters, satRefRov, satTargetRov,
+          satRefBase, satTargetBase, basePos, lam,
+          gnss::LeverArm(leverArm, ecef_T_nav), model) {}
+#endif
 
 //***************************************************************************
 void DoubleDifferenceCarrierPhaseFactorArm::print(

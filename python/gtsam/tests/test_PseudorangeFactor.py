@@ -54,13 +54,15 @@ class TestPseudorangeFactor(GtsamTestCase):
         batch = gtsam.DoubleDifferencePseudorangeFactor(key, ref, targets)
         built = gtsam.DoubleDifferencePseudorangeFactor(key, ref)
         arm = gtsam.DoubleDifferencePseudorangeFactorArm(
-            key, origin, ref, targets)
+            key, gtsam.gnss.LeverArm(origin), ref, targets)
         local = gtsam.DoubleDifferencePseudorangeFactorArm(
-            key, origin, gtsam.Pose3(), ref)
+            key, gtsam.gnss.LeverArm(origin, gtsam.Pose3()), ref)
         for target in targets:
             built.add(target)
             local.add(target)
         del targets, ref
+        self.assertIsNone(arm.arm().ecef_T_nav)
+        self.assertTrue(local.arm().ecef_T_nav.equals(gtsam.Pose3(), 1e-12))
         self.assertTrue(batch.equals(built, 1e-12))
         self.assertEqual(batch.keys()[0], key)
         self.assertEqual((batch.size(), batch.dim()), (1, 2))
@@ -186,13 +188,14 @@ class TestPseudorangeFactor(GtsamTestCase):
                 sat_pos, sat_clk, pr, sigma)
             for pr, sat_pos, sat_clk, sigma in sats
         ]
-        batched = gtsam.PseudorangeFactorArm(0, 1, lever, ecef_T_nav, meas_list)
+        arm = gtsam.gnss.LeverArm(lever, ecef_T_nav)
+        batched = gtsam.PseudorangeFactorArm(0, 1, arm, meas_list)
         indiv_graph = gtsam.NonlinearFactorGraph()
         for pr, sat_pos, sat_clk, sigma in sats:
             model = gtsam.noiseModel.Diagonal.Sigmas(np.array([sigma]))
             indiv_graph.add(
                 gtsam.PseudorangeFactorArm(
-                    0, 1, pr, sat_pos, lever, ecef_T_nav, sat_clk, model))
+                    0, 1, pr, sat_pos, arm, sat_clk, model))
 
         values = gtsam.Values()
         values.insert(0, nav_pose)
@@ -201,7 +204,8 @@ class TestPseudorangeFactor(GtsamTestCase):
         self.assertEqual(batched.dim(), len(sats))
         self.assertAlmostEqual(
             batched.error(values), indiv_graph.error(values), places=9)
-        np.testing.assert_allclose(batched.leverArm(), lever, atol=1e-12)
+        np.testing.assert_allclose(batched.arm().b, lever, atol=1e-12)
+        self.assertTrue(batched.arm().ecef_T_nav.equals(ecef_T_nav, 1e-12))
 
 
 if __name__ == "__main__":

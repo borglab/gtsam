@@ -150,11 +150,11 @@ class TestDopplerFactorArm(GtsamTestCase):
         dt, bias_prev = 0.2, 1.0e-6
         bias_curr = bias_prev + 4.5e-9 * dt
         lever = np.array([0.5, -0.3, 1.0])
-        omega = np.array([0.0, 0.0, 0.0])
         pose = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.3, -0.2, 0.5), RCV_POS)
 
         arm = gtsam.DopplerFactorArm(0, 1, 2, 3, meas_doppler, LAMBDA_L1,
-                                     SAT_POS, sat_vel, RCV_POS, lever, omega, dt,
+                                     SAT_POS, sat_vel, RCV_POS,
+                                     gtsam.gnss.LeverArm(lever), dt,
                                      sat_clk_drift, self.model)
         base = gtsam.DopplerFactor(1, 2, 3, meas_doppler, LAMBDA_L1, SAT_POS,
                                    sat_vel, RCV_POS, dt, sat_clk_drift,
@@ -176,8 +176,9 @@ class TestDopplerFactorArm(GtsamTestCase):
         omega = np.array([0.02, -0.05, 0.1])
         pose = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.3, -0.2, 0.5), RCV_POS)
 
+        arm = gtsam.gnss.LeverArm(lever, omega)
         factor = gtsam.DopplerFactorArm(0, 1, 2, 3, meas_doppler, LAMBDA_L1,
-                                        SAT_POS, sat_vel, RCV_POS, lever, omega,
+                                        SAT_POS, sat_vel, RCV_POS, arm,
                                         dt, sat_clk_drift, self.model)
 
         v_ant = rcv_vel + pose.rotation().rotate(np.cross(omega, lever))
@@ -188,7 +189,9 @@ class TestDopplerFactorArm(GtsamTestCase):
         expected = range_rate - (-LAMBDA_L1 * meas_doppler)
         error = factor.evaluateError(pose, rcv_vel, bias_prev, bias_curr)
         self.assertAlmostEqual(error[0], expected, places=6)
-        np.testing.assert_allclose(factor.leverArm(), lever, atol=1e-12)
+        np.testing.assert_allclose(factor.arm().b, lever, atol=1e-12)
+        self.assertIsNone(factor.arm().ecef_T_nav)
+        np.testing.assert_allclose(factor.arm().leverVelocity, np.cross(omega, lever))
 
     def test_nav_frame_overload(self):
         """The ecef_T_nav overload takes a local nav-frame pose, and the
@@ -203,11 +206,12 @@ class TestDopplerFactorArm(GtsamTestCase):
         ecef_T_nav = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.1, 0.4, -0.7), RCV_POS)
         nav_pose = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.3, -0.2, 0.5), np.zeros(3))
 
+        arm = gtsam.gnss.LeverArm(lever, omega, ecef_T_nav)
         factor = gtsam.DopplerFactorArm(0, 1, 2, 3, meas_doppler, LAMBDA_L1,
-                                        SAT_POS, sat_vel, RCV_POS, lever,
-                                        ecef_T_nav, omega, dt, sat_clk_drift,
-                                        self.model)
+                                        SAT_POS, sat_vel, RCV_POS, arm,
+                                        dt, sat_clk_drift, self.model)
 
+        self.assertTrue(factor.arm().ecef_T_nav.equals(ecef_T_nav, 1e-12))
         # Antenna velocity in the nav frame, rotated to ECEF by ecef_R_nav.
         v_ant_nav = nav_vel + nav_pose.rotation().rotate(np.cross(omega, lever))
         v_ant = ecef_T_nav.rotation().rotate(v_ant_nav)
@@ -223,24 +227,26 @@ class TestDopplerFactorArm(GtsamTestCase):
         sat_vel = np.array([100.0, 200.0, 300.0])
         lever = np.array([0.5, -0.3, 1.0])
         omega = np.array([0.02, 0.0, 0.1])
+        arm = gtsam.gnss.LeverArm(lever, omega)
         with self.assertRaises((ValueError, RuntimeError)):
             gtsam.DopplerFactorArm(0, 1, 2, 3, 10.0, LAMBDA_L1, SAT_POS,
-                                   sat_vel, RCV_POS, lever, omega, 0.0, 0.0,
+                                   sat_vel, RCV_POS, arm, 0.0, 0.0,
                                    self.model)
 
     def test_equality(self):
         sat_vel = np.array([100.0, 200.0, 300.0])
         lever = np.array([0.5, -0.3, 1.0])
         omega = np.array([0.02, 0.0, 0.1])
+        arm = gtsam.gnss.LeverArm(lever, omega)
         factor1 = gtsam.DopplerFactorArm(0, 1, 2, 3, 10.0, LAMBDA_L1, SAT_POS,
-                                         sat_vel, RCV_POS, lever, omega, 1.0,
+                                         sat_vel, RCV_POS, arm, 1.0,
                                          0.0, self.model)
         factor2 = gtsam.DopplerFactorArm(0, 1, 2, 3, 10.0, LAMBDA_L1, SAT_POS,
-                                         sat_vel, RCV_POS, lever, omega, 1.0,
+                                         sat_vel, RCV_POS, arm, 1.0,
                                          0.0, self.model)
+        other = gtsam.gnss.LeverArm(np.array([1.0, 0.0, 0.0]), omega)
         factor3 = gtsam.DopplerFactorArm(0, 1, 2, 3, 10.0, LAMBDA_L1, SAT_POS,
-                                         sat_vel, RCV_POS,
-                                         np.array([1.0, 0.0, 0.0]), omega, 1.0,
+                                         sat_vel, RCV_POS, other, 1.0,
                                          0.0, self.model)
         self.assertTrue(factor1.equals(factor2, 1e-9))
         self.assertFalse(factor1.equals(factor3, 1e-9))  # differs in lever arm
@@ -252,8 +258,9 @@ class TestDopplerFactorArm(GtsamTestCase):
         sat_vel = np.array([100.0, 200.0, 300.0])
         lever = np.array([0.5, -0.3, 1.0])
         omega = np.array([0.02, 0.0, 0.1])
+        arm = gtsam.gnss.LeverArm(lever, omega)
         factor = gtsam.DopplerFactorArm(0, 1, 2, 3, 10.0, LAMBDA_L1, SAT_POS,
-                                        sat_vel, RCV_POS, lever, omega, 1.0, 0.0,
+                                        sat_vel, RCV_POS, arm, 1.0, 0.0,
                                         self.model)
         factor.serialize()
 
@@ -309,15 +316,14 @@ class TestDopplerFactorArm(GtsamTestCase):
                 sat_pos, sat_vel, sat_drift, RCV_POS, -LAMBDA_L1 * doppler, sigma)
             for doppler, sat_pos, sat_vel, sat_drift, sigma in sats
         ]
-        batched = gtsam.DopplerFactorArm(0, 1, 2, 3, lever, ecef_T_nav, omega,
-                                         dt, meas_list)
+        arm = gtsam.gnss.LeverArm(lever, omega, ecef_T_nav)
+        batched = gtsam.DopplerFactorArm(0, 1, 2, 3, arm, dt, meas_list)
         indiv_graph = gtsam.NonlinearFactorGraph()
         for doppler, sat_pos, sat_vel, sat_drift, sigma in sats:
             model = gtsam.noiseModel.Diagonal.Sigmas(np.array([sigma]))
             indiv_graph.add(
                 gtsam.DopplerFactorArm(0, 1, 2, 3, doppler, LAMBDA_L1, sat_pos,
-                                       sat_vel, RCV_POS, lever, ecef_T_nav,
-                                       omega, dt, sat_drift, model))
+                                       sat_vel, RCV_POS, arm, dt, sat_drift, model))
 
         values = gtsam.Values()
         values.insert(0, nav_pose)
@@ -328,7 +334,7 @@ class TestDopplerFactorArm(GtsamTestCase):
         self.assertEqual(batched.dim(), len(sats))
         self.assertAlmostEqual(
             batched.error(values), indiv_graph.error(values), places=9)
-        np.testing.assert_allclose(batched.leverArm(), lever, atol=1e-12)
+        np.testing.assert_allclose(batched.arm().b, lever, atol=1e-12)
 
 
 SAT_POS_TARGET = np.array([15524471.18, -6304441.44, 20851474.88])
@@ -363,7 +369,7 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         arm = gtsam.SingleDifferenceDopplerFactorArm(
             1, 0, -1400.0, -1500.0, LAMBDA, LAMBDA, SAT_POS_REF,
             SAT_VEL_REF, SAT_POS_TARGET, SAT_VEL_TARGET, RECEIVER_POS,
-            np.array([0.5, 0.1, -0.3]), np.zeros(3), 0.8e-9, 1.2e-9,
+            gtsam.gnss.LeverArm(np.array([0.5, 0.1, -0.3])), 0.8e-9, 1.2e-9,
             gtsam.noiseModel.Isotropic.Sigma(1, SIGMA))
 
         plain_values = gtsam.Values()
@@ -381,14 +387,18 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         factor = gtsam.SingleDifferenceDopplerFactorArm(
             1, 0, -1400.0, -1500.0, LAMBDA, LAMBDA, SAT_POS_REF,
             SAT_VEL_REF, SAT_POS_TARGET, SAT_VEL_TARGET, RECEIVER_POS,
-            np.array([0.5, 0.1, -0.3]), ecef_t_nav,
-            np.array([0.01, -0.02, 0.05]), 0.8e-9, 1.2e-9,
+            gtsam.gnss.LeverArm(np.array([0.5, 0.1, -0.3]),
+                                np.array([0.01, -0.02, 0.05]), ecef_t_nav),
+            0.8e-9, 1.2e-9,
             gtsam.noiseModel.Isotropic.Sigma(1, SIGMA))
         values = gtsam.Values()
         values.insert(1, gtsam.Pose3(gtsam.Rot3.Ypr(0.1, -0.2, 0.3),
                                      gtsam.Point3(1, 2, 3)))
         values.insert(0, np.array([0.3, -0.1, 0.05]))
         self.assertGreater(factor.error(values), 0.0)
+        transform = factor.arm().ecef_T_nav
+        del factor
+        self.assertTrue(transform.equals(ecef_t_nav, 1e-12))
 
     def test_flat_pair(self):
         """The signed observation and propagated sigma match the scalar factor."""
@@ -478,15 +488,15 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
             for (d_r, d_t, l_r, l_t, p_r, v_r, p_t, v_t, c_r, c_t, sigma) in
             pairs
         ]
-        batched = gtsam.SingleDifferenceDopplerFactorArm(
-            1, 0, lever, ecef_t_nav, omega, meas_list)
+        arm = gtsam.gnss.LeverArm(lever, omega, ecef_t_nav)
+        batched = gtsam.SingleDifferenceDopplerFactorArm(1, 0, arm, meas_list)
         indiv_graph = gtsam.NonlinearFactorGraph()
         for (d_r, d_t, l_r, l_t, p_r, v_r, p_t, v_t, c_r, c_t, sigma) in pairs:
             model = gtsam.noiseModel.Diagonal.Sigmas(np.array([sigma]))
             indiv_graph.add(
                 gtsam.SingleDifferenceDopplerFactorArm(
                     1, 0, d_r, d_t, l_r, l_t, p_r, v_r, p_t, v_t, RECEIVER_POS,
-                    lever, ecef_t_nav, omega, c_r, c_t, model))
+                    arm, c_r, c_t, model))
 
         values = gtsam.Values()
         values.insert(1, nav_pose)
@@ -495,7 +505,7 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         self.assertEqual(batched.dim(), len(pairs))
         self.assertAlmostEqual(
             batched.error(values), indiv_graph.error(values), places=9)
-        np.testing.assert_allclose(batched.leverArm(), lever, atol=1e-12)
+        np.testing.assert_allclose(batched.arm().b, lever, atol=1e-12)
 
     @unittest.skipUnless(hasattr(gtsam.SingleDifferenceDopplerFactor, 'serialize'),
                          'Serialization not enabled')

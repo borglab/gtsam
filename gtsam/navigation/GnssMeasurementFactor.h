@@ -23,6 +23,10 @@
 #include <gtsam/navigation/GnssObservation.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+#include <boost/serialization/version.hpp>
+#endif
+
 #include <array>
 #include <tuple>
 #include <type_traits>
@@ -106,10 +110,23 @@ void serializeRange(Archive& ar, double& measured, CarrierPhase& phase) {
   if constexpr (Archive::is_loading::value) checkedWavelength(phase.wavelength);
 }
 
-/// Serialize the PPP observation and optional antenna geometry as flat fields.
+/// GTSAM 4.3 stored the offset and frame separately in scalar Arm factors.
+template <class Archive>
+void serializeArm(Archive& ar, LeverArm& arm, unsigned int version) {
+  using boost::serialization::make_nvp;
+  if (version == 0) {
+    ar& make_nvp("bL_", arm.b);
+    ar& make_nvp("ecef_T_nav_", arm.ecef_T_nav);
+    if constexpr (Archive::is_loading::value) arm.leverVelocity.setZero();
+  } else {
+    ar& make_nvp("arm_", arm);
+  }
+}
+
+/// Serialize the PPP observation and optional antenna geometry.
 template <class Archive, class Model>
 void serializePpp(Archive& ar, Observation<Undifferenced<Model>>& observation,
-                  LeverArm* arm = nullptr) {
+                  LeverArm* arm = nullptr, unsigned int version = 0) {
   using boost::serialization::make_nvp;
   if constexpr (std::is_same_v<Model, CarrierPhase>) {
     serializeRange(ar, observation.measured,
@@ -117,10 +134,7 @@ void serializePpp(Archive& ar, Observation<Undifferenced<Model>>& observation,
   } else {
     serializeRange(ar, observation.measured, observation.model.model);
   }
-  if (arm) {
-    ar& make_nvp("bL_", arm->b);
-    ar& make_nvp("ecef_T_nav_", arm->ecef_T_nav);
-  }
+  if (arm) serializeArm(ar, *arm, version);
   ar& make_nvp("tropoMap_", observation.model.tropoMapping);
   ar& make_nvp("ionoCoeff_", observation.model.ionoCoefficient);
   if constexpr (std::is_same_v<Model, CarrierPhase>) {

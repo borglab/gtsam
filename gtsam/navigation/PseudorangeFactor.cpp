@@ -92,20 +92,27 @@ bool UndifferencedPseudorangeFactor::equals(const NonlinearFactor& expected,
 // PseudorangeFactorArm
 //***************************************************************************
 PseudorangeFactorArm::PseudorangeFactorArm(
-    const Key poseKey, const Key receiverClockBiasKey, const Point3& leverArm,
+    const Key poseKey, const Key receiverClockBiasKey,
+    const gnss::LeverArm& arm,
     std::vector<gnss::Observation<gnss::Pseudorange>> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, receiverClockBiasKey}, std::move(measurements), robust,
-           {gnss::LeverArm(leverArm)}) {}
+           {arm}) {}
 
-PseudorangeFactorArm::PseudorangeFactorArm(
-    const Key poseKey, const Key receiverClockBiasKey, const Point3& leverArm,
-    const Pose3& ecef_T_nav,
-    std::vector<gnss::Observation<gnss::Pseudorange>> measurements,
-    const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({poseKey, receiverClockBiasKey}, std::move(measurements), robust,
-           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
+PseudorangeFactorArm::PseudorangeFactorArm(const Key poseKey,
+                                           const Key receiverClockBiasKey,
+                                           const double measuredPseudorange,
+                                           const Point3& satellitePosition,
+                                           const gnss::LeverArm& arm,
+                                           const double satelliteClockBias,
+                                           const SharedNoiseModel& model)
+    : PseudorangeFactorArm(poseKey, receiverClockBiasKey, arm) {
+  double sigma = 1.0;
+  gnss::extractScalarNoiseModel(model, sigma, robust_);
+  add({satellitePosition, satelliteClockBias, measuredPseudorange, sigma});
+}
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 PseudorangeFactorArm::PseudorangeFactorArm(const Key poseKey,
                                            const Key receiverClockBiasKey,
                                            const double measuredPseudorange,
@@ -113,25 +120,35 @@ PseudorangeFactorArm::PseudorangeFactorArm(const Key poseKey,
                                            const Point3& leverArm,
                                            const double satelliteClockBias,
                                            const SharedNoiseModel& model)
-    : PseudorangeFactorArm(poseKey, receiverClockBiasKey, leverArm) {
-  double sigma = 1.0;
-  gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({satellitePosition, satelliteClockBias, measuredPseudorange, sigma});
-}
+    : PseudorangeFactorArm(poseKey, receiverClockBiasKey, measuredPseudorange,
+                           satellitePosition, gnss::LeverArm(leverArm),
+                           satelliteClockBias, model) {}
 
 PseudorangeFactorArm::PseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
     const double measuredPseudorange, const Point3& satellitePosition,
     const Point3& leverArm, const Pose3& ecef_T_nav,
     const double satelliteClockBias, const SharedNoiseModel& model)
-    : PseudorangeFactorArm(poseKey, receiverClockBiasKey, leverArm,
-                           ecef_T_nav) {
-  double sigma = 1.0;
-  gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({satellitePosition, satelliteClockBias, measuredPseudorange, sigma});
-}
+    : PseudorangeFactorArm(
+          poseKey, receiverClockBiasKey, measuredPseudorange, satellitePosition,
+          gnss::LeverArm(leverArm, ecef_T_nav), satelliteClockBias, model) {}
+#endif
 
 //***************************************************************************
+UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
+    const Key poseKey, const Key receiverClockBiasKey,
+    const Key tropoZenithWetKey, const Key slantIonoKey,
+    const double measuredPseudorange, const Point3& satellitePosition,
+    const gnss::LeverArm& arm, const double tropoWetMapping,
+    const double ionoCoefficient, const double satelliteClockBias,
+    const SharedNoiseModel& model)
+    : Base(model,
+           {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey},
+           {satellitePosition, satelliteClockBias, tropoWetMapping,
+            ionoCoefficient, measuredPseudorange},
+           {arm}) {}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
     const Key tropoZenithWetKey, const Key slantIonoKey,
@@ -139,13 +156,11 @@ UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
     const Point3& leverArm, const double tropoWetMapping,
     const double ionoCoefficient, const double satelliteClockBias,
     const SharedNoiseModel& model)
-    : Base(model,
-           {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey},
-           {satellitePosition, satelliteClockBias, tropoWetMapping,
-            ionoCoefficient, measuredPseudorange},
-           {gnss::LeverArm(leverArm)}) {}
+    : UndifferencedPseudorangeFactorArm(
+          poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
+          measuredPseudorange, satellitePosition, gnss::LeverArm(leverArm),
+          tropoWetMapping, ionoCoefficient, satelliteClockBias, model) {}
 
-//***************************************************************************
 UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
     const Key tropoZenithWetKey, const Key slantIonoKey,
@@ -153,11 +168,12 @@ UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
     const Point3& leverArm, const Pose3& ecef_T_nav,
     const double tropoWetMapping, const double ionoCoefficient,
     const double satelliteClockBias, const SharedNoiseModel& model)
-    : Base(model,
-           {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey},
-           {satellitePosition, satelliteClockBias, tropoWetMapping,
-            ionoCoefficient, measuredPseudorange},
-           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
+    : UndifferencedPseudorangeFactorArm(
+          poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
+          measuredPseudorange, satellitePosition,
+          gnss::LeverArm(leverArm, ecef_T_nav), tropoWetMapping,
+          ionoCoefficient, satelliteClockBias, model) {}
+#endif
 
 //***************************************************************************
 void UndifferencedPseudorangeFactorArm::print(
@@ -225,22 +241,34 @@ bool DifferentialPseudorangeFactor::equals(const NonlinearFactor& expected,
 DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
     const Key differentialCorrectionKey, const double measuredPseudorange,
-    const Point3& satellitePosition, const Point3& leverArm,
+    const Point3& satellitePosition, const gnss::LeverArm& arm,
     const double satelliteClockBias, const SharedNoiseModel& model)
     : Base(model, {poseKey, receiverClockBiasKey, differentialCorrectionKey},
            {satellitePosition, satelliteClockBias, measuredPseudorange},
-           {gnss::LeverArm(leverArm)}) {}
+           {arm}) {}
 
-//***************************************************************************
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
+    const Key poseKey, const Key receiverClockBiasKey,
+    const Key differentialCorrectionKey, const double measuredPseudorange,
+    const Point3& satellitePosition, const Point3& leverArm,
+    const double satelliteClockBias, const SharedNoiseModel& model)
+    : DifferentialPseudorangeFactorArm(
+          poseKey, receiverClockBiasKey, differentialCorrectionKey,
+          measuredPseudorange, satellitePosition, gnss::LeverArm(leverArm),
+          satelliteClockBias, model) {}
+
 DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
     const Key differentialCorrectionKey, const double measuredPseudorange,
     const Point3& satellitePosition, const Point3& leverArm,
     const Pose3& ecef_T_nav, const double satelliteClockBias,
     const SharedNoiseModel& model)
-    : Base(model, {poseKey, receiverClockBiasKey, differentialCorrectionKey},
-           {satellitePosition, satelliteClockBias, measuredPseudorange},
-           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
+    : DifferentialPseudorangeFactorArm(
+          poseKey, receiverClockBiasKey, differentialCorrectionKey,
+          measuredPseudorange, satellitePosition,
+          gnss::LeverArm(leverArm, ecef_T_nav), satelliteClockBias, model) {}
+#endif
 
 //***************************************************************************
 void DifferentialPseudorangeFactorArm::print(
@@ -337,21 +365,25 @@ bool DoubleDifferencePseudorangeFactor::equals(const NonlinearFactor& expected,
 
 //***************************************************************************
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
-    Key poseKey, const Point3& leverArm,
+    Key poseKey, const gnss::LeverArm& arm,
     const gnss::Observation<gnss::SingleDifference>& reference,
     std::vector<gnss::Observation<gnss::SingleDifference>> targets,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(poseKey, reference, std::move(targets), robust,
-           {gnss::LeverArm(leverArm)}) {}
+    : Base(poseKey, reference, std::move(targets), robust, {arm}) {}
 
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
-    Key poseKey, const Point3& leverArm, const Pose3& ecef_T_nav,
-    const gnss::Observation<gnss::SingleDifference>& reference,
-    std::vector<gnss::Observation<gnss::SingleDifference>> targets,
-    const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base(poseKey, reference, std::move(targets), robust,
-           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
+    const Key poseKey, const double prRovRef, const double prBaseRef,
+    const double prRovTarget, const double prBaseTarget,
+    const Point3& satRefRov, const Point3& satTargetRov,
+    const Point3& satRefBase, const Point3& satTargetBase,
+    const Point3& basePos, const gnss::LeverArm& arm,
+    const SharedNoiseModel& model)
+    : Base(model, poseKey,
+           {satRefRov, satRefBase, basePos, prRovRef - prBaseRef, 0.0},
+           {{satTargetRov, satTargetBase, basePos, prRovTarget - prBaseTarget}},
+           {arm}) {}
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Key poseKey, const double prRovRef, const double prBaseRef,
     const double prRovTarget, const double prBaseTarget,
@@ -359,12 +391,11 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const Point3& leverArm,
     const SharedNoiseModel& model)
-    : Base(model, poseKey,
-           {satRefRov, satRefBase, basePos, prRovRef - prBaseRef, 0.0},
-           {{satTargetRov, satTargetBase, basePos, prRovTarget - prBaseTarget}},
-           {gnss::LeverArm(leverArm)}) {}
+    : DoubleDifferencePseudorangeFactorArm(
+          poseKey, prRovRef, prBaseRef, prRovTarget, prBaseTarget, satRefRov,
+          satTargetRov, satRefBase, satTargetBase, basePos,
+          gnss::LeverArm(leverArm), model) {}
 
-//***************************************************************************
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Key poseKey, const double prRovRef, const double prBaseRef,
     const double prRovTarget, const double prBaseTarget,
@@ -372,10 +403,11 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const Point3& leverArm, const Pose3& ecef_T_nav,
     const SharedNoiseModel& model)
-    : Base(model, poseKey,
-           {satRefRov, satRefBase, basePos, prRovRef - prBaseRef, 0.0},
-           {{satTargetRov, satTargetBase, basePos, prRovTarget - prBaseTarget}},
-           {gnss::LeverArm(leverArm, ecef_T_nav)}) {}
+    : DoubleDifferencePseudorangeFactorArm(
+          poseKey, prRovRef, prBaseRef, prRovTarget, prBaseTarget, satRefRov,
+          satTargetRov, satRefBase, satTargetBase, basePos,
+          gnss::LeverArm(leverArm, ecef_T_nav), model) {}
+#endif
 
 //***************************************************************************
 void DoubleDifferencePseudorangeFactorArm::print(
