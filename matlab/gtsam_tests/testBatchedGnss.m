@@ -108,9 +108,30 @@ assert(rateFactor.size() == 3 && rateFactor.dim() == 1);
 assert(rateFactor.evaluateError(origin, 0, 0) == 1);
 assert(rateArm.evaluateError(gtsam.Pose3(), origin, 0, 0) == 1);
 
+% Target and reference have distinct lines of sight and wavelengths.
+target = [10; 0; 0];
+velocity = [1; 0; 3];
+reference = gtsam.gnss.RangeRate(satellite, origin, 0, origin);
+args = {target, origin, 0, origin};
+pairModel = gtsam.gnss.InterSatRangeRate(reference, args{:});
+measured = -0.5 * 2 - (-0.25 * 3);
+pair = gtsam.gnss.ObservationInterSatRangeRate(reference, args{:}, measured);
+assert(isa(pair.model, class(pairModel)) && pair.sigma == 1);
 pairs = std.vectorObservationInterSatRangeRate;
+pairs.push_back(pair);
 pairs.push_back(gtsam.gnss.ObservationInterSatRangeRate( ...
-    satellite, origin, 0, satellite, origin, 0, origin, -1 - (-0.5)));
+    reference, args{:}, measured, 0.5));
+pairs.push_back(gtsam.gnss.ObservationInterSatRangeRate( ...
+    satellite, origin, 0, args{:}, measured));
 sd = gtsam.SingleDifferenceDopplerFactor(key, pairs);
-assert(sd.evaluateError(origin) == 0.5);
+assert(isequal(sd.evaluateError(velocity), -1.75 * ones(3, 1)));
+inputs = {2, 3, 0.5, 0.25, satellite, origin, target, origin, origin};
+scalar = gtsam.SingleDifferenceDopplerFactor(key, inputs{:}, 0, 0, noise);
+arm = gtsam.SingleDifferenceDopplerFactorArm(0, key, inputs{:}, ...
+    origin, origin, 0, 0, noise);
+local = gtsam.SingleDifferenceDopplerFactorArm(0, key, inputs{:}, ...
+    origin, pose, origin, 0, 0, noise);
+assert(scalar.evaluateError(velocity) == -1.75);
+assert(arm.evaluateError(pose, velocity) == -1.75);
+assert(local.evaluateError(pose, velocity) == -1.75);
 end

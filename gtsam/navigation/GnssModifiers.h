@@ -149,19 +149,26 @@ struct InterSat<RangeRate> {
 
   InterSat() = default;
 
-  /// Cache target minus reference at one shared receiver position in ECEF.
-  InterSat(const Point3& targetPosition, const Vector3& targetVelocity,
-           double targetClockDrift, const Point3& referencePosition,
-           const Vector3& referenceVelocity, double referenceClockDrift,
+  /// Reuse a reference evaluated at the same nominal ECEF receiver position.
+  InterSat(const RangeRate& reference, const Point3& targetPosition,
+           const Vector3& targetVelocity, double targetClockDrift,
            const Point3& receiverPosition) {
     const RangeRate target(targetPosition, targetVelocity, targetClockDrift,
                            receiverPosition);
-    const RangeRate reference(referencePosition, referenceVelocity,
-                              referenceClockDrift, receiverPosition);
     difference.velocityGradient =
-        target.velocityGradient - reference.velocityGradient;
-    difference.satelliteRate = target.satelliteRate - reference.satelliteRate;
+        reference.velocityGradient - target.velocityGradient;
+    difference.satelliteRate = reference.satelliteRate - target.satelliteRate;
   }
+
+  /// Cache reference minus target at one shared receiver position in ECEF.
+  InterSat(const Point3& referencePosition, const Vector3& referenceVelocity,
+           double referenceClockDrift, const Point3& targetPosition,
+           const Vector3& targetVelocity, double targetClockDrift,
+           const Point3& receiverPosition)
+      : InterSat(RangeRate(referencePosition, referenceVelocity,
+                           referenceClockDrift, receiverPosition),
+                 targetPosition, targetVelocity, targetClockDrift,
+                 receiverPosition) {}
 
   /// Predict the range-rate difference in m/s.
   double operator()(const Vector3& velocity,

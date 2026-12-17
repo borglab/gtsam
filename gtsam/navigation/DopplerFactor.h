@@ -325,7 +325,7 @@ struct Epoch<InterSat<RangeRate>> {
  * pairs observed at one epoch.
  *
  * Each measurement forms the difference between two satellite range-rate
- * observations (target - reference), which cancels the receiver clock drift
+ * observations (reference - target), which cancels the receiver clock drift
  * and leaves the receiver ECEF velocity:
  *
  *   error_i = offset_i + velocityGradient_i . v_r
@@ -368,12 +368,12 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
    * epochs).
    */
   SingleDifferenceDopplerFactor(
-      Key velocityKey, double measuredDopplerTarget, double measuredDopplerRef,
-      double wavelengthTarget, double wavelengthRef,
-      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
+      Key velocityKey, double measuredDopplerRef, double measuredDopplerTarget,
+      double wavelengthRef, double wavelengthTarget,
       const Point3& satellitePosRef, const Point3& satelliteVelRef,
-      const Point3& receiverPosition, double satelliteClkDriftTarget = 0.0,
-      double satelliteClkDriftRef = 0.0,
+      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
+      const Point3& receiverPosition, double satelliteClkDriftRef = 0.0,
+      double satelliteClkDriftTarget = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
@@ -456,25 +456,25 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   /// Construct a single-pair SingleDifferenceDopplerFactorArm with an ECEF
   /// body pose key (scalar convenience constructor).
   SingleDifferenceDopplerFactorArm(
-      Key poseKey, Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelengthTarget, double wavelengthRef,
-      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
+      Key poseKey, Key velocityKey, double measuredDopplerRef,
+      double measuredDopplerTarget, double wavelengthRef, double wavelengthTarget,
       const Point3& satellitePosRef, const Point3& satelliteVelRef,
+      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
       const Point3& receiverPosition, const Point3& leverArm,
-      const Point3& angularVelocity, double satelliteClkDriftTarget = 0.0,
-      double satelliteClkDriftRef = 0.0,
+      const Point3& angularVelocity, double satelliteClkDriftRef = 0.0,
+      double satelliteClkDriftTarget = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
   /// Construct a single-pair SingleDifferenceDopplerFactorArm with a local
   /// nav-frame pose key and ecef_T_nav (scalar convenience constructor).
   SingleDifferenceDopplerFactorArm(
-      Key poseKey, Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelengthTarget, double wavelengthRef,
-      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
+      Key poseKey, Key velocityKey, double measuredDopplerRef,
+      double measuredDopplerTarget, double wavelengthRef, double wavelengthTarget,
       const Point3& satellitePosRef, const Point3& satelliteVelRef,
+      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
       const Point3& receiverPosition, const Point3& leverArm,
       const Pose3& ecef_T_nav, const Point3& angularVelocity,
-      double satelliteClkDriftTarget = 0.0, double satelliteClkDriftRef = 0.0,
+      double satelliteClkDriftRef = 0.0, double satelliteClkDriftTarget = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {

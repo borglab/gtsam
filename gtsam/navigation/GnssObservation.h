@@ -46,16 +46,32 @@ struct Observation<Model, std::tuple<Inputs...>> {
   /// Pair a prediction and a value in matching units. A fixed DD reference
   /// may have zero variance. All other observations require positive sigma.
   Observation(Inputs... inputs, double measured, double sigma = 1.0)
-      : model(inputs...), measured(measured), sigma(sigma) {
-    if (!std::isfinite(sigma) || sigma < 0.0 ||
-        (sigma == 0.0 && !std::is_same_v<Model, SingleDifference>))
-      throw std::invalid_argument("Invalid GNSS observation sigma");
-  }
+      : model(inputs...), measured(measured), sigma(checkedSigma(sigma)) {}
+
+  /// Combine a prepared reference and a target with their measured difference.
+  template <class M = Model,
+            std::enable_if_t<std::is_same_v<M, InterSat<RangeRate>>, int> = 0>
+  Observation(const RangeRate& reference, const Point3& targetPosition,
+              const Vector3& targetVelocity, double targetClockDrift,
+              const Point3& receiverPosition, double measured,
+              double sigma = 1.0)
+      : model(reference, targetPosition, targetVelocity, targetClockDrift,
+              receiverPosition),
+        measured(measured),
+        sigma(checkedSigma(sigma)) {}
 
   /// Forward both state and derivative arguments, subtracting only the value.
   template <class... Args>
   double residual(Args&&... args) const {
     return model(std::forward<Args>(args)...) - measured;
+  }
+
+ private:
+  static double checkedSigma(double sigma) {
+    if (!std::isfinite(sigma) || sigma < 0.0 ||
+        (sigma == 0.0 && !std::is_same_v<Model, SingleDifference>))
+      throw std::invalid_argument("Invalid GNSS observation sigma");
+    return sigma;
   }
 };
 

@@ -233,6 +233,8 @@ TEST(GnssModels, RateDifferences) {
   const gnss::InterSat<gnss::RangeRate> pair(kSatellite, kSatelliteVelocity,
                                              0.0, other, -kSatelliteVelocity,
                                              1e-9, kReceiver);
+  const gnss::InterSat<gnss::RangeRate> reused(a, other, -kSatelliteVelocity,
+                                               1e-9, kReceiver);
   const Vector3 velocity(1, 2, -3);
   Matrix1 Hprev, Hcurr;
   Matrix13 H;
@@ -242,6 +244,7 @@ TEST(GnssModels, RateDifferences) {
   EXPECT_DOUBLES_EQUAL(2 * kLightSpeed, Hcurr(0, 0), 1e-10);
   EXPECT_DOUBLES_EQUAL(a(velocity, kClock) - b(velocity, kClock),
                        pair(velocity, H), 1e-10);
+  EXPECT_DOUBLES_EQUAL(pair(velocity), reused(velocity), 1e-12);
   EXPECT(assert_equal(numericalDerivative11(pair, velocity), H, 1e-8));
 }
 

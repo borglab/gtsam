@@ -131,6 +131,8 @@ Code and phase share this term. The model caches the base range, so only the rov
 
 A **modifier** changes a model's arguments, adds terms or combines predictions. The result is another scalar model. A single-model modifier takes the original constructor inputs in order, followed by its own fixed parameters. `PseudorangeFactor` and `CarrierPhaseFactor` use their primitives directly.
 
+For a difference $a-b$, constructors take $a$ first and $b$ second. Between receivers the order is rover minus base. Between satellites it is reference minus target. Measurements, predictions and Jacobians use the same order.
+
 ### 2.1. `ClockDifference`
 
 `DopplerFactor` can reuse the receiver clock biases of code and phase factors at consecutive epochs separated by $\Delta t$ seconds.
@@ -155,7 +157,7 @@ struct ClockDifference<RangeRate> {
 };
 ```
 
-The epoch caches $c/\Delta t$. The clock derivatives are $-c/\Delta t$ and $+c/\Delta t$ in key order.
+Time differences are the exception. Clock keys and evaluation arguments remain chronological (previous, current), while drift uses current minus previous. The epoch caches $c/\Delta t$. The clock derivatives are $-c/\Delta t$ and $+c/\Delta t$ in key order.
 
 ### 2.2. `Undifferenced`
 
@@ -213,10 +215,10 @@ The base position is a graph variable and can carry a survey prior. A common clo
 
 ### 2.4. `InterSat`
 
-`InterSat<RangeRate>` subtracts the range rates of two satellites at one receiver in **target $i$ minus reference $j$** order. The receiver clock drift cancels.
+`InterSat<RangeRate>` subtracts the range rates of two satellites at one receiver in **reference $j$ minus target $i$** order. The receiver clock drift cancels.
 
 $$
-h_i(v)=\dot P_i(v,0)-\dot P_j(v,0)=(a_i-a_j)^{\mathsf T}v+(q_i-q_j).
+h_i(v)=\dot P_j(v,0)-\dot P_i(v,0)=(a_j-a_i)^{\mathsf T}v+(q_j-q_i).
 $$
 
 ```cpp
@@ -224,22 +226,28 @@ template <class Model> struct InterSat;
 
 template <>
 struct InterSat<RangeRate> {
-  RangeRate difference;  // a_i - a_j, q_i - q_j
+  RangeRate difference;  // a_j - a_i, q_j - q_i
 
-  InterSat(const Point3& targetPosition,         // s_i
-           const Vector3& targetVelocity,       // v_i
-           double targetClockDrift,             // ḃ_i
-           const Point3& referencePosition,     // s_j
-           const Vector3& referenceVelocity,    // v_j
-           double referenceClockDrift,          // ḃ_j
-           const Point3& receiverPosition);     // p_0
+  InterSat(const RangeRate& reference,         // Ṗ_j
+           const Point3& targetPosition,       // s_i
+           const Vector3& targetVelocity,      // v_i
+           double targetClockDrift,            // ḃ_i
+           const Point3& receiverPosition);    // p_0
+
+  InterSat(const Point3& referencePosition,    // s_j
+           const Vector3& referenceVelocity,   // v_j
+           double referenceClockDrift,         // ḃ_j
+           const Point3& targetPosition,       // s_i
+           const Vector3& targetVelocity,      // v_i
+           double targetClockDrift,            // ḃ_i
+           const Point3& receiverPosition);    // p_0
 
   // h_i(v)
   double operator()(const Vector3& velocity) const;  // v
 };
 ```
 
-This Doppler pair reduces to one affine model with fixed coefficients. Convert each shift with its own wavelength before subtraction. Independent inputs give variance $\sigma_i^2+\sigma_j^2$. The independent batch ignores correlations from reusing a noisy reference. Section 4.3 handles shared noise jointly for code.
+A batch can reuse one reference `RangeRate` across targets. It caches the affine coefficients, so supply the same nominal receiver position $p_0$ for each target. Convert each shift with its own wavelength before subtraction. Independent inputs give variance $\sigma_i^2+\sigma_j^2$. The independent batch ignores correlations from reusing a noisy reference. Section 4.3 handles shared noise jointly for code.
 
 ### 2.5. `CycleAmbiguity`
 
@@ -300,9 +308,9 @@ C++, Python and MATLAB use the same flat argument order. Append `measured` and o
 | `CycleAmbiguitySingleDifference` | $s_R, s_B, p_B, \lambda$ |
 | `RangeRate` | $s, v_s, \dot b_s, p_0$ |
 | `ClockDifferenceRangeRate` | $s, v_s, \dot b_s, p_0, \Delta t$ |
-| `InterSatRangeRate` | $s_i, v_i, \dot b_i, s_j, v_j, \dot b_j, p_0$ |
+| `InterSatRangeRate` | $s_j, v_j, \dot b_j, s_i, v_i, \dot b_i, p_0$ or a reference `RangeRate`, $s_i, v_i, \dot b_i, p_0$ |
 
-`residual` returns $r=h(x)-z$ and forwards Jacobian arguments unchanged. Supply $z$ and $\sigma$ in the stored units below. For `ObservationInterSatRangeRate`, supply $z_i-z_j$ and the standard deviation of that difference (Section 2.4). The scalar Doppler factor constructors accept hertz and wavelength directly.
+`residual` returns $r=h(x)-z$ and forwards Jacobian arguments unchanged. Supply $z$ and $\sigma$ in the stored units below. For `ObservationInterSatRangeRate`, supply $z_j-z_i$ and the standard deviation of that difference (Section 2.4). The scalar Doppler factor constructors accept hertz and wavelength directly.
 
 | Receiver measurement | Input units | Stored value $z$ | Units of $z$, $\sigma$ and $r$ |
 | --- | --- | --- | --- |

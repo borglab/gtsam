@@ -345,9 +345,9 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
 
     def _factor(self):
         return gtsam.SingleDifferenceDopplerFactor(
-            0, -1500.0, -1400.0, LAMBDA, LAMBDA, SAT_POS_TARGET,
-            SAT_VEL_TARGET, SAT_POS_REF, SAT_VEL_REF, RECEIVER_POS, 1.2e-9,
-            0.8e-9, gtsam.noiseModel.Isotropic.Sigma(1, SIGMA))
+            0, -1400.0, -1500.0, LAMBDA, LAMBDA, SAT_POS_REF,
+            SAT_VEL_REF, SAT_POS_TARGET, SAT_VEL_TARGET, RECEIVER_POS, 0.8e-9,
+            1.2e-9, gtsam.noiseModel.Isotropic.Sigma(1, SIGMA))
 
     def test_error_at_rest(self):
         """With zero velocity the error is the offset alone."""
@@ -361,9 +361,9 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         """An identity pose and zero angular rate match the plain factor."""
         plain = self._factor()
         arm = gtsam.SingleDifferenceDopplerFactorArm(
-            1, 0, -1500.0, -1400.0, LAMBDA, LAMBDA, SAT_POS_TARGET,
-            SAT_VEL_TARGET, SAT_POS_REF, SAT_VEL_REF, RECEIVER_POS,
-            np.array([0.5, 0.1, -0.3]), np.zeros(3), 1.2e-9, 0.8e-9,
+            1, 0, -1400.0, -1500.0, LAMBDA, LAMBDA, SAT_POS_REF,
+            SAT_VEL_REF, SAT_POS_TARGET, SAT_VEL_TARGET, RECEIVER_POS,
+            np.array([0.5, 0.1, -0.3]), np.zeros(3), 0.8e-9, 1.2e-9,
             gtsam.noiseModel.Isotropic.Sigma(1, SIGMA))
 
         plain_values = gtsam.Values()
@@ -379,10 +379,10 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         ecef_t_nav = gtsam.Pose3(gtsam.Rot3.Ypr(0.3, -0.2, 0.5),
                                  gtsam.Point3(1, 2, 3))
         factor = gtsam.SingleDifferenceDopplerFactorArm(
-            1, 0, -1500.0, -1400.0, LAMBDA, LAMBDA, SAT_POS_TARGET,
-            SAT_VEL_TARGET, SAT_POS_REF, SAT_VEL_REF, RECEIVER_POS,
+            1, 0, -1400.0, -1500.0, LAMBDA, LAMBDA, SAT_POS_REF,
+            SAT_VEL_REF, SAT_POS_TARGET, SAT_VEL_TARGET, RECEIVER_POS,
             np.array([0.5, 0.1, -0.3]), ecef_t_nav,
-            np.array([0.01, -0.02, 0.05]), 1.2e-9, 0.8e-9,
+            np.array([0.01, -0.02, 0.05]), 0.8e-9, 1.2e-9,
             gtsam.noiseModel.Isotropic.Sigma(1, SIGMA))
         values = gtsam.Values()
         values.insert(1, gtsam.Pose3(gtsam.Rot3.Ypr(0.1, -0.2, 0.3),
@@ -392,40 +392,59 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
 
     def test_flat_pair(self):
         """The signed observation and propagated sigma match the scalar factor."""
-        target = -LAMBDA * -1500.0
-        reference = -LAMBDA * -1400.0
-        pair = gtsam.gnss.ObservationInterSatRangeRate(
-            SAT_POS_TARGET, SAT_VEL_TARGET, 1.2e-9, SAT_POS_REF, SAT_VEL_REF,
-            0.8e-9, RECEIVER_POS, target - reference, np.hypot(0.03, 0.04))
-        self.assertTrue(gtsam.SingleDifferenceDopplerFactor(0, [pair]).equals(
-            self._factor(), 1e-12))
+        ref = (SAT_POS_REF, SAT_VEL_REF, 0.8e-9)
+        target = (SAT_POS_TARGET, SAT_VEL_TARGET, 1.2e-9)
+        reference = gtsam.gnss.RangeRate(*ref, RECEIVER_POS)
+        measured = -LAMBDA * -1400.0 - (-LAMBDA * -1500.0)
+        sigma = np.hypot(0.04, 0.03)
+        for first in (ref, (reference,)):
+            inputs = (*first, *target, RECEIVER_POS)
+            model = gtsam.gnss.InterSatRangeRate(*inputs)
+            pair = gtsam.gnss.ObservationInterSatRangeRate(*inputs, measured, sigma)
+            self.assertIsInstance(pair.model, type(model))
+            self.assertEqual(gtsam.gnss.ObservationInterSatRangeRate(
+                *inputs, measured).sigma, 1.0)
+            self.assertTrue(gtsam.SingleDifferenceDopplerFactor(0, [pair]).equals(
+                self._factor(), 1e-12))
+
+    def test_reference_minus_target(self):
+        """Check the signed residual with unequal wavelengths."""
+        origin = np.zeros(3)
+        ref = np.array([0., 0., 10.])
+        target = np.array([10., 0., 0.])
+        velocity = np.array([1., 0., 3.])
+        noise = gtsam.noiseModel.Isotropic.Sigma(1, 1.0)
+        factor = gtsam.SingleDifferenceDopplerFactor(
+            0, 2., 3., 0.5, 0.25, ref, origin, target, origin, origin, 0., 0., noise)
+        # Reference prediction -3, target -1, measured difference -1 - (-0.75).
+        self.assertAlmostEqual(factor.evaluateError(velocity)[0], -1.75)
 
     def test_batched_matches_multiple_scalar_factors_with_huber(self):
         """Batched SingleDifferenceDopplerFactor matches scalar factors."""
         pairs = [
-            (-1500.0, -1400.0, LAMBDA, LAMBDA, SAT_POS_TARGET, SAT_VEL_TARGET,
-             SAT_POS_REF, SAT_VEL_REF, 1.2e-9, 0.8e-9, 0.05),
-            (-900.0, -1400.0, LAMBDA, LAMBDA,
+            (-1400.0, -1500.0, LAMBDA, LAMBDA, SAT_POS_REF, SAT_VEL_REF,
+             SAT_POS_TARGET, SAT_VEL_TARGET, 0.8e-9, 1.2e-9, 0.05),
+            (-1400.0, -900.0, LAMBDA, LAMBDA, SAT_POS_REF, SAT_VEL_REF,
              np.array([-1.5e7, 2.1e7, 0.8e7]),
              np.array([-600.0, -2100.0, 1200.0]),
-             SAT_POS_REF, SAT_VEL_REF, 2.1e-9, 0.8e-9, 0.08),
+             0.8e-9, 2.1e-9, 0.08),
         ]
         huber = gtsam.noiseModel.mEstimator.Huber.Create(1.345)
         batched_add = gtsam.SingleDifferenceDopplerFactor(0, robust=huber)
         meas_list = []
         indiv_graph = gtsam.NonlinearFactorGraph()
-        for (d_t, d_r, l_t, l_r, p_t, v_t, p_r, v_r, c_t, c_r, sigma) in pairs:
+        for (d_r, d_t, l_r, l_t, p_r, v_r, p_t, v_t, c_r, c_t, sigma) in pairs:
             meas = gtsam.gnss.ObservationInterSatRangeRate(
-                p_t, v_t, c_t, p_r, v_r, c_r, RECEIVER_POS,
-                l_r * d_r - l_t * d_t, sigma)
+                p_r, v_r, c_r, p_t, v_t, c_t, RECEIVER_POS,
+                -l_r * d_r - (-l_t * d_t), sigma)
             batched_add.add(meas)
             meas_list.append(meas)
             model = gtsam.noiseModel.Robust.Create(
                 huber, gtsam.noiseModel.Diagonal.Sigmas(np.array([sigma])))
             indiv_graph.add(
                 gtsam.SingleDifferenceDopplerFactor(
-                    0, d_t, d_r, l_t, l_r, p_t, v_t, p_r, v_r, RECEIVER_POS,
-                    c_t, c_r, model))
+                    0, d_r, d_t, l_r, l_t, p_r, v_r, p_t, v_t, RECEIVER_POS,
+                    c_r, c_t, model))
 
         batched_vec = gtsam.SingleDifferenceDopplerFactor(0, meas_list, huber)
         self.assertEqual(batched_add.size(), 1)
@@ -445,29 +464,29 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
                                  gtsam.Point3(1, 2, 3))
         nav_pose = gtsam.Pose3(gtsam.Rot3.Ypr(0.1, -0.2, 0.3), np.zeros(3))
         pairs = [
-            (-1500.0, -1400.0, LAMBDA, LAMBDA, SAT_POS_TARGET, SAT_VEL_TARGET,
-             SAT_POS_REF, SAT_VEL_REF, 1.2e-9, 0.8e-9, 0.06),
-            (-900.0, -1400.0, LAMBDA, LAMBDA,
+            (-1400.0, -1500.0, LAMBDA, LAMBDA, SAT_POS_REF, SAT_VEL_REF,
+             SAT_POS_TARGET, SAT_VEL_TARGET, 0.8e-9, 1.2e-9, 0.06),
+            (-1400.0, -900.0, LAMBDA, LAMBDA, SAT_POS_REF, SAT_VEL_REF,
              np.array([-1.5e7, 2.1e7, 0.8e7]),
              np.array([-600.0, -2100.0, 1200.0]),
-             SAT_POS_REF, SAT_VEL_REF, 2.1e-9, 0.8e-9, 0.09),
+             0.8e-9, 2.1e-9, 0.09),
         ]
         meas_list = [
             gtsam.gnss.ObservationInterSatRangeRate(
-                p_t, v_t, c_t, p_r, v_r, c_r, RECEIVER_POS,
-                l_r * d_r - l_t * d_t, sigma)
-            for (d_t, d_r, l_t, l_r, p_t, v_t, p_r, v_r, c_t, c_r, sigma) in
+                p_r, v_r, c_r, p_t, v_t, c_t, RECEIVER_POS,
+                -l_r * d_r - (-l_t * d_t), sigma)
+            for (d_r, d_t, l_r, l_t, p_r, v_r, p_t, v_t, c_r, c_t, sigma) in
             pairs
         ]
         batched = gtsam.SingleDifferenceDopplerFactorArm(
             1, 0, lever, ecef_t_nav, omega, meas_list)
         indiv_graph = gtsam.NonlinearFactorGraph()
-        for (d_t, d_r, l_t, l_r, p_t, v_t, p_r, v_r, c_t, c_r, sigma) in pairs:
+        for (d_r, d_t, l_r, l_t, p_r, v_r, p_t, v_t, c_r, c_t, sigma) in pairs:
             model = gtsam.noiseModel.Diagonal.Sigmas(np.array([sigma]))
             indiv_graph.add(
                 gtsam.SingleDifferenceDopplerFactorArm(
-                    1, 0, d_t, d_r, l_t, l_r, p_t, v_t, p_r, v_r, RECEIVER_POS,
-                    lever, ecef_t_nav, omega, c_t, c_r, model))
+                    1, 0, d_r, d_t, l_r, l_t, p_r, v_r, p_t, v_t, RECEIVER_POS,
+                    lever, ecef_t_nav, omega, c_r, c_t, model))
 
         values = gtsam.Values()
         values.insert(1, nav_pose)

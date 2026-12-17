@@ -835,11 +835,12 @@ TEST(SingleDifferenceDopplerFactor, BatchedSerialization) {
   const Point3 satRefPos(-5.8e6, -2.2e7, -1.2e7);
   const Point3 satRefVel(-1300.0, 2500.0, 900.0);
   SingleDifferenceDopplerFactor f(0, {}, huber);
-  const double reference = 1400 * 0.19029367;
-  f.add({Point3(-1.5e7, 2e7, 1e7), Point3(-1200, 2400, 800), 1.2e-9, satRefPos,
-         satRefVel, 0.8e-9, rcvPos, 1200 * 0.19029367 - reference, 0.05});
-  f.add({Point3(-2.1e7, 1.1e7, 1.4e7), Point3(1800, -900, 1500), -0.8e-9,
-         satRefPos, satRefVel, 0.8e-9, rcvPos, -850 * 0.25482805 - reference,
+  const gnss::RangeRate reference(satRefPos, satRefVel, 0.8e-9, rcvPos);
+  const double refRate = 1400 * 0.19029367;
+  f.add({reference, Point3(-1.5e7, 2e7, 1e7), Point3(-1200, 2400, 800), 1.2e-9,
+         rcvPos, refRate - 1200 * 0.19029367, 0.05});
+  f.add({reference, Point3(-2.1e7, 1.1e7, 1.4e7), Point3(1800, -900, 1500),
+         -0.8e-9, rcvPos, refRate - (-850 * 0.25482805),
          std::hypot(0.08, 0.03)});
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));

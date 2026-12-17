@@ -121,9 +121,12 @@ class RangeRate {
 
 template<M = {gtsam::gnss::RangeRate}>
 class InterSat {
-  InterSat(const gtsam::Point3& targetPosition, const gtsam::Vector3& targetVelocity,
-           double targetClockDrift, const gtsam::Point3& referencePosition,
-           const gtsam::Vector3& referenceVelocity, double referenceClockDrift,
+  InterSat(const gtsam::gnss::RangeRate& reference,
+           const gtsam::Point3& targetPosition, const gtsam::Vector3& targetVelocity,
+           double targetClockDrift, const gtsam::Point3& receiverPosition);
+  InterSat(const gtsam::Point3& referencePosition, const gtsam::Vector3& referenceVelocity,
+           double referenceClockDrift, const gtsam::Point3& targetPosition,
+           const gtsam::Vector3& targetVelocity, double targetClockDrift,
            const gtsam::Point3& receiverPosition);
 };
 
@@ -200,9 +203,12 @@ class Observation {
 
 template<M = {gtsam::gnss::InterSat<gtsam::gnss::RangeRate>}>
 class Observation {
-  Observation(const gtsam::Point3& targetPosition, const gtsam::Vector3& targetVelocity,
-              double targetClockDrift, const gtsam::Point3& referencePosition,
-              const gtsam::Vector3& referenceVelocity, double referenceClockDrift,
+  Observation(const gtsam::gnss::RangeRate& reference,
+              const gtsam::Point3& targetPosition, const gtsam::Vector3& targetVelocity,
+              double targetClockDrift, const gtsam::Point3& receiverPosition, double measured, double sigma = 1.0);
+  Observation(const gtsam::Point3& referencePosition, const gtsam::Vector3& referenceVelocity,
+              double referenceClockDrift, const gtsam::Point3& targetPosition,
+              const gtsam::Vector3& targetVelocity, double targetClockDrift,
               const gtsam::Point3& receiverPosition, double measured, double sigma = 1.0);
   M model;
   double measured;
@@ -570,15 +576,15 @@ virtual class SingleDifferenceDopplerFactor : gtsam::NonlinearFactor {
           std::vector<gtsam::gnss::Observation<gtsam::gnss::InterSat<gtsam::gnss::RangeRate>>>(),
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   SingleDifferenceDopplerFactor(
-      gtsam::Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelengthTarget,
-      double wavelengthRef,
-      const gtsam::Point3& satellitePosTarget,
-      const gtsam::Point3& satelliteVelTarget,
+      gtsam::Key velocityKey, double measuredDopplerRef,
+      double measuredDopplerTarget, double wavelengthRef,
+      double wavelengthTarget,
       const gtsam::Point3& satellitePosRef,
       const gtsam::Point3& satelliteVelRef,
+      const gtsam::Point3& satellitePosTarget,
+      const gtsam::Point3& satelliteVelTarget,
       const gtsam::Point3& receiverPosition,
-      double satelliteClkDriftTarget, double satelliteClkDriftRef,
+      double satelliteClkDriftRef, double satelliteClkDriftTarget,
       const gtsam::noiseModel::Base* model);
 
   void add(const gtsam::gnss::Observation<gtsam::gnss::InterSat<gtsam::gnss::RangeRate>>& measurement);
@@ -606,27 +612,27 @@ virtual class SingleDifferenceDopplerFactorArm : gtsam::NonlinearFactor {
           std::vector<gtsam::gnss::Observation<gtsam::gnss::InterSat<gtsam::gnss::RangeRate>>>(),
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   SingleDifferenceDopplerFactorArm(
-      gtsam::Key poseKey, gtsam::Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelengthTarget,
-      double wavelengthRef,
-      const gtsam::Point3& satellitePosTarget,
-      const gtsam::Point3& satelliteVelTarget,
+      gtsam::Key poseKey, gtsam::Key velocityKey, double measuredDopplerRef,
+      double measuredDopplerTarget, double wavelengthRef,
+      double wavelengthTarget,
       const gtsam::Point3& satellitePosRef,
       const gtsam::Point3& satelliteVelRef,
+      const gtsam::Point3& satellitePosTarget,
+      const gtsam::Point3& satelliteVelTarget,
       const gtsam::Point3& receiverPosition, const gtsam::Point3& leverArm,
-      const gtsam::Point3& angularVelocity, double satelliteClkDriftTarget,
-      double satelliteClkDriftRef, const gtsam::noiseModel::Base* model);
+      const gtsam::Point3& angularVelocity, double satelliteClkDriftRef,
+      double satelliteClkDriftTarget, const gtsam::noiseModel::Base* model);
   SingleDifferenceDopplerFactorArm(
-      gtsam::Key poseKey, gtsam::Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelengthTarget,
-      double wavelengthRef,
-      const gtsam::Point3& satellitePosTarget,
-      const gtsam::Point3& satelliteVelTarget,
+      gtsam::Key poseKey, gtsam::Key velocityKey, double measuredDopplerRef,
+      double measuredDopplerTarget, double wavelengthRef,
+      double wavelengthTarget,
       const gtsam::Point3& satellitePosRef,
       const gtsam::Point3& satelliteVelRef,
+      const gtsam::Point3& satellitePosTarget,
+      const gtsam::Point3& satelliteVelTarget,
       const gtsam::Point3& receiverPosition, const gtsam::Point3& leverArm,
       const gtsam::Pose3& ecef_T_nav, const gtsam::Point3& angularVelocity,
-      double satelliteClkDriftTarget, double satelliteClkDriftRef,
+      double satelliteClkDriftRef, double satelliteClkDriftTarget,
       const gtsam::noiseModel::Base* model);
 
   void add(const gtsam::gnss::Observation<gtsam::gnss::InterSat<gtsam::gnss::RangeRate>>& measurement);

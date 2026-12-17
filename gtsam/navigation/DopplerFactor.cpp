@@ -165,23 +165,23 @@ SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
     : Base({velocityKey}, std::move(measurements), robust) {}
 
 SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
-    const Key velocityKey, const double measuredDopplerTarget,
-    const double measuredDopplerRef, const double wavelengthTarget,
-    const double wavelengthRef, const Point3& satellitePosTarget,
-    const Point3& satelliteVelTarget, const Point3& satellitePosRef,
-    const Point3& satelliteVelRef, const Point3& receiverPosition,
-    const double satelliteClkDriftTarget, const double satelliteClkDriftRef,
+    const Key velocityKey, const double measuredDopplerRef,
+    const double measuredDopplerTarget, const double wavelengthRef,
+    const double wavelengthTarget, const Point3& satellitePosRef,
+    const Point3& satelliteVelRef, const Point3& satellitePosTarget,
+    const Point3& satelliteVelTarget, const Point3& receiverPosition,
+    const double satelliteClkDriftRef, const double satelliteClkDriftTarget,
     const SharedNoiseModel& model)
     : SingleDifferenceDopplerFactor(velocityKey) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  const double target =
-      -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
   const double reference =
       -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
-  add({satellitePosTarget, satelliteVelTarget, satelliteClkDriftTarget,
-       satellitePosRef, satelliteVelRef, satelliteClkDriftRef, receiverPosition,
-       target - reference, sigma});
+  const double target =
+      -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
+  add({satellitePosRef, satelliteVelRef, satelliteClkDriftRef,
+       satellitePosTarget, satelliteVelTarget, satelliteClkDriftTarget,
+       receiverPosition, reference - target, sigma});
 }
 
 Vector SingleDifferenceDopplerFactor::evaluateError(
@@ -226,48 +226,47 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
            {gnss::LeverArm(leverArm, ecef_T_nav), angularVelocity}) {}
 
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
-    const Key poseKey, const Key velocityKey,
-    const double measuredDopplerTarget, const double measuredDopplerRef,
-    const double wavelengthTarget, const double wavelengthRef,
-    const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
-    const Point3& satellitePosRef, const Point3& satelliteVelRef,
-    const Point3& receiverPosition, const Point3& leverArm,
-    const Point3& angularVelocity, const double satelliteClkDriftTarget,
-    const double satelliteClkDriftRef, const SharedNoiseModel& model)
+    const Key poseKey, const Key velocityKey, const double measuredDopplerRef,
+    const double measuredDopplerTarget, const double wavelengthRef,
+    const double wavelengthTarget, const Point3& satellitePosRef,
+    const Point3& satelliteVelRef, const Point3& satellitePosTarget,
+    const Point3& satelliteVelTarget, const Point3& receiverPosition,
+    const Point3& leverArm, const Point3& angularVelocity,
+    const double satelliteClkDriftRef, const double satelliteClkDriftTarget,
+    const SharedNoiseModel& model)
     : SingleDifferenceDopplerFactorArm(poseKey, velocityKey, leverArm,
                                        angularVelocity) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  const double target =
-      -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
   const double reference =
       -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
-  add({satellitePosTarget, satelliteVelTarget, satelliteClkDriftTarget,
-       satellitePosRef, satelliteVelRef, satelliteClkDriftRef, receiverPosition,
-       target - reference, sigma});
+  const double target =
+      -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
+  add({satellitePosRef, satelliteVelRef, satelliteClkDriftRef,
+       satellitePosTarget, satelliteVelTarget, satelliteClkDriftTarget,
+       receiverPosition, reference - target, sigma});
 }
 
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
-    const Key poseKey, const Key velocityKey,
-    const double measuredDopplerTarget, const double measuredDopplerRef,
-    const double wavelengthTarget, const double wavelengthRef,
-    const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
-    const Point3& satellitePosRef, const Point3& satelliteVelRef,
-    const Point3& receiverPosition, const Point3& leverArm,
-    const Pose3& ecef_T_nav, const Point3& angularVelocity,
-    const double satelliteClkDriftTarget, const double satelliteClkDriftRef,
-    const SharedNoiseModel& model)
+    const Key poseKey, const Key velocityKey, const double measuredDopplerRef,
+    const double measuredDopplerTarget, const double wavelengthRef,
+    const double wavelengthTarget, const Point3& satellitePosRef,
+    const Point3& satelliteVelRef, const Point3& satellitePosTarget,
+    const Point3& satelliteVelTarget, const Point3& receiverPosition,
+    const Point3& leverArm, const Pose3& ecef_T_nav,
+    const Point3& angularVelocity, const double satelliteClkDriftRef,
+    const double satelliteClkDriftTarget, const SharedNoiseModel& model)
     : SingleDifferenceDopplerFactorArm(poseKey, velocityKey, leverArm,
                                        ecef_T_nav, angularVelocity) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  const double target =
-      -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
   const double reference =
       -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
-  add({satellitePosTarget, satelliteVelTarget, satelliteClkDriftTarget,
-       satellitePosRef, satelliteVelRef, satelliteClkDriftRef, receiverPosition,
-       target - reference, sigma});
+  const double target =
+      -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
+  add({satellitePosRef, satelliteVelRef, satelliteClkDriftRef,
+       satellitePosTarget, satelliteVelTarget, satelliteClkDriftTarget,
+       receiverPosition, reference - target, sigma});
 }
 
 Vector SingleDifferenceDopplerFactorArm::evaluateError(
