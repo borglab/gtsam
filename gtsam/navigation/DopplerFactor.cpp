@@ -86,7 +86,7 @@ DopplerFactorArm::DopplerFactorArm(
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey},
            std::move(measurements), robust,
-           {gnss::LeverArm(leverArm), angularVelocity}, {dt}) {}
+           {gnss::LeverArm(leverArm, angularVelocity)}, {dt}) {}
 
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
@@ -96,7 +96,7 @@ DopplerFactorArm::DopplerFactorArm(
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey},
            std::move(measurements), robust,
-           {gnss::LeverArm(leverArm, ecef_T_nav), angularVelocity}, {dt}) {}
+           {gnss::LeverArm(leverArm, angularVelocity, ecef_T_nav)}, {dt}) {}
 
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
@@ -214,7 +214,7 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
         measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, velocityKey}, std::move(measurements), robust,
-           {gnss::LeverArm(leverArm), angularVelocity}) {}
+           {gnss::LeverArm(leverArm, angularVelocity)}) {}
 
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Point3& leverArm,
@@ -223,7 +223,7 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
         measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, velocityKey}, std::move(measurements), robust,
-           {gnss::LeverArm(leverArm, ecef_T_nav), angularVelocity}) {}
+           {gnss::LeverArm(leverArm, angularVelocity, ecef_T_nav)}) {}
 
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const Key poseKey, const Key velocityKey, const double measuredDopplerRef,

@@ -667,6 +667,7 @@ TEST(TestDopplerFactor, EmptyAndValidation) {
   CHECK(empty.linearize(values) != nullptr);
 
   THROWS_EXCEPTION(DopplerFactor(Key(0), Key(1), Key(2), 0.0));
+  THROWS_EXCEPTION(DopplerFactor(Key(0), Key(1), Key(2), -0.5));
   THROWS_EXCEPTION(DopplerFactorArm(Key(0), Key(1), Key(2), Key(3),
                                     Point3::Zero(), Point3::Zero(), -0.5));
   THROWS_EXCEPTION(gnss::Observation<gnss::RangeRate>(

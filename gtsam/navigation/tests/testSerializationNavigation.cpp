@@ -794,6 +794,16 @@ TEST(PseudorangeFactor, BatchedSerialization) {
 }
 
 /* ************************************************************************* */
+// A standalone lever arm retains its rotational velocity.
+TEST(GnssLeverArm, Serialization) {
+  const gnss::LeverArm arm(Point3(0.2, -0.1, 0.5), Vector3(0.05, -0.02, 0.1),
+                           Pose3(Rot3::Rz(0.1), Point3(1, 2, 3)));
+  gnss::LeverArm restored;
+  roundtrip(arm, restored);
+  EXPECT(arm.equals(restored, 1e-12));
+}
+
+/* ************************************************************************* */
 // Round-trips batched DopplerFactor and DopplerFactorArm with Huber.
 TEST(DopplerFactor, BatchedSerialization) {
   const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
@@ -807,6 +817,15 @@ TEST(DopplerFactor, BatchedSerialization) {
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
+
+  DopplerFactor direct;
+  roundtrip(f, direct);
+  Values ecef;
+  ecef.insert(0, Vector3(3.0, 1.0, -2.0));
+  ecef.insert(1, 1.0e-6);
+  ecef.insert(2, 1.1e-6);
+  EXPECT(assert_equal(f.linearize(ecef)->augmentedJacobian(),
+                      direct.linearize(ecef)->augmentedJacobian()));
 
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
   DopplerFactorArm fArm(0, 1, 2, 3, Point3(0.2, -0.1, 0.5), ecef_T_nav,

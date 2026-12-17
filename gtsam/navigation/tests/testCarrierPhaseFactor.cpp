@@ -401,7 +401,7 @@ TEST(StandaloneGnss, CodeAndPhase) {
 
 // *************************************************************************
 // A clock-free model has only the receiver key and its Jacobian.
-TEST(GnssMeasurementFactor, ReceiverOnly) {
+TEST(GnssMeasurementFactor, PositionOnly) {
   struct Range {
     using Parameters = std::tuple<>;
     using Variables = std::tuple<>;
@@ -409,10 +409,15 @@ TEST(GnssMeasurementFactor, ReceiverOnly) {
       return norm3(antenna, H);
     }
   };
-  struct RangeFactor
-      : gnss::MeasurementFactor<Range, gnss::PointReceiver> {
+  struct RangeFactor : gnss::MeasurementFactor<Range> {
     using Base = MeasurementFactor;
     RangeFactor() : Base(noiseModel::Unit::Create(1), {7}, {4.0}) {}
+  };
+
+  struct RangeFactorArm : gnss::MeasurementFactor<Range, true> {
+    RangeFactorArm()
+        : MeasurementFactor(noiseModel::Unit::Create(1), {8}, {4.0},
+                            {gnss::LeverArm(Point3(1, 0, 0))}) {}
   };
 
   const RangeFactor factor;
@@ -427,6 +432,18 @@ TEST(GnssMeasurementFactor, ReceiverOnly) {
   EXPECT(assert_equal(
       factor.NoiseModelFactor::linearize(values)->augmentedJacobian(),
       factor.linearize(values)->augmentedJacobian()));
+
+  const RangeFactorArm arm;
+  static_assert(RangeFactorArm::N == 1);
+  const Pose3 pose(Rot3(), Point3(2, 4, 0));
+  values.insert(8, pose);
+  Matrix Hpose;
+  EXPECT_DOUBLES_EQUAL(error, arm.evaluateError(pose, Hpose)[0], 1e-12);
+  EXPECT(assert_equal(Matrix16{0.0, 0.0, 0.8, 0.6, 0.8, 0.0}, Hpose));
+  EXPECT_DOUBLES_EQUAL(factor.error(values), arm.error(values), 1e-12);
+  EXPECT(
+      assert_equal(arm.NoiseModelFactor::linearize(values)->augmentedJacobian(),
+                   arm.linearize(values)->augmentedJacobian()));
 }
 
 // *************************************************************************
@@ -478,6 +495,9 @@ TEST(UndifferencedGnss, SharedAntenna) {
   values.insert(2, wet);
   values.insert(3, iono);
   values.insert(4, ambiguity);
+  values.insert(5, antenna);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(pointCode, values, 1e-3, 1e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(pointPhase, values, 1e-3, 1e-5);
   EXPECT_CORRECT_FACTOR_JACOBIANS(code, values, 1e-3, 1e-5);
   EXPECT_CORRECT_FACTOR_JACOBIANS(phase, values, 1e-3, 1e-5);
 }

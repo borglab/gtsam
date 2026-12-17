@@ -55,8 +55,7 @@ using CarrierPhaseBase = GnssMeasurementBase;
  * @ingroup navigation
  */
 class GTSAM_EXPORT CarrierPhaseFactor
-    : public gnss::MeasurementFactor<gnss::CarrierPhase, gnss::PointReceiver,
-                                     Vector1> {
+    : public gnss::MeasurementFactor<gnss::CarrierPhase, false, Vector1> {
  private:
   using Base = MeasurementFactor;
 
@@ -162,8 +161,7 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
-    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::CarrierPhase>,
-                                     gnss::PointReceiver> {
+    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::CarrierPhase>> {
  private:
   using Base = MeasurementFactor;
 
@@ -250,7 +248,7 @@ struct traits<UndifferencedCarrierPhaseFactor>
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
     : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::CarrierPhase>,
-                                     gnss::PoseReceiver> {
+                                     true> {
  private:
   using Base = MeasurementFactor;
 
@@ -291,10 +289,10 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
               double tol = 1e-9) const override;
 
   /// Vector from the body origin to the antenna in body coordinates, in meters.
-  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const Point3& leverArm() const { return arm_.b; }
   /// Transform from local navigation coordinates to ECEF, if supplied.
   inline const std::optional<Pose3>& ecefTnav() const {
-    return receiver_.arm.ecef_T_nav;
+    return arm_.ecef_T_nav;
   }
   /// Fixed mapping from zenith wet delay to delay along the signal path.
   inline double tropoMapping() const { return observation_.model.tropoMapping; }
@@ -313,7 +311,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializePpp(ar, observation_, &receiver_.arm);
+    gnss::serializePpp(ar, observation_, &arm_);
   }
 #endif
 };
@@ -346,8 +344,7 @@ struct traits<UndifferencedCarrierPhaseFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT CarrierPhaseFactorArm
-    : public gnss::MeasurementFactor<gnss::CarrierPhase, gnss::PoseReceiver,
-                                     Vector1> {
+    : public gnss::MeasurementFactor<gnss::CarrierPhase, true, Vector1> {
  private:
   using Base = MeasurementFactor;
 
@@ -415,11 +412,11 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
               double tol = 1e-9) const override;
 
   /// return the lever arm
-  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const Point3& leverArm() const { return arm_.b; }
 
   /// return the optional ecef_T_nav transform
   inline const std::optional<Pose3>& ecefTnav() const {
-    return receiver_.arm.ecef_T_nav;
+    return arm_.ecef_T_nav;
   }
 
  private:
@@ -430,8 +427,8 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
     Base::serializeBase(ar, *this);
     gnss::serializeRange(ar, observation_.measured, observation_.model);
     using boost::serialization::make_nvp;
-    ar& make_nvp("bL_", receiver_.arm.b);
-    ar& make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
+    ar& make_nvp("bL_", arm_.b);
+    ar& make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
   }
 #endif
 };
@@ -481,7 +478,7 @@ struct traits<CarrierPhaseFactorArm>
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
     : public gnss::DifferencedMeasurementFactor<
-          gnss::CycleAmbiguity<gnss::SingleDifference>, gnss::PointReceiver> {
+          gnss::CycleAmbiguity<gnss::SingleDifference>> {
  private:
   using Base = DifferencedMeasurementFactor;
 
@@ -542,7 +539,7 @@ struct traits<DoubleDifferenceCarrierPhaseFactor>
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
     : public gnss::DifferencedMeasurementFactor<
-          gnss::CycleAmbiguity<gnss::SingleDifference>, gnss::PoseReceiver> {
+          gnss::CycleAmbiguity<gnss::SingleDifference>, true> {
  private:
   using Base = DifferencedMeasurementFactor;
 
@@ -586,9 +583,9 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const Point3& leverArm() const { return arm_.b; }
   inline const std::optional<Pose3>& ecefTnav() const {
-    return receiver_.arm.ecef_T_nav;
+    return arm_.ecef_T_nav;
   }
 
  private:
@@ -598,8 +595,8 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
     Base::serializeFields(ar);
-    ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
+    ar& boost::serialization::make_nvp("bL_", arm_.b);
+    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
   }
 #endif
 };

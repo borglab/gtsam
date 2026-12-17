@@ -38,26 +38,19 @@ namespace gtsam::gnss {
 template <class Model>
 struct Epoch;
 
-/**
- * Independent scalar observations of the same antenna position or velocity.
- *
- * Receiver::States supplies the leading keys. Epoch<Model> supplies the
- * epoch interval when needed and computes shared clock terms once per call.
- *
- * @tparam Model Scalar prediction at the receiver antenna.
- * @tparam Receiver Maps graph variables to the antenna coordinates used by the
- * observations.
- * @tparam States Tuple of receiver variable types in key order.
- * @tparam Clocks Tuple of clock bias types following the receiver variables.
- */
-template <class Model, class Receiver, class States = typename Receiver::States,
+/// The first keys describe an ECEF position or velocity, or the body states
+/// needed to compute them. Epoch<Model> supplies the remaining clock keys.
+template <class Model, bool Arm = false,
+          class States = std::conditional_t<
+              Arm, typename Epoch<Model>::ArmStates, std::tuple<Vector3>>,
           class Clocks = typename Epoch<Model>::Clocks>
 class BatchedMeasurementFactor;
 
-/// Expand the receiver and clock signatures into one typed evaluation.
-template <class Model, class Receiver, class... States, class... Clocks>
-class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
-                               std::tuple<Clocks...>> : public NonlinearFactor {
+/// Expand the state and clock signatures into one typed evaluation.
+template <class Model, bool Arm, class... States, class... Clocks>
+class BatchedMeasurementFactor<Model, Arm, std::tuple<States...>,
+                               std::tuple<Clocks...>>
+    : public NonlinearFactor, protected ArmStorage<Arm> {
  protected:
   using Base = NonlinearFactor;
   using Input = typename Epoch<Model>::Input;
@@ -68,7 +61,6 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
 
   using Row = Observation<Model>;
   std::vector<Row> observations_;
-  Receiver receiver_;
   Epoch<Model> epoch_;
   Robust robust_;
 
@@ -76,10 +68,11 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
 
   BatchedMeasurementFactor(const std::array<Key, widths.size()>& keys,
                            std::vector<Input> observations,
-                           const Robust& robust, const Receiver& receiver = {},
+                           const Robust& robust,
+                           const ArmStorage<Arm>& storage = {},
                            const Epoch<Model>& epoch = {})
       : Base(KeyVector(keys.begin(), keys.end())),
-        receiver_(receiver),
+        ArmStorage<Arm>(storage),
         epoch_(epoch),
         robust_(robust) {
     if constexpr (std::is_same_v<Input, Row>) {
@@ -97,13 +90,14 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
       throw std::invalid_argument(
           "GNSS batch sigma must be finite and positive");
     }
-    if constexpr (std::is_same_v<Model, ClockDifference<RangeRate>>) {
-      auto& gradient = row.model.rangeRate.velocityGradient;
-      gradient = receiver_.velocityGradient(gradient);
-    } else if constexpr (std::is_same_v<Model, InterSat<RangeRate>>) {
-      auto& gradient = row.model.difference.velocityGradient;
-      gradient = receiver_.velocityGradient(gradient);
-    }
+    if constexpr (Arm) epoch_.prepare(row, this->arm_);
+  }
+
+  Vector3 antennaState(const States&... states) const {
+    if constexpr (Arm)
+      return this->arm_(states...);
+    else
+      return Vector3(states...);
   }
 
   /// Evaluate unwhitened rows in insertion order with optional Jacobian blocks.
@@ -118,7 +112,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     }
     if (!((Hstates != nullptr) || ...)) {
       // No state derivatives. A requested clock column is constant across rows.
-      const Vector3 antenna = receiver_(states..., nullptr);
+      const Vector3 antenna = antennaState(states...);
       const auto [term, coefficients] = epoch_.clock(clocks...);
       for (Eigen::Index i = 0; i < n; ++i)
         errors(i) = residualAt(observations_[i], antenna, term, nullptr);
@@ -136,7 +130,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     const auto block = [&](Eigen::Index i, size_t j, const auto& row) {
       if (blocks[j]) blocks[j]->row(i) = row;
     };
-    evaluate(states..., clocks..., store, block);
+    evaluate(states..., clocks..., store, block, blocks[0] != nullptr);
     return errors;
   }
 
@@ -179,7 +173,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
       const KeyFormatter& formatter = DefaultKeyFormatter) const override {
     Base::print(s, formatter);
     if constexpr (!std::is_empty_v<Epoch<Model>>) epoch_.print();
-    if constexpr (!std::is_empty_v<Receiver>) receiver_.print();
+    if constexpr (Arm) this->arm_.print();
     std::cout << "  observations: " << dim() << '\n';
     for (const auto& row : observations_)
       std::cout << "  measured " << row.measured << ", sigma " << row.sigma
@@ -196,8 +190,8 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     if constexpr (!std::is_empty_v<Epoch<Model>>) {
       if (!epoch_.equals(other->epoch_, tol)) return false;
     }
-    if constexpr (!std::is_empty_v<Receiver>) {
-      if (!receiver_.equals(other->receiver_, tol)) return false;
+    if constexpr (Arm) {
+      if (!this->arm_.equals(other->arm_, tol)) return false;
     }
     const auto same = [tol](const Row& a, const Row& b) {
       return sameObservation(a, b, tol) &&
@@ -215,7 +209,7 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     return withValues(
         values,
         [&](const States&... states, const Clocks&... clocks) {
-          const Vector3 antenna = receiver_(states..., nullptr);
+          const Vector3 antenna = antennaState(states...);
           const auto clock = epoch_.clock(clocks...);
           return batchedError(observations_, robust_, [&](const auto& row) {
             return residualAt(row, antenna, clock.first, nullptr);
@@ -269,28 +263,60 @@ class BatchedMeasurementFactor<Model, Receiver, std::tuple<States...>,
     }
   }
 
-  // Both evaluation paths use the same chain rule. The residual writer
-  // returns one for raw rows and the row scale for a linearization.
+  // Both evaluation paths share this loop. The residual writer returns one
+  // for raw rows and the whitening scale for a linearization.
   template <class Residual, class Block>
   void evaluate(const States&... states, const Clocks&... clocks,
-                Residual residual, Block block) const {
-    typename Receiver::Frame frame;
-    const Vector3 antenna = receiver_(states..., &frame);
-    const auto [term, coefficients] = epoch_.clock(clocks...);
-    const auto n = static_cast<Eigen::Index>(dim());
-    for (Eigen::Index i = 0; i < n; ++i) {
-      Matrix13 gradient;
-      const double error =
-          residualAt(observations_[i], antenna, term, &gradient);
-      const double scale = residual(i, error);
-      size_t j = 0;
-      gradient *= scale;
-      receiver_.project(gradient, frame,
-                        [&](const auto& row) { block(i, j++, row); });
-      for (double coefficient : coefficients) {
-        block(i, j++, Matrix1::Constant(scale * coefficient));
+                Residual residual, Block block, bool needPose = true) const {
+    const auto clock = epoch_.clock(clocks...);
+    const auto rows = [&](const Vector3& antenna, const auto& writeState) {
+      const auto n = static_cast<Eigen::Index>(dim());
+      for (Eigen::Index i = 0; i < n; ++i) {
+        Matrix13 gradient;
+        const double error =
+            residualAt(observations_[i], antenna, clock.first, &gradient);
+        const double scale = residual(i, error);
+        gradient *= scale;
+        writeState(i, gradient);
+        size_t j = sizeof...(States);
+        for (double coefficient : clock.second) {
+          block(i, j++, Matrix1::Constant(scale * coefficient));
+        }
       }
+    };
+    if constexpr (Arm) {
+      evaluateArm(states..., needPose, rows, block);
+    } else {
+      rows(states...,
+           [&](Eigen::Index i, const Matrix13& g) { block(i, 0, g); });
     }
+  }
+
+  // A position measurement depends on all six pose coordinates.
+  template <class Rows, class Block>
+  void evaluateArm(const Pose3& pose, bool, const Rows& rows,
+                   const Block& block) const {
+    Matrix36 Dpose;
+    const Point3 p = this->arm_(pose, &Dpose);
+    rows(p, [&](Eigen::Index i, const Matrix13& g) { block(i, 0, g * Dpose); });
+  }
+
+  // A velocity measurement depends on rotation and the separate velocity key.
+  template <class Rows, class Block>
+  void evaluateArm(const Pose3& pose, const Vector3& velocity, bool needPose,
+                   const Rows& rows, const Block& block) const {
+    Matrix3 Drotation;
+    const Vector3 v =
+        this->arm_(pose, velocity, needPose ? &Drotation : nullptr);
+    rows(v, [&](Eigen::Index i, const Matrix13& g) {
+      if (needPose) {
+        Matrix16 Hpose;
+        Hpose.head<3>() = g * Drotation;
+        Hpose.tail<3>().setZero();
+        block(i, 0, Hpose);
+      }
+      block(i, 1, g);
+    });
   }
 };
 

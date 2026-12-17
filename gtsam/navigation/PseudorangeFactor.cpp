@@ -168,11 +168,11 @@ void UndifferencedPseudorangeFactorArm::print(
                "sat position (ECEF meters): ");
   gtsam::print(observation_.model.model.satelliteClockBias,
                "sat clock bias (s): ");
-  gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");
+  gtsam::print(Vector(arm_.b), "lever arm (body frame meters): ");
   gtsam::print(tropoMapping(), "tropo wet mapping: ");
   gtsam::print(ionoCoefficient(), "iono coefficient: ");
-  if (receiver_.arm.ecef_T_nav) {
-    receiver_.arm.ecef_T_nav->print("ecef_T_nav: ");
+  if (arm_.ecef_T_nav) {
+    arm_.ecef_T_nav->print("ecef_T_nav: ");
   }
 }
 
@@ -180,8 +180,7 @@ void UndifferencedPseudorangeFactorArm::print(
 bool UndifferencedPseudorangeFactorArm::equals(const NonlinearFactor& expected,
                                             double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) &&
-         receiver_.arm.equals(e->receiver_.arm, tol) &&
+  return e != nullptr && Base::equals(*e, tol) && arm_.equals(e->arm_, tol) &&
          gnss::sameObservation(observation_, e->observation_, tol);
 }
 
@@ -252,9 +251,9 @@ void DifferentialPseudorangeFactorArm::print(
                "sat position (ECEF meters): ");
   gtsam::print(observation_.model.pseudorange.satelliteClockBias,
                "sat clock bias (s): ");
-  gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");
-  if (receiver_.arm.ecef_T_nav) {
-    receiver_.arm.ecef_T_nav->print("ecef_T_nav: ");
+  gtsam::print(Vector(arm_.b), "lever arm (body frame meters): ");
+  if (arm_.ecef_T_nav) {
+    arm_.ecef_T_nav->print("ecef_T_nav: ");
   }
 }
 
@@ -264,7 +263,7 @@ bool DifferentialPseudorangeFactorArm::equals(
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
          gnss::sameObservation(observation_, e->observation_, tol) &&
-         receiver_.arm.equals(e->receiver_.arm, tol);
+         arm_.equals(e->arm_, tol);
 }
 
 //***************************************************************************
@@ -391,7 +390,7 @@ bool DoubleDifferencePseudorangeFactorArm::equals(
     const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) && sameCode(*e, tol) &&
-         receiver_.arm.equals(e->receiver_.arm, tol);
+         arm_.equals(e->arm_, tol);
 }
 
 }  // namespace gtsam

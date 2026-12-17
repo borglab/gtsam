@@ -42,6 +42,7 @@ namespace gnss {
 template <>
 struct Epoch<ClockDifference<RangeRate>> {
   using Input = Observation<RangeRate>;
+  using ArmStates = std::tuple<Pose3, Vector3>;
   using Clocks = std::tuple<double, double>;
   double dt;           ///< Time between the two clock epochs in seconds.
   double coefficient;  ///< Range-rate derivative with respect to current bias.
@@ -76,6 +77,13 @@ struct Epoch<ClockDifference<RangeRate>> {
     return std::make_pair(
         ClockDifference<RangeRate>::Drift{(current - previous) / dt},
         std::array{-coefficient, coefficient});
+  }
+
+  /// Express the cached velocity coefficient in the velocity key's frame.
+  static void prepare(Observation<ClockDifference<RangeRate>>& row,
+                      const LeverArm& arm) {
+    auto& g = row.model.rangeRate.velocityGradient;
+    g = arm.velocityGradient(g);
   }
 
   /// Add the time interval shared by the epoch.
@@ -116,9 +124,8 @@ struct Epoch<ClockDifference<RangeRate>> {
  *
  * @ingroup navigation
  */
-class GTSAM_EXPORT DopplerFactor
-    : public gnss::BatchedMeasurementFactor<
-          gnss::ClockDifference<gnss::RangeRate>, gnss::VelocityReceiver> {
+class GTSAM_EXPORT DopplerFactor : public gnss::BatchedMeasurementFactor<
+                                       gnss::ClockDifference<gnss::RangeRate>> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -205,7 +212,7 @@ struct traits<DopplerFactor> : public Testable<DopplerFactor> {};
  */
 class GTSAM_EXPORT DopplerFactorArm
     : public gnss::BatchedMeasurementFactor<
-          gnss::ClockDifference<gnss::RangeRate>, gnss::PoseVelocityReceiver> {
+          gnss::ClockDifference<gnss::RangeRate>, true> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -278,10 +285,10 @@ class GTSAM_EXPORT DopplerFactorArm
   /// Epoch interval t_k - t_{k-1} [s].
   inline double dt() const { return epoch_.dt; }
   /// Lever arm in the body frame [m].
-  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const Point3& leverArm() const { return arm_.b; }
   /// Optional ECEF-from-nav transform.
   inline const std::optional<Pose3>& ecefTnav() const {
-    return receiver_.arm.ecef_T_nav;
+    return arm_.ecef_T_nav;
   }
 
  private:
@@ -291,9 +298,9 @@ class GTSAM_EXPORT DopplerFactorArm
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
     epoch_.serializeInterval(ar);
-    ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
-    ar& boost::serialization::make_nvp("leverVel_", receiver_.leverVelocity);
+    ar& boost::serialization::make_nvp("bL_", arm_.b);
+    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
+    ar& boost::serialization::make_nvp("leverVel_", arm_.leverVelocity);
     Base::serializeObservations(ar);
   }
 #endif
@@ -309,7 +316,14 @@ namespace gnss {
 template <>
 struct Epoch<InterSat<RangeRate>> {
   using Input = Observation<InterSat<RangeRate>>;
+  using ArmStates = std::tuple<Pose3, Vector3>;
   using Clocks = std::tuple<>;
+
+  /// Rotate the differenced coefficient once for a local velocity key.
+  static void prepare(Input& row, const LeverArm& arm) {
+    auto& g = row.model.difference.velocityGradient;
+    g = arm.velocityGradient(g);
+  }
 
   /// The two rates have already been differenced.
   static Input observation(const Input& row) { return row; }
@@ -342,8 +356,7 @@ struct Epoch<InterSat<RangeRate>> {
  * @ingroup navigation
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactor
-    : public gnss::BatchedMeasurementFactor<gnss::InterSat<gnss::RangeRate>,
-                                            gnss::VelocityReceiver> {
+    : public gnss::BatchedMeasurementFactor<gnss::InterSat<gnss::RangeRate>> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -425,7 +438,7 @@ struct traits<SingleDifferenceDopplerFactor>
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
     : public gnss::BatchedMeasurementFactor<gnss::InterSat<gnss::RangeRate>,
-                                            gnss::PoseVelocityReceiver> {
+                                            true> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -492,10 +505,10 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   /// Coefficient of the antenna velocity of the first measurement.
   const Point3& velocityCoefficient() const;
   /// Antenna lever arm in the body frame [m].
-  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const Point3& leverArm() const { return arm_.b; }
   /// Optional ECEF-from-nav transform.
   inline const std::optional<Pose3>& ecefTnav() const {
-    return receiver_.arm.ecef_T_nav;
+    return arm_.ecef_T_nav;
   }
 
  private:
@@ -504,8 +517,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    ar& boost::serialization::make_nvp("arm_", receiver_.arm);
-    ar& boost::serialization::make_nvp("leverVel_", receiver_.leverVelocity);
+    ar& boost::serialization::make_nvp("arm_", arm_);
     Base::serializeObservations(ar);
   }
 #endif

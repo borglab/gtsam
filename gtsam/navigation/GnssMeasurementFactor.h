@@ -13,8 +13,7 @@
  * @file GnssMeasurementFactor.h
  * Position measurement models for code and carrier phase.
  *
- * A receiver maps the first key to ECEF antenna coordinates. The observation
- * supplies the unweighted residual and the factor handles the chain rule.
+ * The first key is the ECEF antenna position or the body pose.
  */
 #pragma once
 
@@ -179,49 +178,30 @@ GaussianFactor::shared_ptr linearizeGaussian(const TypedFactor& factor,
   return result;
 }
 
-/**
- * Connect one scalar observation to typed graph variables.
- * Model::Variables supplies the types of all keys after the receiver.
- *
- * The receiver maps the state @f$x@f$ to the ECEF antenna position @f$p@f$.
- * The model evaluates the residual there. Only the first Jacobian needs the
- * chain rule @f$H_x = H_p\,\partial p/\partial x@f$. All other Jacobians
- * pass through unchanged. The factor noise model handles whitening.
- *
- * @tparam Model Defines the measurement type, unwhitened residual in meters and
- * the requested derivatives.
- * @tparam Receiver PointReceiver or PoseReceiver, defining the first key type.
- * @tparam Output Vector or Vector1, matching the factor's typed error API.
- * @tparam Signature Tuple of additional variable types supplied by Model.
- */
-template <class Model, class Receiver, class Output = Vector,
+/// Connect one observation to a position or pose and the model's scalar keys.
+template <class Model, bool Arm = false, class Output = Vector,
           class Signature = typename Model::Variables>
 class MeasurementFactor;
 
-/**
- * Expand the model signature into a NoiseModelFactorT and its Jacobian blocks.
- *
- * The receiver state precedes the model variables in both the key list and
- * evaluateError(). The tuple supplies types at compile time. Evaluation
- * passes the individual values and requested Jacobians directly to the model.
- */
-template <class Model, class Receiver, class Output, class... Variables>
-class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
-    : public NoiseModelFactorT<Output, typename Receiver::State, Variables...> {
+/// Expand the model signature into a typed factor and its Jacobian blocks.
+template <class Model, bool Arm, class Output, class... Variables>
+class MeasurementFactor<Model, Arm, Output, std::tuple<Variables...>>
+    : public NoiseModelFactorT<Output, PositionState<Arm>, Variables...>,
+      protected ArmStorage<Arm> {
  protected:
-  using State = typename Receiver::State;
+  using State = PositionState<Arm>;
   using Base = NoiseModelFactorT<Output, State, Variables...>;
-
   Observation<Model> observation_;
-  Receiver receiver_;
 
   MeasurementFactor() = default;
 
   MeasurementFactor(const SharedNoiseModel& noise,
                     const std::array<Key, Base::N>& keys,
                     const Observation<Model>& observation,
-                    const Receiver& receiver = {})
-      : Base(noise, keys), observation_(observation), receiver_(receiver) {}
+                    const ArmStorage<Arm>& storage = {})
+      : Base(noise, keys),
+        ArmStorage<Arm>(storage),
+        observation_(observation) {}
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   // The archive stores the typed noise-model base and the measurement fields
@@ -236,23 +216,22 @@ class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
  public:
   using Base::evaluateError;
 
-  /// Apply the receiver chain rule only when the state Jacobian is requested.
+  /// Apply the chain rule only when a pose derivative is requested.
   Output evaluateError(const State& state, const Variables&... variables,
                        Matrix* Hstate,
                        Jacobian<Variables>... Hvariables) const override {
-    if (!Hstate && (!Hvariables && ...)) {
-      return Vector1(residual(state, variables...));
+    if constexpr (Arm) {
+      Matrix36 Dpose;
+      const Point3 p = this->arm_(state, Hstate ? &Dpose : nullptr);
+      Matrix13 Hposition;
+      const double error = observation_.residual(
+          p, variables..., Hstate ? &Hposition : nullptr, Hvariables...);
+      if (Hstate) *Hstate = Hposition * Dpose;
+      return Vector1(error);
+    } else {
+      return Vector1(
+          observation_.residual(state, variables..., Hstate, Hvariables...));
     }
-    typename Receiver::Frame Hreceiver;
-    const Point3 antenna = receiver_(state, Hstate ? &Hreceiver : nullptr);
-    Matrix13 Hantenna;
-    const double error = observation_.residual(
-        antenna, variables..., Hstate ? &Hantenna : nullptr, Hvariables...);
-    if (Hstate) {
-      receiver_.project(Hantenna, Hreceiver,
-                        [&](const auto& row) { *Hstate = row; });
-    }
-    return Vector1(error);
   }
 
   /// Compute the cost without requesting any derivatives.
@@ -260,7 +239,8 @@ class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
     return scalarError(
         *this, values,
         [&](const State& state, const Variables&... variables) {
-          return residual(state, variables...);
+          return observation_.residual(position(state), variables..., nullptr,
+                                       Jacobian<Variables>{}...);
         },
         std::make_index_sequence<Base::N>{});
   }
@@ -276,23 +256,27 @@ class MeasurementFactor<Model, Receiver, Output, std::tuple<Variables...>>
   }
 
  private:
-  double residual(const State& state, const Variables&... variables) const {
-    return observation_.residual(receiver_(state, nullptr), variables...,
-                                 nullptr, Jacobian<Variables>{}...);
+  Point3 position(const State& state, Matrix36* Dpose = nullptr) const {
+    if constexpr (Arm)
+      return this->arm_(state, Dpose);
+    else
+      return state;
   }
 
   template <size_t... I>
   void fillRow(const State& state, const Values& values, Matrix& Ab,
                std::index_sequence<I...>) const {
     constexpr int width = traits<State>::dimension;
-    typename Receiver::Frame frame;
-    const Point3 antenna = receiver_(state, &frame);
+    Matrix36 Dpose;
+    const Point3 antenna = position(state, &Dpose);
     Matrix13 gradient;
     Ab(0, width + sizeof...(I)) = -observation_.residual(
         antenna, values.at<Variables>(this->keys_[I + 1])..., &gradient,
         Eigen::Ref<Matrix1>(Ab.block<1, 1>(0, width + I))...);
-    receiver_.project(gradient, frame,
-                      [&](const auto& row) { Ab.block<1, width>(0, 0) = row; });
+    if constexpr (Arm)
+      Ab.leftCols<6>() = gradient * Dpose;
+    else
+      Ab.leftCols<3>() = gradient;
   }
 };
 

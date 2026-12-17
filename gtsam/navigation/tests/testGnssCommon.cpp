@@ -23,6 +23,7 @@
 #include <gtsam/navigation/PseudorangeFactor.h>
 
 #include <cmath>
+#include <type_traits>
 
 using namespace gtsam;
 
@@ -104,6 +105,48 @@ TEST(TestGnssGeometricRange, JacobianIncludesSagnacContribution) {
                       Matrix(H_with_sagnac), 1e-9));
 }
 
+// Direct factors have no antenna geometry, while Arm factors store it once.
+static_assert(std::is_empty_v<gnss::ArmStorage<false>>);
+static_assert(sizeof(gnss::ArmStorage<true>) == sizeof(gnss::LeverArm));
+
+// Compare the position overload with explicit composition in ECEF.
+TEST(TestGnssCommon, LeverArmPosition) {
+  const Pose3 nav(Rot3::Rz(-0.4), Point3(1, 3, 5));
+  const Pose3 pose(Rot3::Rx(0.2), Point3(3, 2, 1));
+  const gnss::LeverArm arm(Point3(0.3, 0.2, 0.1), nav);
+  const auto position = [&](const Pose3& p) {
+    return nav.compose(p).transformFrom(arm.b);
+  };
+  Matrix36 H;
+  EXPECT(assert_equal(position(pose), arm(pose, H), 1e-12));
+  Matrix dynamic;
+  EXPECT(assert_equal(position(pose), arm(pose, dynamic), 1e-12));
+  EXPECT(assert_equal(Matrix(H), dynamic, 1e-12));
+  EXPECT(assert_equal(numericalDerivative11<Point3, Pose3>(position, pose), H,
+                      1e-9));
+}
+
+// The rotation Jacobian and prepared gradients use navigation coordinates.
+TEST(TestGnssCommon, LeverArmVelocity) {
+  const Pose3 nav(Rot3::Rz(-0.4), Point3(1, 3, 5));
+  const Pose3 pose(Rot3::Rx(0.2), Point3(3, 2, 1));
+  const Vector3 velocity(1, 2, 3), omega(0.4, 0.5, 0.6),
+      gradient(0.2, 0.4, 0.1);
+  const gnss::LeverArm arm(Point3(0.3, 0.2, 0.1), omega, nav);
+  const auto antenna = [&](const Rot3& R) -> Vector3 {
+    return velocity + R.rotate(omega.cross(arm.b));
+  };
+  Matrix3 H;
+  const Vector3 v = arm(pose, velocity, H);
+  EXPECT(assert_equal(v, arm(pose, velocity), 1e-12));
+  EXPECT(assert_equal(antenna(pose.rotation()), v, 1e-12));
+  EXPECT(assert_equal(
+      numericalDerivative11<Vector3, Rot3>(antenna, pose.rotation()), H, 1e-9));
+  EXPECT_DOUBLES_EQUAL(gradient.dot(nav.rotation().rotate(v)),
+                       arm.velocityGradient(gradient).dot(v), 1e-12);
+  EXPECT(!arm.equals(gnss::LeverArm(arm.b, nav), 1e-12));
+}
+
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 // The legacy argument order returns the same range, direction and Jacobian.
 TEST(TestGnssGeometricRange, LegacyGeodist) {
@@ -130,20 +173,6 @@ TEST(TestGnssCommon, LegacyObservations) {
   EXPECT_DOUBLES_EQUAL(0.0, data.model(kReceiverEcef, H), 1e-12);
   EXPECT_DOUBLES_EQUAL(0.0, H.norm(), 1e-12);
   EXPECT(data.equals(data, 1e-12));
-}
-
-// Compare the 4.3 row projection with the full antenna derivative.
-TEST(TestGnssCommon, LegacyPoseFrame) {
-  const Pose3 pose(Rot3::Rx(0.2), Point3(3, 2, 1));
-  const Pose3 nav(Rot3::Rz(-0.4), kReceiverEcef);
-  const gnss::LeverArm arm(Point3(0.3, 0.2, 0.1), nav);
-  gnss::LeverArm::PoseFrame frame;
-  const Point3 antenna = arm.antennaPosition(pose, &frame);
-  Matrix36 H;
-  EXPECT(assert_equal(antenna, gnss::PoseReceiver{arm}(pose, H), 1e-8));
-  const Matrix13 gradient = (Matrix13() << 0.3, 0.4, 0.5).finished();
-  EXPECT(assert_equal(Matrix16(gradient * H),
-                      arm.antennaPoseJacobian(gradient, frame), 1e-12));
 }
 #endif
 

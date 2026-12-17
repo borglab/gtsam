@@ -138,12 +138,12 @@ void UndifferencedCarrierPhaseFactorArm::print(
                "sat position (ECEF meters): ");
   gtsam::print(observation_.model.model.pseudorange.satelliteClockBias,
                "sat clock bias (s): ");
-  gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");
+  gtsam::print(Vector(arm_.b), "lever arm (body frame meters): ");
   gtsam::print(tropoMapping(), "tropo wet mapping: ");
   gtsam::print(ionoCoefficient(), "iono coefficient: ");
   gtsam::print(wavelength(), "wavelength (m): ");
-  if (receiver_.arm.ecef_T_nav) {
-    receiver_.arm.ecef_T_nav->print("ecef_T_nav:\n");
+  if (arm_.ecef_T_nav) {
+    arm_.ecef_T_nav->print("ecef_T_nav:\n");
   }
 }
 
@@ -151,8 +151,7 @@ void UndifferencedCarrierPhaseFactorArm::print(
 bool UndifferencedCarrierPhaseFactorArm::equals(const NonlinearFactor& expected,
                                              double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) &&
-         receiver_.arm.equals(e->receiver_.arm, tol) &&
+  return e != nullptr && Base::equals(*e, tol) && arm_.equals(e->arm_, tol) &&
          gnss::sameObservation(observation_, e->observation_, tol);
 }
 
@@ -212,9 +211,9 @@ void CarrierPhaseFactorArm::print(const std::string& s,
   gtsam::print(observation_.model.wavelength, "ambiguity scale: ");
   gtsam::print(observation_.model.pseudorange.satelliteClockBias,
                "sat clock bias (s): ");
-  gtsam::print(Vector(receiver_.arm.b), "lever arm (body frame meters): ");
-  if (receiver_.arm.ecef_T_nav) {
-    receiver_.arm.ecef_T_nav->print("ecef_T_nav:\n");
+  gtsam::print(Vector(arm_.b), "lever arm (body frame meters): ");
+  if (arm_.ecef_T_nav) {
+    arm_.ecef_T_nav->print("ecef_T_nav:\n");
   }
 }
 
@@ -224,7 +223,7 @@ bool CarrierPhaseFactorArm::equals(const NonlinearFactor& expected,
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) &&
          gnss::sameObservation(observation_, e->observation_, tol) &&
-         receiver_.arm.equals(e->receiver_.arm, tol);
+         arm_.equals(e->arm_, tol);
 }
 
 //***************************************************************************
@@ -303,7 +302,7 @@ bool DoubleDifferenceCarrierPhaseFactorArm::equals(
     const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
   return e != nullptr && Base::equals(*e, tol) && sameRows(*e, tol) &&
-         receiver_.arm.equals(e->receiver_.arm, tol);
+         arm_.equals(e->arm_, tol);
 }
 
 }  // namespace gtsam

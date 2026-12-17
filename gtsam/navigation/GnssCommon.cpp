@@ -51,41 +51,21 @@ bool DoubleDifferenceData::equals(const DoubleDifferenceData& other,
          traits<Point3>::Equals(satTargetBase, other.satTargetBase, tol) &&
          traits<Point3>::Equals(basePos, other.basePos, tol);
 }
-
-//*****************************************************************************
-Point3 LeverArm::antennaPosition(const Pose3& pose, PoseFrame* frame) const {
-  const bool has_nav = ecef_T_nav.has_value();
-  const Pose3 ecef_T_body = has_nav
-      ? ecef_T_nav->compose(pose, {}, frame ? &frame->H_compose : nullptr)
-      : pose;
-  const Matrix3 R = ecef_T_body.rotation().matrix();
-  if (frame) {
-    frame->ecef_R_body = R;
-    frame->has_nav = has_nav;
-  }
-  return ecef_T_body.translation() + R * b;
-}
-
-//*****************************************************************************
-Matrix16 LeverArm::antennaPoseJacobian(const Matrix13& H_antenna,
-                                       const PoseFrame& frame) const {
-  Matrix36 H;
-  H.leftCols<3>() = -frame.ecef_R_body * skewSymmetric(b);
-  H.rightCols<3>() = frame.ecef_R_body;
-  const Matrix16 row = H_antenna * H;
-  return frame.has_nav ? Matrix16(row * frame.H_compose) : row;
-}
 #endif
 
 //*****************************************************************************
 void LeverArm::print() const {
   gtsam::print(Vector(b), "lever arm (body frame meters): ");
   if (ecef_T_nav) ecef_T_nav->print("ecef_T_nav: ");
+  if (!leverVelocity.isZero(0.0))
+    gtsam::print(Vector(leverVelocity), "lever velocity omega x b (m/s): ");
 }
 
 //*****************************************************************************
 bool LeverArm::equals(const LeverArm& other, double tol) const {
   if (!traits<Point3>::Equals(b, other.b, tol)) return false;
+  if (!traits<Vector3>::Equals(leverVelocity, other.leverVelocity, tol))
+    return false;
   if (ecef_T_nav.has_value() != other.ecef_T_nav.has_value()) return false;
   if (ecef_T_nav && !ecef_T_nav->equals(*other.ecef_T_nav, tol)) return false;
   return true;

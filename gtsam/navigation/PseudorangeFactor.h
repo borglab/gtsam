@@ -46,7 +46,11 @@ namespace gnss {
 template <>
 struct Epoch<Pseudorange> {
   using Input = Observation<Pseudorange>;
+  using ArmStates = std::tuple<Pose3>;
   using Clocks = std::tuple<double>;
+
+  /// Code uses the ECEF antenna position directly.
+  static void prepare(Input&, const LeverArm&) {}
 
   /// Code observations already carry the complete prediction.
   static Input observation(const Input& row) { return row; }
@@ -87,8 +91,7 @@ struct Epoch<Pseudorange> {
  * Performance", Second Edition, 2012.
  */
 class GTSAM_EXPORT PseudorangeFactor
-    : public gnss::BatchedMeasurementFactor<gnss::Pseudorange,
-                                            gnss::PointReceiver> {
+    : public gnss::BatchedMeasurementFactor<gnss::Pseudorange> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -197,8 +200,7 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactor
-    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::Pseudorange>,
-                                     gnss::PointReceiver> {
+    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::Pseudorange>> {
  private:
   using Base = MeasurementFactor;
 
@@ -280,7 +282,7 @@ struct traits<UndifferencedPseudorangeFactor>
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
     : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::Pseudorange>,
-                                     gnss::PoseReceiver> {
+                                     true> {
  private:
   using Base = MeasurementFactor;
 
@@ -321,10 +323,10 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
               double tol = 1e-9) const override;
 
   /// Vector from the body origin to the antenna in body coordinates, in meters.
-  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const Point3& leverArm() const { return arm_.b; }
   /// Transform from local navigation coordinates to ECEF, if supplied.
   inline const std::optional<Pose3>& ecefTnav() const {
-    return receiver_.arm.ecef_T_nav;
+    return arm_.ecef_T_nav;
   }
   /// Fixed mapping from zenith wet delay to delay along the signal path.
   inline double tropoMapping() const { return observation_.model.tropoMapping; }
@@ -339,7 +341,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    gnss::serializePpp(ar, observation_, &receiver_.arm);
+    gnss::serializePpp(ar, observation_, &arm_);
   }
 #endif
 };
@@ -387,7 +389,7 @@ struct traits<UndifferencedPseudorangeFactorArm>
  */
 class GTSAM_EXPORT DifferentialPseudorangeFactor
     : public gnss::MeasurementFactor<gnss::Differential<gnss::Pseudorange>,
-                                     gnss::PointReceiver, Vector1> {
+                                     false, Vector1> {
  private:
   using Base = MeasurementFactor;
 
@@ -452,8 +454,7 @@ struct traits<DifferentialPseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT PseudorangeFactorArm
-    : public gnss::BatchedMeasurementFactor<gnss::Pseudorange,
-                                            gnss::PoseReceiver> {
+    : public gnss::BatchedMeasurementFactor<gnss::Pseudorange, true> {
  private:
   using Base = BatchedMeasurementFactor;
 
@@ -514,11 +515,11 @@ class GTSAM_EXPORT PseudorangeFactorArm
                        OptionalMatrixType HreceiverClockBias = nullptr) const;
 
   /// return the lever arm, a position in the body frame
-  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const Point3& leverArm() const { return arm_.b; }
 
   /// return the optional ecef_T_nav transform
   inline const std::optional<Pose3>& ecefTnav() const {
-    return receiver_.arm.ecef_T_nav;
+    return arm_.ecef_T_nav;
   }
 
  private:
@@ -528,8 +529,8 @@ class GTSAM_EXPORT PseudorangeFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
-    ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
+    ar& boost::serialization::make_nvp("bL_", arm_.b);
+    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
     Base::serializeObservations(ar);
   }
 #endif
@@ -562,7 +563,7 @@ struct traits<PseudorangeFactorArm>
  */
 class GTSAM_EXPORT DifferentialPseudorangeFactorArm
     : public gnss::MeasurementFactor<gnss::Differential<gnss::Pseudorange>,
-                                     gnss::PoseReceiver, Vector1> {
+                                     true, Vector1> {
  private:
   using Base = MeasurementFactor;
 
@@ -596,9 +597,9 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
                                             DefaultKeyFormatter) const override;
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
-  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const Point3& leverArm() const { return arm_.b; }
   inline const std::optional<Pose3>& ecefTnav() const {
-    return receiver_.arm.ecef_T_nav;
+    return arm_.ecef_T_nav;
   }
 
  private:
@@ -609,8 +610,8 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
     Base::serializeBase(ar, *this);
     gnss::serializeRange(ar, observation_.measured,
                          observation_.model.pseudorange);
-    ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
+    ar& boost::serialization::make_nvp("bL_", arm_.b);
+    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
   }
 #endif
 };
@@ -628,12 +629,12 @@ GTSAM_EXPORT SharedNoiseModel sharedReferenceNoise(
     const noiseModel::mEstimator::Base::shared_ptr& robust);
 
 /// Code observations share a fixed base and one receiver key.
-template <class Receiver>
-class DifferencedMeasurementFactor<SingleDifference, Receiver>
-    : public DifferencedRows<SingleDifference, Receiver,
-                             NoiseModelFactorN<typename Receiver::State>> {
-  using Base = DifferencedRows<SingleDifference, Receiver,
-                               NoiseModelFactorN<typename Receiver::State>>;
+template <bool Arm>
+class DifferencedMeasurementFactor<SingleDifference, Arm>
+    : public DifferencedRows<SingleDifference, Arm,
+                             NoiseModelFactorN<PositionState<Arm>>> {
+  using Base = DifferencedRows<SingleDifference, Arm,
+                               NoiseModelFactorN<PositionState<Arm>>>;
   using typename Base::Row;
   using typename Base::State;
   using Robust = noiseModel::mEstimator::Base::shared_ptr;
@@ -651,8 +652,8 @@ class DifferencedMeasurementFactor<SingleDifference, Receiver>
 
   DifferencedMeasurementFactor(const SharedNoiseModel& noise, Key key,
                                const Row& reference, std::vector<Row> targets,
-                               const Receiver& receiver = {})
-      : Base(noise, {key}, receiver) {
+                               const ArmStorage<Arm>& storage = {})
+      : Base(noise, {key}, storage) {
     validate(reference, true);
     for (const auto& target : targets) validate(target, false);
     this->reference_ = reference;
@@ -661,9 +662,9 @@ class DifferencedMeasurementFactor<SingleDifference, Receiver>
 
   DifferencedMeasurementFactor(Key key, const Row& reference,
                                std::vector<Row> targets, const Robust& robust,
-                               const Receiver& receiver = {})
+                               const ArmStorage<Arm>& storage = {})
       : DifferencedMeasurementFactor(nullptr, key, reference,
-                                     std::move(targets), receiver) {
+                                     std::move(targets), storage) {
     this->noiseModel_ =
         sharedReferenceNoise(this->reference_.sigma, this->targets_, robust);
   }
@@ -769,8 +770,7 @@ class DifferencedMeasurementFactor<SingleDifference, Receiver>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
-    : public gnss::DifferencedMeasurementFactor<gnss::SingleDifference,
-                                                gnss::PointReceiver> {
+    : public gnss::DifferencedMeasurementFactor<gnss::SingleDifference> {
  private:
   using Base = DifferencedMeasurementFactor;
 
@@ -851,8 +851,7 @@ struct traits<DoubleDifferencePseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
-    : public gnss::DifferencedMeasurementFactor<gnss::SingleDifference,
-                                                gnss::PoseReceiver> {
+    : public gnss::DifferencedMeasurementFactor<gnss::SingleDifference, true> {
  private:
   using Base = DifferencedMeasurementFactor;
 
@@ -909,9 +908,9 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  inline const Point3& leverArm() const { return receiver_.arm.b; }
+  inline const Point3& leverArm() const { return arm_.b; }
   inline const std::optional<Pose3>& ecefTnav() const {
-    return receiver_.arm.ecef_T_nav;
+    return arm_.ecef_T_nav;
   }
 
  private:
@@ -921,8 +920,8 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     Base::serializeBase(ar, *this);
     Base::serializeRows(ar);
-    ar& boost::serialization::make_nvp("bL_", receiver_.arm.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", receiver_.arm.ecef_T_nav);
+    ar& boost::serialization::make_nvp("bL_", arm_.b);
+    ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
   }
 #endif
 };

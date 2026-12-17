@@ -60,25 +60,24 @@ void serialize(Archive& ar, CycleAmbiguity<SingleDifference>& model,
 #endif
 
 /// Code has one receiver key. Phase also has a key for each ambiguity.
-template <class Model, class Receiver>
+template <class Model, bool Arm = false>
 class DifferencedMeasurementFactor;
 
 /// Evaluate one reference and subtract each target before joint whitening.
-template <class Model, class Receiver, class Base>
-class DifferencedRows : public Base {
+template <class Model, bool Arm, class Base>
+class DifferencedRows : public Base, protected ArmStorage<Arm> {
  protected:
-  using State = typename Receiver::State;
+  using State = PositionState<Arm>;
   using Row = Observation<Model>;
   Row reference_;
   std::vector<Row> targets_;
-  Receiver receiver_;
 
   DifferencedRows() = default;
 
   DifferencedRows(const SharedNoiseModel& noise,
                   const std::array<Key, Base::N>& keys,
-                  const Receiver& receiver)
-      : Base(noise, keys), receiver_(receiver) {}
+                  const ArmStorage<Arm>& storage)
+      : Base(noise, keys), ArmStorage<Arm>(storage) {}
 
   // The joint noise model accounts for the target variances.
   bool sameRows(const DifferencedRows& other, double tol) const {
@@ -95,8 +94,12 @@ class DifferencedRows : public Base {
                    Matrix* Hstate = nullptr) const {
     if (!this->noiseModel_)
       throw std::logic_error("Missing DD reference satellite");
-    typename Receiver::Frame frame;
-    const Point3 antenna = receiver_(state, Derivatives ? &frame : nullptr);
+    Matrix36 Dpose;
+    Point3 antenna;
+    if constexpr (Arm)
+      antenna = this->arm_(state, Derivatives ? &Dpose : nullptr);
+    else
+      antenna = state;
     Matrix13 Href, Htarget;
     const double reference =
         evaluate(reference_, antenna, true, Derivatives ? &Href : nullptr);
@@ -105,9 +108,10 @@ class DifferencedRows : public Base {
       write(i, reference - evaluate(targets_[i], antenna, false,
                                     Derivatives ? &Htarget : nullptr));
       if constexpr (Derivatives) {
-        receiver_.project(Href - Htarget, frame, [&](const auto& row) {
-          Hstate->template block<1, traits<State>::dimension>(i, 0) = row;
-        });
+        if constexpr (Arm)
+          Hstate->block<1, 6>(i, 0) = (Href - Htarget) * Dpose;
+        else
+          Hstate->block<1, 3>(i, 0) = Href - Htarget;
       }
     }
   }
@@ -150,15 +154,14 @@ class DifferencedRows : public Base {
 };
 
 /// Phase has one target and two independent ambiguity keys in cycles.
-template <class Receiver>
-class DifferencedMeasurementFactor<CycleAmbiguity<SingleDifference>, Receiver>
+template <bool Arm>
+class DifferencedMeasurementFactor<CycleAmbiguity<SingleDifference>, Arm>
     : public DifferencedRows<
-          CycleAmbiguity<SingleDifference>, Receiver,
-          NoiseModelFactorT<Vector1, typename Receiver::State, double,
-                            double>> {
+          CycleAmbiguity<SingleDifference>, Arm,
+          NoiseModelFactorT<Vector1, PositionState<Arm>, double, double>> {
   using Base = DifferencedRows<
-      CycleAmbiguity<SingleDifference>, Receiver,
-      NoiseModelFactorT<Vector1, typename Receiver::State, double, double>>;
+      CycleAmbiguity<SingleDifference>, Arm,
+      NoiseModelFactorT<Vector1, PositionState<Arm>, double, double>>;
   using typename Base::Row;
   using typename Base::State;
 
@@ -168,8 +171,8 @@ class DifferencedMeasurementFactor<CycleAmbiguity<SingleDifference>, Receiver>
   DifferencedMeasurementFactor(const SharedNoiseModel& noise,
                                const std::array<Key, 3>& keys,
                                const Row& reference, const Row& target,
-                               const Receiver& receiver = {})
-      : Base(noise, keys, receiver) {
+                               const ArmStorage<Arm>& storage = {})
+      : Base(noise, keys, storage) {
     this->reference_ = reference;
     this->targets_.push_back(target);
   }

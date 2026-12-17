@@ -11,11 +11,7 @@
 
 /**
  *  @file   GnssCommon.h
- *  @brief  Receiver coordinates and shared data for GNSS observations.
- *
- *  Receiver models map graph variables to ECEF antenna positions or
- *  velocities and project observation derivatives back to those variables
- *  in key order. GnssModels.h supplies the satellite predictions.
+ *  @brief  Antenna geometry and shared data for GNSS observations.
  *  @date   April 14, 2026
  **/
 #pragma once
@@ -31,7 +27,7 @@
 #include <gtsam/navigation/GnssModels.h>
 
 #include <optional>
-#include <tuple>
+#include <type_traits>
 
 namespace gtsam {
 
@@ -96,33 +92,54 @@ struct GTSAM_EXPORT DoubleDifferenceData {
 struct GTSAM_EXPORT LeverArm {
   Point3 b{0, 0, 0};                  ///< Lever arm in body frame [m].
   std::optional<Pose3> ecef_T_nav;    ///< Optional ECEF-from-nav transform.
+  Vector3 leverVelocity = Vector3::Zero();  ///< Body-frame omega cross b (m/s).
 
   LeverArm() = default;
-  explicit LeverArm(const Point3& leverArm) : b(leverArm) {}
-  LeverArm(const Point3& leverArm, const Pose3& nav)
-      : b(leverArm), ecef_T_nav(nav) {}
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Use PoseReceiver with an optional 3-by-6 Jacobian.
-  struct PoseFrame {
-    Matrix3 ecef_R_body;  ///< Rotation of the body in ECEF.
-    Matrix66 H_compose;   ///< d(ecef_T_body)/d(pose) (only used if has_nav).
-    bool has_nav = false;
-  };
+  /// Fix the antenna offset and optional navigation frame for the epoch.
+  explicit LeverArm(const Point3& offset,
+                    const std::optional<Pose3>& nav = std::nullopt)
+      : b(offset), ecef_T_nav(nav) {}
 
-  /// @deprecated Use PoseReceiver{arm}(pose, H) for the position and Jacobian.
-  Point3 antennaPosition(const Pose3& pose,
-                         PoseFrame* frame = nullptr) const;
+  /// Cache the velocity contribution of the rotating body at construction.
+  LeverArm(const Point3& offset, const Vector3& omega,
+           const std::optional<Pose3>& nav = std::nullopt)
+      : b(offset), ecef_T_nav(nav), leverVelocity(omega.cross(offset)) {}
 
-  /// @deprecated Multiply the antenna gradient by the PoseReceiver Jacobian.
-  Matrix16 antennaPoseJacobian(const Matrix13& H_antenna,
-                               const PoseFrame& frame) const;
-#endif
+  /// Return the ECEF antenna position and its derivative w.r.t. body pose.
+  Point3 operator()(const Pose3& pose, OptionalJacobian<3, 6> H = {}) const {
+    const Point3 p = pose.transformFrom(b, H);
+    if (!ecef_T_nav) return p;
+    if (H) *H = ecef_T_nav->rotation().matrix() * (*H);
+    return ecef_T_nav->transformFrom(p);
+  }
+
+  // Disambiguate position Jacobians from Eigen conversions to Vector3.
+  Point3 operator()(const Pose3& pose, Matrix36& H) const {
+    return (*this)(pose, &H);
+  }
+
+  Point3 operator()(const Pose3& pose, Matrix& H) const {
+    return (*this)(pose, &H);
+  }
+
+  /// Return antenna velocity in the velocity key's frame. Only rotation
+  /// affects the pose derivative, and the velocity derivative is identity.
+  Vector3 operator()(const Pose3& pose, const Vector3& velocity,
+                     OptionalJacobian<3, 3> Hrotation = {}) const {
+    return velocity + pose.rotation().rotate(leverVelocity, Hrotation);
+  }
+
+  /// Express a fixed ECEF gradient in the velocity key's frame.
+  Vector3 velocityGradient(const Vector3& gradient) const {
+    if (ecef_T_nav) return ecef_T_nav->rotation().unrotate(gradient);
+    return gradient;
+  }
 
   /// Print the body-frame offset and optional ECEF frame transformation.
   void print() const;
 
-  /// Compare the offset and frame transformation.
+  /// Compare the offset, frame transformation and rotational velocity.
   bool equals(const LeverArm& other, double tol) const;
 
  private:
@@ -132,141 +149,24 @@ struct GTSAM_EXPORT LeverArm {
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     ar& BOOST_SERIALIZATION_NVP(b);
     ar& BOOST_SERIALIZATION_NVP(ecef_T_nav);
+    ar& BOOST_SERIALIZATION_NVP(leverVelocity);
   }
 #endif
 };
 
-/**
- * Receiver model for a graph that estimates the antenna position directly.
- *
- * The first key holds a Point3 in Earth-centered, Earth-fixed (ECEF)
- * coordinates, in meters. The derivative is the identity, so the range
- * derivative with respect to the antenna is already the derivative with
- * respect to this key. Use PoseReceiver for a body pose and antenna offset.
- */
-struct PointReceiver {
-  using State = Point3;
-  using States = std::tuple<State>;
-  using Frame = Matrix3;
+/// Only Arm factors store antenna geometry.
+template <bool Arm>
+struct ArmStorage {};
 
-  /// The antenna and the graph variable have the same coordinates.
-  template <class Emit>
-  static void project(const Matrix13& gradient, const Frame&, Emit emit) {
-    emit(gradient);
-  }
-
-  /// Return the antenna position and optional identity derivative.
-  Point3 operator()(const Point3& point, OptionalJacobian<3, 3> H) const {
-    if (H) *H = Matrix3::Identity();
-    return point;
-  }
+/// The offset and optional navigation transform are shared by all rows.
+template <>
+struct ArmStorage<true> {
+  LeverArm arm_;
 };
 
-/**
- * Receiver model for an antenna rigidly attached to a body with a Pose3 key.
- *
- * The lever arm @f$b@f$ is the vector in meters from the body origin to the
- * antenna, expressed in body coordinates. The optimized pose @f$T_{NB}@f$
- * maps this point into the navigation frame. The fixed transform
- * `ecef_T_nav` (@f$T_{EN}@f$) then maps it into ECEF, giving
- * @f[
- *   p_E = T_{EN}\bigl(T_{NB}(b)\bigr).
- * @f]
- * Without `ecef_T_nav`, the pose maps body coordinates directly to ECEF.
- *
- * The 3-by-6 derivative maps pose increments to antenna displacement in ECEF.
- */
-struct PoseReceiver {
-  using State = Pose3;
-  using States = std::tuple<State>;
-  using Frame = Matrix36;
-  LeverArm arm;
-
-  /// Print the fixed receiver geometry.
-  void print() const { arm.print(); }
-
-  /// Compare the fixed receiver geometry.
-  bool equals(const PoseReceiver& other, double tol) const {
-    return arm.equals(other.arm, tol);
-  }
-
-  /// Map a row at the antenna to the six pose tangent coordinates.
-  template <class Emit>
-  static void project(const Matrix13& gradient, const Frame& frame, Emit emit) {
-    emit(gradient * frame);
-  }
-
-  /// Return the antenna position and optional pose derivative.
-  Point3 operator()(const Pose3& pose, OptionalJacobian<3, 6> H) const {
-    const Point3 antenna = pose.transformFrom(arm.b, H);
-    if (!arm.ecef_T_nav) return antenna;
-    if (H) *H = arm.ecef_T_nav->rotation().matrix() * (*H);
-    return arm.ecef_T_nav->transformFrom(antenna);
-  }
-};
-
-/**
- * Velocity of an antenna attached to a rotating body.
- *
- * The pose and linear velocity are expressed in the same frame. The body
- * angular velocity and lever arm are fixed for the epoch. Only the rotation
- * of the optional navigation-to-ECEF transform acts on velocities.
- */
-struct PoseVelocityReceiver {
-  using States = std::tuple<Pose3, Vector3>;
-
-  /// Only the rotation derivative varies with the state.
-  using Frame = Matrix3;
-
-  LeverArm arm;
-  Vector3 leverVelocity = Vector3::Zero();
-
-  PoseVelocityReceiver() = default;
-
-  /// Cache the body-frame contribution from angular velocity.
-  PoseVelocityReceiver(const LeverArm& arm, const Vector3& angularVelocity)
-      : arm(arm), leverVelocity(angularVelocity.cross(arm.b)) {}
-
-  /// Print the receiver geometry and body-frame lever velocity.
-  void print() const {
-    arm.print();
-    gtsam::print(Vector(leverVelocity), "lever velocity omega x b (m/s): ");
-  }
-
-  /// Compare the pose mapping and the rotational velocity contribution.
-  bool equals(const PoseVelocityReceiver& other, double tol) const {
-    return arm.equals(other.arm, tol) &&
-           traits<Vector3>::Equals(leverVelocity, other.leverVelocity, tol);
-  }
-
-  /// Express the fixed ECEF gradient in the velocity key's frame once.
-  Vector3 velocityGradient(const Vector3& gradient) const {
-    if (arm.ecef_T_nav) return arm.ecef_T_nav->rotation().unrotate(gradient);
-    return gradient;
-  }
-
-  /// Compute antenna velocity in the same frame as the prepared gradients.
-  Vector3 operator()(const Pose3& pose, const Vector3& velocity,
-                     Frame* frame) const {
-    return velocity + pose.rotation().rotate(leverVelocity, frame);
-  }
-
-  /// Emit the pose and velocity Jacobian rows in graph key order.
-  template <class Emit>
-  void project(const Matrix13& gradient, const Frame& frame, Emit emit) const {
-    Matrix16 pose;
-    pose.head<3>() = gradient * frame;
-    pose.tail<3>().setZero();
-    emit(pose);
-    emit(gradient);
-  }
-};
-
-/// A velocity key directly stores a three-vector in ECEF, like a point key.
-struct VelocityReceiver : PointReceiver {
-  /// Direct velocity keys already use ECEF.
-  static Vector3 velocityGradient(const Vector3& gradient) { return gradient; }
-};
+/// Position measurements use either an ECEF antenna point or a body pose.
+template <bool Arm>
+using PositionState = std::conditional_t<Arm, Pose3, Point3>;
 
 }  // namespace gnss
 }  // namespace gtsam

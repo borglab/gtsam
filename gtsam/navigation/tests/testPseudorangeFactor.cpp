@@ -108,7 +108,7 @@ TEST(TestPseudorangeFactor, Jacobians2) {
 
 // *************************************************************************
 // Undifferenced PPP pseudorange factor: residual matches the model and all four
-// Jacobians (pose, clock, ZTD, slant-iono) are correct.
+// Jacobians (position, clock, ZTD, slant-iono) are correct.
 TEST(TestUndifferencedPseudorangeFactor, Model) {
   const double m_w = 3.2;     // tropo wet mapping at the predicted elevation
   const double mu_f = 1.55;   // first-order iono coefficient (e.g. L2)
@@ -1134,7 +1134,7 @@ TEST(TestPseudorangeFactor, ObservationStorage) {
 // different standard deviations and a robustly downweighted satellite.
 TEST(TestPseudorangeFactor, BatchMatchesTypedMeasurements) {
   using Model = gnss::Pseudorange;
-  struct ScalarCode : gnss::MeasurementFactor<Model, gnss::PointReceiver> {
+  struct ScalarCode : gnss::MeasurementFactor<Model> {
     using Base = MeasurementFactor;
     ScalarCode(const gnss::Observation<gnss::Pseudorange>& row,
                const SharedNoiseModel& noise)
