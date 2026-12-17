@@ -136,6 +136,22 @@ struct GTSAM_EXPORT LeverArm {
     return gradient;
   }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Request the 3x6 Jacobian directly from operator()(pose, H).
+  struct PoseFrame {
+    Matrix3 ecef_R_body;
+    Matrix66 H_compose;
+    bool has_nav = false;
+  };
+
+  /// @deprecated Use operator()(pose, H) for the position and pose Jacobian.
+  Point3 antennaPosition(const Pose3& pose, PoseFrame* frame = nullptr) const;
+
+  /// @deprecated Multiply H_antenna by the Jacobian from operator()(pose, H).
+  Matrix16 antennaPoseJacobian(const Matrix13& H_antenna,
+                              const PoseFrame& frame) const;
+#endif
+
   /// Print the body-frame offset and optional ECEF frame transformation.
   void print() const;
 

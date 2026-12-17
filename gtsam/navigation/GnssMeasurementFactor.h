@@ -104,8 +104,14 @@ void serializeRange(Archive& ar, double& measured, Pseudorange& code) {
 
 /// Store the measured phase in meters and its ambiguity scale in m/cycle.
 template <class Archive>
-void serializeRange(Archive& ar, double& measured, CarrierPhase& phase) {
+void serializeRange(Archive& ar, double& measured, CarrierPhase& phase,
+                    unsigned int version) {
   serializeRange(ar, measured, phase.pseudorange);
+  if (version == 0) {
+    // GTSAM 4.3 stored the ambiguity in meters and omitted the wavelength.
+    if constexpr (Archive::is_loading::value) phase.wavelength = 1.0;
+    return;
+  }
   ar& boost::serialization::make_nvp("wavelength", phase.wavelength);
   if constexpr (Archive::is_loading::value) checkedWavelength(phase.wavelength);
 }

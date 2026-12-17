@@ -51,6 +51,27 @@ bool DoubleDifferenceData::equals(const DoubleDifferenceData& other,
          traits<Point3>::Equals(satTargetBase, other.satTargetBase, tol) &&
          traits<Point3>::Equals(basePos, other.basePos, tol);
 }
+
+//*****************************************************************************
+Point3 LeverArm::antennaPosition(const Pose3& pose, PoseFrame* frame) const {
+  if (!frame) return (*this)(pose);
+  frame->has_nav = ecef_T_nav.has_value();
+  const Pose3 ecef_T_body = frame->has_nav
+                                ? ecef_T_nav->compose(pose, {}, &frame->H_compose)
+                                : pose;
+  frame->ecef_R_body = ecef_T_body.rotation().matrix();
+  return ecef_T_body.transformFrom(b);
+}
+
+//*****************************************************************************
+Matrix16 LeverArm::antennaPoseJacobian(const Matrix13& H_antenna,
+                                      const PoseFrame& frame) const {
+  const Matrix13 H_body = H_antenna * frame.ecef_R_body;
+  Matrix16 H;
+  H << -H_body * skewSymmetric(b), H_body;
+  if (frame.has_nav) H = H * frame.H_compose;
+  return H;
+}
 #endif
 
 //*****************************************************************************

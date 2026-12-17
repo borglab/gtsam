@@ -148,6 +148,24 @@ TEST(TestGnssCommon, LeverArmVelocity) {
 }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+// The 4.3 two-step API agrees with the direct derivative in both frames.
+TEST(TestGnssCommon, LegacyLeverArm) {
+  const Pose3 nav(Rot3::Rz(-0.4), Point3(1, 3, 5));
+  const Pose3 pose(Rot3::Rx(0.2), Point3(3, 2, 1));
+  const Point3 b(0.3, 0.2, 0.1);
+  const Matrix13 gradient(0.2, 0.4, 0.1);
+  for (const auto& arm : {gnss::LeverArm(b), gnss::LeverArm(b, nav)}) {
+    gnss::LeverArm::PoseFrame frame;
+    Matrix36 H;
+    const Point3 position = arm(pose, H);
+    EXPECT(assert_equal(position, arm.antennaPosition(pose), 1e-12));
+    EXPECT(assert_equal(position, arm.antennaPosition(pose, &frame), 1e-12));
+    EXPECT(frame.has_nav == arm.ecef_T_nav.has_value());
+    EXPECT(assert_equal(Matrix16(gradient * H),
+                        arm.antennaPoseJacobian(gradient, frame), 1e-12));
+  }
+}
+
 // The legacy argument order returns the same range, direction and Jacobian.
 TEST(TestGnssGeometricRange, LegacyGeodist) {
   Point3 direction, legacyDirection;

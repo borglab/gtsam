@@ -115,9 +115,9 @@ class GTSAM_EXPORT CarrierPhaseFactor
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+  void serialize(ARCHIVE& ar, const unsigned int version) {
     Base::serializeBase(ar, *this);
-    gnss::serializeRange(ar, observation_.measured, observation_.model);
+    gnss::serializeRange(ar, observation_.measured, observation_.model, version);
   }
 #endif
 };
@@ -429,15 +429,7 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
     Base::serializeBase(ar, *this);
-    if (version == 0) {
-      // In 4.3 the ambiguity key was in meters.
-      gnss::serializeRange(ar, observation_.measured,
-                           observation_.model.pseudorange);
-      if constexpr (ARCHIVE::is_loading::value)
-        observation_.model.wavelength = 1.0;
-    } else {
-      gnss::serializeRange(ar, observation_.measured, observation_.model);
-    }
+    gnss::serializeRange(ar, observation_.measured, observation_.model, version);
     gnss::serializeArm(ar, arm_, version);
   }
 #endif
@@ -635,5 +627,6 @@ struct traits<DoubleDifferenceCarrierPhaseFactorArm>
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactor, 1)
 BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactorArm, 1)
 #endif

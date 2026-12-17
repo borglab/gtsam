@@ -639,6 +639,26 @@ TEST(CarrierPhaseFactorArm, Serialization) {
 }
 
 /* ************************************************************************* */
+// Write the 4.3 fields independently of the current wavelength-aware writer.
+TEST(CarrierPhaseFactor, VersionZeroArchive) {
+  using Base = NoiseModelFactorT<Vector1, Point3, double, double>;
+  CarrierPhaseFactor input(0, 1, 2, kPr, kSat1, 1e-4, 1.0, kGnss);
+  std::stringstream buffer;
+  {
+    boost::archive::text_oarchive output(buffer);
+    output << boost::serialization::base_object<Base>(input) << kPr << kSat1
+           << 1e-4;
+  }
+  CarrierPhaseFactor restored;
+  boost::archive::text_iarchive archive(buffer);
+  boost::serialization::access::serialize(archive, restored, 0);
+  EXPECT(input.equals(restored));
+  Matrix H;
+  restored.evaluateError(Point3::Zero(), 0.0, 3.0, nullptr, nullptr, &H);
+  EXPECT_DOUBLES_EQUAL(1.0, H(0, 0), 1e-12);
+}
+
+/* ************************************************************************* */
 // Version zero stores the pose offset and frame, with ambiguities in meters.
 TEST(CarrierPhaseFactorArm, VersionZeroArchive) {
   const gnss::LeverArm arm(kLever, Pose3());
