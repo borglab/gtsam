@@ -18,6 +18,8 @@
 
 #include <gtsam/navigation/ImuFactor.h>
 
+#include <stdexcept>
+
 namespace gtsam {
 
 /**
@@ -127,6 +129,7 @@ public:
 
   /**
    * Merge two factors sharing bias and gravity keys, with consecutive states.
+   * Throws std::invalid_argument if either factor is null.
    * With a nonzero omegaCoriolis, see ImuFactorT::Merge for the attitude used
    * by the merged covariance.
    */
@@ -136,6 +139,10 @@ public:
     const typename ImuFactorWithGravityT<MethodPIMArg, GRAVITY>::shared_ptr& f01,
     const typename ImuFactorWithGravityT<MethodPIMArg, GRAVITY>::shared_ptr& f12
   ) {
+    if (!f01 || !f12) {
+      throw std::invalid_argument(
+          "ImuFactorWithGravityT::Merge: both factors must be non-null");
+    }
     if (f01->template key<5>() != f12->template key<5>())
       throw std::domain_error("ImuFactorWithGravityT::Merge: IMU bias keys must be the same");
 
