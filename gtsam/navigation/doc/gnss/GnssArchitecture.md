@@ -6,7 +6,7 @@ The C++ excerpts use `gtsam::gnss`. Public factors belong to `gtsam`.
 
 ## 1. Primitive models
 
-A **model** stores fixed inputs. Its `operator()` takes the unknowns $x$ and returns a scalar prediction $h(x)$ with optional Jacobians. Satellite ephemerides supply positions and velocities. Clock products supply satellite biases and drifts. The receiver supplies code, carrier phase and Doppler measurements at each observation time, or **epoch**. Each model lists its fixed constructor inputs in `Parameters`. The abbreviated declarations show optional Jacobians for selected models.
+A [primitive model](../../GnssModels.h) stores fixed inputs. Its `operator()` takes the unknowns $x$ and returns a scalar prediction $h(x)$ with optional Jacobians. Satellite ephemerides supply positions and velocities. Clock products supply satellite biases and drifts. The receiver supplies code, carrier phase and Doppler measurements at each observation time, or **epoch**. Each model lists its fixed constructor inputs in `Parameters`. The abbreviated declarations show optional Jacobians for selected models.
 
 `geometricRange` takes the satellite position $s$ at transmission and antenna position $p$ at reception, both in Earth-centered, Earth-fixed (ECEF) coordinates. The first-order **Sagnac correction** accounts for Earth's rotation at rate $\Omega$ during signal travel at speed $c$.
 
@@ -129,7 +129,7 @@ Code and phase share this term. The model caches the base range, so only the rov
 
 ## 2. Model modifiers
 
-A **modifier** changes a model's arguments, adds terms or combines predictions. The result is another scalar model. A single-model modifier takes the original constructor inputs in order, followed by its own fixed parameters. `PseudorangeFactor` and `CarrierPhaseFactor` use their primitives directly.
+A [modifier](../../GnssModifiers.h) changes a model's arguments, adds terms or combines predictions. The result is another scalar model. A single-model modifier takes the original constructor inputs in order, followed by its own fixed parameters. `PseudorangeFactor` and `CarrierPhaseFactor` use their primitives directly.
 
 For a difference $a-b$, constructors take $a$ first and $b$ second. Between receivers the order is rover minus base. Between satellites it is reference minus target. Measurements, predictions and Jacobians use the same order.
 
@@ -275,7 +275,7 @@ struct CycleAmbiguity<SingleDifference> {
 
 ## 3. Observations
 
-`Observation<Model>` pairs a model containing the fixed satellite data with a measured value $z$ and standard deviation $\sigma$.
+[`Observation<Model>`](../../GnssObservation.h) pairs a model containing the fixed satellite data with a measured value $z$ and standard deviation $\sigma$.
 
 ```cpp
 template <class Model, class Inputs = typename Model::Parameters>
@@ -289,6 +289,12 @@ struct Observation<Model, std::tuple<Inputs...>> {
 
   Observation(Inputs... inputs, double measured, double sigma = 1.0);
 
+  // Only for Observation<InterSat<RangeRate>>.
+  Observation(const RangeRate& reference, const Point3& targetPosition,
+              const Vector3& targetVelocity, double targetClockDrift,
+              const Point3& receiverPosition, double measured,
+              double sigma = 1.0);
+
   template <class... Args>
   double residual(Args&&... args) const {
     return model(std::forward<Args>(args)...) - measured;
@@ -296,9 +302,9 @@ struct Observation<Model, std::tuple<Inputs...>> {
 };
 ```
 
-C++, Python and MATLAB use the same flat argument order. Append `measured` and optional `sigma` (default 1) to the inputs below. In Python and MATLAB the names belong to `gtsam.gnss`. Prefix the model name with `Observation` for the corresponding observation.
+C++, Python and MATLAB use the same argument order. Append `measured` and optional `sigma` (default 1) to the inputs below. Python and MATLAB expose the concrete models in `gtsam.gnss`. Prefix each name with `Observation` for its observation type.
 
-| Model | Fixed inputs in constructor order |
+| Python and MATLAB model | Fixed inputs in constructor order |
 | --- | --- |
 | `Pseudorange`, `DifferentialPseudorange` | $s, b_s$ |
 | `CarrierPhase` | $s, b_s, \lambda$ |
@@ -334,7 +340,7 @@ A **factor** owns the graph keys, observations and noise model. The **receiver**
 
 ### 4.1. Scalar factors
 
-A [`MeasurementFactor`](../../GnssMeasurementFactor.h) stores one observation. PPP code factors for different satellites share the wet delay key but have distinct ionospheric keys.
+A [`MeasurementFactor`](../../GnssMeasurementFactor.h) stores one observation. The supplied scalar noise model controls weighting, so $\sigma$ never weights the residual a second time. PPP code factors for different satellites share the wet delay key but have distinct ionospheric keys.
 
 ```cpp
 template <class Model, class Receiver>
@@ -363,30 +369,32 @@ class BatchedMeasurementFactor {
 };
 ```
 
-At construction or insertion the factor prepares velocity gradients in the receiver frame and supplies the clock interval for Doppler. At evaluation it computes the antenna state once, normalizes each $r_i$ by $\sigma_i$ and optionally applies a robust estimator per row.
+`DopplerFactor` takes `Observation<RangeRate>` inputs. The epoch supplies $\Delta t$ once for the batch and stores each row as `Observation<ClockDifference<RangeRate>>`. Pseudorange and single-difference Doppler store their input observation types directly.
+
+The factor prepares velocity gradients in the receiver frame when inserting observations. At evaluation it computes the antenna state once, normalizes each $r_i$ by $\sigma_i$ and optionally applies a robust estimator per row.
 
 ### 4.3. Reference differencing
 
-A `DifferencedMeasurementFactor` stores one reference $j$ and $n$ targets. It subtracts each unweighted target residual from the reference residual before applying the joint noise model.
+A [`DifferencedMeasurementFactor`](../../GnssDifferencedMeasurementFactor.h) stores one reference $j$ and $n$ targets. It subtracts each unweighted target residual from the reference residual before applying the joint noise model.
 
 $$
 e_i=r_j-r_i=(h_j-h_i)-(z_j-z_i).
 $$
 
 ```cpp
-template <class Model, class Receiver>
-class DifferencedMeasurementFactor {
+template <class Model, class Receiver, class Base>
+class DifferencedRows : public Base {
  protected:
-  Observation<Model> reference_;
-  std::vector<Observation<Model>> targets_;
+  using Row = Observation<Model>;
+  Row reference_;
+  std::vector<Row> targets_;
   Receiver receiver_;
-
- public:
-  void add(const Observation<Model>& target);
 };
 ```
 
-The factor evaluates the reference once per call. A shared key contributes $J_j-J_i$ to the Jacobian. A satellite-specific key contributes $+J_j$ for the reference or $-J_i$ for the target.
+The [code specialization](../../PseudorangeFactor.h) accepts additional targets via `add()`. The [phase specialization](../../GnssDifferencedMeasurementFactor.h) has one target and separate reference and target ambiguity keys.
+
+Both specializations evaluate the reference once per call. A shared key contributes $J_j-J_i$ to the Jacobian. A satellite-specific key contributes $+J_j$ for the reference or $-J_i$ for the target.
 
 For **double differences**, group observations by epoch, constellation and frequency. Even at the same frequency, biases between constellations can introduce fractional cycles. Each $z_s$ is **rover minus base** in meters, cancelling the common satellite clock term. Following [RTKLIB’s sign convention](https://github.com/tomojitakasu/RTKLIB/blob/71db0ffa0d9735697c6adfd06fdf766d0e5ce807/src/rtkpos.c#L1032-L1055), both prediction and observation use **reference $j$ minus target $i$** to cancel the receiver clock difference.
 
@@ -396,7 +404,7 @@ $$
 e_i=g_j(p_R)-g_i(p_R)-(z_j-z_i).
 $$
 
-For independent single differences with standard deviations $\sigma_s$, the reference variance contributes to every covariance entry.
+For independent single differences with standard deviations $\sigma_s$, the reference variance contributes to every covariance entry. Only a fixed reference may have $\sigma_j=0$.
 
 $$
 \Sigma=\operatorname{diag}(\sigma_1^2,\ldots,\sigma_n^2)

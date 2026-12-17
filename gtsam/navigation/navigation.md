@@ -314,7 +314,7 @@ For position factors, the receiver state is the antenna position (`Point3`) in E
 
 ### 1. Position without a known base station
 
-All factors in this table estimate receiver position in meters and receiver clock bias in **seconds**. For each satellite, supply its ECEF position, its clock bias in seconds and a measurement in **meters**. The common prediction is $g(p)=\rho(p)+c(dt_r-dt_s)$, where $\rho$ includes the Sagnac correction. Each residual is the prediction minus the measurement.
+All factors in this table estimate receiver position in meters and receiver clock bias in **seconds**. For each satellite, supply its ECEF position, its clock bias in seconds and a measurement in **meters**. The common prediction is $P(p,b_r)=\rho(s,p)+c(b_r-b_s)$, where $\rho$ includes the Sagnac correction. Each residual is the prediction minus the measurement.
 
 | Model | Pseudorange | Carrier phase |
 | --- | --- | --- |
@@ -328,11 +328,13 @@ With $Z=I=0$, standalone and PPP factors predict the same residuals and Jacobian
 
 ### 2. Velocity from Doppler
 
-Both factors estimate receiver velocity in m/s and batch observations by epoch. Supply the satellite position, velocity and clock drift, the nominal receiver position and the measured range rate $-\lambda D$ in m/s to `ObservationRangeRate`. Here $D$ is the Doppler shift in Hz and $\lambda$ is the wavelength in meters per cycle. For `ObservationInterSatRangeRate`, supply the reference satellite first, the target second, their shared receiver position and the reference minus target range rate. Reuse a reference `RangeRate` across pairs at the same receiver position.
+Both factors estimate receiver velocity in m/s and batch observations by epoch. Supply the satellite position, velocity and clock drift, the nominal receiver position and the measured range rate $-\lambda D$ in m/s to `ObservationRangeRate`. Here $D$ is the Doppler shift in Hz and $\lambda$ is the wavelength in meters per cycle.
+
+For `ObservationInterSatRangeRate`, supply the reference satellite first, the target second, their shared receiver position and the reference minus target range rate. Reuse a reference `RangeRate` across pairs at the same receiver position. See the [velocity example](../../python/gtsam/examples/navigation/SingleDifferenceDopplerExample.ipynb) for a complete batch.
 
 | Model | Doppler | Clock treatment |
 | --- | --- | --- |
-| [Standalone](doc/gnss/DopplerFactors.ipynb) | `DopplerFactor` | Estimate two consecutive clock biases in seconds. Their difference gives the range-rate term $c(dt_k-dt_{k-1})/\Delta t$. |
+| [Standalone](doc/gnss/DopplerFactors.ipynb) | `DopplerFactor` | Supply the clock keys in chronological order. The range-rate term is $c(b_k-b_{k-1})/\Delta t$. |
 | [Single difference](doc/gnss/SingleDifferenceDopplerFactors.ipynb) | `SingleDifferenceDopplerFactor` | Difference two satellites observed by one receiver to cancel its clock drift. |
 
 The `Arm` variants also use a pose key and a known body angular velocity $\omega$ to account for the antenna velocity contributed by $R(\omega\times b)$.
