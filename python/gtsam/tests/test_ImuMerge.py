@@ -99,6 +99,10 @@ class TestImuMerge(unittest.TestCase):
 
                 with self.assertRaisesRegex(ValueError, "intermediate .* keys"):
                     factor_type.Merge(f12, f01)
+                for factors in ((None, f12), (f01, None)):
+                    with self.assertRaisesRegex(
+                            ValueError, "both factors must be non-null"):
+                        factor_type.Merge(*factors)
 
     def test_merge_rejects_inconsistent_gravity(self):
         first, second, _ = self.integrate_intervals(

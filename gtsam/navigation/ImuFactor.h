@@ -416,6 +416,7 @@ public:
 
   /**
    * Compose consecutive factors sharing the same bias key.
+   * Throws std::invalid_argument if either factor is null.
    * With a nonzero omegaCoriolis, the merged factor freezes its covariance at
    * the attitude predicted from identity at biasHat(), as the compatibility
    * constructor does. If a nominal initial state is known, merge the
@@ -428,6 +429,10 @@ public:
   static typename ImuFactorT<MethodPIMArg>::shared_ptr Merge(
       const typename ImuFactorT<MethodPIMArg>::shared_ptr& f01,
       const typename ImuFactorT<MethodPIMArg>::shared_ptr& f12) {
+    if (!f01 || !f12) {
+      throw std::invalid_argument(
+          "ImuFactor::Merge: both factors must be non-null");
+    }
     if (f01->template key<5>() != f12->template key<5>())
       throw std::domain_error("ImuFactor::Merge: IMU bias keys must be the same");
     if (f01->template key<3>() != f12->template key<1>() ||
