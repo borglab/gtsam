@@ -46,6 +46,13 @@ project:
       - file: ./gtsam/navigation/navigation.md
         children:
         - pattern: ./gtsam/navigation/doc/*.{md,ipynb}
+        - file: ./gtsam/navigation/doc/gnss/GnssArchitecture.md
+        - file: ./gtsam/navigation/doc/gnss/GnssFactors.ipynb
+        - file: ./gtsam/navigation/doc/gnss/UndifferencedGnssFactors.ipynb
+        - file: ./gtsam/navigation/doc/gnss/DopplerFactors.ipynb
+        - file: ./gtsam/navigation/doc/gnss/SingleDifferenceDopplerFactors.ipynb
+        - file: ./gtsam/navigation/doc/gnss/DoubleDifferenceGnssFactors.ipynb
+        - file: ./gtsam/navigation/doc/gnss/AmbiguityGraph.ipynb
       - file: ./gtsam/planning/doc/PlanningOverview.md
         title: Planning
         children:

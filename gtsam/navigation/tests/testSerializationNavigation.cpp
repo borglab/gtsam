@@ -544,6 +544,8 @@ const Point3 kSat3(1.4e7, -1.3e7, 1.9e7);
 const Point3 kSat4(1.7e7, -1.0e7, 2.2e7);
 const Point3 kBase(-2.69e6, -4.29e6, 3.86e6);
 const Point3 kLever(0.10, 0.20, 0.30);
+// Reusing a Doppler arm must preserve its full state on position factors.
+const gnss::LeverArm kArm(kLever, Vector3(0.02, -0.05, 0.1), Pose3());
 const SharedNoiseModel kGnss = noiseModel::Isotropic::Sigma(1, 0.5);
 const double kPr = 2.1e7, kLam = 0.19;
 }  // namespace
@@ -558,7 +560,7 @@ TEST(PseudorangeFactor, Serialization) {
 
 /* ************************************************************************* */
 TEST(PseudorangeFactorArm, Serialization) {
-  PseudorangeFactorArm f(0, 1, kPr, kSat1, kLever, 1e-4, kGnss);
+  PseudorangeFactorArm f(0, 1, kPr, kSat1, kArm, 1e-4, kGnss);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
@@ -574,7 +576,7 @@ TEST(DifferentialPseudorangeFactor, Serialization) {
 
 /* ************************************************************************* */
 TEST(DifferentialPseudorangeFactorArm, Serialization) {
-  DifferentialPseudorangeFactorArm f(0, 1, 2, kPr, kSat1, kLever, 1e-4, kGnss);
+  DifferentialPseudorangeFactorArm f(0, 1, 2, kPr, kSat1, kArm, 1e-4, kGnss);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
@@ -583,12 +585,16 @@ TEST(DifferentialPseudorangeFactorArm, Serialization) {
 /* ************************************************************************* */
 // Cached base geometry and correlated weights survive serialization.
 TEST(DoubleDifferencePseudorangeFactor, BatchedSerialization) {
-  const SingleDifferencePseudorangeMeasurement ref(kPr, kPr + 1, kSat1, kSat2);
-  const SingleDifferencePseudorangeMeasurement target(kPr, kPr + 2, kSat3, kSat4);
-  const DoubleDifferencePseudorangeFactor point(0, kBase, ref, {target, ref});
-  const DoubleDifferencePseudorangeFactorArm arm(0, kBase, kLever, Pose3(), ref,
-                                                {target, ref});
-  EXPECT(equalsObj(ref));
+  const gnss::Observation<gnss::SingleDifference> ref(kSat1, kSat2, kBase, -1,
+                                                      1.5);
+  const gnss::Observation<gnss::SingleDifference> target(kSat3, kSat4, kBase,
+                                                         -2);
+  const DoubleDifferencePseudorangeFactor point(0, ref, {target, ref});
+  const DoubleDifferencePseudorangeFactorArm arm(0, kArm, ref, {target, ref});
+  gnss::Observation<gnss::SingleDifference> restored;
+  roundtrip(ref, restored);
+  EXPECT(gnss::sameObservation(ref, restored, 1e-9));
+  EXPECT_DOUBLES_EQUAL(ref.sigma, restored.sigma, 1e-9);
   EXPECT(equalsObj(point));
   EXPECT(equalsXML(point));
   EXPECT(equalsBinary(point));
@@ -610,7 +616,7 @@ TEST(DoubleDifferencePseudorangeFactor, Serialization) {
 TEST(DoubleDifferencePseudorangeFactorArm, Serialization) {
   DoubleDifferencePseudorangeFactorArm f(0, kPr, kPr + 1, kPr + 2, kPr + 3,
                                          kSat1, kSat2, kSat3, kSat4, kBase,
-                                         kLever, kGnss);
+                                         kArm, kGnss);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
@@ -618,7 +624,7 @@ TEST(DoubleDifferencePseudorangeFactorArm, Serialization) {
 
 /* ************************************************************************* */
 TEST(CarrierPhaseFactor, Serialization) {
-  CarrierPhaseFactor f(0, 1, 2, kPr, kSat1, 1e-4, kGnss);
+  CarrierPhaseFactor f(0, 1, 2, kPr, kSat1, 1e-4, kLam, kGnss);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
@@ -626,18 +632,73 @@ TEST(CarrierPhaseFactor, Serialization) {
 
 /* ************************************************************************* */
 TEST(CarrierPhaseFactorArm, Serialization) {
-  CarrierPhaseFactorArm f(0, 1, 2, kPr, kSat1, kLever, 1e-4, kGnss);
+  CarrierPhaseFactorArm f(0, 1, 2, kPr, kSat1, kArm, 1e-4, kLam, kGnss);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
 }
 
 /* ************************************************************************* */
+// Write the 4.3 fields independently of the current wavelength-aware writer.
+TEST(CarrierPhaseFactor, VersionZeroArchive) {
+  using Base = NoiseModelFactorT<Vector1, Point3, double, double>;
+  CarrierPhaseFactor input(0, 1, 2, kPr, kSat1, 1e-4, 1.0, kGnss);
+  std::stringstream buffer;
+  {
+    boost::archive::text_oarchive output(buffer);
+    output << boost::serialization::base_object<Base>(input) << kPr << kSat1
+           << 1e-4;
+  }
+  CarrierPhaseFactor restored;
+  boost::archive::text_iarchive archive(buffer);
+  boost::serialization::access::serialize(archive, restored, 0);
+  EXPECT(input.equals(restored));
+  Matrix H;
+  restored.evaluateError(Point3::Zero(), 0.0, 3.0, nullptr, nullptr, &H);
+  EXPECT_DOUBLES_EQUAL(1.0, H(0, 0), 1e-12);
+}
+
+/* ************************************************************************* */
+// Version zero stores the pose offset and frame, with ambiguities in meters.
+TEST(CarrierPhaseFactorArm, VersionZeroArchive) {
+  const gnss::LeverArm arm(kLever, Pose3());
+  CarrierPhaseFactorArm input(0, 1, 2, kPr, kSat1, arm, 1e-4, 1.0, kGnss);
+  std::stringstream buffer;
+  {
+    boost::archive::text_oarchive output(buffer);
+    boost::serialization::access::serialize(output, input, 0);
+  }
+  CarrierPhaseFactorArm restored;
+  boost::archive::text_iarchive archive(buffer);
+  boost::serialization::access::serialize(archive, restored, 0);
+  EXPECT(input.equals(restored));
+}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+/* ************************************************************************* */
+// Round-tripping a deprecated constructor preserves its unit ambiguity slope.
+TEST(CarrierPhaseFactor, LegacyMeterSerialization) {
+  const CarrierPhaseFactor input(0, 1, 2, kPr, kSat1, 1e-4, kGnss);
+  CarrierPhaseFactor restored;
+  roundtrip(input, restored);
+  Matrix H;
+  restored.evaluateError(Point3::Zero(), 0.0, 3.0, nullptr, nullptr, &H);
+  EXPECT_DOUBLES_EQUAL(1.0, H(0, 0), 1e-12);
+}
+#endif
+
+/* ************************************************************************* */
+// Restored reference and target observations give the same phase residual.
 TEST(DoubleDifferenceCarrierPhaseFactor, Serialization) {
   DoubleDifferenceCarrierPhaseFactor f(0, 1, 2, kPr, kPr + 1, kPr + 2, kPr + 3,
                                        kSat1, kSat2, kSat3, kSat4, kBase, kLam,
                                        kGnss);
-  EXPECT(equalsObj(f));
+  DoubleDifferenceCarrierPhaseFactor restored;
+  roundtrip(f, restored);
+  const Point3 rover = kBase + kLever;
+  EXPECT(assert_equal(f.evaluateError(rover, 3.0, -4.0),
+                      restored.evaluateError(rover, 3.0, -4.0)));
+  EXPECT(assert_equal(f, restored));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
 }
@@ -646,7 +707,7 @@ TEST(DoubleDifferenceCarrierPhaseFactor, Serialization) {
 TEST(DoubleDifferenceCarrierPhaseFactorArm, Serialization) {
   DoubleDifferenceCarrierPhaseFactorArm f(0, 1, 2, kPr, kPr + 1, kPr + 2,
                                           kPr + 3, kSat1, kSat2, kSat3, kSat4,
-                                          kBase, kLam, kLever, kGnss);
+                                          kBase, kLam, kArm, kGnss);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
@@ -663,9 +724,9 @@ TEST(DopplerFactor, Serialization) {
 
 /* ************************************************************************* */
 TEST(DopplerFactorArm, Serialization) {
-  DopplerFactorArm f(0, 1, 2, 3, -1500.0, kLam, kSat1,
-                     Point3(-1200, 2400, 800), kBase, kLever,
-                     Point3(0.02, -0.05, 0.1), 1.0, 1.2e-9, kGnss);
+  DopplerFactorArm f(0, 1, 2, 3, -1500.0, kLam, kSat1, Point3(-1200, 2400, 800),
+                     kBase, gnss::LeverArm(kLever, Point3(0.02, -0.05, 0.1)),
+                     1.0, 1.2e-9, kGnss);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
@@ -673,10 +734,11 @@ TEST(DopplerFactorArm, Serialization) {
 
 /* ************************************************************************* */
 TEST(DopplerFactorArm, SerializationNavFrame) {
-  DopplerFactorArm f(0, 1, 2, 3, -1500.0, kLam, kSat1,
-                     Point3(-1200, 2400, 800), kBase, kLever,
-                     Pose3(Rot3::RzRyRx(0.1, 0.4, -0.7), kBase),
-                     Point3(0.02, -0.05, 0.1), 1.0, 1.2e-9, kGnss);
+  DopplerFactorArm f(0, 1, 2, 3, -1500.0, kLam, kSat1, Point3(-1200, 2400, 800),
+                     kBase,
+                     gnss::LeverArm(kLever, Point3(0.02, -0.05, 0.1),
+                                    Pose3(Rot3::RzRyRx(0.1, 0.4, -0.7), kBase)),
+                     1.0, 1.2e-9, kGnss);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
@@ -687,7 +749,6 @@ TEST(DopplerFactorArm, SerializationNavFrame) {
 // tropo/iono coefficients survive an obj/XML/binary serialization round-trip.
 namespace {
 const Point3 kUSat(1.5e7, -1.2e7, 2.0e7);
-const Point3 kULever(0.10, 0.20, 0.30);
 const SharedNoiseModel kUModel = noiseModel::Isotropic::Sigma(1, 0.5);
 const double kUPr = 2.1e7, kUmw = 3.2, kUmu = 1.55, kULam = 0.19;
 }  // namespace
@@ -703,8 +764,8 @@ TEST(UndifferencedPseudorangeFactor, Serialization) {
 
 /* ************************************************************************* */
 TEST(UndifferencedPseudorangeFactorArm, Serialization) {
-  UndifferencedPseudorangeFactorArm f(0, 1, 2, 3, kUPr, kUSat, kULever, kUmw,
-                                      kUmu, 1e-4, kUModel);
+  UndifferencedPseudorangeFactorArm f(0, 1, 2, 3, kUPr, kUSat, kArm, kUmw, kUmu,
+                                      1e-4, kUModel);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
@@ -721,7 +782,7 @@ TEST(UndifferencedCarrierPhaseFactor, Serialization) {
 
 /* ************************************************************************* */
 TEST(UndifferencedCarrierPhaseFactorArm, Serialization) {
-  UndifferencedCarrierPhaseFactorArm f(0, 1, 2, 3, 4, kUPr, kUSat, kULever, kUmw,
+  UndifferencedCarrierPhaseFactorArm f(0, 1, 2, 3, 4, kUPr, kUSat, kArm, kUmw,
                                        -kUmu, kULam, 1e-4, kUModel);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
@@ -755,18 +816,29 @@ TEST(NhcFactorCalib, Serialization) {
 TEST(PseudorangeFactor, BatchedSerialization) {
   const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
   PseudorangeFactor f(0, 1, {}, huber);
-  f.add({2.15e7, Point3(-1.5e7, 2.0e7, 1.0e7), 1.2e-4, 1.5});
-  f.add({2.25e7, Point3(-2.1e7, 1.1e7, 1.4e7), -0.8e-4, 2.0});
+  f.add({Point3(-1.5e7, 2.0e7, 1.0e7), 1.2e-4, 2.15e7, 1.5});
+  f.add({Point3(-2.1e7, 1.1e7, 1.4e7), -0.8e-4, 2.25e7, 2.0});
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
 
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
-  PseudorangeFactorArm fArm(0, 1, Point3(0.2, -0.1, 0.5), ecef_T_nav,
-                            f.measurements(), huber);
+  PseudorangeFactorArm fArm(0, 1,
+                            gnss::LeverArm(Point3(0.2, -0.1, 0.5), ecef_T_nav),
+                            f.observations(), huber);
   EXPECT(equalsObj(fArm));
   EXPECT(equalsXML(fArm));
   EXPECT(equalsBinary(fArm));
+}
+
+/* ************************************************************************* */
+// A standalone lever arm retains its rotational velocity.
+TEST(GnssLeverArm, Serialization) {
+  const gnss::LeverArm arm(Point3(0.2, -0.1, 0.5), Vector3(0.05, -0.02, 0.1),
+                           Pose3(Rot3::Rz(0.1), Point3(1, 2, 3)));
+  gnss::LeverArm restored;
+  roundtrip(arm, restored);
+  EXPECT(arm.equals(restored, 1e-12));
 }
 
 /* ************************************************************************* */
@@ -774,18 +846,40 @@ TEST(PseudorangeFactor, BatchedSerialization) {
 TEST(DopplerFactor, BatchedSerialization) {
   const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
   const Point3 rcvPos(-3.9e6, 3.3e6, 3.7e6);
-  DopplerFactor f(0, 1, 2, 0.5, {}, huber);
-  f.add({-1200.0, 0.19029367, Point3(-1.5e7, 2.0e7, 1.0e7),
-         Point3(-1200.0, 2400.0, 800.0), rcvPos, 1.2e-9, 0.05});
-  f.add({850.0, 0.19029367, Point3(-2.1e7, 1.1e7, 1.4e7),
-         Point3(1800.0, -900.0, 1500.0), rcvPos, -0.8e-9, 0.08});
+  const std::vector<gnss::Observation<gnss::RangeRate>> rows{
+      {Point3(-1.5e7, 2e7, 1e7), Point3(-1200, 2400, 800), 1.2e-9, rcvPos,
+       1200 * 0.19029367, 0.05},
+      {Point3(-2.1e7, 1.1e7, 1.4e7), Point3(1800, -900, 1500), -0.8e-9, rcvPos,
+       -850 * 0.19029367, 0.08}};
+  DopplerFactor f(0, 1, 2, 0.5, rows, huber);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
 
+  DopplerFactor direct;
+  roundtrip(f, direct);
+  Values ecef;
+  ecef.insert(0, Vector3(3.0, 1.0, -2.0));
+  ecef.insert(1, 1.0e-6);
+  ecef.insert(2, 1.1e-6);
+  EXPECT(assert_equal(f.linearize(ecef)->augmentedJacobian(),
+                      direct.linearize(ecef)->augmentedJacobian()));
+
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
-  DopplerFactorArm fArm(0, 1, 2, 3, Point3(0.2, -0.1, 0.5), ecef_T_nav,
-                        Point3(0.05, -0.02, 0.1), 0.5, f.measurements(), huber);
+  DopplerFactorArm fArm(0, 1, 2, 3,
+                        gnss::LeverArm(Point3(0.2, -0.1, 0.5),
+                                       Point3(0.05, -0.02, 0.1), ecef_T_nav),
+                        0.5, rows, huber);
+  // Preserve the navigation-frame gradients and non-unit clock interval.
+  DopplerFactorArm restored;
+  roundtrip(fArm, restored);
+  Values values;
+  values.insert(0, Pose3());
+  values.insert(1, Vector3(3.0, 1.0, -2.0));
+  values.insert(2, 1.0e-6);
+  values.insert(3, 1.1e-6);
+  EXPECT(assert_equal(fArm.linearize(values)->augmentedJacobian(),
+                      restored.linearize(values)->augmentedJacobian()));
   EXPECT(equalsObj(fArm));
   EXPECT(equalsXML(fArm));
   EXPECT(equalsBinary(fArm));
@@ -800,20 +894,23 @@ TEST(SingleDifferenceDopplerFactor, BatchedSerialization) {
   const Point3 satRefPos(-5.8e6, -2.2e7, -1.2e7);
   const Point3 satRefVel(-1300.0, 2500.0, 900.0);
   SingleDifferenceDopplerFactor f(0, {}, huber);
-  f.add({-1200.0, -1400.0, 0.19029367, 0.19029367, Point3(-1.5e7, 2.0e7, 1.0e7),
-         Point3(-1200.0, 2400.0, 800.0), satRefPos, satRefVel, rcvPos, 1.2e-9,
-         0.8e-9, 0.05});
-  f.add({850.0, -1400.0, 0.25482805, 0.19029367, Point3(-2.1e7, 1.1e7, 1.4e7),
-         Point3(1800.0, -900.0, 1500.0), satRefPos, satRefVel, rcvPos, -0.8e-9,
-         0.8e-9, 0.08});
+  const gnss::RangeRate reference(satRefPos, satRefVel, 0.8e-9, rcvPos);
+  const double refRate = 1400 * 0.19029367;
+  f.add({reference, Point3(-1.5e7, 2e7, 1e7), Point3(-1200, 2400, 800), 1.2e-9,
+         rcvPos, refRate - 1200 * 0.19029367, 0.05});
+  f.add({reference, Point3(-2.1e7, 1.1e7, 1.4e7), Point3(1800, -900, 1500),
+         -0.8e-9, rcvPos, refRate - (-850 * 0.25482805),
+         std::hypot(0.08, 0.03)});
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
 
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
-  SingleDifferenceDopplerFactorArm fArm(0, 1, Point3(0.2, -0.1, 0.5), ecef_T_nav,
-                                        Point3(0.05, -0.02, 0.1),
-                                        f.measurements(), huber);
+  SingleDifferenceDopplerFactorArm fArm(
+      0, 1,
+      gnss::LeverArm(Point3(0.2, -0.1, 0.5), Point3(0.05, -0.02, 0.1),
+                     ecef_T_nav),
+      f.observations(), huber);
   EXPECT(equalsObj(fArm));
   EXPECT(equalsXML(fArm));
   EXPECT(equalsBinary(fArm));

@@ -11,10 +11,10 @@ class vector {
 typedef std::vector<double> vectordouble;
 typedef std::vector<gtsam::Vector> vectorVector;
 typedef std::vector<gtsam::AugmentedLagrangianSolverState> vectorAugmentedLagrangianSolverState;
-typedef std::vector<gtsam::PseudorangeMeasurement> vectorPseudorangeMeasurement;
-typedef std::vector<gtsam::SingleDifferencePseudorangeMeasurement> vectorSingleDifferencePseudorangeMeasurement;
-typedef std::vector<gtsam::DopplerMeasurement> vectorDopplerMeasurement;
-typedef std::vector<gtsam::SingleDifferenceDopplerMeasurement> vectorSingleDifferenceDopplerMeasurement;
+typedef std::vector<gtsam::gnss::Observation<gtsam::gnss::Pseudorange>> vectorObservationPseudorange;
+typedef std::vector<gtsam::gnss::Observation<gtsam::gnss::SingleDifference>> vectorObservationSingleDifference;
+typedef std::vector<gtsam::gnss::Observation<gtsam::gnss::RangeRate>> vectorObservationRangeRate;
+typedef std::vector<gtsam::gnss::Observation<gtsam::gnss::InterSat<gtsam::gnss::RangeRate>>> vectorObservationInterSatRangeRate;
 typedef std::vector<gtsam::AmbiguityEdge> vectorAmbiguityEdge;
 typedef std::vector<size_t> vectorsize_t;
 }

@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /**
  *  @file   GnssCommon.cpp
  *  @brief  Implementation of shared GNSS utilities.
@@ -9,47 +20,22 @@
 #include <gtsam/base/Testable.h>
 
 #include <cmath>
-#include <limits>
 #include <stdexcept>
 
 namespace gtsam {
 namespace gnss {
 
-double geodist(const Point3& sat, const Point3& rcv, Point3& e,
-               OptionalJacobian<1, 3> H_rcv) {
-  const Point3 dr = sat - rcv;
-  const double r = dr.norm();
-  const double sagnac =
-      OMGE * (sat.x() * rcv.y() - sat.y() * rcv.x()) / C_LIGHT;
-  if (r < std::numeric_limits<double>::epsilon()) {
-    e = Point3::Zero();
-    if (H_rcv) H_rcv->setZero();
-    return sagnac;
-  }
-  e = dr / r;
-  if (H_rcv) {
-    // d(||sat - rcv||)/d(rcv) = -e^T (1x3)
-    // d(sagnac)/d(rcv)        = OMGE / C_LIGHT * [-sat.y(), sat.x(), 0]
-    (*H_rcv)(0, 0) = -e.x() - OMGE * sat.y() / C_LIGHT;
-    (*H_rcv)(0, 1) = -e.y() + OMGE * sat.x() / C_LIGHT;
-    (*H_rcv)(0, 2) = -e.z();
-  }
-  return r + sagnac;
-}
-
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //*****************************************************************************
 double DoubleDifferenceData::model(const Point3& rcv,
                                    OptionalJacobian<1, 3> H_rcv) const {
-  Point3 e;
-  Matrix13 H_rovRef, H_rovTarget;
-  const double rRovRef =
-      geodist(satRefRov, rcv, e, H_rcv ? &H_rovRef : nullptr);
-  const double rRovTarget =
-      geodist(satTargetRov, rcv, e, H_rcv ? &H_rovTarget : nullptr);
-  const double rBaseRef = geodist(satRefBase, basePos, e);
-  const double rBaseTarget = geodist(satTargetBase, basePos, e);
-  if (H_rcv) *H_rcv = H_rovRef - H_rovTarget;
-  return (rRovRef - rBaseRef) - (rRovTarget - rBaseTarget);
+  const SingleDifference reference(satRefRov, satRefBase, basePos);
+  const SingleDifference target(satTargetRov, satTargetBase, basePos);
+  Matrix13 Href, Htarget;
+  const double refRange = reference(rcv, H_rcv ? &Href : nullptr);
+  const double targetRange = target(rcv, H_rcv ? &Htarget : nullptr);
+  if (H_rcv) *H_rcv = Href - Htarget;
+  return refRange - targetRange;
 }
 
 //*****************************************************************************
@@ -68,36 +54,39 @@ bool DoubleDifferenceData::equals(const DoubleDifferenceData& other,
 
 //*****************************************************************************
 Point3 LeverArm::antennaPosition(const Pose3& pose, PoseFrame* frame) const {
-  const bool has_nav = ecef_T_nav.has_value();
-  const Pose3 ecef_T_body = has_nav
-      ? ecef_T_nav->compose(pose, {}, frame ? &frame->H_compose : nullptr)
-      : pose;
-  const Matrix3 R = ecef_T_body.rotation().matrix();
-  if (frame) {
-    frame->ecef_R_body = R;
-    frame->has_nav = has_nav;
-  }
-  return ecef_T_body.translation() + R * b;
-}
-
-//*****************************************************************************
-Matrix36 LeverArm::antennaPoseJacobian(const PoseFrame& frame) const {
-  // d(antenna)/d(pose tangent) = [-R*[b]_x | R], where R = ecef_R_body.
-  Matrix36 H_ecef;
-  H_ecef.leftCols<3>() = -frame.ecef_R_body * skewSymmetric(b);
-  H_ecef.rightCols<3>() = frame.ecef_R_body;
-  return frame.has_nav ? Matrix36(H_ecef * frame.H_compose) : H_ecef;
+  if (!frame) return (*this)(pose);
+  frame->has_nav = ecef_T_nav.has_value();
+  const Pose3 ecef_T_body = frame->has_nav
+                                ? ecef_T_nav->compose(pose, {}, &frame->H_compose)
+                                : pose;
+  frame->ecef_R_body = ecef_T_body.rotation().matrix();
+  return ecef_T_body.transformFrom(b);
 }
 
 //*****************************************************************************
 Matrix16 LeverArm::antennaPoseJacobian(const Matrix13& H_antenna,
-                                       const PoseFrame& frame) const {
-  return H_antenna * antennaPoseJacobian(frame);
+                                      const PoseFrame& frame) const {
+  const Matrix13 H_body = H_antenna * frame.ecef_R_body;
+  Matrix16 H;
+  H << -H_body * skewSymmetric(b), H_body;
+  if (frame.has_nav) H = H * frame.H_compose;
+  return H;
+}
+#endif
+
+//*****************************************************************************
+void LeverArm::print() const {
+  gtsam::print(Vector(b), "lever arm (body frame meters): ");
+  if (ecef_T_nav) ecef_T_nav->print("ecef_T_nav: ");
+  if (!leverVelocity.isZero(0.0))
+    gtsam::print(Vector(leverVelocity), "lever velocity omega x b (m/s): ");
 }
 
 //*****************************************************************************
 bool LeverArm::equals(const LeverArm& other, double tol) const {
   if (!traits<Point3>::Equals(b, other.b, tol)) return false;
+  if (!traits<Vector3>::Equals(leverVelocity, other.leverVelocity, tol))
+    return false;
   if (ecef_T_nav.has_value() != other.ecef_T_nav.has_value()) return false;
   if (ecef_T_nav && !ecef_T_nav->equals(*other.ecef_T_nav, tol)) return false;
   return true;

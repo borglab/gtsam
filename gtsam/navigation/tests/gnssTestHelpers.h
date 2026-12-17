@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /**
  *  @file   gnssTestHelpers.h
  *  @brief  Shared test fixtures for GNSS factor unit tests.
@@ -10,7 +21,6 @@
 
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
-#include <gtsam/navigation/GnssCommon.h>
 
 #include <cmath>
 
@@ -68,13 +78,6 @@ inline Pose3 ecefTnav() {
   return makeEcefTnav(kLatDeg, kLonDeg, kHeightM);
 }
 }  // namespace tokyo
-
-/// Sagnac-corrected geometric range (no Jacobian, for tests that only need
-/// the scalar distance).
-inline double geodistRange(const Point3& sat, const Point3& rcv) {
-  Point3 e;
-  return gnss::geodist(sat, rcv, e);
-}
 
 /// Shared geometry for double-difference factor tests.  Same numeric values
 /// for both pseudorange and carrier-phase DD test fixtures.

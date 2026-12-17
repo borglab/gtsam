@@ -19,78 +19,86 @@
 #include <gtsam/base/std_optional_serialization.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/linear/LossFunctions.h>
+#include <gtsam/navigation/GnssBatchedMeasurementFactor.h>
 #include <gtsam/navigation/GnssCommon.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
+#include <cmath>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace gtsam {
 
+namespace gnss {
+
 /**
- * Single satellite Doppler observation for DopplerFactor[Arm].
+ * Difference two clock biases once per batch to estimate drift in s/s.
  *
- * Precomputes the Sagnac-aware line-of-sight unit vector and Earth-rotation
- * (Sagnac) range-rate coefficients at construction time so repeated error and
- * Jacobian evaluations avoid redundant geometry work.
- *
- * @ingroup navigation
+ * The satellite state and nominal line of sight are fixed in each range-rate
+ * model. Only the antenna velocity and the clock rate vary during optimization.
  */
-struct GTSAM_EXPORT DopplerMeasurement {
-  double measRangeRate = 0.0;  ///< Measured range rate = -lambda*D [m/s].
-  Point3 los{0, 0, 0};         ///< Unit LOS, receiver -> satellite.
-  Vector3 velocityGradient{0, 0, 0};  ///< ECEF derivative including Sagnac.
-  double satelliteRate = 0.0;  ///< Satellite motion and clock terms [m/s].
-  double sigma = 1.0;          ///< 1-D range-rate std dev [m/s], > 0.
+template <>
+struct Epoch<ClockDifference<RangeRate>> {
+  using Input = Observation<RangeRate>;
+  using ArmStates = std::tuple<Pose3, Vector3>;
+  using Clocks = std::tuple<double, double>;
+  double dt;           ///< Time between the two clock epochs in seconds.
+  double coefficient;  ///< Range-rate derivative with respect to current bias.
 
-  DopplerMeasurement() = default;
-
-  /**
-   * Construct a DopplerMeasurement from raw Doppler and satellite geometry.
-   *
-   * @param measuredDoppler     Measured Doppler [Hz].
-   * @param wavelength          Carrier wavelength [m/cycle].
-   * @param satellitePosition   Satellite ECEF position [m] (for the LOS).
-   * @param satelliteVelocity   Satellite ECEF velocity [m/s].
-   * @param receiverPosition    Nominal receiver ECEF position [m] (for LOS).
-   * @param satelliteClockDrift Satellite clock drift [s/s].
-   * @param sigma               1-D range-rate standard deviation [m/s], > 0.
-   */
-  DopplerMeasurement(double measuredDoppler, double wavelength,
-                     const Point3& satellitePosition,
-                     const Point3& satelliteVelocity,
-                     const Point3& receiverPosition,
-                     double satelliteClockDrift = 0.0, double sigma = 1.0);
-
-  /// Predicted minus measured range rate, with clock rate in m/s.
-  double residual(const Vector3& velocity, double clockRate) const {
-    return satelliteRate + clockRate + velocityGradient.dot(velocity) -
-           measRangeRate;
+  /// Cache the common clock derivative once for this epoch.
+  Epoch(double interval = 1.0) : dt(interval) {
+    if (!(dt > 0.0) || !std::isfinite(dt))
+      throw std::invalid_argument("Doppler dt must be finite and positive");
+    coefficient = C_LIGHT / dt;
   }
 
-  /// Print the measurement.
-  void print(const std::string& s = "") const;
-
-  /// Check equality up to a tolerance.
-  bool equals(const DopplerMeasurement& other, double tol = 1e-9) const;
-
- private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-  friend class boost::serialization::access;
-  template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_NVP(measRangeRate);
-    ar& BOOST_SERIALIZATION_NVP(los);
-    ar& BOOST_SERIALIZATION_NVP(velocityGradient);
-    ar& BOOST_SERIALIZATION_NVP(satelliteRate);
-    ar& BOOST_SERIALIZATION_NVP(sigma);
+  /// Archives store only the interval, not the derived coefficient.
+  template <class Archive>
+  void serializeInterval(Archive& ar) {
+    double interval = dt;
+    ar& boost::serialization::make_nvp("dt_", interval);
+    if constexpr (Archive::is_loading::value) *this = Epoch(interval);
   }
 #endif
+
+  /// Print the clock interval.
+  void print() const { gtsam::print(dt, "epoch interval dt (s): "); }
+
+  /// Compare the time intervals used to estimate clock drift.
+  bool equals(const Epoch& other, double tol) const {
+    return traits<double>::Equals(dt, other.dt, tol);
+  }
+
+  /// Return drift in s/s and the range-rate derivatives w.r.t. both biases.
+  auto clock(double previous, double current) const {
+    return std::make_pair(
+        ClockDifference<RangeRate>::Drift{(current - previous) / dt},
+        std::array{-coefficient, coefficient});
+  }
+
+  /// Express the cached velocity coefficient in the velocity key's frame.
+  static void prepare(Observation<ClockDifference<RangeRate>>& row,
+                      const LeverArm& arm) {
+    auto& g = row.model.rangeRate.velocityGradient;
+    g = arm.velocityGradient(g);
+  }
+
+  /// Add the time interval shared by the epoch.
+  Observation<ClockDifference<RangeRate>> observation(const Input& row) const {
+    // Reuse the affine coefficients already computed from the satellite state.
+    Observation<ClockDifference<RangeRate>> result;
+    result.model.rangeRate = row.model;
+    result.model.dt = dt;
+    result.measured = row.measured;
+    result.sigma = row.sigma;
+    return result;
+  }
 };
 
-template <>
-struct traits<DopplerMeasurement> : public Testable<DopplerMeasurement> {};
+}  // namespace gnss
 
 /**
  * GNSS Doppler (range-rate) factor batching all satellites observed at one
@@ -105,8 +113,8 @@ struct traits<DopplerMeasurement> : public Testable<DopplerMeasurement> {};
  *           + sagnac_rate_i
  *           - (-lambda_i * Doppler_i)
  *
- * Construct with a vector of DopplerMeasurements or incrementally via add().
- * When an optional M-estimator is provided, per-satellite IRLS weights
+ * Construct with a vector of range-rate observations or incrementally via
+ * add(). When an optional M-estimator is provided, per-satellite IRLS weights
  * are applied independently to each satellite residual so a single outlier
  * does not downweight clean satellites in the same epoch.
  *
@@ -116,13 +124,10 @@ struct traits<DopplerMeasurement> : public Testable<DopplerMeasurement> {};
  *
  * @ingroup navigation
  */
-class GTSAM_EXPORT DopplerFactor : public NonlinearFactor {
+class GTSAM_EXPORT DopplerFactor : public gnss::BatchedMeasurementFactor<
+                                       gnss::ClockDifference<gnss::RangeRate>> {
  private:
-  typedef NonlinearFactor Base;
-
-  double dt_ = 1.0;  ///< Epoch interval t_k - t_{k-1} [s].
-  std::vector<DopplerMeasurement> measurements_;
-  noiseModel::mEstimator::Base::shared_ptr robust_;
+  using Base = BatchedMeasurementFactor;
 
  public:
   typedef std::shared_ptr<DopplerFactor> shared_ptr;
@@ -135,7 +140,7 @@ class GTSAM_EXPORT DopplerFactor : public NonlinearFactor {
   /// Construct a batched DopplerFactor from a vector of measurements.
   DopplerFactor(
       Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey, double dt,
-      std::vector<DopplerMeasurement> measurements = {},
+      std::vector<gnss::Observation<gnss::RangeRate>> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
   /**
@@ -150,63 +155,33 @@ class GTSAM_EXPORT DopplerFactor : public NonlinearFactor {
                 double dt, double satelliteClockDrift = 0.0,
                 const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /// Add a satellite Doppler measurement to this epoch.
-  void add(const DopplerMeasurement& measurement);
-
-  /// Total residual dimension (one scalar residual per satellite).
-  size_t dim() const override { return measurements_.size(); }
-
-  /// Stored satellite measurements.
-  const std::vector<DopplerMeasurement>& measurements() const {
-    return measurements_;
-  }
-
-  /// Optional per-satellite robust M-estimator.
-  const noiseModel::mEstimator::Base::shared_ptr& robust() const {
-    return robust_;
-  }
-
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         std::make_shared<This>(*this));
   }
 
-  /// print
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-  /// equals
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
-  /// Unwhitened residual vector of size measurements().size().
+  /// Unwhitened residual vector of size observations().size().
   Vector evaluateError(const Vector3& velocity, const double& clockBiasPrev,
                        const double& clockBiasCurr,
                        OptionalMatrixType Hvelocity = nullptr,
                        OptionalMatrixType HclockBiasPrev = nullptr,
                        OptionalMatrixType HclockBiasCurr = nullptr) const;
 
-  /// Total negative log-likelihood error summed over all satellites.
-  double error(const Values& values) const override;
-
-  /// Linearize all satellites into a single whitened JacobianFactor.
-  GaussianFactor::shared_ptr linearize(const Values& values) const override;
-
   /// Measured range rate (= -lambda * Doppler) [m/s] of the first measurement.
   double measuredRangeRate() const;
   /// Unit line-of-sight vector (receiver -> satellite) of the first measurement.
   const Point3& lineOfSight() const;
   /// Epoch interval t_k - t_{k-1} [s].
-  inline double dt() const { return dt_; }
+  inline double dt() const { return epoch_.dt; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(dt_);
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
-    ar& BOOST_SERIALIZATION_NVP(robust_);
+    Base::serializeBase(ar, *this);
+    epoch_.serializeInterval(ar);
+    Base::serializeObservations(ar);
   }
 #endif
 };
@@ -235,15 +210,11 @@ struct traits<DopplerFactor> : public Testable<DopplerFactor> {};
  *
  * @ingroup navigation
  */
-class GTSAM_EXPORT DopplerFactorArm : public NonlinearFactor {
+class GTSAM_EXPORT DopplerFactorArm
+    : public gnss::BatchedMeasurementFactor<
+          gnss::ClockDifference<gnss::RangeRate>, true> {
  private:
-  typedef NonlinearFactor Base;
-
-  double dt_ = 1.0;           ///< Epoch interval t_k - t_{k-1} [s].
-  gnss::LeverArm arm_;        ///< Lever arm (body frame) + optional ecef_T_nav.
-  Point3 leverVel_{0, 0, 0};  ///< omega x leverArm (body frame) [m/s].
-  std::vector<DopplerMeasurement> measurements_;
-  noiseModel::mEstimator::Base::shared_ptr robust_;
+  using Base = BatchedMeasurementFactor;
 
  public:
   typedef std::shared_ptr<DopplerFactorArm> shared_ptr;
@@ -253,25 +224,24 @@ class GTSAM_EXPORT DopplerFactorArm : public NonlinearFactor {
   DopplerFactorArm() = default;
   ~DopplerFactorArm() override = default;
 
-  /// Construct a batched DopplerFactorArm from measurements (ECEF pose key).
+  /// Construct a range-rate batch with a fixed antenna velocity correction.
   DopplerFactorArm(
       Key poseKey, Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey,
-      const Point3& leverArm, const Point3& angularVelocity, double dt,
-      std::vector<DopplerMeasurement> measurements = {},
+      const gnss::LeverArm& arm, double dt,
+      std::vector<gnss::Observation<gnss::RangeRate>> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
-  /// Construct a batched DopplerFactorArm from measurements (nav pose key).
-  DopplerFactorArm(
-      Key poseKey, Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey,
-      const Point3& leverArm, const Pose3& ecef_T_nav,
-      const Point3& angularVelocity, double dt,
-      std::vector<DopplerMeasurement> measurements = {},
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
+  /// Construct one range-rate observation from Doppler in hertz.
+  DopplerFactorArm(Key poseKey, Key velocityKey, Key clockBiasPrevKey,
+                   Key clockBiasCurrKey, double measuredDoppler,
+                   double wavelength, const Point3& satellitePosition,
+                   const Point3& satelliteVelocity,
+                   const Point3& receiverPosition, const gnss::LeverArm& arm,
+                   double dt, double satelliteClockDrift = 0.0,
+                   const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /**
-   * Construct a single-satellite DopplerFactorArm with an ECEF pose key
-   * (scalar convenience constructor).
-   */
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Pass a gnss::LeverArm with the offset and angular velocity.
   DopplerFactorArm(Key poseKey, Key velocityKey, Key clockBiasPrevKey,
                    Key clockBiasCurrKey, double measuredDoppler,
                    double wavelength, const Point3& satellitePosition,
@@ -281,10 +251,7 @@ class GTSAM_EXPORT DopplerFactorArm : public NonlinearFactor {
                    double satelliteClockDrift = 0.0,
                    const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /**
-   * Construct a single-satellite DopplerFactorArm with a local nav-frame pose
-   * key + ecef_T_nav (scalar convenience constructor).
-   */
+  /// @deprecated Pass a gnss::LeverArm with the offset and angular velocity.
   DopplerFactorArm(Key poseKey, Key velocityKey, Key clockBiasPrevKey,
                    Key clockBiasCurrKey, double measuredDoppler,
                    double wavelength, const Point3& satellitePosition,
@@ -293,36 +260,14 @@ class GTSAM_EXPORT DopplerFactorArm : public NonlinearFactor {
                    const Pose3& ecef_T_nav, const Point3& angularVelocity,
                    double dt, double satelliteClockDrift = 0.0,
                    const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-
-  /// Add a satellite Doppler measurement to this epoch.
-  void add(const DopplerMeasurement& measurement);
-
-  /// Total residual dimension (one scalar residual per satellite).
-  size_t dim() const override { return measurements_.size(); }
-
-  /// Stored satellite measurements.
-  const std::vector<DopplerMeasurement>& measurements() const {
-    return measurements_;
-  }
-
-  /// Optional per-satellite robust M-estimator.
-  const noiseModel::mEstimator::Base::shared_ptr& robust() const {
-    return robust_;
-  }
+#endif
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         std::make_shared<This>(*this));
   }
 
-  /// print
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-  /// equals
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
-  /// Unwhitened residual vector of size measurements().size().
+  /// Unwhitened residual vector of size observations().size().
   Vector evaluateError(const Pose3& pose, const Vector3& velocity,
                        const double& clockBiasPrev, const double& clockBiasCurr,
                        OptionalMatrixType Hpose = nullptr,
@@ -330,37 +275,33 @@ class GTSAM_EXPORT DopplerFactorArm : public NonlinearFactor {
                        OptionalMatrixType HclockBiasPrev = nullptr,
                        OptionalMatrixType HclockBiasCurr = nullptr) const;
 
-  /// Total negative log-likelihood error summed over all satellites.
-  double error(const Values& values) const override;
-
-  /// Linearize all satellites into a single whitened JacobianFactor.
-  GaussianFactor::shared_ptr linearize(const Values& values) const override;
-
   /// Measured range rate (= -lambda * Doppler) [m/s] of the first measurement.
   double measuredRangeRate() const;
   /// Unit line-of-sight vector (receiver -> satellite) of the first measurement.
   const Point3& lineOfSight() const;
   /// Epoch interval t_k - t_{k-1} [s].
-  inline double dt() const { return dt_; }
-  /// Lever arm in the body frame [m].
-  inline const Point3& leverArm() const { return arm_.b; }
-  /// Optional ECEF-from-nav transform.
-  inline const std::optional<Pose3>& ecefTnav() const {
-    return arm_.ecef_T_nav;
-  }
+  inline double dt() const { return epoch_.dt; }
+  /// Antenna configuration shared by all observations in this factor.
+  const gnss::LeverArm& arm() const { return arm_; }
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use arm().b.
+  const Point3& leverArm() const { return arm_.b; }
+  /// @deprecated Use arm().ecef_T_nav.
+  const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
+#endif
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(dt_);
+    Base::serializeBase(ar, *this);
+    epoch_.serializeInterval(ar);
     ar& boost::serialization::make_nvp("bL_", arm_.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
-    ar& BOOST_SERIALIZATION_NVP(leverVel_);
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
-    ar& BOOST_SERIALIZATION_NVP(robust_);
+    ar& boost::serialization::make_nvp("leverVel_", arm_.leverVelocity);
+    Base::serializeObservations(ar);
   }
 #endif
 };
@@ -369,100 +310,41 @@ class GTSAM_EXPORT DopplerFactorArm : public NonlinearFactor {
 template <>
 struct traits<DopplerFactorArm> : public Testable<DopplerFactorArm> {};
 
-/**
- * Single-difference satellite Doppler observation for
- * SingleDifferenceDopplerFactor[Arm].
- *
- * Precomputes the Sagnac-aware line-of-sight difference and Earth-rotation
- * (Sagnac) range-rate coefficients for a target/reference satellite pair at
- * construction time so repeated error and Jacobian evaluations avoid redundant
- * geometry work.
- *
- * @ingroup navigation
- */
-struct GTSAM_EXPORT SingleDifferenceDopplerMeasurement {
-  double offset = 0.0;  ///< v_r-independent range-rate term [m/s].
-  Vector3 velocityGradient{0, 0, 0};  ///< Coefficient of receiver velocity.
-  double sigma = 1.0;                 ///< 1-D range-rate std dev [m/s], > 0.
+namespace gnss {
 
-  SingleDifferenceDopplerMeasurement() = default;
+/// Differencing satellites cancels the clock term.
+template <>
+struct Epoch<InterSat<RangeRate>> {
+  using Input = Observation<InterSat<RangeRate>>;
+  using ArmStates = std::tuple<Pose3, Vector3>;
+  using Clocks = std::tuple<>;
 
-  /**
-   * Difference two observations from the same epoch (target minus reference).
-   * Reuse the reference across targets. Assuming independent observations,
-   * the pair's standard deviation is hypot(target.sigma, reference.sigma).
-   */
-  SingleDifferenceDopplerMeasurement(const DopplerMeasurement& target,
-                                     const DopplerMeasurement& reference);
-
-  /**
-   * Construct a SingleDifferenceDopplerMeasurement for a target/reference pair.
-   *
-   * @param measuredDopplerTarget   Measured Doppler for target satellite [Hz].
-   * @param measuredDopplerRef      Measured Doppler for reference sat [Hz].
-   * @param wavelengthTarget        Target carrier wavelength [m/cycle].
-   * @param wavelengthRef           Reference carrier wavelength [m/cycle].
-   * @param satellitePosTarget      Target satellite ECEF position [m].
-   * @param satelliteVelTarget      Target satellite ECEF velocity [m/s].
-   * @param satellitePosRef         Reference satellite ECEF position [m].
-   * @param satelliteVelRef         Reference satellite ECEF velocity [m/s].
-   * @param receiverPosition        Nominal receiver ECEF position [m].
-   * @param satelliteClkDriftTarget Target satellite clock drift [s/s].
-   * @param satelliteClkDriftRef    Reference satellite clock drift [s/s].
-   * @param sigma                   1-D range-rate std dev [m/s], > 0.
-   */
-  SingleDifferenceDopplerMeasurement(
-      double measuredDopplerTarget, double measuredDopplerRef,
-      double wavelengthTarget, double wavelengthRef,
-      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
-      const Point3& satellitePosRef, const Point3& satelliteVelRef,
-      const Point3& receiverPosition, double satelliteClkDriftTarget = 0.0,
-      double satelliteClkDriftRef = 0.0, double sigma = 1.0);
-
-  /// Predicted minus measured single-difference range rate [m/s].
-  double residual(const Vector3& velocity) const {
-    return offset + velocityGradient.dot(velocity);
+  /// Rotate the differenced coefficient once for a local velocity key.
+  static void prepare(Input& row, const LeverArm& arm) {
+    auto& g = row.model.difference.velocityGradient;
+    g = arm.velocityGradient(g);
   }
 
-  /// Print the measurement.
-  void print(const std::string& s = "") const;
+  /// The two rates have already been differenced.
+  static Input observation(const Input& row) { return row; }
 
-  /// Check equality up to a tolerance.
-  bool equals(const SingleDifferenceDopplerMeasurement& other,
-              double tol = 1e-9) const;
-
- private:
-  /// Form the difference with a specified pair standard deviation.
-  SingleDifferenceDopplerMeasurement(const DopplerMeasurement& target,
-                                     const DopplerMeasurement& reference,
-                                     double sigma);
-
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-  friend class boost::serialization::access;
-  template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_NVP(offset);
-    ar& BOOST_SERIALIZATION_NVP(velocityGradient);
-    ar& BOOST_SERIALIZATION_NVP(sigma);
-  }
-#endif
+  /// No shared clock term or clock derivatives.
+  static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
 };
 
-template <>
-struct traits<SingleDifferenceDopplerMeasurement>
-    : public Testable<SingleDifferenceDopplerMeasurement> {};
+}  // namespace gnss
 
 /**
  * Single-difference GNSS Doppler (range-rate) factor batching all satellite
  * pairs observed at one epoch.
  *
  * Each measurement forms the difference between two satellite range-rate
- * observations (target - reference), which cancels the receiver clock drift
+ * observations (reference - target), which cancels the receiver clock drift
  * and leaves the receiver ECEF velocity:
  *
  *   error_i = offset_i + velocityGradient_i . v_r
  *
- * Construct with a vector of SingleDifferenceDopplerMeasurements or
+ * Construct with a vector of satellite-pair observations or
  * incrementally via add(). Each pair is weighted independently by its own
  * sigma (a diagonal approximation that neglects off-diagonal covariance when
  * pairs share a reference satellite). When an optional M-estimator is provided,
@@ -473,12 +355,10 @@ struct traits<SingleDifferenceDopplerMeasurement>
  *
  * @ingroup navigation
  */
-class GTSAM_EXPORT SingleDifferenceDopplerFactor : public NonlinearFactor {
+class GTSAM_EXPORT SingleDifferenceDopplerFactor
+    : public gnss::BatchedMeasurementFactor<gnss::InterSat<gnss::RangeRate>> {
  private:
-  typedef NonlinearFactor Base;
-
-  std::vector<SingleDifferenceDopplerMeasurement> measurements_;
-  noiseModel::mEstimator::Base::shared_ptr robust_;
+  using Base = BatchedMeasurementFactor;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerFactor> shared_ptr;
@@ -491,7 +371,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor : public NonlinearFactor {
   /// Construct a batched SingleDifferenceDopplerFactor from measurements.
   SingleDifferenceDopplerFactor(
       Key velocityKey,
-      std::vector<SingleDifferenceDopplerMeasurement> measurements = {},
+      std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
+          measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
   /**
@@ -500,51 +381,22 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor : public NonlinearFactor {
    * epochs).
    */
   SingleDifferenceDopplerFactor(
-      Key velocityKey, double measuredDopplerTarget, double measuredDopplerRef,
-      double wavelengthTarget, double wavelengthRef,
-      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
+      Key velocityKey, double measuredDopplerRef, double measuredDopplerTarget,
+      double wavelengthRef, double wavelengthTarget,
       const Point3& satellitePosRef, const Point3& satelliteVelRef,
-      const Point3& receiverPosition, double satelliteClkDriftTarget = 0.0,
-      double satelliteClkDriftRef = 0.0,
+      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
+      const Point3& receiverPosition, double satelliteClkDriftRef = 0.0,
+      double satelliteClkDriftTarget = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-
-  /// Add a single-difference Doppler measurement to this epoch.
-  void add(const SingleDifferenceDopplerMeasurement& measurement);
-
-  /// Total residual dimension (one scalar residual per measurement).
-  size_t dim() const override { return measurements_.size(); }
-
-  /// Stored single-difference measurements.
-  const std::vector<SingleDifferenceDopplerMeasurement>& measurements() const {
-    return measurements_;
-  }
-
-  /// Optional per-measurement robust M-estimator.
-  const noiseModel::mEstimator::Base::shared_ptr& robust() const {
-    return robust_;
-  }
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         std::make_shared<This>(*this));
   }
 
-  /// print
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-  /// equals
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
-  /// Unwhitened residual vector of size measurements().size().
+  /// Unwhitened residual vector of size observations().size().
   Vector evaluateError(const Vector3& velocity,
                        OptionalMatrixType Hvelocity = nullptr) const;
-
-  /// Total negative log-likelihood error summed over all measurements.
-  double error(const Values& values) const override;
-
-  /// Linearize all measurements into a single whitened JacobianFactor.
-  GaussianFactor::shared_ptr linearize(const Values& values) const override;
 
   /// v_r-independent range-rate term [m/s] of the first measurement.
   double offset() const;
@@ -556,9 +408,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor : public NonlinearFactor {
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
-    ar& BOOST_SERIALIZATION_NVP(robust_);
+    Base::serializeBase(ar, *this);
+    Base::serializeObservations(ar);
   }
 #endif
 };
@@ -585,14 +436,11 @@ struct traits<SingleDifferenceDopplerFactor>
  *
  * @ingroup navigation
  */
-class GTSAM_EXPORT SingleDifferenceDopplerFactorArm : public NonlinearFactor {
+class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
+    : public gnss::BatchedMeasurementFactor<gnss::InterSat<gnss::RangeRate>,
+                                            true> {
  private:
-  typedef NonlinearFactor Base;
-
-  gnss::LeverArm arm_;        ///< Antenna lever arm and optional nav frame.
-  Point3 leverVel_{0, 0, 0};  ///< omega x leverArm (body frame) [m/s].
-  std::vector<SingleDifferenceDopplerMeasurement> measurements_;
-  noiseModel::mEstimator::Base::shared_ptr robust_;
+  using Base = BatchedMeasurementFactor;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerFactorArm> shared_ptr;
@@ -602,104 +450,49 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm : public NonlinearFactor {
   SingleDifferenceDopplerFactorArm() = default;
   ~SingleDifferenceDopplerFactorArm() override = default;
 
-  /// Construct a batched SingleDifferenceDopplerFactorArm (ECEF pose key).
+  /// Construct a range-rate batch with a fixed antenna velocity correction.
   SingleDifferenceDopplerFactorArm(
-      Key poseKey, Key velocityKey, const Point3& leverArm,
-      const Point3& angularVelocity,
-      std::vector<SingleDifferenceDopplerMeasurement> measurements = {},
+      Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
+      std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
+          measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
-  /// Construct a batched SingleDifferenceDopplerFactorArm (nav pose key).
+  /// Construct one range-rate observation from Doppler in hertz.
   SingleDifferenceDopplerFactorArm(
-      Key poseKey, Key velocityKey, const Point3& leverArm,
-      const Pose3& ecef_T_nav, const Point3& angularVelocity,
-      std::vector<SingleDifferenceDopplerMeasurement> measurements = {},
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
-  /// Construct a single-pair SingleDifferenceDopplerFactorArm with an ECEF
-  /// body pose key (scalar convenience constructor).
-  SingleDifferenceDopplerFactorArm(
-      Key poseKey, Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelengthTarget, double wavelengthRef,
-      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
-      const Point3& satellitePosRef, const Point3& satelliteVelRef,
-      const Point3& receiverPosition, const Point3& leverArm,
-      const Point3& angularVelocity, double satelliteClkDriftTarget = 0.0,
-      double satelliteClkDriftRef = 0.0,
+      Key poseKey, Key velocityKey, double measuredDopplerRef,
+      double measuredDopplerTarget, double wavelengthRef,
+      double wavelengthTarget, const Point3& satellitePosRef,
+      const Point3& satelliteVelRef, const Point3& satellitePosTarget,
+      const Point3& satelliteVelTarget, const Point3& receiverPosition,
+      const gnss::LeverArm& arm, double satelliteClkDriftRef = 0.0,
+      double satelliteClkDriftTarget = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-
-  /// Construct a single-pair SingleDifferenceDopplerFactorArm with a local
-  /// nav-frame pose key and ecef_T_nav (scalar convenience constructor).
-  SingleDifferenceDopplerFactorArm(
-      Key poseKey, Key velocityKey, double measuredDopplerTarget,
-      double measuredDopplerRef, double wavelengthTarget, double wavelengthRef,
-      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
-      const Point3& satellitePosRef, const Point3& satelliteVelRef,
-      const Point3& receiverPosition, const Point3& leverArm,
-      const Pose3& ecef_T_nav, const Point3& angularVelocity,
-      double satelliteClkDriftTarget = 0.0, double satelliteClkDriftRef = 0.0,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-
-  /// Add a single-difference Doppler measurement to this epoch.
-  void add(const SingleDifferenceDopplerMeasurement& measurement);
-
-  /// Total residual dimension (one scalar residual per measurement).
-  size_t dim() const override { return measurements_.size(); }
-
-  /// Stored single-difference measurements.
-  const std::vector<SingleDifferenceDopplerMeasurement>& measurements() const {
-    return measurements_;
-  }
-
-  /// Optional per-measurement robust M-estimator.
-  const noiseModel::mEstimator::Base::shared_ptr& robust() const {
-    return robust_;
-  }
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         std::make_shared<This>(*this));
   }
 
-  /// print
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-  /// equals
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
-  /// Unwhitened residual vector of size measurements().size().
+  /// Unwhitened residual vector of size observations().size().
   Vector evaluateError(const Pose3& pose, const Vector3& velocity,
                        OptionalMatrixType Hpose = nullptr,
                        OptionalMatrixType Hvelocity = nullptr) const;
-
-  /// Total negative log-likelihood error summed over all measurements.
-  double error(const Values& values) const override;
-
-  /// Linearize all measurements into a single whitened JacobianFactor.
-  GaussianFactor::shared_ptr linearize(const Values& values) const override;
 
   /// v-independent range-rate term [m/s] of the first measurement.
   double offset() const;
   /// Coefficient of the antenna velocity of the first measurement.
   const Point3& velocityCoefficient() const;
-  /// Antenna lever arm in the body frame [m].
-  inline const Point3& leverArm() const { return arm_.b; }
-  /// Optional ECEF-from-nav transform.
-  inline const std::optional<Pose3>& ecefTnav() const {
-    return arm_.ecef_T_nav;
-  }
+  /// Antenna configuration shared by all observations in this factor.
+  const gnss::LeverArm& arm() const { return arm_; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(arm_);
-    ar& BOOST_SERIALIZATION_NVP(leverVel_);
-    ar& BOOST_SERIALIZATION_NVP(measurements_);
-    ar& BOOST_SERIALIZATION_NVP(robust_);
+    Base::serializeBase(ar, *this);
+    ar& boost::serialization::make_nvp("arm_", arm_);
+    Base::serializeObservations(ar);
   }
 #endif
 };

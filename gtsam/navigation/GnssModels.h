@@ -1,0 +1,235 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
+/**
+ * @file GnssModels.h
+ * Predictions for GNSS observations in Earth-centered, Earth-fixed coordinates.
+ *
+ * Constructors take known quantities. Each call evaluates one prediction and
+ * optionally its derivatives with respect to the estimated state. Positions
+ * are in meters, velocities in m/s, clock biases in seconds and ambiguities
+ * in cycles. Parameters lists the fixed constructor inputs in order.
+ * The geometric range includes the first-order Sagnac correction.
+ */
+#pragma once
+
+#include <gtsam/base/Matrix.h>
+#include <gtsam/base/OptionalJacobian.h>
+#include <gtsam/geometry/Point3.h>
+
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <tuple>
+
+namespace gtsam::gnss {
+
+/// Speed of light in a vacuum (m/s).
+inline constexpr double C_LIGHT = 299792458.0;
+
+/// WGS-84 Earth rotation rate (rad/s).
+inline constexpr double OMGE = 7.2921151467e-5;
+
+/**
+ * Geometric distance with Sagnac correction.
+ *
+ * Computes the Euclidean distance between a satellite and a receiver in ECEF,
+ * plus the first-order Sagnac correction for the rotating Earth.  When the
+ * satellite and receiver positions coincide (within machine epsilon) the unit
+ * vector is set to zero and the optional Jacobian is set to zero, which avoids
+ * NaNs from dividing by zero.
+ *
+ * @param[in]  sat   Satellite ECEF position (m).
+ * @param[in]  rcv   Receiver ECEF position (m).
+ * @param[out] H_rcv Optional Jacobian of the returned range w.r.t. rcv (1x3).
+ *                   Includes the contribution from the Sagnac term.
+ * @param[out] direction Optional unit vector from receiver to satellite.
+ * @return     Geometric range with Sagnac correction (m).
+ */
+inline double geometricRange(const Point3& sat, const Point3& rcv,
+                             OptionalJacobian<1, 3> H_rcv = {},
+                             Point3* direction = nullptr) {
+  const Point3 dr = sat - rcv;
+  const double r = dr.norm();
+  const double sagnac =
+      OMGE * (sat.x() * rcv.y() - sat.y() * rcv.x()) / C_LIGHT;
+  if (r < std::numeric_limits<double>::epsilon()) {
+    if (direction) *direction = Point3::Zero();
+    if (H_rcv) H_rcv->setZero();
+    return sagnac;
+  }
+  if (!direction && !H_rcv) return r + sagnac;
+  const Point3 e = dr / r;
+  if (direction) *direction = e;
+  if (H_rcv) {
+    // The range gradient is -e plus the Sagnac correction.
+    (*H_rcv)(0, 0) = -e.x() - OMGE * sat.y() / C_LIGHT;
+    (*H_rcv)(0, 1) = -e.y() + OMGE * sat.x() / C_LIGHT;
+    (*H_rcv)(0, 2) = -e.z();
+  }
+  return r + sagnac;
+}
+
+/// Validate the signal wavelength in meters per cycle.
+inline double checkedWavelength(double wavelength) {
+  if (!(wavelength > 0.0) || !std::isfinite(wavelength)) {
+    throw std::invalid_argument("GNSS wavelength must be finite and positive");
+  }
+  return wavelength;
+}
+
+/**
+ * Pseudorange from one satellite to a receiver with unknown position and clock.
+ *
+ * For satellite position @f$s@f$ and receiver position @f$p@f$, the corrected
+ * range is @f$\rho(s,p)=\|s-p\|+\omega_e(s_x p_y-s_y p_x)/c@f$.
+ * The code prediction adds the receiver and satellite clock contribution
+ * @f$c(dt_r-dt_s)@f$. Atmospheric delays are excluded.
+ * @ingroup navigation
+ */
+struct Pseudorange {
+  using Parameters = std::tuple<const Point3&, double>;
+  using Variables = std::tuple<double>;
+  Point3 satellitePosition = Point3::Zero();  ///< Satellite ECEF position (m).
+  double satelliteClockBias = 0.0;            ///< Satellite clock bias (s).
+
+  /// Initialize an empty model for factor deserialization.
+  Pseudorange() = default;
+
+  /// Fix the satellite position in ECEF and satellite clock bias in seconds.
+  Pseudorange(const Point3& satellitePosition, double satelliteClockBias = 0.0)
+      : satellitePosition(satellitePosition),
+        satelliteClockBias(satelliteClockBias) {}
+
+  /// Predict the pseudorange in meters at the receiver antenna.
+  double operator()(const Point3& position, double clockBias,
+                    OptionalJacobian<1, 3> Hposition = {},
+                    OptionalJacobian<1, 1> Hclock = {}) const {
+    if (Hclock) (*Hclock)(0, 0) = C_LIGHT;
+    return geometricRange(satellitePosition, position, Hposition) +
+           C_LIGHT * (clockBias - satelliteClockBias);
+  }
+};
+
+/**
+ * Carrier phase from one satellite, expressed as a range in meters.
+ *
+ * The prediction is @f$P+\lambda N@f$, where @f$P@f$ is the Pseudorange
+ * prediction and @f$N@f$ is the ambiguity in cycles. One additional cycle
+ * increases the prediction by one wavelength.
+ * @ingroup navigation
+ */
+struct CarrierPhase {
+  using Parameters = std::tuple<const Point3&, double, double>;
+  using Variables = std::tuple<double, double>;
+  Pseudorange pseudorange;  ///< Code prediction.
+  double wavelength = 1.0;  ///< Wavelength in meters per cycle.
+
+  /// Initialize an empty model for factor deserialization.
+  CarrierPhase() = default;
+
+  /// Fix the satellite position, clock bias and positive wavelength in m/cycle.
+  CarrierPhase(const Point3& satellitePosition, double satelliteClockBias,
+               double wavelength)
+      : pseudorange(satellitePosition, satelliteClockBias),
+        wavelength(checkedWavelength(wavelength)) {}
+
+  /// Predict phase in meters with the ambiguity in cycles.
+  double operator()(const Point3& position, double clockBias, double ambiguity,
+                    OptionalJacobian<1, 3> Hposition = {},
+                    OptionalJacobian<1, 1> Hclock = {},
+                    OptionalJacobian<1, 1> Hambiguity = {}) const {
+    if (Hambiguity) (*Hambiguity)(0, 0) = wavelength;
+    return pseudorange(position, clockBias, Hposition, Hclock) +
+           wavelength * ambiguity;
+  }
+};
+
+/**
+ * Doppler prediction expressed as range rate in m/s.
+ *
+ * At a known receiver position, the derivative of the corrected geometric
+ * range is affine in receiver velocity. The line of sight and Earth-rotation
+ * terms are fixed at construction. The receiver clock drift is in seconds
+ * per second. Compare the prediction to a Doppler shift @f$f_D@f$ in hertz
+ * by converting the observation to @f$-\lambda f_D@f$.
+ * @ingroup navigation
+ */
+struct RangeRate {
+  using Parameters =
+      std::tuple<const Point3&, const Vector3&, double, const Point3&>;
+  Vector3 velocityGradient{0, 0, 0};  ///< Input-frame gradient with Sagnac.
+  double satelliteRate = 0.0;  ///< Satellite motion and clock term (m/s).
+
+  Point3 lineOfSight = Point3::Zero();  ///< ECEF direction for Doppler factors.
+
+  RangeRate() = default;
+
+  /**
+   * Fix the satellite position and velocity, satellite clock drift in s/s,
+   * and receiver position. Cache the ECEF unit line of sight.
+   */
+  RangeRate(const Point3& satellitePosition, const Vector3& satelliteVelocity,
+            double satelliteClockDrift, const Point3& receiverPosition) {
+    // The receiver position derivative of range is its velocity coefficient.
+    Matrix13 gradient;
+    geometricRange(satellitePosition, receiverPosition, gradient, &lineOfSight);
+    velocityGradient = gradient.transpose();
+    // Earth-rotation (Sagnac) rate term:
+    //   (OMGE/c) * (v_s.x*r_r.y + r_s.x*v_r.y - v_s.y*r_r.x - r_s.y*v_r.x)
+    // The receiver terms are already in velocityGradient.
+    const double sagnacRate =
+        (OMGE / C_LIGHT) * (satelliteVelocity.x() * receiverPosition.y() -
+                            satelliteVelocity.y() * receiverPosition.x());
+    satelliteRate = lineOfSight.dot(satelliteVelocity) + sagnacRate -
+                    C_LIGHT * satelliteClockDrift;
+  }
+
+  /// Predict range rate in m/s from velocity and receiver clock drift in s/s.
+  double operator()(const Vector3& velocity, double clockDrift,
+                    OptionalJacobian<1, 3> Hvelocity = {},
+                    OptionalJacobian<1, 1> Hdrift = {}) const {
+    if (Hvelocity) *Hvelocity = velocityGradient.transpose();
+    if (Hdrift) (*Hdrift)(0, 0) = C_LIGHT;
+    return satelliteRate + C_LIGHT * clockDrift +
+           velocityGradient.dot(velocity);
+  }
+};
+
+/**
+ * Geometric rover-minus-base range for one satellite. The two satellite
+ * positions correspond to the respective transmission times. Both code and
+ * phase use this prediction after the common receiver clock cancels.
+ * @ingroup navigation
+ */
+struct SingleDifference {
+  using Parameters = std::tuple<const Point3&, const Point3&, const Point3&>;
+  Point3 satelliteAtRover{0, 0, 0};  ///< Satellite at rover epoch (ECEF, m).
+  double baseRange = 0.0;            ///< Corrected base range in meters.
+
+  /// Initialize an empty model for batch deserialization.
+  SingleDifference() = default;
+
+  /// Fix the two satellite positions and the base antenna position in ECEF.
+  SingleDifference(const Point3& satelliteAtRover,
+                   const Point3& satelliteAtBase, const Point3& basePosition)
+      : satelliteAtRover(satelliteAtRover),
+        baseRange(geometricRange(satelliteAtBase, basePosition)) {}
+
+  /// Predict the range difference in meters at the rover antenna.
+  double operator()(const Point3& roverPosition,
+                    OptionalJacobian<1, 3> Hposition = {}) const {
+    return geometricRange(satelliteAtRover, roverPosition, Hposition) -
+           baseRange;
+  }
+};
+
+}  // namespace gtsam::gnss

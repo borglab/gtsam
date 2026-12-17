@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /**
  * @file    testPseudorangeFactor.cpp
  * @brief   Unit test for PseudorangeFactor
@@ -97,7 +108,7 @@ TEST(TestPseudorangeFactor, Jacobians2) {
 
 // *************************************************************************
 // Undifferenced PPP pseudorange factor: residual matches the model and all four
-// Jacobians (pose, clock, ZTD, slant-iono) are correct.
+// Jacobians (position, clock, ZTD, slant-iono) are correct.
 TEST(TestUndifferencedPseudorangeFactor, Model) {
   const double m_w = 3.2;     // tropo wet mapping at the predicted elevation
   const double mu_f = 1.55;   // first-order iono coefficient (e.g. L2)
@@ -110,8 +121,8 @@ TEST(TestUndifferencedPseudorangeFactor, Model) {
   const double error = factor.evaluateError(
       sample::kReceiverPos, sample::kReceiverClock, ztd, iono)[0];
 
-  Point3 e;
-  const double range = gnss::geodist(sample::kSatPos, sample::kReceiverPos, e);
+  const double range =
+      gnss::geometricRange(sample::kSatPos, sample::kReceiverPos);
   const double expected =
       range + kCLight * (sample::kReceiverClock - sample::kSatClkBias) +
       m_w * ztd + mu_f * iono - sample::kPseudorange;
@@ -133,7 +144,7 @@ TEST(TestUndifferencedPseudorangeFactorArm, Jacobians) {
   const double m_w = 2.8, mu_f = 1.0;
   const auto factor = UndifferencedPseudorangeFactorArm(
       Key(0), Key(1), Key(2), Key(3), sample::kPseudorange, sample::kSatPos,
-      leverArm, m_w, mu_f, sample::kSatClkBias);
+      gnss::LeverArm(leverArm), m_w, mu_f, sample::kSatClkBias);
 
   Values values;
   values.insert(Key(0),
@@ -145,10 +156,8 @@ TEST(TestUndifferencedPseudorangeFactorArm, Jacobians) {
 }
 
 // *************************************************************************
-// The undifferenced factor must apply the Sagnac correction via
-// gnss::geodist, matching the double-difference factors. With realistic ECEF
-// geometry the Sagnac term is non-zero, so the residual differs from a plain
-// Euclidean range by exactly that term.
+// The residual differs from the Euclidean prediction by the Sagnac term
+// included in gnss::geometricRange.
 TEST(TestPseudorangeFactor, SagnacCorrection) {
   const auto factor = PseudorangeFactor(
       Key(0), Key(1), sample::kPseudorange, sample::kSatPos,
@@ -156,9 +165,9 @@ TEST(TestPseudorangeFactor, SagnacCorrection) {
   const double error =
       factor.evaluateError(sample::kReceiverPos, sample::kReceiverClock)[0];
 
-  // Reference residual built from the Sagnac-corrected geodist.
-  Point3 e;
-  const double range = gnss::geodist(sample::kSatPos, sample::kReceiverPos, e);
+  // Reference residual built from the Sagnac-corrected range.
+  const double range =
+      gnss::geometricRange(sample::kSatPos, sample::kReceiverPos);
   const double expected =
       range + kCLight * (sample::kReceiverClock - sample::kSatClkBias) -
       sample::kPseudorange;
@@ -266,7 +275,7 @@ TEST(TestDifferentialPseudorangeFactor, equals) {
 TEST(TestPseudorangeFactorArm, Constructor) {
   const Point3 leverArm(0.1, 0.2, 0.3);
   const auto factor = PseudorangeFactorArm(
-      Key(0), Key(1), 0.0, Point3::Zero(), leverArm, 0.0,
+      Key{0}, Key{1}, 0.0, Point3::Zero(), gnss::LeverArm(leverArm), 0.0,
       noiseModel::Isotropic::Sigma(1, 1.0));
 
   Matrix Hpose, Hbias;
@@ -285,8 +294,9 @@ TEST(TestPseudorangeFactorArm, Constructor) {
 // *************************************************************************
 TEST(TestPseudorangeFactorArm, Jacobians1) {
   const Point3 leverArm(0.5, -0.3, 1.0);
-  const auto factor = PseudorangeFactorArm(
-      Key(0), Key(1), 4.0, Vector3(0.0, 0.0, 3.0), leverArm, 0.0);
+  const auto factor =
+      PseudorangeFactorArm(Key{0}, Key{1}, 4.0, Vector3(0.0, 0.0, 3.0),
+                           gnss::LeverArm(leverArm), 0.0);
 
   const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
   Matrix Hpose, Hclk;
@@ -307,8 +317,8 @@ TEST(TestPseudorangeFactorArm, Jacobians1) {
 TEST(TestPseudorangeFactorArm, Jacobians2) {
   const Point3 leverArm(0.1, 0.0, -0.5);
   const auto factor = PseudorangeFactorArm(
-      Key(0), Key(1), sample::kPseudorange, sample::kSatPos, leverArm,
-      sample::kSatClkBias);
+      Key{0}, Key{1}, sample::kPseudorange, sample::kSatPos,
+      gnss::LeverArm(leverArm), sample::kSatClkBias);
 
   const Pose3 pose(Rot3::RzRyRx(0.05, -0.03, 0.1), sample::kReceiverPos);
   Matrix Hpose, Hclk;
@@ -345,8 +355,9 @@ TEST(TestPseudorangeFactorArm, LeverArmZeroError) {
   const double satClkBias = 2e-8;
   const double pseudorange = trueRange + kCLight * (clockBias - satClkBias);
 
-  const auto factor = PseudorangeFactorArm(
-      Key(0), Key(1), pseudorange, satPos, leverArm, satClkBias);
+  const auto factor =
+      PseudorangeFactorArm(Key{0}, Key{1}, pseudorange, satPos,
+                           gnss::LeverArm(leverArm), satClkBias);
 
   const double error = factor.evaluateError(ecef_T_body, clockBias)[0];
   EXPECT_DOUBLES_EQUAL(0.0, error, 1e-6);
@@ -364,8 +375,9 @@ TEST(TestPseudorangeFactorArm, ZeroLeverArm) {
 
   const auto factorPoint = PseudorangeFactor(
       Key(0), Key(1), pseudorange, satPos, satClkBias);
-  const auto factorArm = PseudorangeFactorArm(
-      Key(0), Key(1), pseudorange, satPos, Point3::Zero(), satClkBias);
+  const auto factorArm =
+      PseudorangeFactorArm(Key{0}, Key{1}, pseudorange, satPos,
+                           gnss::LeverArm(Point3::Zero()), satClkBias);
 
   const double errorPoint =
       factorPoint.evaluateError(receiverPos, clockBias)[0];
@@ -385,10 +397,10 @@ TEST(TestPseudorangeFactorArm, print) {
 TEST(TestPseudorangeFactorArm, equals) {
   const Point3 leverArm(0.1, 0.2, 0.3);
   const auto factor1 = PseudorangeFactorArm();
-  const auto factor2 =
-      PseudorangeFactorArm(1, 2, 0.0, Point3::Zero(), leverArm, 0.0);
-  const auto factor3 =
-      PseudorangeFactorArm(1, 2, 10.0, Point3(1.0, 2.0, 3.0), leverArm, 20.0);
+  const auto factor2 = PseudorangeFactorArm(1, 2, 0.0, Point3::Zero(),
+                                            gnss::LeverArm(leverArm), 0.0);
+  const auto factor3 = PseudorangeFactorArm(1, 2, 10.0, Point3(1.0, 2.0, 3.0),
+                                            gnss::LeverArm(leverArm), 20.0);
 
   CHECK(factor1.equals(factor1));
   CHECK(factor2.equals(factor2));
@@ -396,9 +408,8 @@ TEST(TestPseudorangeFactorArm, equals) {
   CHECK(factor2.equals(factor3, 1e99));
 
   // Different lever arm should not be equal:
-  const auto factor4 =
-      PseudorangeFactorArm(1, 2, 0.0, Point3::Zero(),
-                           Point3(9.0, 8.0, 7.0), 0.0);
+  const auto factor4 = PseudorangeFactorArm(
+      1, 2, 0.0, Point3::Zero(), gnss::LeverArm(Point3(9.0, 8.0, 7.0)), 0.0);
   CHECK(!factor2.equals(factor4));
 
   factor2.print("factor2");
@@ -408,8 +419,8 @@ TEST(TestPseudorangeFactorArm, equals) {
 TEST(TestDifferentialPseudorangeFactorArm, Constructor) {
   const Point3 leverArm(0.1, 0.2, 0.3);
   const auto factor = DifferentialPseudorangeFactorArm(
-      Key(0), Key(1), Key(2), 0.0, Point3::Zero(), leverArm, 0.0,
-      noiseModel::Isotropic::Sigma(1, 1.0));
+      Key{0}, Key{1}, Key{2}, 0.0, Point3::Zero(), gnss::LeverArm(leverArm),
+      0.0, noiseModel::Isotropic::Sigma(1, 1.0));
 
   Matrix Hpose, Hbias, Hcorrection;
   const double error = factor.evaluateError(Pose3::Identity(), 0.0, 0.0, Hpose,
@@ -427,7 +438,8 @@ TEST(TestDifferentialPseudorangeFactorArm, Constructor) {
 TEST(TestDifferentialPseudorangeFactorArm, Jacobians1) {
   const Point3 leverArm(0.5, -0.3, 1.0);
   const auto factor = DifferentialPseudorangeFactorArm(
-      Key(0), Key(1), Key(2), 4.0, Vector3(0.0, 0.0, 3.0), leverArm, 0.0);
+      Key{0}, Key{1}, Key{2}, 4.0, Vector3(0.0, 0.0, 3.0),
+      gnss::LeverArm(leverArm), 0.0);
 
   Values values;
   values.insert(Key(0), Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3),
@@ -441,8 +453,8 @@ TEST(TestDifferentialPseudorangeFactorArm, Jacobians1) {
 TEST(TestDifferentialPseudorangeFactorArm, Jacobians2) {
   const Point3 leverArm(0.1, 0.0, -0.5);
   const auto factor = DifferentialPseudorangeFactorArm(
-      Key(0), Key(1), Key(2), sample::kPseudorange, sample::kSatPos, leverArm,
-      sample::kSatClkBias);
+      Key{0}, Key{1}, Key{2}, sample::kPseudorange, sample::kSatPos,
+      gnss::LeverArm(leverArm), sample::kSatClkBias);
 
   Values values;
   values.insert(Key(0),
@@ -472,7 +484,8 @@ TEST(TestDifferentialPseudorangeFactorArm, LeverArmZeroError) {
       trueRange + kCLight * (clockBias - satClkBias) - correction;
 
   const auto factor = DifferentialPseudorangeFactorArm(
-      Key(0), Key(1), Key(2), pseudorange, satPos, leverArm, satClkBias);
+      Key{0}, Key{1}, Key{2}, pseudorange, satPos, gnss::LeverArm(leverArm),
+      satClkBias);
 
   const double error =
       factor.evaluateError(ecef_T_body, clockBias, correction)[0];
@@ -491,7 +504,8 @@ TEST(TestDifferentialPseudorangeFactorArm, ZeroLeverArm) {
   const auto factorPoint = DifferentialPseudorangeFactor(
       Key(0), Key(1), Key(2), pseudorange, satPos, satClkBias);
   const auto factorArm = DifferentialPseudorangeFactorArm(
-      Key(0), Key(1), Key(2), pseudorange, satPos, Point3::Zero(), satClkBias);
+      Key{0}, Key{1}, Key{2}, pseudorange, satPos,
+      gnss::LeverArm(Point3::Zero()), satClkBias);
 
   const double errorPoint =
       factorPoint.evaluateError(receiverPos, clockBias, correction)[0];
@@ -512,9 +526,9 @@ TEST(TestDifferentialPseudorangeFactorArm, equals) {
   const Point3 leverArm(0.1, 0.2, 0.3);
   const auto factor1 = DifferentialPseudorangeFactorArm();
   const auto factor2 = DifferentialPseudorangeFactorArm(
-      1, 2, 3, 0.0, Point3::Zero(), leverArm, 0.0);
+      1, 2, 3, 0.0, Point3::Zero(), gnss::LeverArm(leverArm), 0.0);
   const auto factor3 = DifferentialPseudorangeFactorArm(
-      1, 2, 3, 10.0, Point3(1.0, 2.0, 3.0), leverArm, 20.0);
+      1, 2, 3, 10.0, Point3(1.0, 2.0, 3.0), gnss::LeverArm(leverArm), 20.0);
 
   CHECK(factor1.equals(factor1));
   CHECK(factor2.equals(factor2));
@@ -522,7 +536,7 @@ TEST(TestDifferentialPseudorangeFactorArm, equals) {
   CHECK(factor2.equals(factor3, 1e99));
 
   const auto factor4 = DifferentialPseudorangeFactorArm(
-      1, 2, 3, 0.0, Point3::Zero(), Point3(9.0, 8.0, 7.0), 0.0);
+      1, 2, 3, 0.0, Point3::Zero(), gnss::LeverArm(Point3(9.0, 8.0, 7.0)), 0.0);
   CHECK(!factor2.equals(factor4));
 
   factor2.print("factor2");
@@ -538,9 +552,10 @@ TEST(TestPseudorangeFactorArm, EcefTnavIdentity) {
   const double pseudorange = 4.0;
 
   const auto factorEcef = PseudorangeFactorArm(
-      Key(0), Key(1), pseudorange, satPos, leverArm, 0.0);
-  const auto factorNav = PseudorangeFactorArm(
-      Key(0), Key(1), pseudorange, satPos, leverArm, Pose3::Identity(), 0.0);
+      Key{0}, Key{1}, pseudorange, satPos, gnss::LeverArm(leverArm), 0.0);
+  const auto factorNav =
+      PseudorangeFactorArm(Key{0}, Key{1}, pseudorange, satPos,
+                           gnss::LeverArm(leverArm, Pose3::Identity()), 0.0);
 
   const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
   const double clockBias = 1e-8;
@@ -553,9 +568,9 @@ TEST(TestPseudorangeFactorArm, EcefTnavIdentity) {
 // *************************************************************************
 TEST(TestPseudorangeFactorArm, EcefTnavIdentityJacobians) {
   const Point3 leverArm(0.5, -0.3, 1.0);
-  const auto factor = PseudorangeFactorArm(
-      Key(0), Key(1), 4.0, Vector3(0.0, 0.0, 3.0), leverArm,
-      Pose3::Identity(), 0.0);
+  const auto factor =
+      PseudorangeFactorArm(Key{0}, Key{1}, 4.0, Vector3(0.0, 0.0, 3.0),
+                           gnss::LeverArm(leverArm, Pose3::Identity()), 0.0);
 
   const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
   Matrix Hpose, Hclk;
@@ -577,8 +592,8 @@ TEST(TestPseudorangeFactorArm, EcefTnavENUJacobians) {
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
   const Point3 leverArm(0.1, 0.0, -0.5);
   const auto factor = PseudorangeFactorArm(
-      Key(0), Key(1), sample::kPseudorange, sample::kSatPos, leverArm,
-      ecef_T_nav, sample::kSatClkBias);
+      Key{0}, Key{1}, sample::kPseudorange, sample::kSatPos,
+      gnss::LeverArm(leverArm, ecef_T_nav), sample::kSatClkBias);
 
   const Pose3 pose(Rot3::RzRyRx(0.05, -0.03, 0.1), Point3(10.0, 20.0, 5.0));
   Matrix Hpose, Hclk;
@@ -609,11 +624,11 @@ TEST(TestPseudorangeFactorArm, EcefTnavConsistency) {
   const Point3 leverArm(0.1, 0.0, -0.5);
 
   const auto factorEcef = PseudorangeFactorArm(
-      Key(0), Key(1), sample::kPseudorange, sample::kSatPos, leverArm,
-      sample::kSatClkBias);
+      Key{0}, Key{1}, sample::kPseudorange, sample::kSatPos,
+      gnss::LeverArm(leverArm), sample::kSatClkBias);
   const auto factorNav = PseudorangeFactorArm(
-      Key(0), Key(1), sample::kPseudorange, sample::kSatPos, leverArm,
-      ecef_T_nav, sample::kSatClkBias);
+      Key{0}, Key{1}, sample::kPseudorange, sample::kSatPos,
+      gnss::LeverArm(leverArm, ecef_T_nav), sample::kSatClkBias);
 
   const double errorEcef =
       factorEcef.evaluateError(ecef_T_body, sample::kReceiverClock)[0];
@@ -627,10 +642,10 @@ TEST(TestPseudorangeFactorArm, EcefTnavEquals) {
   const Point3 leverArm(0.1, 0.2, 0.3);
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
 
-  const auto factor1 = PseudorangeFactorArm(
-      1, 2, 0.0, Point3::Zero(), leverArm, 0.0);
+  const auto factor1 = PseudorangeFactorArm(1, 2, 0.0, Point3::Zero(),
+                                            gnss::LeverArm(leverArm), 0.0);
   const auto factor2 = PseudorangeFactorArm(
-      1, 2, 0.0, Point3::Zero(), leverArm, ecef_T_nav, 0.0);
+      1, 2, 0.0, Point3::Zero(), gnss::LeverArm(leverArm, ecef_T_nav), 0.0);
 
   CHECK(!factor1.equals(factor2));
   CHECK(factor2.equals(factor2));
@@ -644,11 +659,12 @@ TEST(TestDifferentialPseudorangeFactorArm, EcefTnavIdentity) {
   const Point3 satPos(0.0, 0.0, 3.0);
   const double pseudorange = 4.0;
 
-  const auto factorEcef = DifferentialPseudorangeFactorArm(
-      Key(0), Key(1), Key(2), pseudorange, satPos, leverArm, 0.0);
+  const auto factorEcef =
+      DifferentialPseudorangeFactorArm(Key{0}, Key{1}, Key{2}, pseudorange,
+                                       satPos, gnss::LeverArm(leverArm), 0.0);
   const auto factorNav = DifferentialPseudorangeFactorArm(
-      Key(0), Key(1), Key(2), pseudorange, satPos, leverArm,
-      Pose3::Identity(), 0.0);
+      Key{0}, Key{1}, Key{2}, pseudorange, satPos,
+      gnss::LeverArm(leverArm, Pose3::Identity()), 0.0);
 
   const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
   const double clockBias = 1e-8;
@@ -667,8 +683,8 @@ TEST(TestDifferentialPseudorangeFactorArm, EcefTnavENUJacobians) {
   const Point3 leverArm(0.1, 0.0, -0.5);
 
   const auto factor = DifferentialPseudorangeFactorArm(
-      Key(0), Key(1), Key(2), sample::kPseudorange, sample::kSatPos, leverArm,
-      ecef_T_nav, sample::kSatClkBias);
+      Key{0}, Key{1}, Key{2}, sample::kPseudorange, sample::kSatPos,
+      gnss::LeverArm(leverArm, ecef_T_nav), sample::kSatClkBias);
 
   Values values;
   values.insert(Key(0), Pose3(Rot3::RzRyRx(0.05, -0.03, 0.1),
@@ -689,11 +705,11 @@ TEST(TestDifferentialPseudorangeFactorArm, EcefTnavConsistency) {
   const double correction = 10.0;
 
   const auto factorEcef = DifferentialPseudorangeFactorArm(
-      Key(0), Key(1), Key(2), sample::kPseudorange, sample::kSatPos, leverArm,
-      sample::kSatClkBias);
+      Key{0}, Key{1}, Key{2}, sample::kPseudorange, sample::kSatPos,
+      gnss::LeverArm(leverArm), sample::kSatClkBias);
   const auto factorNav = DifferentialPseudorangeFactorArm(
-      Key(0), Key(1), Key(2), sample::kPseudorange, sample::kSatPos, leverArm,
-      ecef_T_nav, sample::kSatClkBias);
+      Key{0}, Key{1}, Key{2}, sample::kPseudorange, sample::kSatPos,
+      gnss::LeverArm(leverArm, ecef_T_nav), sample::kSatClkBias);
 
   const double errorEcef = factorEcef.evaluateError(
       ecef_T_body, sample::kReceiverClock, correction)[0];
@@ -707,10 +723,12 @@ TEST(TestDifferentialPseudorangeFactorArm, EcefTnavConsistency) {
 // *************************************************************************
 
 TEST(TestDoubleDifferencePseudorangeFactor, ZeroError) {
-  const double rRovRef = geodistRange(dd::kSatRefRov, dd::kTruePos);
-  const double rRovTarget = geodistRange(dd::kSatTargetRov, dd::kTruePos);
-  const double rBaseRef = geodistRange(dd::kSatRefBase, dd::kBasePos);
-  const double rBaseTarget = geodistRange(dd::kSatTargetBase, dd::kBasePos);
+  const double rRovRef = gnss::geometricRange(dd::kSatRefRov, dd::kTruePos);
+  const double rRovTarget =
+      gnss::geometricRange(dd::kSatTargetRov, dd::kTruePos);
+  const double rBaseRef = gnss::geometricRange(dd::kSatRefBase, dd::kBasePos);
+  const double rBaseTarget =
+      gnss::geometricRange(dd::kSatTargetBase, dd::kBasePos);
 
   const double ddModel = (rRovRef - rBaseRef) - (rRovTarget - rBaseTarget);
   // Set DD obs = DD model so error = 0.
@@ -774,9 +792,9 @@ TEST(TestDoubleDifferencePseudorangeFactor, print) {
 TEST(TestDoubleDifferencePseudorangeFactorArm, Jacobians) {
   const Point3 leverArm(0.1, 0.0, -0.5);
   const auto factor = DoubleDifferencePseudorangeFactorArm(
-      Key(0), 25000000.0, 24999500.0, 22000000.0, 21999800.0,
-      dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, leverArm);
+      Key{0}, 25000000.0, 24999500.0, 22000000.0, 21999800.0, dd::kSatRefRov,
+      dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos,
+      gnss::LeverArm(leverArm));
 
   Values values;
   values.insert(Key(0), Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), dd::kTruePos));
@@ -788,9 +806,9 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, EcefTnavJacobians) {
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
   const Point3 leverArm(0.1, 0.0, -0.5);
   const auto factor = DoubleDifferencePseudorangeFactorArm(
-      Key(0), 25000000.0, 24999500.0, 22000000.0, 21999800.0,
-      dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, leverArm, ecef_T_nav);
+      Key{0}, 25000000.0, 24999500.0, 22000000.0, 21999800.0, dd::kSatRefRov,
+      dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos,
+      gnss::LeverArm(leverArm, ecef_T_nav));
 
   Values values;
   values.insert(Key(0), Pose3(Rot3::RzRyRx(0.05, -0.03, 0.1),
@@ -805,9 +823,9 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, ZeroLeverArm) {
       dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
       dd::kBasePos);
   const auto factorArm = DoubleDifferencePseudorangeFactorArm(
-      Key(0), 25000000.0, 24999500.0, 22000000.0, 21999800.0,
-      dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, Point3::Zero());
+      Key{0}, 25000000.0, 24999500.0, 22000000.0, 21999800.0, dd::kSatRefRov,
+      dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos,
+      gnss::LeverArm(Point3::Zero()));
 
   const double errorPt = factorPt.evaluateError(dd::kTruePos)[0];
   const double errorArm = factorArm.evaluateError(
@@ -824,13 +842,13 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, EcefTnavConsistency) {
   const Point3 leverArm(0.1, 0.0, -0.5);
 
   const auto factorEcef = DoubleDifferencePseudorangeFactorArm(
-      Key(0), 25000000.0, 24999500.0, 22000000.0, 21999800.0,
-      dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, leverArm);
+      Key{0}, 25000000.0, 24999500.0, 22000000.0, 21999800.0, dd::kSatRefRov,
+      dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos,
+      gnss::LeverArm(leverArm));
   const auto factorNav = DoubleDifferencePseudorangeFactorArm(
-      Key(0), 25000000.0, 24999500.0, 22000000.0, 21999800.0,
-      dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, leverArm, ecef_T_nav);
+      Key{0}, 25000000.0, 24999500.0, 22000000.0, 21999800.0, dd::kSatRefRov,
+      dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos,
+      gnss::LeverArm(leverArm, ecef_T_nav));
 
   const double errorEcef = factorEcef.evaluateError(ecef_T_body)[0];
   const double errorNav = factorNav.evaluateError(nav_T_body)[0];
@@ -843,13 +861,13 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, equals) {
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
 
   const auto f1 = DoubleDifferencePseudorangeFactorArm(
-      Key(0), 100.0, 99.0, 80.0, 79.0,
-      dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, leverArm);
+      Key{0}, 100.0, 99.0, 80.0, 79.0, dd::kSatRefRov, dd::kSatTargetRov,
+      dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos,
+      gnss::LeverArm(leverArm));
   const auto f2 = DoubleDifferencePseudorangeFactorArm(
-      Key(0), 100.0, 99.0, 80.0, 79.0,
-      dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
-      dd::kBasePos, leverArm, ecef_T_nav);
+      Key{0}, 100.0, 99.0, 80.0, 79.0, dd::kSatRefRov, dd::kSatTargetRov,
+      dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos,
+      gnss::LeverArm(leverArm, ecef_T_nav));
 
   CHECK(!f1.equals(f2));
   CHECK(f1.equals(f1));
@@ -859,21 +877,20 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, equals) {
 /* ************************************************************************* */
 namespace batched_dd {
 
-using Measurement = SingleDifferencePseudorangeMeasurement;
+using Row = gnss::Observation<gnss::SingleDifference>;
 
 struct Observations {
-  Measurement reference{100, 99, dd::kSatRefRov, dd::kSatRefBase, 0.5};
-  Measurement first{80, 79, dd::kSatTargetRov, dd::kSatTargetBase, 1.0};
-  Measurement second{40, 30, Point3(2e7, 1e7, 1e7),
-                     Point3(2e7, 1e7, 1e7 + 50), 2.0};
+  Row reference{dd::kSatRefRov, dd::kSatRefBase, dd::kBasePos, 1, 0.5};
+  Row first{dd::kSatTargetRov, dd::kSatTargetBase, dd::kBasePos, 1};
+  Row second{Point3(2e7, 1e7, 1e7), Point3(2e7, 1e7, 1e7 + 50), dd::kBasePos,
+             10, 2};
 };
 
 // Compare the full correlated cost and normal equations to a dense reference.
 TEST(DoubleDifferencePseudorangeFactor, SharedReference) {
   const auto [reference, first, second] = Observations{};
-  const DoubleDifferencePseudorangeFactor factor(0, dd::kBasePos, reference,
-                                                 {first, second});
-  DoubleDifferencePseudorangeFactor incremental(0, dd::kBasePos, reference);
+  const DoubleDifferencePseudorangeFactor factor(0, reference, {first, second});
+  DoubleDifferencePseudorangeFactor incremental(0, reference);
   CHECK(incremental.dim() == 0);
   Matrix empty;
   CHECK(incremental.evaluateError(dd::kTruePos, empty).size() == 0);
@@ -902,10 +919,10 @@ TEST(DoubleDifferencePseudorangeFactor, SharedReference) {
 // Opposite residuals cancel the common noise even with a very weak reference.
 TEST(DoubleDifferencePseudorangeFactor, WeakReference) {
   const Point3 satellite(0, 0, 10), origin(0, 0, 0);
-  const Measurement ref(0, 0, satellite, satellite, 1e9);
+  const Row ref(satellite, satellite, origin, 0, 1e9);
   const DoubleDifferencePseudorangeFactor factor(
-      0, origin, ref,
-      {{1, 0, satellite, satellite}, {-1, 0, satellite, satellite}});
+      0, ref,
+      {{satellite, satellite, origin, 1}, {satellite, satellite, origin, -1}});
   Values values;
   values.insert(0, origin);
   EXPECT_DOUBLES_EQUAL(1.0, factor.error(values), 1e-12);
@@ -917,8 +934,8 @@ TEST(DoubleDifferencePseudorangeFactor, IndependentTargets) {
   fixed.sigma = 0.0;
   const auto huber = noiseModel::mEstimator::Huber::Create(
       1.345, noiseModel::mEstimator::Base::Scalar);
-  const DoubleDifferencePseudorangeFactor batch(0, dd::kBasePos, fixed,
-                                                {first, second}, huber);
+  const DoubleDifferencePseudorangeFactor batch(0, fixed, {first, second},
+                                                huber);
   Values values;
   values.insert(0, dd::kTruePos);
   const auto [A, b] = batch.linearize(values)->jacobian();
@@ -929,8 +946,10 @@ TEST(DoubleDifferencePseudorangeFactor, IndependentTargets) {
     const auto noise = noiseModel::Robust::Create(
         huber, noiseModel::Isotropic::Sigma(1, target.sigma));
     const DoubleDifferencePseudorangeFactor scalar(
-        0, 100, 99, target.pseudorange, 0, fixed.satRov, target.satRov,
-        fixed.satBase, target.satBase, dd::kBasePos, noise);
+        0, 100, 99, target.measured, 0, dd::kSatRefRov,
+        target.model.satelliteAtRover, dd::kSatRefBase,
+        i == 0 ? dd::kSatTargetBase : Point3(2e7, 1e7, 1e7 + 50), dd::kBasePos,
+        noise);
     const auto [Ai, bi] = scalar.linearize(values)->jacobian();
     EXPECT_DOUBLES_EQUAL(scalar.evaluateError(dd::kTruePos)(0), errors(i),
                          1e-10);
@@ -950,9 +969,9 @@ TEST(DoubleDifferencePseudorangeFactorArm, BatchedJacobians) {
   const Pose3 nav = tokyo::ecefTnav();
   const Pose3 body = nav.compose(local);
   const DoubleDifferencePseudorangeFactorArm ecefFactor(
-      0, dd::kBasePos, lever, reference, {first, second});
-  DoubleDifferencePseudorangeFactorArm localFactor(1, dd::kBasePos, lever, nav,
-                                                   reference);
+      0, gnss::LeverArm(lever), reference, {first, second});
+  DoubleDifferencePseudorangeFactorArm localFactor(
+      1, gnss::LeverArm(lever, nav), reference);
   localFactor.add(first);
   localFactor.add(second);
   Values values;
@@ -965,36 +984,37 @@ TEST(DoubleDifferencePseudorangeFactorArm, BatchedJacobians) {
   EXPECT_CORRECT_FACTOR_JACOBIANS(localFactor, values, 1e-3, 1e-5);
 }
 
-// A default-constructed batch has no reference for its noise model.
+// A default-constructed factor has no reference to extend.
 TEST(DoubleDifferencePseudorangeFactor, MissingReference) {
-  const gnss::DoubleDifferencePseudoranges batch;
-  CHECK_EXCEPTION(batch.makeNoiseModel(nullptr), std::logic_error);
+  DoubleDifferencePseudorangeFactor factor;
+  CHECK_EXCEPTION(factor.add(Row{}), std::logic_error);
+  CHECK_EXCEPTION(factor.evaluateError(dd::kTruePos), std::logic_error);
 }
 
-// Rejecting a target must leave the cached sigma and scalar model unchanged.
+// Rejecting a target must leave the scalar noise and observations unchanged.
 TEST(DoubleDifferencePseudorangeFactor, RejectedScalarExtension) {
-  auto [reference, first, second] = Observations{};
-  reference.sigma = 0.0;
-  gnss::DoubleDifferencePseudoranges batch(dd::kBasePos, reference, {first});
-  const auto before = batch.makeNoiseModel(nullptr);
   const auto scalar = noiseModel::Isotropic::Sigma(1, 3.0);
-  SharedNoiseModel model = scalar;
+  DoubleDifferencePseudorangeFactor factor(
+      0, 1.0, 2.0, 3.0, 4.0, dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase,
+      dd::kSatTargetBase, dd::kBasePos, scalar);
+  const auto before = factor.evaluateError(dd::kTruePos);
+  Row second(dd::kSatTargetRov, dd::kSatTargetBase, dd::kBasePos, -1, 2);
   auto invalid = second;
   invalid.sigma = 0.0;
-  CHECK_EXCEPTION(batch.add(invalid, model), std::invalid_argument);
-  CHECK(model == scalar);
-  CHECK(before->equals(*batch.makeNoiseModel(nullptr)));
-
-  batch.add(second, model);
-  EXPECT(assert_equal(Vector2(3.0, second.sigma), model->sigmas()));
+  CHECK_EXCEPTION(factor.add(invalid), std::invalid_argument);
+  CHECK(factor.noiseModel() == scalar);
+  EXPECT(assert_equal(before, factor.evaluateError(dd::kTruePos)));
+  factor.add(second);
+  EXPECT(
+      assert_equal(Vector2(3.0, second.sigma), factor.noiseModel()->sigmas()));
 }
 
 // Only the reference can have zero variance.
 TEST(DoubleDifferencePseudorangeFactor, InvalidWeights) {
-  THROWS_EXCEPTION(Measurement(1, 2, dd::kSatRefRov, dd::kSatRefBase, -1));
+  THROWS_EXCEPTION(Row(dd::kSatRefRov, dd::kSatRefBase, dd::kBasePos, -1, -1));
   auto [reference, first, invalid] = Observations{};
   invalid.sigma = 0;
-  DoubleDifferencePseudorangeFactor factor(0, dd::kBasePos, reference, {first});
+  DoubleDifferencePseudorangeFactor factor(0, reference, {first});
   THROWS_EXCEPTION(factor.add(invalid));
   CHECK(factor.dim() == 1);
   invalid.sigma = std::numeric_limits<double>::quiet_NaN();
@@ -1005,7 +1025,7 @@ TEST(DoubleDifferencePseudorangeFactor, InvalidWeights) {
 /* ************************************************************************* */
 namespace batched_pseudorange {
 
-std::vector<PseudorangeMeasurement> sampleMeasurements(
+std::vector<gnss::Observation<gnss::Pseudorange>> sampleMeasurements(
     const Point3& trueAntennaPos, double trueClockBias,
     double outlierOffset = 0.0) {
   const Point3 sats[6] = {
@@ -1020,14 +1040,13 @@ std::vector<PseudorangeMeasurement> sampleMeasurements(
   const double sigmas[6] = {1.2, 1.8, 0.9, 2.4, 1.5, 2.0};
   const double noise[6] = {0.35, -0.42, 0.21, -0.60, 0.18, -0.25};
 
-  std::vector<PseudorangeMeasurement> measurements;
+  std::vector<gnss::Observation<gnss::Pseudorange>> measurements;
   measurements.reserve(6);
-  Point3 e;
   for (int i = 0; i < 6; ++i) {
-    const double range = gnss::geodist(sats[i], trueAntennaPos, e);
+    const double range = gnss::geometricRange(sats[i], trueAntennaPos);
     double pr = range + kCLight * (trueClockBias - satClks[i]) + noise[i];
     if (i == 5) pr += outlierOffset;
-    measurements.emplace_back(pr, sats[i], satClks[i], sigmas[i]);
+    measurements.emplace_back(sats[i], satClks[i], pr, sigmas[i]);
   }
   return measurements;
 }
@@ -1047,8 +1066,8 @@ TEST(TestPseudorangeFactor, AsymmetricNoiseMatchesNoiseModel) {
     const auto model =
         noiseModel::Robust::Create(tukey, noiseModel::Unit::Create(1));
     PseudorangeFactor factor(0, 1, 7.0, satellite, 0.0, model);
-    factor.add({13.0, satellite});
-    factor.add({9.0, satellite});
+    factor.add({satellite, 0.0, 13.0});
+    factor.add({satellite, 0.0, 9.0});
     const Vector errors = factor.evaluateError(receiver, 0.0);
     const Matrix actual = factor.linearize(values)->augmentedJacobian();
     double expected = 0;
@@ -1077,8 +1096,8 @@ TEST(TestPseudorangeFactor, BatchedMatchesMultipleScalarFactors) {
     batched.add(m);
     const auto model = noiseModel::Diagonal::Sigmas(Vector1(m.sigma));
     individualGraph.emplace_shared<PseudorangeFactor>(
-        Key(0), Key(1), m.measuredPseudorange, m.satellitePosition,
-        m.satelliteClockBias, model);
+        Key{0}, Key{1}, m.measured, m.model.satellitePosition,
+        m.model.satelliteClockBias, model);
   }
   EXPECT_LONGS_EQUAL(2, static_cast<long>(batched.size()));
   EXPECT_LONGS_EQUAL(6, static_cast<long>(batched.dim()));
@@ -1107,6 +1126,47 @@ TEST(TestPseudorangeFactor, BatchedMatchesMultipleScalarFactors) {
                        1e-12);
 }
 
+// The observation vector moves directly into the factor.
+TEST(TestPseudorangeFactor, ObservationStorage) {
+  auto rows = sampleMeasurements(sample::kReceiverPos, 1.2e-5, 150.0);
+  const gnss::Observation<gnss::Pseudorange>* first = rows.data();
+  const PseudorangeFactor factor(0, 1, std::move(rows));
+  EXPECT(first == factor.observations().data());
+  const auto& row = factor.observations().front();
+  EXPECT_DOUBLES_EQUAL(row.residual(sample::kReceiverPos, 1.2e-5),
+                       factor.evaluateError(sample::kReceiverPos, 1.2e-5)[0],
+                       1e-9);
+}
+
+// Compare independent typed noise-model factors with the batch path for
+// different standard deviations and a robustly downweighted satellite.
+TEST(TestPseudorangeFactor, BatchMatchesTypedMeasurements) {
+  using Model = gnss::Pseudorange;
+  struct ScalarCode : gnss::MeasurementFactor<Model> {
+    using Base = MeasurementFactor;
+    ScalarCode(const gnss::Observation<gnss::Pseudorange>& row,
+               const SharedNoiseModel& noise)
+        : Base(noise, {0, 1}, row) {}
+  };
+
+  const auto rows = sampleMeasurements(sample::kReceiverPos, 1.2e-5, 150.0);
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+  const PseudorangeFactor batch(0, 1, rows, huber);
+  Values values;
+  values.insert(0, sample::kReceiverPos);
+  values.insert(1, 1.2e-5);
+  const Matrix actual = batch.linearize(values)->augmentedJacobian();
+  double expected = 0.0;
+  for (size_t i = 0; i < rows.size(); ++i) {
+    const auto noise = noiseModel::Isotropic::Sigma(1, rows[i].sigma);
+    const ScalarCode scalar(rows[i], noiseModel::Robust::Create(huber, noise));
+    expected += scalar.error(values);
+    EXPECT(matricesRelativelyClose(scalar.linearize(values)->augmentedJacobian(),
+                                   actual.row(i)));
+  }
+  EXPECT_DOUBLES_EQUAL(expected, batch.error(values), 1e-10);
+}
+
 // Verifies per-satellite Huber weighting in batched PseudorangeFactor matches
 // multiple scalar Robust PseudorangeFactors and isolates a multipath outlier.
 TEST(TestPseudorangeFactor, BatchedPerSatelliteRobustEquivalence) {
@@ -1121,8 +1181,8 @@ TEST(TestPseudorangeFactor, BatchedPerSatelliteRobustEquivalence) {
     const auto model = noiseModel::Robust::Create(
         huber, noiseModel::Diagonal::Sigmas(Vector1(m.sigma)));
     individualGraph.emplace_shared<PseudorangeFactor>(
-        Key(0), Key(1), m.measuredPseudorange, m.satellitePosition,
-        m.satelliteClockBias, model);
+        Key{0}, Key{1}, m.measured, m.model.satellitePosition,
+        m.model.satelliteClockBias, model);
   }
 
   Values initial;
@@ -1153,15 +1213,15 @@ TEST(TestPseudorangeFactorArm, BatchedEquivalenceEcefAndNav) {
   const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
 
   // ECEF pose frame.
-  PseudorangeFactorArm batchedEcef(Key(0), Key(1), leverArm, measurements,
-                                   huber);
+  PseudorangeFactorArm batchedEcef(Key{0}, Key{1}, gnss::LeverArm(leverArm),
+                                   measurements, huber);
   NonlinearFactorGraph indivEcef;
   for (const auto& m : measurements) {
     const auto model = noiseModel::Robust::Create(
         huber, noiseModel::Diagonal::Sigmas(Vector1(m.sigma)));
     indivEcef.emplace_shared<PseudorangeFactorArm>(
-        Key(0), Key(1), m.measuredPseudorange, m.satellitePosition, leverArm,
-        m.satelliteClockBias, model);
+        Key{0}, Key{1}, m.measured, m.model.satellitePosition,
+        gnss::LeverArm(leverArm), m.model.satelliteClockBias, model);
   }
   Values valEcef;
   valEcef.insert(Key(0), ecefPose * Pose3(Rot3::RzRyRx(0.02, -0.01, 0.03),
@@ -1178,15 +1238,17 @@ TEST(TestPseudorangeFactorArm, BatchedEquivalenceEcefAndNav) {
   EXPECT(matricesRelativelyClose(g_ie, g_be));
 
   // Local nav pose frame with ecef_T_nav.
-  PseudorangeFactorArm batchedNav(Key(0), Key(1), leverArm, ecef_T_nav,
+  PseudorangeFactorArm batchedNav(Key{0}, Key{1},
+                                  gnss::LeverArm(leverArm, ecef_T_nav),
                                   measurements, huber);
   NonlinearFactorGraph indivNav;
   for (const auto& m : measurements) {
     const auto model = noiseModel::Robust::Create(
         huber, noiseModel::Diagonal::Sigmas(Vector1(m.sigma)));
     indivNav.emplace_shared<PseudorangeFactorArm>(
-        Key(0), Key(1), m.measuredPseudorange, m.satellitePosition, leverArm,
-        ecef_T_nav, m.satelliteClockBias, model);
+        Key{0}, Key{1}, m.measured, m.model.satellitePosition,
+        gnss::LeverArm(leverArm, ecef_T_nav), m.model.satelliteClockBias,
+        model);
   }
   Values valNav;
   valNav.insert(Key(0), navPose * Pose3(Rot3::RzRyRx(0.02, -0.01, 0.03),
@@ -1212,8 +1274,10 @@ TEST(TestPseudorangeFactor, EmptyAndValidation) {
   EXPECT_DOUBLES_EQUAL(0.0, empty.error(values), 1e-12);
   CHECK(empty.linearize(values) != nullptr);
 
-  THROWS_EXCEPTION(PseudorangeMeasurement(2.0e7, sample::kSatPos, 0.0, 0.0));
-  THROWS_EXCEPTION(PseudorangeMeasurement(2.0e7, sample::kSatPos, 0.0, -1.0));
+  THROWS_EXCEPTION(
+      gnss::Observation<gnss::Pseudorange>(sample::kSatPos, 0.0, 2.0e7, 0.0));
+  THROWS_EXCEPTION(
+      gnss::Observation<gnss::Pseudorange>(sample::kSatPos, 0.0, 2.0e7, -1.0));
 }
 
 }  // namespace batched_pseudorange

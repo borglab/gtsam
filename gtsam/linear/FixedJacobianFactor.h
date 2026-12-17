@@ -216,6 +216,13 @@ struct FixedJacobianFactor : JacobianFactor {
   static_assert(arity > 0 && M > 0 && ((Ns > 0) && ...),
                 "Fixed factor arity and dimensions must be positive");
 
+  /// Allocate a zero system for direct assembly through matrixObject().
+  explicit FixedJacobianFactor(const KeyVector& keys)
+      : JacobianFactor(keys, VerticalBlockMatrix(dimensions, M, true),
+                       nullptr) {
+    Ab_.matrix().setZero();
+  }
+
   /**
    * Construct from keys, Jacobian blocks, and a right-hand side.
    *

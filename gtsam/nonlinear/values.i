@@ -125,6 +125,8 @@ class Values {
   void insert(gtsam::Key j, const gtsam::imuBias::ConstantBias& constant_bias);
   void insert(gtsam::Key j, const gtsam::NavState& nav_state);
   void insert(gtsam::Key j, const double& c);
+  // MATLAB scalars also match the one-element Vector overload of insert().
+  void insertDouble(gtsam::Key j, double c);
 
   // The order is important: gtsam::Vector has to precede Point2/Point3 so `atVector`
   // can work for those fixed-size vectors.
