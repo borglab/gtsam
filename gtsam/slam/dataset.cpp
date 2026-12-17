@@ -43,6 +43,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <locale>
 #include <optional>
 #include <stdexcept>
@@ -702,6 +703,9 @@ GraphAndValues readG2o(const std::string &g2oFile, const bool is3D,
 void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
               const std::string &filename) {
   std::fstream stream(filename.c_str(), std::fstream::out);
+  // Write enough digits for every double to survive a round trip; the default
+  // of six significant digits truncates values such as 1234.56789.
+  stream << std::setprecision(std::numeric_limits<double>::max_digits10);
 
   // Use a lambda here to more easily modify behavior in future.
   auto index = [](gtsam::Key key) { return Symbol(key).index(); };

@@ -551,5 +551,56 @@ TEST( dataSet, writeG2o3DNonDiagonalNoise)
 }
 
 /* ************************************************************************* */
+// Verifies that writeG2o keeps every digit of 2D poses away from the origin.
+TEST(dataSet, writeG2oKeepsFullPrecision) {
+  const Pose2 pose0(1234.56789, -987.654321, 0.123456789);
+  const Pose2 pose1(1236.0123456, -985.4321098, 0.987654321);
+  Values expectedValues;
+  expectedValues.insert(0, pose0);
+  expectedValues.insert(1, pose1);
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BetweenFactor<Pose2>>(0, 1, pose0.between(pose1),
+                                             noiseModel::Unit::Create(3));
+
+  const string filename =
+      createRewrittenFileName(findExampleDataFile("pose2example"));
+  writeG2o(graph, expectedValues, filename);
+
+  const auto [actualGraph, actualValues] = readG2o(filename);
+  EXPECT(assert_equal(expectedValues, *actualValues, 1e-9));
+  const auto factor =
+      std::dynamic_pointer_cast<BetweenFactor<Pose2>>(actualGraph->at(0));
+  CHECK(factor);
+  EXPECT(assert_equal(pose0.between(pose1), factor->measured(), 1e-9));
+}
+
+/* ************************************************************************* */
+// Verifies that writeG2o keeps every digit of 3D poses away from the origin.
+TEST(dataSet, writeG2o3DKeepsFullPrecision) {
+  const Pose3 pose0(Rot3::RzRyRx(0.1, -0.2, 0.3),
+                    Point3(1234.56789, -987.654321, 42.4242424));
+  const Pose3 pose1(Rot3::RzRyRx(-0.4, 0.5, 0.6),
+                    Point3(1236.0123456, -985.4321098, 43.2109876));
+  Values expectedValues;
+  expectedValues.insert(0, pose0);
+  expectedValues.insert(1, pose1);
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BetweenFactor<Pose3>>(0, 1, pose0.between(pose1),
+                                             noiseModel::Unit::Create(6));
+
+  const string filename =
+      createRewrittenFileName(findExampleDataFile("pose3example"));
+  writeG2o(graph, expectedValues, filename);
+
+  const bool is3D = true;
+  const auto [actualGraph, actualValues] = readG2o(filename, is3D);
+  EXPECT(assert_equal(expectedValues, *actualValues, 1e-9));
+  const auto factor =
+      std::dynamic_pointer_cast<BetweenFactor<Pose3>>(actualGraph->at(0));
+  CHECK(factor);
+  EXPECT(assert_equal(pose0.between(pose1), factor->measured(), 1e-9));
+}
+
+/* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr); }
 /* ************************************************************************* */
