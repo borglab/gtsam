@@ -1,6 +1,8 @@
 # GNSS factor architecture
 
-Use [`GPSFactor`](../GPSFactor.ipynb) for a position fix. With raw Global Navigation Satellite System (GNSS) observations, the graph can estimate receiver clocks and atmospheric delays alongside robot motion. The [navigation tables](../../navigation.md#gnss) guide factor selection by available data. Section 6 shows how each factor is built.
+Use [`GPSFactor`](../GPSFactor.ipynb) for a position fix. With raw Global Navigation Satellite System (GNSS) observations, the graph can estimate receiver clocks and atmospheric delays alongside robot motion. The [navigation tables](../../navigation.md#gnss) guide factor selection by available data.
+
+This guide assumes familiarity with GNSS observables and factor graph Jacobians. For an introduction, start with the [pseudorange notebook](GnssFactors.ipynb) and the [Doppler notebook](DopplerFactors.ipynb). Section 6 shows how each factor is built.
 
 The C++ excerpts use `gtsam::gnss`. Public factors belong to `gtsam`.
 

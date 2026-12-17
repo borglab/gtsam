@@ -308,11 +308,11 @@ The key components are:
 
 [GNSS factor architecture](doc/gnss/GnssArchitecture.md) explains how the three tables map to C++ measurement models, antenna coordinates and noise handling.
 
-Use [GPSFactor](doc/GPSFactor.ipynb) when the receiver supplies a position fix. For raw observations, choose a **table** by the state you want to estimate and the availability of a known base station. Choose a **row** by how the model handles shared errors and a **column** by the observable. Append `Arm` to the class name when the antenna is offset from the body origin.
+Use [GPSFactor](doc/GPSFactor.ipynb) when the receiver supplies a position fix. For raw observations, choose a **table** by the state you want to estimate and the data you pass to each factor. Choose a **row** by how the model handles shared errors and a **column** by the observable. Append `Arm` to the class name when the antenna is offset from the body origin.
 
-For position measurements, the first key holds the antenna position (`Point3`) in Earth-centered, Earth-fixed (ECEF) coordinates. An `Arm` factor replaces it with a body pose (`Pose3`). The fixed offset $b$ from body origin to antenna gives $p=t+Rb$ in the pose's frame.
+For position measurements, the first key holds the antenna phase-center position (`Point3`) in Earth-centered, Earth-fixed (ECEF) coordinates. An `Arm` factor replaces it with a body pose (`Pose3`). The fixed body-frame offset $b$ from the body origin to the antenna gives $p=t+Rb$. Supply `ecef_T_nav` when the pose is in a local navigation frame.
 
-Pass one `gnss::LeverArm` in C++ or `gtsam.gnss.LeverArm` in Python and MATLAB. The factor's `arm()` accessor returns the stored configuration. All nine `Arm` families use the same argument order for this value.
+Pass one `gnss::LeverArm` in C++ or `gtsam.gnss.LeverArm` in Python and MATLAB. The factor's `arm()` accessor returns the stored configuration. In Python and MATLAB, replace separate offset, frame and angular velocity arguments with this single object.
 
 | Body state frame | Position measurements | Doppler with body rate |
 | --- | --- | --- |
@@ -321,7 +321,9 @@ Pass one `gnss::LeverArm` in C++ or `gtsam.gnss.LeverArm` in Python and MATLAB. 
 
 Express `b` in meters and `omega` in rad/s, both in body coordinates. `ecef_T_nav` maps local coordinates into ECEF. Reuse one arm across the [code and phase factors](doc/gnss/UndifferencedGnssFactors.ipynb) and [Doppler observations](doc/gnss/DopplerFactors.ipynb) at an epoch. Construct a new arm when the angular velocity changes.
 
-### 1. Position without a known base station
+### 1. Position from one receiver per factor
+
+Each factor takes observations from one receiver. For differential positioning, add separate factors for the base and rover that share a satellite correction key. If the factor itself takes both receivers' observations and a known base position, use Table 3.
 
 All factors in this table estimate receiver position in meters and receiver clock bias in **seconds**. For each satellite, supply its ECEF position, its clock bias in seconds and a measurement in **meters**. The common prediction is $P(p,b_r)=\rho(s,p)+c(b_r-b_s)$, where $\rho$ includes the Sagnac correction. Each residual is the prediction minus the measurement.
 
@@ -329,7 +331,7 @@ All factors in this table estimate receiver position in meters and receiver cloc
 | --- | --- | --- |
 | [Standalone](doc/gnss/GnssFactors.ipynb) | `PseudorangeFactor` batches satellites at one epoch. | `CarrierPhaseFactor` adds $\lambda N$ for one satellite, with $N$ in **cycles**. |
 | [Undifferenced (PPP)](doc/gnss/UndifferencedGnssFactors.ipynb) | `UndifferencedPseudorangeFactor` adds $m_w Z+\mu I$. | `UndifferencedCarrierPhaseFactor` adds $m_w Z-\mu I+\lambda N$. |
-| [Differential](../../python/gtsam/examples/navigation/DifferentialPseudorangeExample.ipynb) | `DifferentialPseudorangeFactor` subtracts an estimated correction in meters for one satellite. A base and rover can share its key. | — |
+| [Differential](../../python/gtsam/examples/navigation/DifferentialPseudorangeExample.ipynb) | `DifferentialPseudorangeFactor` subtracts the estimated correction in meters for one satellite. | — |
 
 In precise point positioning (PPP), code and phase share a zenith wet delay $Z$ and a satellite-specific slant ionospheric delay $I$, both in meters. The wet mapping $m_w$, ionospheric coefficient $\mu$ and wavelength $\lambda$ are known. The phase ambiguity $N$ is in **cycles**. A code and phase pair can share the same clock and delay keys.
 
@@ -348,7 +350,7 @@ For `ObservationInterSatRangeRate`, supply the reference satellite first, the ta
 
 The `Arm` variants take the body pose key first, then the body velocity key, followed by any clock keys. Express the pose and velocity in the same frame. The antenna velocity is $v_o+R(\omega\times b)$, where $v_o$ is the velocity of the body origin. Omitting $\omega$ assumes zero rotational velocity. With `ecef_T_nav`, only its rotation affects the range rate.
 
-### 3. Position with a known base station
+### 3. Position from rover and known base observations in one factor
 
 Supply the base position, observations and satellite positions at both receivers. First subtract base from rover for each satellite. Then subtract the target satellite's single difference from the reference satellite's. This removes receiver and satellite clock terms, leaving the rover position and any phase ambiguities to estimate.
 
