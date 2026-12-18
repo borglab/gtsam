@@ -176,7 +176,30 @@ load2D(const std::string& filename, SharedNoiseModel model = SharedNoiseModel(),
        NoiseFormat noiseFormat = NoiseFormatAUTO,  //
        KernelFunctionType kernelFunctionType = KernelFunctionTypeNONE);
 
-/** save 2d graph */
+/// Number of significant digits used when writing floating-point values.
+enum class DatasetPrecision {
+  /// Six digits (the stream default), or twelve for EDGE_SE3_TRACKXYZ edges.
+  Default,
+  /// std::numeric_limits<double>::max_digits10 digits, so values round-trip.
+  MaxDigits10,
+  /// Fewest digits that still round-trip each value exactly.
+  ShortestRoundTrip
+};
+
+/// Precision choices for the dataset writers.
+struct DatasetWriteOptions {
+  /// Poses and landmarks.
+  DatasetPrecision vertexPrecision = DatasetPrecision::Default;
+  /// Edge measurements and their information matrices.
+  DatasetPrecision measurementPrecision = DatasetPrecision::Default;
+};
+
+/// Save a 2D graph. With default options the output is unchanged.
+GTSAM_EXPORT void save2D(const NonlinearFactorGraph& graph,
+    const Values& config, const noiseModel::Diagonal::shared_ptr model,
+    const std::string& filename, const DatasetWriteOptions& options);
+
+/// Save a 2D graph with the default precision.
 GTSAM_EXPORT void save2D(const NonlinearFactorGraph& graph,
     const Values& config, const noiseModel::Diagonal::shared_ptr model,
     const std::string& filename);
@@ -199,12 +222,19 @@ readG2o(const std::string& g2oFile, const bool is3D = false,
  * @param filename The name of the g2o file to write
  * @param graph NonlinearFactor graph storing the measurements
  * @param estimate Values
+ * @param options precision for vertices and for measurements (including their
+ * information matrices); the defaults keep the historical output
  *
  * Note:behavior change in PR #471: to be consistent with load2D and load3D, we
  * write the *indices* to file and not the full Keys. This change really only
  * affects landmarks, which get read as indices but stored in values with the
  * symbol L(index).
  */
+GTSAM_EXPORT void writeG2o(const NonlinearFactorGraph& graph,
+    const Values& estimate, const std::string& filename,
+    const DatasetWriteOptions& options);
+
+/// Write a g2o file with the default precision.
 GTSAM_EXPORT void writeG2o(const NonlinearFactorGraph& graph,
     const Values& estimate, const std::string& filename);
 
