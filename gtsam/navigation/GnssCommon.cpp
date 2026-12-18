@@ -19,8 +19,12 @@
 
 #include <gtsam/base/Testable.h>
 
+#include <algorithm>
 #include <cmath>
+#include <iostream>
+#include <limits>
 #include <stdexcept>
+#include <typeinfo>
 
 namespace gtsam {
 namespace gnss {
@@ -29,8 +33,8 @@ namespace gnss {
 //*****************************************************************************
 double DoubleDifferenceData::model(const Point3& rcv,
                                    OptionalJacobian<1, 3> H_rcv) const {
-  const SingleDifference reference(satRefRov, satRefBase, basePos);
-  const SingleDifference target(satTargetRov, satTargetBase, basePos);
+  const DifferencedPseudorange reference{basePos, satRefBase, satRefRov};
+  const DifferencedPseudorange target{basePos, satTargetBase, satTargetRov};
   Matrix13 Href, Htarget;
   const double refRange = reference(rcv, H_rcv ? &Href : nullptr);
   const double targetRange = target(rcv, H_rcv ? &Htarget : nullptr);
@@ -141,6 +145,204 @@ bool robustEquals(const noiseModel::mEstimator::Base::shared_ptr& lhs,
   if (!lhs || !rhs) return false;
   return lhs->reweightScheme() == rhs->reweightScheme() &&
          lhs->equals(*rhs, tol);
+}
+
+//*****************************************************************************
+SharedReferenceGaussian::SharedReferenceGaussian(double referenceSigma,
+                                                 const Vector& targetSigmas)
+    : Gaussian(targetSigmas.size()), referenceSigma_(referenceSigma) {
+  initialize(targetSigmas);
+}
+
+void SharedReferenceGaussian::initialize(const Vector& targetSigmas) {
+  if (!std::isfinite(referenceSigma_) || referenceSigma_ < 0 ||
+      !targetSigmas.allFinite() || (targetSigmas.array() <= 0).any()) {
+    throw std::invalid_argument("Invalid shared reference or target sigma");
+  }
+  checkRows(targetSigmas.size());
+  rows_.resize(dim());
+  // Condition on the targets in reverse order. At each row, the current
+  // reference estimate uses only subsequent rows. The standardized
+  // innovation therefore has exactly the original upper-triangular whitening.
+  double sharedSigma = referenceSigma_;
+  for (Eigen::Index i = targetSigmas.size(); i-- > 0;) {
+    const double sigma = targetSigmas(i);
+    const double innovationSigma = std::hypot(sharedSigma, sigma);
+    const double referenceFraction = sharedSigma / innovationSigma;
+    const double targetFraction = sigma / innovationSigma;
+    rows_[i] = {sigma, 1.0 / innovationSigma,
+                referenceFraction * referenceFraction,
+                targetFraction * targetFraction};
+    sharedSigma *= targetFraction;
+  }
+}
+
+Vector SharedReferenceGaussian::targetSigmas() const {
+  Vector sigmas(dim());
+  for (Eigen::Index i = 0; i < sigmas.size(); ++i) sigmas(i) = rows_[i].sigma;
+  return sigmas;
+}
+
+void SharedReferenceGaussian::checkRows(Eigen::Index size) const {
+  if (size != static_cast<Eigen::Index>(dim())) {
+    throw std::invalid_argument("Shared-reference noise dimension mismatch");
+  }
+}
+
+double SharedReferenceGaussian::whitenRow(const Row& row, double value,
+                                          double& mean) {
+  const double innovation = value - mean;
+  mean = row.priorWeight * mean + row.measurementWeight * value;
+  return innovation * row.inverseInnovationSigma;
+}
+
+template <bool Unwhiten, class Derived>
+void SharedReferenceGaussian::transformInPlace(
+    Eigen::MatrixBase<Derived>& values) const {
+  checkRows(values.rows());
+  for (Eigen::Index j = 0; j < values.cols(); ++j) {
+    auto column = values.col(j);
+    double mean = 0;
+    for (Eigen::Index i = values.rows(); i-- > 0;) {
+      const auto& row = rows_[i];
+      if constexpr (Unwhiten) {
+        const double value = mean + column(i) / row.inverseInnovationSigma;
+        mean = row.priorWeight * mean + row.measurementWeight * value;
+        column(i) = value;
+      } else {
+        column(i) = whitenRow(row, column(i), mean);
+      }
+    }
+  }
+}
+
+Matrix SharedReferenceGaussian::R() const {
+  Matrix matrix = Matrix::Identity(dim(), dim());
+  WhitenInPlace(matrix);
+  return matrix;
+}
+
+Matrix SharedReferenceGaussian::covariance() const {
+  Matrix covariance =
+      Matrix::Constant(dim(), dim(), referenceSigma_ * referenceSigma_);
+  covariance.diagonal().array() += targetSigmas().array().square();
+  return covariance;
+}
+
+Vector SharedReferenceGaussian::sigmas() const {
+  Vector sigmas(dim());
+  for (Eigen::Index i = 0; i < sigmas.size(); ++i)
+    sigmas(i) = std::hypot(referenceSigma_, rows_[i].sigma);
+  return sigmas;
+}
+
+void SharedReferenceGaussian::print(const std::string& name) const {
+  std::cout << name << "Shared reference sigma: " << referenceSigma_ << '\n';
+  gtsam::print(targetSigmas(), "Target sigmas: ");
+}
+
+bool SharedReferenceGaussian::equals(const noiseModel::Base& expected,
+                                     double tol) const {
+  const auto* other = dynamic_cast<const SharedReferenceGaussian*>(&expected);
+  return other &&
+         traits<double>::Equals(referenceSigma_, other->referenceSigma_, tol) &&
+         std::equal(rows_.begin(), rows_.end(), other->rows_.begin(),
+                    other->rows_.end(), [tol](const Row& a, const Row& b) {
+                      return traits<double>::Equals(a.sigma, b.sigma, tol);
+                    });
+}
+
+Vector SharedReferenceGaussian::whiten(const Vector& v) const {
+  Vector result = v;
+  whitenInPlace(result);
+  return result;
+}
+
+void SharedReferenceGaussian::whitenInPlace(Vector& v) const {
+  transformInPlace<false>(v);
+}
+
+void SharedReferenceGaussian::whitenInPlace(Eigen::Block<Vector>& v) const {
+  transformInPlace<false>(v);
+}
+
+Matrix SharedReferenceGaussian::Whiten(const Matrix& H) const {
+  Matrix result = H;
+  WhitenInPlace(result);
+  return result;
+}
+
+void SharedReferenceGaussian::WhitenInPlace(Matrix& H) const {
+  transformInPlace<false>(H);
+}
+
+void SharedReferenceGaussian::WhitenInPlace(Eigen::Block<Matrix> H) const {
+  transformInPlace<false>(H);
+}
+
+Vector SharedReferenceGaussian::unwhiten(const Vector& v) const {
+  Vector result = v;
+  unwhitenInPlace(result);
+  return result;
+}
+
+void SharedReferenceGaussian::unwhitenInPlace(Vector& v) const {
+  transformInPlace<true>(v);
+}
+
+void SharedReferenceGaussian::unwhitenInPlace(Eigen::Block<Vector>& v) const {
+  transformInPlace<true>(v);
+}
+
+double SharedReferenceGaussian::squaredMahalanobisDistance(
+    const Vector& v) const {
+  checkRows(v.size());
+  double mean = 0.0, squared = 0.0;
+  for (Eigen::Index i = v.size(); i-- > 0;) {
+    const double innovation = whitenRow(rows_[i], v(i), mean);
+    squared += innovation * innovation;
+  }
+  return squared;
+}
+
+double SharedReferenceGaussian::logDetR() const {
+  double sum = 0.0;
+  for (const Row& row : rows_) sum += std::log(row.inverseInnovationSigma);
+  return sum;
+}
+
+SharedNoiseModel sharedReferenceNoise(
+    double refSigma, const Vector& sigmas,
+    const noiseModel::mEstimator::Base::shared_ptr& robust) {
+  SharedNoiseModel noise;
+  if (refSigma == 0.0 || sigmas.size() == 0) {
+    noise = noiseModel::Diagonal::Sigmas(sigmas, false);
+  } else {
+    noise = std::make_shared<SharedReferenceGaussian>(refSigma, sigmas);
+  }
+  return robust ? noiseModel::Robust::Create(robust, noise) : noise;
+}
+
+void restoreSharedReferenceNoise(double referenceSigma,
+                                 const Vector& targetSigmas,
+                                 SharedNoiseModel& noise) {
+  if (referenceSigma <= 0 || targetSigmas.size() == 0 || !noise) return;
+  const auto* wrapper = dynamic_cast<const noiseModel::Robust*>(noise.get());
+  if (wrapper && typeid(*wrapper) != typeid(noiseModel::Robust)) return;
+  const auto* inner = wrapper ? wrapper->noise().get() : noise.get();
+  if (!inner || typeid(*inner) != typeid(noiseModel::Gaussian) ||
+      inner->dim() != static_cast<size_t>(targetSigmas.size())) {
+    return;
+  }
+  const auto compact =
+      std::make_shared<SharedReferenceGaussian>(referenceSigma, targetSigmas);
+  const auto& dense = static_cast<const noiseModel::Gaussian&>(*inner);
+  // Preserve a user-supplied replacement noise model in the archive.
+  if (dense.R().isApprox(compact->R(),
+                         32 * std::numeric_limits<double>::epsilon())) {
+    noise = wrapper ? noiseModel::Robust::Create(wrapper->robust(), compact)
+                    : SharedNoiseModel(compact);
+  }
 }
 
 }  // namespace gnss

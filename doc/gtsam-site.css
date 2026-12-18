@@ -36,6 +36,26 @@ html.dark
   height: 100%;
 }
 
+/* GNSS Python examples use inline emphasis for graph-key arguments. */
+.gnss-python-example {
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.875em;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.gnss-python-example strong {
+  font-weight: 700;
+}
+
+.gnss-python-continuation {
+  padding-inline-start: 4ch;
+}
+
 /* QP benchmark Plotly embeds ---------------------------------------------- */
 /* MyST supplies an inline aspect-ratio wrapper. Plotly's multi-panel charts
  * need their full configured height, so override those inline dimensions. */

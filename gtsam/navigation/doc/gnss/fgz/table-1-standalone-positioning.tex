@@ -1,0 +1,14 @@
+\documentclass[border=3mm]{standalone}
+\usepackage{amsmath,graphicx,tikz}
+\input{fgz.tikz.tex}
+\input{preamble.tex}
+\begin{document}
+\pagecolor{white}
+\setlength{\tabcolsep}{0pt}
+
+\begin{tabular}{@{}c@{\hspace{5mm}}c@{}}
+\includegraphics{panels/PseudorangeFactor.fgz.pdf} & \includegraphics{panels/CarrierPhaseFactor.fgz.pdf} \\[3mm]
+\includegraphics{panels/UndifferencedPseudorangeFactor.fgz.pdf} & \includegraphics{panels/UndifferencedCarrierPhaseFactor.fgz.pdf} \\[3mm]
+\multicolumn{2}{c}{\(\gnssLegend{positionFill}{Position}\quad \gnssLegend{clockFill}{Receiver clock}\quad \gnssLegend{wetDelayFill}{Wet delay}\quad \gnssLegend{ionosphereFill}{Ionosphere}\quad \gnssLegend{ambiguityFill}{Ambiguity}\quad\gnssInputLegend\)}
+\end{tabular}
+\end{document}

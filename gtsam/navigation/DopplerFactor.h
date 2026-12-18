@@ -19,8 +19,8 @@
 #include <gtsam/base/std_optional_serialization.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/linear/LossFunctions.h>
-#include <gtsam/navigation/GnssBatchedMeasurementFactor.h>
 #include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/navigation/GnssMeasurementFactor.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <cmath>
@@ -40,7 +40,7 @@ namespace gnss {
  * model. Only the antenna velocity and the clock rate vary during optimization.
  */
 template <>
-struct Epoch<ClockDifference<RangeRate>> {
+struct Epoch<RangeRate> : SharedKeys {
   using Input = Observation<RangeRate>;
   using ArmStates = std::tuple<Pose3, Vector3>;
   using Clocks = std::tuple<double, double>;
@@ -74,28 +74,18 @@ struct Epoch<ClockDifference<RangeRate>> {
 
   /// Return drift in s/s and the range-rate derivatives w.r.t. both biases.
   auto clock(double previous, double current) const {
-    return std::make_pair(
-        ClockDifference<RangeRate>::Drift{(current - previous) / dt},
-        std::array{-coefficient, coefficient});
+    return std::make_pair((current - previous) / dt,
+                          std::array{-coefficient, coefficient});
   }
 
   /// Express the cached velocity coefficient in the velocity key's frame.
-  static void prepare(Observation<ClockDifference<RangeRate>>& row,
-                      const LeverArm& arm) {
-    auto& g = row.model.rangeRate.velocityGradient;
+  static void prepare(Observation<RangeRate>& row, const LeverArm& arm) {
+    auto& g = row.model.velocityGradient;
     g = arm.velocityGradient(g);
   }
 
-  /// Add the time interval shared by the epoch.
-  Observation<ClockDifference<RangeRate>> observation(const Input& row) const {
-    // Reuse the affine coefficients already computed from the satellite state.
-    Observation<ClockDifference<RangeRate>> result;
-    result.model.rangeRate = row.model;
-    result.model.dt = dt;
-    result.measured = row.measured;
-    result.sigma = row.sigma;
-    return result;
-  }
+  /// Preserve the prepared range-rate observation.
+  static Input observation(const Input& row) { return row; }
 };
 
 }  // namespace gnss
@@ -124,10 +114,10 @@ struct Epoch<ClockDifference<RangeRate>> {
  *
  * @ingroup navigation
  */
-class GTSAM_EXPORT DopplerFactor : public gnss::BatchedMeasurementFactor<
-                                       gnss::ClockDifference<gnss::RangeRate>> {
+class GTSAM_EXPORT DopplerFactor
+    : public gnss::MeasurementFactor<gnss::RangeRate> {
  private:
-  using Base = BatchedMeasurementFactor;
+  using Base = MeasurementFactor;
 
  public:
   typedef std::shared_ptr<DopplerFactor> shared_ptr;
@@ -178,7 +168,8 @@ class GTSAM_EXPORT DopplerFactor : public gnss::BatchedMeasurementFactor<
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+  void serialize(ARCHIVE& ar, const unsigned int version) {
+    if (version == 0) throw std::invalid_argument("Obsolete Doppler archive");
     Base::serializeBase(ar, *this);
     epoch_.serializeInterval(ar);
     Base::serializeObservations(ar);
@@ -211,10 +202,9 @@ struct traits<DopplerFactor> : public Testable<DopplerFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT DopplerFactorArm
-    : public gnss::BatchedMeasurementFactor<
-          gnss::ClockDifference<gnss::RangeRate>, true> {
+    : public gnss::MeasurementFactor<gnss::RangeRate, true> {
  private:
-  using Base = BatchedMeasurementFactor;
+  using Base = MeasurementFactor;
 
  public:
   typedef std::shared_ptr<DopplerFactorArm> shared_ptr;
@@ -295,7 +285,8 @@ class GTSAM_EXPORT DopplerFactorArm
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+  void serialize(ARCHIVE& ar, const unsigned int version) {
+    if (version == 0) throw std::invalid_argument("Obsolete Doppler archive");
     Base::serializeBase(ar, *this);
     epoch_.serializeInterval(ar);
     ar& boost::serialization::make_nvp("bL_", arm_.b);
@@ -314,14 +305,14 @@ namespace gnss {
 
 /// Differencing satellites cancels the clock term.
 template <>
-struct Epoch<InterSat<RangeRate>> {
-  using Input = Observation<InterSat<RangeRate>>;
+struct Epoch<InterSatRangeRate> : SharedKeys {
+  using Input = Observation<InterSatRangeRate>;
   using ArmStates = std::tuple<Pose3, Vector3>;
   using Clocks = std::tuple<>;
 
   /// Rotate the differenced coefficient once for a local velocity key.
   static void prepare(Input& row, const LeverArm& arm) {
-    auto& g = row.model.difference.velocityGradient;
+    auto& g = row.model.velocityGradient;
     g = arm.velocityGradient(g);
   }
 
@@ -356,9 +347,9 @@ struct Epoch<InterSat<RangeRate>> {
  * @ingroup navigation
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactor
-    : public gnss::BatchedMeasurementFactor<gnss::InterSat<gnss::RangeRate>> {
+    : public gnss::MeasurementFactor<gnss::InterSatRangeRate> {
  private:
-  using Base = BatchedMeasurementFactor;
+  using Base = MeasurementFactor;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerFactor> shared_ptr;
@@ -371,8 +362,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   /// Construct a batched SingleDifferenceDopplerFactor from measurements.
   SingleDifferenceDopplerFactor(
       Key velocityKey,
-      std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
-          measurements = {},
+      std::vector<gnss::Observation<gnss::InterSatRangeRate>> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
   /**
@@ -407,7 +397,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+  void serialize(ARCHIVE& ar, const unsigned int version) {
+    if (version == 0) throw std::invalid_argument("Obsolete Doppler archive");
     Base::serializeBase(ar, *this);
     Base::serializeObservations(ar);
   }
@@ -437,10 +428,9 @@ struct traits<SingleDifferenceDopplerFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
-    : public gnss::BatchedMeasurementFactor<gnss::InterSat<gnss::RangeRate>,
-                                            true> {
+    : public gnss::MeasurementFactor<gnss::InterSatRangeRate, true> {
  private:
-  using Base = BatchedMeasurementFactor;
+  using Base = MeasurementFactor;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerFactorArm> shared_ptr;
@@ -453,8 +443,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   /// Construct a range-rate batch with a fixed antenna velocity correction.
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
-      std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>>
-          measurements = {},
+      std::vector<gnss::Observation<gnss::InterSatRangeRate>> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
   /// Construct one range-rate observation from Doppler in hertz.
@@ -489,7 +478,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+  void serialize(ARCHIVE& ar, const unsigned int version) {
+    if (version == 0) throw std::invalid_argument("Obsolete Doppler archive");
     Base::serializeBase(ar, *this);
     ar& boost::serialization::make_nvp("arm_", arm_);
     Base::serializeObservations(ar);
@@ -503,3 +493,10 @@ struct traits<SingleDifferenceDopplerFactorArm>
     : public Testable<SingleDifferenceDopplerFactorArm> {};
 
 }  // namespace gtsam
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+BOOST_CLASS_VERSION(gtsam::DopplerFactor, 1)
+BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 1)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 1)
+#endif

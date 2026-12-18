@@ -33,7 +33,7 @@ using namespace gtsam::gnss_test;
 
 // Changing the measured value leaves the range-rate prediction unchanged.
 TEST(RangeRateObservation, PredictionAndStorage) {
-  const gnss::Epoch<gnss::ClockDifference<gnss::RangeRate>> epoch{1.0};
+  const gnss::Epoch<gnss::RangeRate> epoch{1.0};
   static_assert(!std::is_invocable_v<gnss::Observation<gnss::RangeRate>,
                                      Vector3, double>);
   const Vector3 satelliteVelocity(-1200.0, 2400.0, 800.0);
@@ -42,16 +42,18 @@ TEST(RangeRateObservation, PredictionAndStorage) {
   const gnss::RangeRate geometry(sample::kSatPos, satelliteVelocity, 1.2e-9,
                                  sample::kReceiverPos);
   const gnss::Observation<gnss::RangeRate> first(
-      sample::kSatPos, satelliteVelocity, 1.2e-9, sample::kReceiverPos,
+      {sample::kSatPos, satelliteVelocity, 1.2e-9, sample::kReceiverPos},
       kLambdaL1 * 1500.0);
   auto second = first;
   second.measured += 2.0;
   const double prediction = geometry(velocity, drift);
   EXPECT_DOUBLES_EQUAL(prediction - first.measured,
-                       epoch.observation(first).residual(velocity, 0.0, drift),
+                       epoch.observation(first).residual(
+                           velocity, epoch.clock(0.0, drift).first),
                        1e-10);
   EXPECT_DOUBLES_EQUAL(prediction - second.measured,
-                       epoch.observation(second).residual(velocity, 0.0, drift),
+                       epoch.observation(second).residual(
+                           velocity, epoch.clock(0.0, drift).first),
                        1e-10);
 }
 
@@ -89,7 +91,8 @@ TEST(TestDopplerFactor, Model) {
   const double expected = rangeRate - (-kLambdaL1 * measDoppler);
   EXPECT_DOUBLES_EQUAL(expected, error, 1e-6);
   const auto& row = factor.observations().front();
-  EXPECT_DOUBLES_EQUAL(error, row.residual(rcvVel, biasPrev, biasCurr), 1e-6);
+  EXPECT_DOUBLES_EQUAL(error, row.residual(rcvVel, (biasCurr - biasPrev) / dt),
+                       1e-6);
 
   Matrix Hvel, Hprev, Hcurr;
   factor.evaluateError((Vector3)rcvVel, biasPrev, biasCurr, &Hvel, &Hprev,
@@ -464,8 +467,9 @@ TEST(TestDopplerFactor, BatchedMatchesMultipleScalarFactors) {
   DopplerFactor batched(Key(0), Key(1), Key(2), dt, {}, huber);
   NonlinearFactorGraph individualGraph;
   for (const auto& d : data) {
-    batched.add({d.satPos, d.satVel, d.satClkDrift, rcvPos,
-                 -kLambdaL1 * d.measDoppler, d.sigma});
+    batched.add({{d.satPos, d.satVel, d.satClkDrift, rcvPos},
+                 -kLambdaL1 * d.measDoppler,
+                 d.sigma});
     const auto model = noiseModel::Robust::Create(
         huber, noiseModel::Diagonal::Sigmas(Vector1(d.sigma)));
     individualGraph.emplace_shared<DopplerFactor>(
@@ -527,8 +531,9 @@ TEST(TestDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
   std::vector<gnss::Observation<gnss::RangeRate>> measurements;
   measurements.reserve(data.size());
   for (const auto& d : data) {
-    measurements.emplace_back(d.satPos, d.satVel, d.satClkDrift, rcvPos,
-                              -kLambdaL1 * d.measDoppler, d.sigma);
+    measurements.push_back({{d.satPos, d.satVel, d.satClkDrift, rcvPos},
+                            -kLambdaL1 * d.measDoppler,
+                            d.sigma});
   }
 
   // ECEF frame (via struct vector constructor).
@@ -603,16 +608,15 @@ TEST(TestDopplerFactorArm, SelectiveJacobiansAcrossClockModels) {
   EXPECT(differences.arm().equals(arm, 1e-12));
   std::vector<gnss::Observation<gnss::RangeRate>> rows;
   const auto data = sampleDopplerData(sample::kReceiverPos, velocity, 0.0);
-  const auto& ref = data.front();
   for (const auto& d : data) {
-    rows.emplace_back(d.satPos, d.satVel, d.satClkDrift, sample::kReceiverPos,
-                      -kLambdaL1 * d.measDoppler, d.sigma);
+    rows.push_back({{d.satPos, d.satVel, d.satClkDrift, sample::kReceiverPos},
+                    -kLambdaL1 * d.measDoppler,
+                    d.sigma});
     raw.add(rows.back());
     if (raw.dim() > 1) {
-      differences.add({d.satPos, d.satVel, d.satClkDrift, ref.satPos,
-                       ref.satVel, ref.satClkDrift, sample::kReceiverPos,
+      differences.add({{rows.back().model, rows.front().model},
                        rows.back().measured - rows.front().measured,
-                       std::hypot(d.sigma, ref.sigma)});
+                       std::hypot(rows.back().sigma, rows.front().sigma)});
     }
   }
 
@@ -647,8 +651,9 @@ TEST(TestDopplerFactorArm, WhitenedNavigationJacobian) {
       gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5), tokyo::ecefTnav()),
       0.2);
   for (const auto& d : sampleDopplerData(sample::kReceiverPos, velocity, 0.0)) {
-    factor.add({d.satPos, d.satVel, d.satClkDrift, sample::kReceiverPos,
-                -kLambdaL1 * d.measDoppler, d.sigma});
+    factor.add({{d.satPos, d.satVel, d.satClkDrift, sample::kReceiverPos},
+                -kLambdaL1 * d.measDoppler,
+                d.sigma});
   }
   Matrix Hpose, Hvel, Hprev, Hcurr;
   const Vector errors = factor.evaluateError(pose, velocity, 0.0, 1e-9, &Hpose,
@@ -678,7 +683,7 @@ TEST(TestDopplerFactor, EmptyAndValidation) {
       DopplerFactorArm(Key{0}, Key{1}, Key{2}, Key{3},
                        gnss::LeverArm(Point3::Zero(), Point3::Zero()), -0.5));
   THROWS_EXCEPTION(gnss::Observation<gnss::RangeRate>(
-      sample::kSatPos, Point3(1, 2, 3), 0.0, sample::kReceiverPos,
+      {sample::kSatPos, Point3(1, 2, 3), 0.0, sample::kReceiverPos},
       -kLambdaL1 * 100.0, 0.0));
 }
 
@@ -754,10 +759,10 @@ struct SyntheticSdPair {
 auto difference(const SyntheticSdPair& p, const Point3& receiver) {
   const double reference = -p.wavelengthRef * p.dopplerRef;
   const double target = -p.wavelengthTarget * p.dopplerTarget;
-  return gnss::Observation<gnss::InterSat<gnss::RangeRate>>(
-      p.satPosRef, p.satVelRef, p.satClkDriftRef, p.satPosTarget,
-      p.satVelTarget, p.satClkDriftTarget, receiver, reference - target,
-      p.sigma);
+  return gnss::Observation<gnss::InterSatRangeRate>(
+      {{p.satPosRef, p.satVelRef, p.satClkDriftRef, receiver},
+       {p.satPosTarget, p.satVelTarget, p.satClkDriftTarget, receiver}},
+      reference - target, p.sigma);
 }
 
 std::vector<SyntheticSdPair> sampleSingleDiffPairs(
@@ -843,30 +848,23 @@ TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
 TEST(InterSatObservation, SharedReference) {
   const SingleDiffTestFixture f;
   const gnss::Observation<gnss::RangeRate> reference(
-      f.kSatPosRef, f.kSatVelRef, kSatClkDriftRef, f.kReceiverPos,
+      {f.kSatPosRef, f.kSatVelRef, kSatClkDriftRef, f.kReceiverPos},
       -kLambdaL1 * kDopplerRef, 0.04);
   for (double wavelength : {kLambdaL1, kLambdaL5}) {
     const gnss::Observation<gnss::RangeRate> target(
-        f.kSatPosTarget, f.kSatVelTarget, kSatClkDriftTarget, f.kReceiverPos,
+        {f.kSatPosTarget, f.kSatVelTarget, kSatClkDriftTarget, f.kReceiverPos},
         -wavelength * kDopplerTarget, 0.03);
     const double measured = reference.measured - target.measured;
     const double sigma = std::hypot(reference.sigma, target.sigma);
-    using Pair = gnss::Observation<gnss::InterSat<gnss::RangeRate>>;
-    const Pair pair(reference.model, f.kSatPosTarget, f.kSatVelTarget,
-                    kSatClkDriftTarget, f.kReceiverPos, measured, sigma);
-    const Pair flat(f.kSatPosRef, f.kSatVelRef, kSatClkDriftRef,
-                    f.kSatPosTarget, f.kSatVelTarget, kSatClkDriftTarget,
-                    f.kReceiverPos, measured, sigma);
+    using Pair = gnss::Observation<gnss::InterSatRangeRate>;
+    const Pair pair{{reference.model, target.model}, measured, sigma};
     const Vector3 velocity(3.0, -1.0, 2.0);
-    Matrix13 Href, Htarget, Hpair, Hflat;
+    Matrix13 Href, Htarget, Hpair;
     const double expected = reference.residual(velocity, 0.0, Href) -
                             target.residual(velocity, 0.0, Htarget);
     EXPECT_DOUBLES_EQUAL(expected, pair.residual(velocity, Hpair), 1e-12);
-    EXPECT_DOUBLES_EQUAL(expected, flat.residual(velocity, Hflat), 1e-12);
     EXPECT(assert_equal(Matrix13(Href - Htarget), Hpair, 1e-12));
-    EXPECT(assert_equal(Hpair, Hflat, 1e-12));
-    THROWS_EXCEPTION(Pair(reference.model, f.kSatPosTarget, f.kSatVelTarget,
-                          kSatClkDriftTarget, f.kReceiverPos, measured, 0.0));
+    THROWS_EXCEPTION(Pair({reference.model, target.model}, measured, 0.0));
     EXPECT_DOUBLES_EQUAL(0.05, pair.sigma, 1e-12);
   }
 }
@@ -969,7 +967,7 @@ TEST(SingleDifferenceDopplerFactor, BatchedEquivalenceWithHuber) {
 
   NonlinearFactorGraph individualGraph;
   SingleDifferenceDopplerFactor batchedAdd(Key{0}, {}, huber);
-  std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>> measurements;
+  std::vector<gnss::Observation<gnss::InterSatRangeRate>> measurements;
   measurements.reserve(pairs.size());
   for (const auto& p : pairs) {
     const auto model = noiseModel::Robust::Create(
@@ -1024,7 +1022,7 @@ TEST(SingleDifferenceDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
   const auto pairs = sampleSingleDiffPairs(rcvPos, antVelEcef, 15.0);
   const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
 
-  std::vector<gnss::Observation<gnss::InterSat<gnss::RangeRate>>> measurements;
+  std::vector<gnss::Observation<gnss::InterSatRangeRate>> measurements;
   measurements.reserve(pairs.size());
   for (const auto& p : pairs) {
     measurements.push_back(difference(p, rcvPos));
@@ -1119,9 +1117,10 @@ TEST(SingleDifferenceDopplerFactor, EmptyAndValidation) {
   THROWS_EXCEPTION(empty.velocityCoefficient());
 
   const SingleDiffTestFixture f;
-  THROWS_EXCEPTION(gnss::Observation<gnss::InterSat<gnss::RangeRate>>(
-      f.kSatPosRef, f.kSatVelRef, 0, f.kSatPosTarget, f.kSatVelTarget, 0,
-      f.kReceiverPos, 0, 0));
+  THROWS_EXCEPTION(gnss::Observation<gnss::InterSatRangeRate>(
+      {{f.kSatPosRef, f.kSatVelRef, 0, f.kReceiverPos},
+       {f.kSatPosTarget, f.kSatVelTarget, 0, f.kReceiverPos}},
+      0, 0));
 }
 
 }  // namespace single_difference_doppler

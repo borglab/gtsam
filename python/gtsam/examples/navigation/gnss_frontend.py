@@ -99,8 +99,9 @@ def dd_observations(frame, data):
 
     For batched pseudoranges, group by (ref, f). Each pr_ref or pr_target
     tuple gives rover and base readings followed by satellite positions.
-    Supply the satellite positions, base position, rover minus base reading
-    and sigma to ObservationSingleDifference. The scalar factors accept
+    Construct DifferencedPseudorange with the base position and satellite
+    positions at base and rover times, then pass that model, the rover minus
+    base reading and sigma to ObservationDifferencedPseudorange. The scalar factors accept
     the complete observation tuples:
       ``DoubleDifferencePseudorangeFactor(pos, *pr_args, noise)``
       ``DoubleDifferenceCarrierPhaseFactor(pos, ambRef, ambTgt, *cp_args, lam, noise)``

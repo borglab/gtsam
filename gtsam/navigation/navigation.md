@@ -308,7 +308,7 @@ The key components are:
 
 [GNSS factor architecture](doc/gnss/GnssArchitecture.md) explains how the three tables map to C++ measurement models, antenna coordinates and noise handling.
 
-Use [GPSFactor](doc/GPSFactor.ipynb) when the receiver supplies a position fix. For raw observations, choose a **table** by the state you want to estimate and the data you pass to each factor. Choose a **row** by how the model handles shared errors and a **column** by the observable. Append `Arm` to the class name when the antenna is offset from the body origin.
+Use [GPSFactor](doc/GPSFactor.ipynb) when the receiver supplies a position fix. GTSAM provides 9 factor families for raw GNSS observations, or 18 factors including the `Arm` variants. Choose a **table** by the state you want to estimate and the data you pass to each factor. Choose a **row** by how the model handles shared errors and a **column** by the observable. Append `Arm` to the class name when the antenna is offset from the body origin.
 
 For position measurements, the first key holds the antenna phase-center position (`Point3`) in Earth-centered, Earth-fixed (ECEF) coordinates. An `Arm` factor replaces it with a body pose (`Pose3`). The fixed body-frame offset $b$ from the body origin to the antenna gives $p=t+Rb$. Supply `ecef_T_nav` when the pose is in a local navigation frame.
 
@@ -321,27 +321,32 @@ Pass one `gnss::LeverArm` in C++ or `gtsam.gnss.LeverArm` in Python and MATLAB. 
 
 Express `b` in meters and `omega` in rad/s, both in body coordinates. `ecef_T_nav` maps local coordinates into ECEF. Reuse one arm across the [code and phase factors](doc/gnss/UndifferencedGnssFactors.ipynb) and [Doppler observations](doc/gnss/DopplerFactors.ipynb) at an epoch. Construct a new arm when the angular velocity changes.
 
-### 1. Position from one receiver per factor
+### 1. Standalone positioning
 
-Each factor takes observations from one receiver. For differential positioning, add separate factors for the base and rover that share a satellite correction key. If the factor itself takes both receivers' observations and a known base position, use Table 3.
+Four factor families (eight factors including `Arm` variants) take observations from one receiver for independent positioning, including precise point positioning (PPP).
 
 All factors in this table estimate receiver position in meters and receiver clock bias in **seconds**. For each satellite, supply its ECEF position, its clock bias in seconds and a measurement in **meters**. The common prediction is $P(p,b_r)=\rho(s,p)+c(b_r-b_s)$, where $\rho$ includes the Sagnac correction. Each residual is the prediction minus the measurement.
 
+![Factor graphs for standalone pseudorange and carrier phase, with and without atmospheric delays.](doc/gnss/fgz/table-1-standalone-positioning.svg)
+
 | Model | Pseudorange | Carrier phase |
 | --- | --- | --- |
-| [Standalone](doc/gnss/GnssFactors.ipynb) | `PseudorangeFactor` batches satellites at one epoch. | `CarrierPhaseFactor` adds $\lambda N$ for one satellite, with $N$ in **cycles**. |
-| [Undifferenced (PPP)](doc/gnss/UndifferencedGnssFactors.ipynb) | `UndifferencedPseudorangeFactor` adds $m_w Z+\mu I$. | `UndifferencedCarrierPhaseFactor` adds $m_w Z-\mu I+\lambda N$. |
-| [Differential](../../python/gtsam/examples/navigation/DifferentialPseudorangeExample.ipynb) | `DifferentialPseudorangeFactor` subtracts the estimated correction in meters for one satellite. | — |
+| [Standalone](doc/gnss/GnssFactors.ipynb) | `PseudorangeFactor` batches satellites at one epoch. | `CarrierPhaseFactor` batches phase rows with one ambiguity $N$ in **cycles** per signal. |
+| [Undifferenced (PPP)](doc/gnss/UndifferencedGnssFactors.ipynb) | `UndifferencedPseudorangeFactor` batches rows with a shared zenith wet delay $Z$ and per-satellite ionosphere $I$. | `UndifferencedCarrierPhaseFactor` uses the same batch layout with $m_w Z-\mu I+\lambda N$. |
 
 In precise point positioning (PPP), code and phase share a zenith wet delay $Z$ and a satellite-specific slant ionospheric delay $I$, both in meters. The wet mapping $m_w$, ionospheric coefficient $\mu$ and wavelength $\lambda$ are known. The phase ambiguity $N$ is in **cycles**. A code and phase pair can share the same clock and delay keys.
 
 With $Z=I=0$, standalone and PPP factors predict the same residuals and Jacobians for their shared variables. Both phase factors take observations in meters and have ambiguity derivative $\lambda$. When migrating a standalone factor from the deprecated meter-valued constructor, pass the wavelength after the satellite clock bias and divide the old ambiguity estimate and its standard deviation by $\lambda$.
 
+The [GNSS carrier-phase odometry example](../../python/gtsam/examples/navigation/GnssOdometryExample.ipynb) compares four single-receiver trajectory estimators on real GPS measurements.
+
 ### 2. Velocity from Doppler
 
-Both factors estimate receiver velocity in m/s and batch observations by epoch. Supply the satellite position, velocity and clock drift, the nominal receiver position and the measured range rate $-\lambda D$ in m/s to `ObservationRangeRate`. Here $D$ is the Doppler shift in Hz and $\lambda$ is the wavelength in meters per cycle.
+Two factor families (four factors including `Arm` variants) estimate receiver velocity in m/s and batch observations by epoch. Supply the satellite position, velocity and clock drift, the nominal receiver position and the measured range rate $-\lambda D$ in m/s to `ObservationRangeRate`. Here $D$ is the Doppler shift in Hz and $\lambda$ is the wavelength in meters per cycle.
 
-For `ObservationInterSatRangeRate`, supply the reference satellite first, the target second, their shared receiver position and the reference minus target range rate. Reuse a reference `RangeRate` across pairs at the same receiver position. See the [velocity example](../../python/gtsam/examples/navigation/SingleDifferenceDopplerExample.ipynb) for a complete batch.
+Construct an `InterSatRangeRate` from the reference and target `RangeRate` models, then supply it and the reference minus target measurement to `ObservationInterSatRangeRate`. Construct both models at the same nominal receiver position and reuse the reference across pairs. See the [velocity example](../../python/gtsam/examples/navigation/SingleDifferenceDopplerExample.ipynb) for a complete batch.
+
+![Factor graphs for standalone and single-difference Doppler.](doc/gnss/fgz/table-2-velocity-from-doppler.svg)
 
 | Model | Doppler | Clock treatment |
 | --- | --- | --- |
@@ -350,12 +355,168 @@ For `ObservationInterSatRangeRate`, supply the reference satellite first, the ta
 
 The `Arm` variants take the body pose key first, then the body velocity key, followed by any clock keys. Express the pose and velocity in the same frame. The antenna velocity is $v_o+R(\omega\times b)$, where $v_o$ is the velocity of the body origin. Omitting $\omega$ assumes zero rotational velocity. With `ecef_T_nav`, only its rotation affects the range rate.
 
-### 3. Position from rover and known base observations in one factor
+### 3. Differential positioning
 
-Supply the base position, observations and satellite positions at both receivers. First subtract base from rover for each satellite. Then subtract the target satellite's single difference from the reference satellite's. This removes receiver and satellite clock terms, leaving the rover position and any phase ambiguities to estimate.
+Three factor families (six factors including `Arm` variants) support differential positioning. `DifferentialPseudorangeFactor` estimates satellite corrections $\delta_s$ and receiver clock biases explicitly. Double Difference factors take observations from both receivers and a known base position, subtracting base from rover for each satellite to cancel the shared satellite correction and eliminating the receiver clock difference internally.
 
-| Model | Pseudorange | Carrier phase |
-| --- | --- | --- |
-| [Double difference](doc/gnss/DoubleDifferenceGnssFactors.ipynb) | `DoubleDifferencePseudorangeFactor` batches targets and accounts for the covariance induced by the shared reference. | `DoubleDifferenceCarrierPhaseFactor` uses one pair and adds $\lambda(N_{ref}-N_{target})$ with ambiguities in cycles. |
+| Model | Pseudorange | Carrier phase | Satellite correction | Receiver clock |
+| --- | --- | --- | --- | --- |
+| Differential | `DifferentialPseudorangeFactor` | — | Estimated | Estimated |
+| [Double difference](doc/gnss/DoubleDifferenceGnssFactors.ipynb) | `DoubleDifferencePseudorangeFactor` | `DoubleDifferenceCarrierPhaseFactor` | Eliminated | Differenced out or projected out |
+
+`DifferentialPseudorangeFactor` batches raw pseudorange observations per receiver and epoch, subtracting $\delta_s$ in meters so a base and rover can share each satellite correction key while using their own position and clock keys. The [differential code example](../../python/gtsam/examples/navigation/DifferentialPseudorangeExample.ipynb) shows how to share satellite correction keys.
+
+`DoubleDifference` eliminates its own clock. Its default mode subtracts each target from the first observation and accounts for the induced covariance. Alternatively, select [weighted clock projection](doc/gnss/ClockProjectionGnssFactors.ipynb), which requires no reference satellite. The two modes give the same information with Gaussian noise or block robust weighting. Scalar robust weighting can give different results.
+
+Phase estimates one ambiguity in cycles per signal or tracking arc. For `DoubleDifferenceCarrierPhaseFactor`, the ambiguities are between-receiver differences, contributing $\lambda(N_{ref}-N_{target})$ for each target.
 
 See [AmbiguityGraph](doc/gnss/AmbiguityGraph.ipynb) for integer ambiguity resolution and the [RTK and PPP example](../../python/gtsam/examples/navigation/RtkAndPppExample.ipynb) for complete graphs.
+
+### Python API overview
+
+[Standalone](#table-1-standalone-positioning) · [Doppler](#table-2-velocity-from-doppler) · [Differential](#table-3-differential-positioning)
+
+Run the blocks in table order to reuse shared inputs. Each pair shows the standard factor followed by its `Arm` variant. **Bold expressions in the Python examples are graph keys.** Here `k` indexes the epoch, `i` indexes the satellite, and `0` is the reference satellite index where applicable. Ambiguity values are in cycles.
+
+#### Table 1. Standalone positioning
+
+**Standalone** · Use **`P(k)`** for the antenna position (`Point3`), or **`X(k)`** for the body pose (`Pose3`) with a lever arm. Both take **`B(k)`**, the key for the receiver clock bias in seconds. Each observation takes the known satellite clock bias `sat_clock_bias_s` in seconds. It is zero here because the measurements are already corrected for the satellite clock. Phase also takes **`N(i)`** in `add()`.
+
+<div class="gnss-python-example">
+<div>import gtsam as g</div>
+<div>import numpy as np</div>
+<div>from gtsam import gnss as n</div>
+<div>from gtsam.symbol_shorthand import B, C, D, I, N, P, V, W, X</div>
+<div><br></div>
+<div>k, i = 4, 7</div>
+<div>sat = np.array([20e6, 14e6, 10e6])</div>
+<div>sat_clock_bias_s = 0.0</div>
+<div>range_m, range_sigma_m = 24e6, 1.0</div>
+<div>f = g.PseudorangeFactor(<strong>P(k)</strong>, <strong>B(k)</strong>)</div>
+<div>f.add(n.ObservationPseudorange(n.Pseudorange(sat, sat_clock_bias_s), range_m, range_sigma_m))</div>
+<div><br></div>
+<div>body_to_antenna_m = np.array([0.2, 0., 0.])</div>
+<div>arm = n.LeverArm(body_to_antenna_m)</div>
+<div>f = g.PseudorangeFactorArm(<strong>X(k)</strong>, <strong>B(k)</strong>, arm)</div>
+<div>f.add(n.ObservationPseudorange(n.Pseudorange(sat, sat_clock_bias_s), range_m, range_sigma_m))</div>
+<div><br></div>
+<div>wavelength = 0.19</div>
+<div>phase_cycles = 126e6</div>
+<div>phase_m, phase_sigma_m = wavelength * phase_cycles, 0.01</div>
+<div>f = g.CarrierPhaseFactor(<strong>P(k)</strong>, <strong>B(k)</strong>)</div>
+<div>f.add(<strong>N(i)</strong>, n.ObservationCarrierPhase(</div>
+<div class="gnss-python-continuation">n.CarrierPhase(wavelength, sat, sat_clock_bias_s), phase_m, phase_sigma_m))</div>
+<div>f = g.CarrierPhaseFactorArm(<strong>X(k)</strong>, <strong>B(k)</strong>, arm)</div>
+<div>f.add(<strong>N(i)</strong>, n.ObservationCarrierPhase(</div>
+<div class="gnss-python-continuation">n.CarrierPhase(wavelength, sat, sat_clock_bias_s), phase_m, phase_sigma_m))</div>
+</div>
+
+**Undifferenced (PPP)** · Pass the shared wet-delay key **`W(k)`** to the constructor and the satellite's ionosphere key **`I(i)`** to `add()`.
+
+<div class="gnss-python-example">
+<div>wet_mapping, iono_coefficient = 1.4, 1.0</div>
+<div>f = g.UndifferencedPseudorangeFactor(<strong>P(k)</strong>, <strong>B(k)</strong>, <strong>W(k)</strong>)</div>
+<div>f.add(<strong>I(i)</strong>, n.ObservationAtmosphericPseudorange(</div>
+<div class="gnss-python-continuation">n.AtmosphericPseudorange(n.Pseudorange(sat, sat_clock_bias_s), wet_mapping, iono_coefficient),</div>
+<div class="gnss-python-continuation">range_m, range_sigma_m))</div>
+<div>f = g.UndifferencedPseudorangeFactorArm(<strong>X(k)</strong>, <strong>B(k)</strong>, <strong>W(k)</strong>, arm)</div>
+<div>f.add(<strong>I(i)</strong>, n.ObservationAtmosphericPseudorange(</div>
+<div class="gnss-python-continuation">n.AtmosphericPseudorange(n.Pseudorange(sat, sat_clock_bias_s), wet_mapping, iono_coefficient),</div>
+<div class="gnss-python-continuation">range_m, range_sigma_m))</div>
+<div><br></div>
+<div>f = g.UndifferencedCarrierPhaseFactor(<strong>P(k)</strong>, <strong>B(k)</strong>, <strong>W(k)</strong>)</div>
+<div>f.add(<strong>I(i)</strong>, <strong>N(i)</strong>, n.ObservationAtmosphericCarrierPhase(</div>
+<div class="gnss-python-continuation">n.AtmosphericCarrierPhase(n.CarrierPhase(wavelength, sat, sat_clock_bias_s), wet_mapping, iono_coefficient),</div>
+<div class="gnss-python-continuation">phase_m, phase_sigma_m))</div>
+<div>f = g.UndifferencedCarrierPhaseFactorArm(<strong>X(k)</strong>, <strong>B(k)</strong>, <strong>W(k)</strong>, arm)</div>
+<div>f.add(<strong>I(i)</strong>, <strong>N(i)</strong>, n.ObservationAtmosphericCarrierPhase(</div>
+<div class="gnss-python-continuation">n.AtmosphericCarrierPhase(n.CarrierPhase(wavelength, sat, sat_clock_bias_s), wet_mapping, iono_coefficient),</div>
+<div class="gnss-python-continuation">phase_m, phase_sigma_m))</div>
+</div>
+
+#### Table 2. Velocity from Doppler
+
+**Standalone** · After **`V(k)`**, pass the previous receiver clock key **`B(prev_k)`** and the current key **`B(k)`**. The `Arm` variant takes **`X(k)`** first.
+
+<div class="gnss-python-example">
+<div>rover = np.array([6.378e6, 0., 0.])</div>
+<div>sat_vel = np.array([0., 2000., 0.])</div>
+<div>sat_clock_drift_s_per_s = 0.0</div>
+<div>doppler_hz = -800.0</div>
+<div>rate_mps, rate_sigma_mps = -wavelength * doppler_hz, 0.1</div>
+<div>prev_k, dt_s = k - 1, 1.0</div>
+<div>f = g.DopplerFactor(<strong>V(k)</strong>, <strong>B(prev_k)</strong>, <strong>B(k)</strong>, dt_s)</div>
+<div>f.add(n.ObservationRangeRate(</div>
+<div class="gnss-python-continuation">n.RangeRate(sat, sat_vel, sat_clock_drift_s_per_s, rover), rate_mps, rate_sigma_mps))</div>
+<div><br></div>
+<div>body_rate_radps = np.array([0., 0., 0.1])</div>
+<div>rate_arm = n.LeverArm(body_to_antenna_m, body_rate_radps)</div>
+<div>f = g.DopplerFactorArm(<strong>X(k)</strong>, <strong>V(k)</strong>, <strong>B(prev_k)</strong>, <strong>B(k)</strong>, rate_arm, dt_s)</div>
+<div>f.add(n.ObservationRangeRate(</div>
+<div class="gnss-python-continuation">n.RangeRate(sat, sat_vel, sat_clock_drift_s_per_s, rover), rate_mps, rate_sigma_mps))</div>
+</div>
+
+**Single difference** · Use **`V(k)`** with **`X(k)`** first for the `Arm` variant. Supply the reference first and measure reference minus target.
+
+<div class="gnss-python-example">
+<div>ref_sat = np.array([20e6, -14e6, 10e6])</div>
+<div>ref_vel = np.array([0., -2000., 0.])</div>
+<div>ref_clock_drift_s_per_s = 0.0</div>
+<div>reference = n.RangeRate(ref_sat, ref_vel, ref_clock_drift_s_per_s, rover)</div>
+<div>ref_doppler_hz = -900.0</div>
+<div>sd_rate_mps = -wavelength * (ref_doppler_hz - doppler_hz)</div>
+<div>sd_rate_sigma_mps = 0.15</div>
+<div>f = g.SingleDifferenceDopplerFactor(<strong>V(k)</strong>)</div>
+<div>f.add(n.ObservationInterSatRangeRate(</div>
+<div class="gnss-python-continuation">n.InterSatRangeRate(reference, n.RangeRate(sat, sat_vel, sat_clock_drift_s_per_s, rover)),</div>
+<div class="gnss-python-continuation">sd_rate_mps, sd_rate_sigma_mps))</div>
+<div>f = g.SingleDifferenceDopplerFactorArm(<strong>X(k)</strong>, <strong>V(k)</strong>, rate_arm)</div>
+<div>f.add(n.ObservationInterSatRangeRate(</div>
+<div class="gnss-python-continuation">n.InterSatRangeRate(reference, n.RangeRate(sat, sat_vel, sat_clock_drift_s_per_s, rover)),</div>
+<div class="gnss-python-continuation">sd_rate_mps, sd_rate_sigma_mps))</div>
+</div>
+
+#### Table 3. Differential positioning
+
+**Differential** · Pass the satellite correction key **`C(i)`** to `add()`.
+
+<div class="gnss-python-example">
+<div>f = g.DifferentialPseudorangeFactor(<strong>P(k)</strong>, <strong>B(k)</strong>)</div>
+<div>f.add(<strong>C(i)</strong>, n.ObservationPseudorange(</div>
+<div class="gnss-python-continuation">n.Pseudorange(sat, sat_clock_bias_s), range_m, range_sigma_m))</div>
+<div>f = g.DifferentialPseudorangeFactorArm(<strong>X(k)</strong>, <strong>B(k)</strong>, arm)</div>
+<div>f.add(<strong>C(i)</strong>, n.ObservationPseudorange(</div>
+<div class="gnss-python-continuation">n.Pseudorange(sat, sat_clock_bias_s), range_m, range_sigma_m))</div>
+</div>
+
+**Double difference** · Observations are rover minus base in meters. Append the reference first, then the targets. Set `mode=g.ClockElimination.Projection` in the constructor to eliminate the clock by weighted projection without designating a reference. For phase, pass **`N(ref_i)`** with the reference and **`N(i)`** with the target.
+
+<div class="gnss-python-example">
+<div>base = rover + [0., 100., 0.]</div>
+<div>sat_base = sat + [0., 0.5, 0.]</div>
+<div>sd_range_m, sd_range_sigma_m = 8.0, 1.0</div>
+<div>sd_phase_m, sd_phase_sigma_m = 8.1, 0.01</div>
+<div>ref_sat_base = ref_sat + [0., -0.5, 0.]</div>
+<div>ref_range_m = 5.0</div>
+<div>ref_range = n.ObservationDifferencedPseudorange(</div>
+<div class="gnss-python-continuation">n.DifferencedPseudorange(base, ref_sat_base, ref_sat), ref_range_m, sd_range_sigma_m)</div>
+<div>f = g.DoubleDifferencePseudorangeFactor(<strong>P(k)</strong>)</div>
+<div>f.add(ref_range)</div>
+<div>f.add(n.ObservationDifferencedPseudorange(n.DifferencedPseudorange(base, sat_base, sat), sd_range_m, sd_range_sigma_m))</div>
+<div>f = g.DoubleDifferencePseudorangeFactorArm(<strong>X(k)</strong>, arm)</div>
+<div>f.add(ref_range)</div>
+<div>f.add(n.ObservationDifferencedPseudorange(n.DifferencedPseudorange(base, sat_base, sat), sd_range_m, sd_range_sigma_m))</div>
+<div><br></div>
+<div>ref_i = 0</div>
+<div>ref_phase_m = 5.1</div>
+<div>ref_phase = n.ObservationDifferencedCarrierPhase(</div>
+<div class="gnss-python-continuation">n.DifferencedCarrierPhase(wavelength, base, ref_sat_base, ref_sat), ref_phase_m, sd_phase_sigma_m)</div>
+<div>f = g.DoubleDifferenceCarrierPhaseFactor(<strong>P(k)</strong>)</div>
+<div>f.add(<strong>N(ref_i)</strong>, ref_phase)</div>
+<div>f.add(<strong>N(i)</strong>, n.ObservationDifferencedCarrierPhase(</div>
+<div class="gnss-python-continuation">n.DifferencedCarrierPhase(wavelength, base, sat_base, sat), sd_phase_m, sd_phase_sigma_m))</div>
+<div>f = g.DoubleDifferenceCarrierPhaseFactorArm(<strong>X(k)</strong>, arm)</div>
+<div>f.add(<strong>N(ref_i)</strong>, ref_phase)</div>
+<div>f.add(<strong>N(i)</strong>, n.ObservationDifferencedCarrierPhase(</div>
+<div class="gnss-python-continuation">n.DifferencedCarrierPhase(wavelength, base, sat_base, sat), sd_phase_m, sd_phase_sigma_m))</div>
+</div>

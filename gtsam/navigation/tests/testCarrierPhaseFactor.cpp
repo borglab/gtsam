@@ -395,9 +395,9 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, EcefTnavConsistency) {
 // The standalone phase model scales the ambiguity to meters.
 TEST(StandaloneGnss, CodeAndPhase) {
   const gnss::Observation<gnss::Pseudorange> code{
-      sample::kSatPos, sample::kSatClkBias, sample::kPseudorange};
+      {sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange};
   const gnss::Observation<gnss::CarrierPhase> phase{
-      sample::kSatPos, sample::kSatClkBias, kLambdaL1, sample::kPseudorange};
+      {kLambdaL1, sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange};
   Matrix13 Hcode, Hphase;
   Matrix1 Hclock, Hambiguity;
   const double c = code.residual(sample::kReceiverPos, sample::kReceiverClock,
@@ -414,21 +414,20 @@ TEST(StandaloneGnss, CodeAndPhase) {
 // A clock-free model has only the receiver key and its Jacobian.
 TEST(GnssMeasurementFactor, PositionOnly) {
   struct Range {
-    using Parameters = std::tuple<>;
     using Variables = std::tuple<>;
     double operator()(const Point3& antenna, OptionalJacobian<1, 3> H) const {
       return norm3(antenna, H);
     }
   };
-  struct RangeFactor : gnss::MeasurementFactor<Range> {
-    using Base = MeasurementFactor;
-    RangeFactor() : Base(noiseModel::Unit::Create(1), {7}, {4.0}) {}
+  struct RangeFactor : gnss::TypedMeasurementFactor<Range> {
+    using Base = TypedMeasurementFactor;
+    RangeFactor() : Base(noiseModel::Unit::Create(1), {7}, {{}, 4.0}) {}
   };
 
-  struct RangeFactorArm : gnss::MeasurementFactor<Range, true> {
+  struct RangeFactorArm : gnss::TypedMeasurementFactor<Range, true> {
     RangeFactorArm()
-        : MeasurementFactor(noiseModel::Unit::Create(1), {8}, {4.0},
-                            {gnss::LeverArm(Point3(1, 0, 0))}) {}
+        : TypedMeasurementFactor(noiseModel::Unit::Create(1), {8}, {{}, 4.0},
+                                 {gnss::LeverArm(Point3(1, 0, 0))}) {}
   };
 
   const RangeFactor factor;
@@ -570,7 +569,7 @@ TEST(StandaloneGnss, ZeroAtmosphere) {
 // *************************************************************************
 // DoubleDifferenceCarrierPhaseFactor tests
 // *************************************************************************
-// Equality depends on the two measured differences and the wavelength.
+// Equality depends on the measured double difference and the wavelength.
 TEST(TestDoubleDifferenceCarrierPhaseFactor, PreparedObservations) {
   const auto makeFactor = [](double ref, double base, double lambda) {
     return DoubleDifferenceCarrierPhaseFactor(
@@ -629,10 +628,64 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, Jacobians) {
   values.insert(Key(0), dd::kTruePos);
   values.insert(Key(1), 100.0);  // ambRef
   values.insert(Key(2), 200.0);  // ambTarget
+  using Linear = FixedJacobianFactor<1, 3, 1, 1>;
+  EXPECT(std::dynamic_pointer_cast<Linear>(factor.linearize(values)));
   EXPECT(assert_equal(
       factor.NoiseModelFactor::linearize(values)->augmentedJacobian(),
       factor.linearize(values)->augmentedJacobian()));
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
+}
+
+// The released scalar interface stores ordinary observations and retains its
+// caller's final double-difference noise model.
+TEST(TestDoubleDifferenceCarrierPhaseFactor, ScalarNoiseAndAppend) {
+  Values values;
+  values.insert(0, dd::kTruePos);
+  values.insert(1, 100.0);
+  values.insert(2, 200.0);
+  values.insert(3, 150.0);
+  const auto gaussian = noiseModel::Isotropic::Sigma(1, 0.4);
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
+  const auto robust = noiseModel::Robust::Create(huber, gaussian);
+  const auto constrained = noiseModel::Constrained::All(1);
+  using Row = gnss::Observation<gnss::DifferencedCarrierPhase>;
+  const Row reference(
+      {kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 2.0, 0.0);
+  const Row target(
+      {kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, 5.0,
+      0.4);
+  const Row next({kLambdaL1, dd::kBasePos, sample::kSatPos, sample::kSatPos},
+                 3.0, 0.6);
+  for (const auto& model :
+       std::array<SharedNoiseModel, 3>{gaussian, robust, constrained}) {
+    DoubleDifferenceCarrierPhaseFactor factor(
+        0, 1, 2, 12.0, 10.0, 30.0, 25.0, dd::kSatRefRov, dd::kSatTargetRov,
+        dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos, kLambdaL1, model);
+    EXPECT_LONGS_EQUAL(2, factor.observations().size());
+    EXPECT(factor.noiseModel() == model);
+    EXPECT_DOUBLES_EQUAL(factor.NoiseModelFactor::error(values),
+                         factor.error(values), 1e-9);
+    const auto linear = factor.linearize(values);
+    using Linear = FixedJacobianFactor<1, 3, 1, 1>;
+    EXPECT(std::dynamic_pointer_cast<Linear>(linear));
+    EXPECT(assert_equal(
+        factor.NoiseModelFactor::linearize(values)->augmentedJacobian(),
+        linear->augmentedJacobian()));
+    if (model->isConstrained()) {
+      CHECK_EXCEPTION(factor.add(3, next), std::invalid_argument);
+      EXPECT_LONGS_EQUAL(2, factor.observations().size());
+      EXPECT(factor.noiseModel() == model);
+      continue;
+    }
+    factor.add(3, next);
+    DoubleDifferenceCarrierPhaseFactor batch(0, 1, reference,
+                                             model == robust ? huber : nullptr);
+    batch.add(2, target);
+    batch.add(3, next);
+    EXPECT(assert_equal(batch, factor));
+    EXPECT(assert_equal(batch.linearize(values)->augmentedJacobian(),
+                        factor.linearize(values)->augmentedJacobian()));
+  }
 }
 
 // *************************************************************************

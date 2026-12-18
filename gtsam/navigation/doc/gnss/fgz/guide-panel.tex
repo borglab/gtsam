@@ -1,0 +1,22 @@
+\documentclass[border=3mm]{standalone}
+\usepackage{amsmath,graphicx,tikz}
+\input{fgz.tikz.tex}
+\input{preamble.tex}
+
+\newcommand{\positionLegend}{\gnssLegend{positionFill}{Position}}
+\newcommand{\velocityLegend}{\gnssLegend{velocityFill}{Velocity}}
+\newcommand{\clockLegend}{\gnssLegend{clockFill}{Receiver clock}}
+\newcommand{\clockDifferenceLegend}{\gnssLegend{clockFill}{Clock difference}}
+\newcommand{\wetDelayLegend}{\gnssLegend{wetDelayFill}{Wet delay}}
+\newcommand{\ionosphereLegend}{\gnssLegend{ionosphereFill}{Ionosphere}}
+\newcommand{\correctionLegend}{\gnssLegend{correctionFill}{Satellite correction}}
+\newcommand{\ambiguityLegend}{\gnssLegend{ambiguityFill}{Ambiguity}}
+
+\begin{document}
+\pagecolor{white}
+\setlength{\tabcolsep}{0pt}
+\begin{tabular}{@{}c@{}}
+\includegraphics{panels/\gnssPanelName.fgz.pdf} \\[1mm]
+\(\gnssPanelLegend\)
+\end{tabular}
+\end{document}

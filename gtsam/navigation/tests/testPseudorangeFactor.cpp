@@ -223,6 +223,109 @@ TEST(TestDifferentialPseudorangeFactor, Constructor) {
 }
 
 // *************************************************************************
+// Preserve the 4.3 typed interface, partial Jacobians and scalar noise model.
+TEST(TestDifferentialPseudorangeFactor, ScalarCompatibility) {
+  const auto model = noiseModel::Isotropic::Sigma(1, 2.0);
+  const Point3 satellite{0, 0, 10};
+  const Point3 origin = Point3::Zero();
+  const DifferentialPseudorangeFactor factor(1, 2, 3, 6, satellite, 0, model);
+  const NoiseModelFactorT<Vector1, Point3, double, double>& typed = factor;
+  EXPECT(typed.noiseModel() == model);
+  EXPECT(typed.key1() == 1 && typed.key2() == 2 && typed.key3() == 3);
+  Matrix position, clock;
+  const Vector residual = factor.evaluateError(origin, 0, 2, position, clock);
+  EXPECT_DOUBLES_EQUAL(2, residual(0), 1e-9);
+  EXPECT_DOUBLES_EQUAL(kCLight, clock(0, 0), 1e-9);
+  const DifferentialPseudorangeFactorArm arm(1, 2, 3, 6, satellite,
+                                             gnss::LeverArm(origin), 0, model);
+  const NoiseModelFactorT<Vector1, Pose3, double, double>& typedArm = arm;
+  Matrix pose;
+  EXPECT(assert_equal(typed.evaluateError(origin, 0, 2),
+                      typedArm.evaluateError(Pose3(), 0, 2, pose)));
+  EXPECT_LONGS_EQUAL(6, pose.cols());
+  Values values;
+  values.insert(1, origin);
+  values.insert(2, 0.0);
+  values.insert(3, 2.0);
+  EXPECT_DOUBLES_EQUAL(1, typed.whitenedError(values)(0), 1e-9);
+  using Linear = FixedJacobianFactor<1, 3, 1, 1>;
+  const auto linear = factor.linearize(values);
+  EXPECT(std::dynamic_pointer_cast<Linear>(linear));
+  EXPECT(assert_equal(
+      factor.NoiseModelFactor::linearize(values)->augmentedJacobian(),
+      linear->augmentedJacobian()));
+  Values poseValues;
+  poseValues.insert(1, Pose3());
+  poseValues.insert(2, 0.0);
+  poseValues.insert(3, 2.0);
+  using ArmLinear = FixedJacobianFactor<1, 6, 1, 1>;
+  const auto armLinear = arm.linearize(poseValues);
+  EXPECT(std::dynamic_pointer_cast<ArmLinear>(armLinear));
+  EXPECT(assert_equal(
+      arm.NoiseModelFactor::linearize(poseValues)->augmentedJacobian(),
+      armLinear->augmentedJacobian()));
+  const auto unit = typed.cloneWithNewNoiseModel(noiseModel::Unit::Create(1));
+  EXPECT_DOUBLES_EQUAL(2, unit->error(values), 1e-9);
+  const auto constraint = noiseModel::Constrained::All(1);
+  DifferentialPseudorangeFactor hard(1, 2, 3, 6, satellite, 0, constraint);
+  EXPECT(hard.noiseModel() == constraint);
+  EXPECT(hard.linearize(values) != nullptr);
+  CHECK_EXCEPTION(hard.add(4, {{satellite, 0}, 7}), std::invalid_argument);
+  EXPECT_LONGS_EQUAL(1, hard.dim());
+}
+
+// Appending preserves the scalar row and carries its robust loss to the batch.
+TEST(TestDifferentialPseudorangeFactor, AppendRobustScalar) {
+  const Point3 satellite(0, 0, 10);
+  const auto huber = noiseModel::mEstimator::Huber::Create(0.5);
+  const auto model =
+      noiseModel::Robust::Create(huber, noiseModel::Isotropic::Sigma(1, 2));
+  DifferentialPseudorangeFactor factor(1, 2, 3, 6, satellite, 0, model);
+  CHECK_EXCEPTION(factor.add(2, {{satellite, 0}, 7}), std::invalid_argument);
+  EXPECT(factor.noiseModel() == model);
+  EXPECT_LONGS_EQUAL(1, factor.dim());
+  factor.add(4, {{satellite, 0}, 7, 3});
+  EXPECT_DOUBLES_EQUAL(2.0, factor.observations().front().sigma, 1e-12);
+  EXPECT(factor.robust() == huber);
+  Values values;
+  values.insert(1, Point3::Zero().eval());
+  values.insert(2, 0.0);
+  values.insert(3, 2.0);
+  values.insert(4, 0.0);
+  EXPECT_DOUBLES_EQUAL(0.75, factor.error(values), 1e-12);
+}
+
+// A repeated correction key shares one column across the corresponding rows.
+TEST(TestDifferentialPseudorangeFactor, BatchedJacobians) {
+  const Point3 satellite{0, 0, 10};
+  DifferentialPseudorangeFactor factor(1, 2);
+  factor.add(3, {{satellite, 0}, 6, 2});
+  factor.add(4, {{satellite, 0}, 7, 3});
+  factor.add(3, {{satellite, 0}, 8, 1});
+  Values values;
+  values.insert(1, Point3(0, 0, 0));
+  values.insert(2, 0.0);
+  values.insert(3, 2.0);
+  values.insert(4, 0.0);
+  std::vector<Matrix> jacobians;
+  EXPECT(assert_equal(Vector(Vector3{2, 3, 0}),
+                      factor.unwhitenedError(values, jacobians)));
+  EXPECT_LONGS_EQUAL(4, jacobians.size());
+  EXPECT(assert_equal(Matrix(Vector3{-1, 0, -1}), jacobians.at(2)));
+  EXPECT(assert_equal(Matrix(Vector3{0, -1, 0}), jacobians.at(3)));
+  EXPECT_DOUBLES_EQUAL(1.0, factor.error(values), 1e-9);
+  EXPECT_LONGS_EQUAL(4, factor.linearize(values)->size());
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
+  const auto huber = noiseModel::mEstimator::Huber::Create(0.5);
+  DifferentialPseudorangeFactor robust(1, 2, huber);
+  robust.add(3, factor.observations()[0]);
+  robust.add(4, factor.observations()[1]);
+  robust.add(3, factor.observations()[2]);
+  EXPECT_DOUBLES_EQUAL(0.75, robust.error(values), 1e-9);
+  EXPECT_LONGS_EQUAL(4, robust.linearize(values)->size());
+}
+
+// Check zero and nonzero corrections and the analytical Jacobians.
 TEST(TestDifferentialPseudorangeFactor, Jacobians) {
   const auto factor = DifferentialPseudorangeFactor(
       Key(0), Key(1), Key(2), 4.0, Vector3(0.0, 0.0, 3.0), 0.0);
@@ -240,9 +343,9 @@ TEST(TestDifferentialPseudorangeFactor, Jacobians) {
   }
 
   Values values;
-  values.insert(Key(0), Vector3(1.0, 2.0, 3.0));
-  values.insert(Key(1), 0.0);
-  values.insert(Key(2), 0.0);
+  values.insert(0, Vector3(1.0, 2.0, 3.0));
+  values.insert(1, 0.0);
+  values.insert(2, 0.0);
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
 }
 
@@ -442,10 +545,9 @@ TEST(TestDifferentialPseudorangeFactorArm, Jacobians1) {
       gnss::LeverArm(leverArm), 0.0);
 
   Values values;
-  values.insert(Key(0), Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3),
-                               Point3(1.0, 2.0, 3.0)));
-  values.insert(Key(1), 0.0);
-  values.insert(Key(2), 0.0);
+  values.insert(0, Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0)));
+  values.insert(1, 0.0);
+  values.insert(2, 0.0);
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
 }
 
@@ -457,10 +559,9 @@ TEST(TestDifferentialPseudorangeFactorArm, Jacobians2) {
       gnss::LeverArm(leverArm), sample::kSatClkBias);
 
   Values values;
-  values.insert(Key(0),
-                Pose3(Rot3::RzRyRx(0.05, -0.03, 0.1), sample::kReceiverPos));
-  values.insert(Key(1), sample::kReceiverClock);
-  values.insert(Key(2), 10.0);
+  values.insert(0, Pose3(Rot3::RzRyRx(0.05, -0.03, 0.1), sample::kReceiverPos));
+  values.insert(1, sample::kReceiverClock);
+  values.insert(2, 10.0);
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
 }
 
@@ -687,10 +788,10 @@ TEST(TestDifferentialPseudorangeFactorArm, EcefTnavENUJacobians) {
       gnss::LeverArm(leverArm, ecef_T_nav), sample::kSatClkBias);
 
   Values values;
-  values.insert(Key(0), Pose3(Rot3::RzRyRx(0.05, -0.03, 0.1),
-                               Point3(10.0, 20.0, 5.0)));
-  values.insert(Key(1), sample::kReceiverClock);
-  values.insert(Key(2), 10.0);
+  values.insert(0,
+                Pose3(Rot3::RzRyRx(0.05, -0.03, 0.1), Point3(10.0, 20.0, 5.0)));
+  values.insert(1, sample::kReceiverClock);
+  values.insert(2, 10.0);
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
 }
 
@@ -877,13 +978,13 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, equals) {
 /* ************************************************************************* */
 namespace batched_dd {
 
-using Row = gnss::Observation<gnss::SingleDifference>;
+using Row = gnss::Observation<gnss::DifferencedPseudorange>;
 
 struct Observations {
-  Row reference{dd::kSatRefRov, dd::kSatRefBase, dd::kBasePos, 1, 0.5};
-  Row first{dd::kSatTargetRov, dd::kSatTargetBase, dd::kBasePos, 1};
-  Row second{Point3(2e7, 1e7, 1e7), Point3(2e7, 1e7, 1e7 + 50), dd::kBasePos,
-             10, 2};
+  Row reference{{dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 1, 0.5};
+  Row first{{dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, 1};
+  Row second{
+      {dd::kBasePos, Point3(2e7, 1e7, 1e7 + 50), Point3(2e7, 1e7, 1e7)}, 10, 2};
 };
 
 // Compare the full correlated cost and normal equations to a dense reference.
@@ -919,10 +1020,11 @@ TEST(DoubleDifferencePseudorangeFactor, SharedReference) {
 // Opposite residuals cancel the common noise even with a very weak reference.
 TEST(DoubleDifferencePseudorangeFactor, WeakReference) {
   const Point3 satellite(0, 0, 10), origin(0, 0, 0);
-  const Row ref(satellite, satellite, origin, 0, 1e9);
+  const Row ref({origin, satellite, satellite}, 0, 1e9);
   const DoubleDifferencePseudorangeFactor factor(
       0, ref,
-      {{satellite, satellite, origin, 1}, {satellite, satellite, origin, -1}});
+      {{{origin, satellite, satellite}, 1},
+       {{origin, satellite, satellite}, -1}});
   Values values;
   values.insert(0, origin);
   EXPECT_DOUBLES_EQUAL(1.0, factor.error(values), 1e-12);
@@ -998,7 +1100,7 @@ TEST(DoubleDifferencePseudorangeFactor, RejectedScalarExtension) {
       0, 1.0, 2.0, 3.0, 4.0, dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase,
       dd::kSatTargetBase, dd::kBasePos, scalar);
   const auto before = factor.evaluateError(dd::kTruePos);
-  Row second(dd::kSatTargetRov, dd::kSatTargetBase, dd::kBasePos, -1, 2);
+  Row second({dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, -1, 2);
   auto invalid = second;
   invalid.sigma = 0.0;
   CHECK_EXCEPTION(factor.add(invalid), std::invalid_argument);
@@ -1011,7 +1113,8 @@ TEST(DoubleDifferencePseudorangeFactor, RejectedScalarExtension) {
 
 // Only the reference can have zero variance.
 TEST(DoubleDifferencePseudorangeFactor, InvalidWeights) {
-  THROWS_EXCEPTION(Row(dd::kSatRefRov, dd::kSatRefBase, dd::kBasePos, -1, -1));
+  THROWS_EXCEPTION(
+      Row({dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, -1, -1));
   auto [reference, first, invalid] = Observations{};
   invalid.sigma = 0;
   DoubleDifferencePseudorangeFactor factor(0, reference, {first});
@@ -1046,7 +1149,7 @@ std::vector<gnss::Observation<gnss::Pseudorange>> sampleMeasurements(
     const double range = gnss::geometricRange(sats[i], trueAntennaPos);
     double pr = range + kCLight * (trueClockBias - satClks[i]) + noise[i];
     if (i == 5) pr += outlierOffset;
-    measurements.emplace_back(sats[i], satClks[i], pr, sigmas[i]);
+    measurements.push_back({{sats[i], satClks[i]}, pr, sigmas[i]});
   }
   return measurements;
 }
@@ -1060,14 +1163,15 @@ TEST(TestPseudorangeFactor, AsymmetricNoiseMatchesNoiseModel) {
   Values values;
   values.insert(0, receiver);
   values.insert(1, 0.0);
+  values.insert(2, 0.0);
 
   for (const auto scheme : {Base::Scalar, Base::Block}) {
     const auto tukey = AsymmetricTukey::Create(2.0, scheme);
     const auto model =
         noiseModel::Robust::Create(tukey, noiseModel::Unit::Create(1));
     PseudorangeFactor factor(0, 1, 7.0, satellite, 0.0, model);
-    factor.add({satellite, 0.0, 13.0});
-    factor.add({satellite, 0.0, 9.0});
+    factor.add({{satellite, 0.0}, 13.0});
+    factor.add({{satellite, 0.0}, 9.0});
     const Vector errors = factor.evaluateError(receiver, 0.0);
     const Matrix actual = factor.linearize(values)->augmentedJacobian();
     double expected = 0;
@@ -1080,6 +1184,22 @@ TEST(TestPseudorangeFactor, AsymmetricNoiseMatchesNoiseModel) {
       EXPECT_DOUBLES_EQUAL(b(0), actual(i, 4), 1e-12);
     }
     EXPECT_DOUBLES_EQUAL(expected, factor.error(values), 1e-12);
+
+    // Exercise the fixed-row fast path with opposite residual signs.
+    const auto scalarModel =
+        noiseModel::Robust::Create(tukey, noiseModel::Isotropic::Sigma(1, 0.8));
+    for (const double measured : {8.5, 11.5}) {
+      DifferentialPseudorangeFactor scalar(0, 1, 2, measured, satellite, 0.0,
+                                           scalarModel);
+      EXPECT_DOUBLES_EQUAL(scalar.NoiseModelFactor::error(values),
+                           scalar.error(values), 1e-12);
+      const auto linear = scalar.linearize(values);
+      using Linear = FixedJacobianFactor<1, 3, 1, 1>;
+      EXPECT(std::dynamic_pointer_cast<Linear>(linear));
+      EXPECT(assert_equal(
+          scalar.NoiseModelFactor::linearize(values)->augmentedJacobian(),
+          linear->augmentedJacobian()));
+    }
   }
 }
 
@@ -1142,8 +1262,8 @@ TEST(TestPseudorangeFactor, ObservationStorage) {
 // different standard deviations and a robustly downweighted satellite.
 TEST(TestPseudorangeFactor, BatchMatchesTypedMeasurements) {
   using Model = gnss::Pseudorange;
-  struct ScalarCode : gnss::MeasurementFactor<Model> {
-    using Base = MeasurementFactor;
+  struct ScalarCode : gnss::TypedMeasurementFactor<Model> {
+    using Base = TypedMeasurementFactor;
     ScalarCode(const gnss::Observation<gnss::Pseudorange>& row,
                const SharedNoiseModel& noise)
         : Base(noise, {0, 1}, row) {}
@@ -1275,9 +1395,9 @@ TEST(TestPseudorangeFactor, EmptyAndValidation) {
   CHECK(empty.linearize(values) != nullptr);
 
   THROWS_EXCEPTION(
-      gnss::Observation<gnss::Pseudorange>(sample::kSatPos, 0.0, 2.0e7, 0.0));
-  THROWS_EXCEPTION(
-      gnss::Observation<gnss::Pseudorange>(sample::kSatPos, 0.0, 2.0e7, -1.0));
+      gnss::Observation<gnss::Pseudorange>({sample::kSatPos, 0.0}, 2.0e7, 0.0));
+  THROWS_EXCEPTION(gnss::Observation<gnss::Pseudorange>({sample::kSatPos, 0.0},
+                                                        2.0e7, -1.0));
 }
 
 }  // namespace batched_pseudorange

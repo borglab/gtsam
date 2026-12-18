@@ -279,7 +279,7 @@ class TestDopplerFactorArm(GtsamTestCase):
         indiv_graph = gtsam.NonlinearFactorGraph()
         for doppler, sat_pos, sat_vel, sat_drift, sigma in sats:
             meas = gtsam.gnss.ObservationRangeRate(
-                sat_pos, sat_vel, sat_drift, RCV_POS, -LAMBDA_L1 * doppler, sigma)
+                gtsam.gnss.RangeRate(sat_pos, sat_vel, sat_drift, RCV_POS), -LAMBDA_L1 * doppler, sigma)
             batched_add.add(meas)
             meas_list.append(meas)
             model = gtsam.noiseModel.Robust.Create(
@@ -313,7 +313,7 @@ class TestDopplerFactorArm(GtsamTestCase):
         ]
         meas_list = [
             gtsam.gnss.ObservationRangeRate(
-                sat_pos, sat_vel, sat_drift, RCV_POS, -LAMBDA_L1 * doppler, sigma)
+                gtsam.gnss.RangeRate(sat_pos, sat_vel, sat_drift, RCV_POS), -LAMBDA_L1 * doppler, sigma)
             for doppler, sat_pos, sat_vel, sat_drift, sigma in sats
         ]
         arm = gtsam.gnss.LeverArm(lever, omega, ecef_T_nav)
@@ -400,22 +400,24 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         del factor
         self.assertTrue(transform.equals(ecef_t_nav, 1e-12))
 
-    def test_flat_pair(self):
+    def test_composed_pair(self):
         """The signed observation and propagated sigma match the scalar factor."""
         ref = (SAT_POS_REF, SAT_VEL_REF, 0.8e-9)
         target = (SAT_POS_TARGET, SAT_VEL_TARGET, 1.2e-9)
         reference = gtsam.gnss.RangeRate(*ref, RECEIVER_POS)
+        target_rate = gtsam.gnss.RangeRate(*target, RECEIVER_POS)
         measured = -LAMBDA * -1400.0 - (-LAMBDA * -1500.0)
         sigma = np.hypot(0.04, 0.03)
-        for first in (ref, (reference,)):
-            inputs = (*first, *target, RECEIVER_POS)
-            model = gtsam.gnss.InterSatRangeRate(*inputs)
-            pair = gtsam.gnss.ObservationInterSatRangeRate(*inputs, measured, sigma)
-            self.assertIsInstance(pair.model, type(model))
-            self.assertEqual(gtsam.gnss.ObservationInterSatRangeRate(
-                *inputs, measured).sigma, 1.0)
-            self.assertTrue(gtsam.SingleDifferenceDopplerFactor(0, [pair]).equals(
-                self._factor(), 1e-12))
+        model = gtsam.gnss.InterSatRangeRate(reference, target_rate)
+        pair = gtsam.gnss.ObservationInterSatRangeRate(model, measured, sigma)
+        self.assertIsInstance(pair.model, type(model))
+        self.assertEqual(gtsam.gnss.ObservationInterSatRangeRate(model, measured).sigma, 1.0)
+        self.assertTrue(gtsam.SingleDifferenceDopplerFactor(0, [pair]).equals(
+            self._factor(), 1e-12))
+        with self.assertRaises(TypeError):
+            gtsam.gnss.InterSatRangeRate(*ref, *target, RECEIVER_POS)
+        with self.assertRaises(TypeError):
+            gtsam.gnss.InterSatRangeRate(reference, *target, RECEIVER_POS)
 
     def test_reference_minus_target(self):
         """Check the signed residual with unequal wavelengths."""
@@ -445,7 +447,7 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         indiv_graph = gtsam.NonlinearFactorGraph()
         for (d_r, d_t, l_r, l_t, p_r, v_r, p_t, v_t, c_r, c_t, sigma) in pairs:
             meas = gtsam.gnss.ObservationInterSatRangeRate(
-                p_r, v_r, c_r, p_t, v_t, c_t, RECEIVER_POS,
+                gtsam.gnss.InterSatRangeRate(gtsam.gnss.RangeRate(p_r, v_r, c_r, RECEIVER_POS), gtsam.gnss.RangeRate(p_t, v_t, c_t, RECEIVER_POS)),
                 -l_r * d_r - (-l_t * d_t), sigma)
             batched_add.add(meas)
             meas_list.append(meas)
@@ -483,7 +485,7 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         ]
         meas_list = [
             gtsam.gnss.ObservationInterSatRangeRate(
-                p_r, v_r, c_r, p_t, v_t, c_t, RECEIVER_POS,
+                gtsam.gnss.InterSatRangeRate(gtsam.gnss.RangeRate(p_r, v_r, c_r, RECEIVER_POS), gtsam.gnss.RangeRate(p_t, v_t, c_t, RECEIVER_POS)),
                 -l_r * d_r - (-l_t * d_t), sigma)
             for (d_r, d_t, l_r, l_t, p_r, v_r, p_t, v_t, c_r, c_t, sigma) in
             pairs

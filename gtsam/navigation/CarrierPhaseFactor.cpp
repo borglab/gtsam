@@ -17,6 +17,13 @@
 
 #include "CarrierPhaseFactor.h"
 
+#include <gtsam/linear/JacobianFactor.h>
+
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+#include <utility>
+
 namespace gtsam {
 
 //***************************************************************************
@@ -26,7 +33,7 @@ CarrierPhaseFactor::CarrierPhaseFactor(
     const Point3& satellitePosition, const double satelliteClockBias,
     double wavelength, const SharedNoiseModel& model)
     : Base(model, {receiverPositionKey, receiverClockBiasKey, ambiguityKey},
-           {satellitePosition, satelliteClockBias, wavelength,
+           {{wavelength, satellitePosition, satelliteClockBias},
             measuredCarrierPhaseMeters}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -45,12 +52,16 @@ CarrierPhaseFactor::CarrierPhaseFactor(const Key receiverPositionKey,
 //***************************************************************************
 void CarrierPhaseFactor::print(const std::string& s,
                                const KeyFormatter& keyFormatter) const {
+  if (!isScalar()) {
+    Base::print(s, keyFormatter);
+    return;
+  }
   Base::print(s, keyFormatter);
-  gtsam::print(observation_.measured, "carrier phase (m): ");
-  gtsam::print(Vector(observation_.model.pseudorange.satellitePosition),
+  gtsam::print(observation().measured, "carrier phase (m): ");
+  gtsam::print(Vector(observation().model.range.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(observation_.model.wavelength, "ambiguity scale: ");
-  gtsam::print(observation_.model.pseudorange.satelliteClockBias,
+  gtsam::print(observation().model.wavelength, "ambiguity scale: ");
+  gtsam::print(observation().model.range.satelliteClockBias,
                "sat clock bias (s): ");
 }
 
@@ -58,8 +69,7 @@ void CarrierPhaseFactor::print(const std::string& s,
 bool CarrierPhaseFactor::equals(const NonlinearFactor& expected,
                                 double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) &&
-         gnss::sameObservation(observation_, e->observation_, tol);
+  return e && Base::equals(*e, tol);
 }
 
 //***************************************************************************
@@ -73,17 +83,24 @@ UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
     : Base(model,
            {receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey,
             slantIonoKey, ambiguityKey},
-           {satellitePosition, satelliteClockBias, lambda_, tropoWetMapping,
-            ionoCoefficient, measuredCarrierPhaseMeters}) {}
+           {gnss::AtmosphericCarrierPhase{
+                {lambda_, satellitePosition, satelliteClockBias},
+                tropoWetMapping,
+                ionoCoefficient},
+            measuredCarrierPhaseMeters}) {}
 
 //***************************************************************************
 void UndifferencedCarrierPhaseFactor::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
+  if (!isScalar()) {
+    Base::print(s, keyFormatter);
+    return;
+  }
   Base::print(s, keyFormatter);
-  gtsam::print(observation_.measured, "carrier phase (m): ");
-  gtsam::print(Vector(observation_.model.model.pseudorange.satellitePosition),
+  gtsam::print(observation().measured, "carrier phase (m): ");
+  gtsam::print(Vector(observation().model.model.range.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(observation_.model.model.pseudorange.satelliteClockBias,
+  gtsam::print(observation().model.model.range.satelliteClockBias,
                "sat clock bias (s): ");
   gtsam::print(tropoMapping(), "tropo wet mapping: ");
   gtsam::print(ionoCoefficient(), "iono coefficient: ");
@@ -94,8 +111,7 @@ void UndifferencedCarrierPhaseFactor::print(
 bool UndifferencedCarrierPhaseFactor::equals(const NonlinearFactor& expected,
                                           double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) &&
-         gnss::sameObservation(observation_, e->observation_, tol);
+  return e && Base::equals(*e, tol);
 }
 
 //***************************************************************************
@@ -109,8 +125,11 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     : Base(model,
            {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
             ambiguityKey},
-           {satellitePosition, satelliteClockBias, lambda_, tropoWetMapping,
-            ionoCoefficient, measuredCarrierPhaseMeters},
+           {gnss::AtmosphericCarrierPhase{
+                {lambda_, satellitePosition, satelliteClockBias},
+                tropoWetMapping,
+                ionoCoefficient},
+            measuredCarrierPhaseMeters},
            {arm}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -145,11 +164,15 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
 //***************************************************************************
 void UndifferencedCarrierPhaseFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
+  if (!isScalar()) {
+    Base::print(s, keyFormatter);
+    return;
+  }
   Base::print(s, keyFormatter);
-  gtsam::print(observation_.measured, "carrier phase (m): ");
-  gtsam::print(Vector(observation_.model.model.pseudorange.satellitePosition),
+  gtsam::print(observation().measured, "carrier phase (m): ");
+  gtsam::print(Vector(observation().model.model.range.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(observation_.model.model.pseudorange.satelliteClockBias,
+  gtsam::print(observation().model.model.range.satelliteClockBias,
                "sat clock bias (s): ");
   gtsam::print(Vector(arm_.b), "lever arm (body frame meters): ");
   gtsam::print(tropoMapping(), "tropo wet mapping: ");
@@ -164,8 +187,7 @@ void UndifferencedCarrierPhaseFactorArm::print(
 bool UndifferencedCarrierPhaseFactorArm::equals(const NonlinearFactor& expected,
                                              double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) && arm_.equals(e->arm_, tol) &&
-         gnss::sameObservation(observation_, e->observation_, tol);
+  return e && Base::equals(*e, tol);
 }
 
 //***************************************************************************
@@ -175,7 +197,7 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const gnss::LeverArm& arm, const double satelliteClockBias,
     double wavelength, const SharedNoiseModel& model)
     : Base(model, {poseKey, receiverClockBiasKey, ambiguityKey},
-           {satellitePosition, satelliteClockBias, wavelength,
+           {{wavelength, satellitePosition, satelliteClockBias},
             measuredCarrierPhaseMeters},
            {arm}) {}
 
@@ -204,12 +226,16 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
 //***************************************************************************
 void CarrierPhaseFactorArm::print(const std::string& s,
                                   const KeyFormatter& keyFormatter) const {
+  if (!isScalar()) {
+    Base::print(s, keyFormatter);
+    return;
+  }
   Base::print(s, keyFormatter);
-  gtsam::print(observation_.measured, "carrier phase (m): ");
-  gtsam::print(Vector(observation_.model.pseudorange.satellitePosition),
+  gtsam::print(observation().measured, "carrier phase (m): ");
+  gtsam::print(Vector(observation().model.range.satellitePosition),
                "sat position (ECEF meters): ");
-  gtsam::print(observation_.model.wavelength, "ambiguity scale: ");
-  gtsam::print(observation_.model.pseudorange.satelliteClockBias,
+  gtsam::print(observation().model.wavelength, "ambiguity scale: ");
+  gtsam::print(observation().model.range.satelliteClockBias,
                "sat clock bias (s): ");
   gtsam::print(Vector(arm_.b), "lever arm (body frame meters): ");
   if (arm_.ecef_T_nav) {
@@ -221,9 +247,7 @@ void CarrierPhaseFactorArm::print(const std::string& s,
 bool CarrierPhaseFactorArm::equals(const NonlinearFactor& expected,
                                    double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) &&
-         gnss::sameObservation(observation_, e->observation_, tol) &&
-         arm_.equals(e->arm_, tol);
+  return e && Base::equals(*e, tol);
 }
 
 //***************************************************************************
@@ -234,18 +258,24 @@ DoubleDifferenceCarrierPhaseFactor::DoubleDifferenceCarrierPhaseFactor(
     const Point3& satRefRov, const Point3& satTargetRov,
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const double lam, const SharedNoiseModel& model)
-    : Base(model, {positionKey, ambRefKey, ambTargetKey},
-           {satRefRov, satRefBase, basePos, lam,
-            cpRovRefMeters - cpBaseRefMeters},
-           {satTargetRov, satTargetBase, basePos, lam,
+    : Base(model, positionKey, ambRefKey,
+           {{lam, basePos, satRefBase, satRefRov},
+            cpRovRefMeters - cpBaseRefMeters,
+            0.0},
+           ambTargetKey,
+           {{lam, basePos, satTargetBase, satTargetRov},
             cpRovTargetMeters - cpBaseTargetMeters}) {}
 
 //***************************************************************************
 void DoubleDifferenceCarrierPhaseFactor::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
+  if (!isScalar()) {
+    Base::print(s, keyFormatter);
+    return;
+  }
   std::cout << (s.empty() ? "" : s + " ")
             << "DoubleDifferenceCarrierPhaseFactor\n";
-  std::cout << "  lam: " << wavelength() << "\n";
+  std::cout << "  lam: " << observation().model.wavelength << "\n";
   Base::print("", keyFormatter);
 }
 
@@ -253,7 +283,7 @@ void DoubleDifferenceCarrierPhaseFactor::print(
 bool DoubleDifferenceCarrierPhaseFactor::equals(
     const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) && sameRows(*e, tol);
+  return e && Base::equals(*e, tol);
 }
 
 //***************************************************************************
@@ -265,10 +295,12 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const double lam, const gnss::LeverArm& arm,
     const SharedNoiseModel& model)
-    : Base(model, {poseKey, ambRefKey, ambTargetKey},
-           {satRefRov, satRefBase, basePos, lam,
-            cpRovRefMeters - cpBaseRefMeters},
-           {satTargetRov, satTargetBase, basePos, lam,
+    : Base(model, poseKey, ambRefKey,
+           {{lam, basePos, satRefBase, satRefRov},
+            cpRovRefMeters - cpBaseRefMeters,
+            0.0},
+           ambTargetKey,
+           {{lam, basePos, satTargetBase, satTargetRov},
             cpRovTargetMeters - cpBaseTargetMeters},
            {arm}) {}
 
@@ -305,9 +337,13 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
 //***************************************************************************
 void DoubleDifferenceCarrierPhaseFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
+  if (!isScalar()) {
+    Base::print(s, keyFormatter);
+    return;
+  }
   std::cout << (s.empty() ? "" : s + " ")
             << "DoubleDifferenceCarrierPhaseFactorArm\n";
-  std::cout << "  lam: " << wavelength() << "\n";
+  std::cout << "  lam: " << observation().model.wavelength << "\n";
   Base::print("", keyFormatter);
 }
 
@@ -315,8 +351,7 @@ void DoubleDifferenceCarrierPhaseFactorArm::print(
 bool DoubleDifferenceCarrierPhaseFactorArm::equals(
     const NonlinearFactor& expected, double tol) const {
   const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) && sameRows(*e, tol) &&
-         arm_.equals(e->arm_, tol);
+  return e && Base::equals(*e, tol);
 }
 
 }  // namespace gtsam
