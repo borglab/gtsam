@@ -1066,9 +1066,12 @@ GaussianConditional::shared_ptr JacobianFactor::splitConditional(
   SharedDiagonal conditionalNoiseModel;
   conditionalNoiseModel = noiseModel::Diagonal::Sigmas(
       model_->sigmasRef().segment(Ab_.rowStart(), Ab_.rows()));
+  // Copy only the active conditional rows and blocks.
+  auto compact = VerticalBlockMatrix::LikeActiveViewOf(Ab_);
+  compact.full() = Ab_.full();
   GaussianConditional::shared_ptr conditional =
-      std::make_shared<GaussianConditional>(Base::keys_, nrFrontals, Ab_,
-                                            conditionalNoiseModel);
+      std::make_shared<GaussianConditional>(
+          Base::keys_, nrFrontals, std::move(compact), conditionalNoiseModel);
 
   const DenseIndex maxRemainingRows =
       std::min(Ab_.cols(), originalRowEnd) - Ab_.rowStart() - frontalDim;

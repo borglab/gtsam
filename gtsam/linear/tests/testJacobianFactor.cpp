@@ -809,6 +809,8 @@ TEST(JacobianFactor, EliminateQR)
   const JacobianFactor &actualJF = dynamic_cast<const JacobianFactor&>(*actual.second);
 
   EXPECT(assert_equal(expectedFragment, *actual.first, 0.001));
+  EXPECT_LONGS_EQUAL(6, actual.first->matrixObject().matrix().rows());
+  EXPECT_LONGS_EQUAL(11, actual.first->matrixObject().matrix().cols());
   EXPECT_LONGS_EQUAL(size_t(2), actualJF.keys().size());
   EXPECT(assert_equal(Key(9), actualJF.keys()[0]));
   EXPECT(assert_equal(Key(11), actualJF.keys()[1]));
@@ -875,6 +877,39 @@ TEST ( JacobianFactor, constraint_eliminate2 )
 }
 
 /* ************************************************************************* */
+// Splitting a mixed constraint copies only the active frontal rows and blocks.
+TEST(JacobianFactor, SplitConditionalActiveView) {
+  Matrix backing(6, 5);
+  backing << 9, 1, 2, 3, 5,
+             9, 0, 1, 4, 6,
+             9, 0, 0, 7, 8,
+             Matrix::Constant(3, 5, 9);
+  VerticalBlockMatrix blocks(Dims{1, 2, 1, 1}, backing);
+  blocks.firstBlock() = 1;
+  blocks.rowEnd() = 3;
+  JacobianFactor factor(KeyVector{1, 2}, std::move(blocks),
+                        noiseModel::Constrained::MixedSigmas(Vector3{0, 2, 0}));
+
+  const auto conditional = factor.splitConditional(1);
+  EXPECT(conditional->keys() == (KeyVector{1, 2}));
+  EXPECT_LONGS_EQUAL(1, conditional->nrFrontals());
+  EXPECT(assert_equal(Matrix(backing.block(0, 1, 2, 4)),
+                      Matrix(conditional->matrixObject().full())));
+  EXPECT_LONGS_EQUAL(2, conditional->matrixObject().matrix().rows());
+  EXPECT_LONGS_EQUAL(4, conditional->matrixObject().matrix().cols());
+  EXPECT(conditional->isConstrained());
+  EXPECT(assert_equal(Vector2{0, 2}, conditional->get_model()->sigmas()));
+
+  EXPECT(factor.keys() == KeyVector{2});
+  EXPECT(assert_equal(Matrix(backing.block(2, 3, 1, 2)),
+                      Matrix(factor.matrixObject().full())));
+  EXPECT(assert_equal(backing, factor.matrixObject().matrix()));
+  EXPECT(factor.isConstrained());
+  EXPECT(assert_equal(Vector1{0}, factor.get_model()->sigmas()));
+}
+
+/* ************************************************************************* */
+// An overdetermined system produces the expected square conditional.
 TEST(JacobianFactor, OverdeterminedEliminate) {
   Matrix Ab(9, 4);
   Ab << 0, 1, 0, 0,  //
