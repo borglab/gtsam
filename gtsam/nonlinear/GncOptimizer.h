@@ -545,24 +545,23 @@ class GncOptimizer {
           continue;
         }
         auto factor = std::static_pointer_cast<NoiseModelFactor>(nfg_[i]);
-        auto noiseModel = std::dynamic_pointer_cast<noiseModel::Gaussian>(
-            factor->noiseModel());
-        if (noiseModel) {
-          noiseModel::Gaussian::shared_ptr newNoiseModel;
-          if (dynamic_cast<const noiseModel::Diagonal*>(noiseModel.get())) {
-            newNoiseModel = noiseModel::Gaussian::Information(
-                weights[i] * noiseModel->information());
-          } else {
-            // Scale R directly. Forming R^T R can lose weak directions, and
-            // diagonal detection can discard correlations at small weights.
-            newNoiseModel = noiseModel::Gaussian::SqrtInformation(
-                std::sqrt(weights[i]) * noiseModel->R(), false);
-          }
-          newGraph[i] = factor->cloneWithNewNoiseModel(newNoiseModel);
+        const auto& model = factor->noiseModel();
+        noiseModel::Gaussian::shared_ptr newNoiseModel;
+        if (const auto* diagonal =
+                dynamic_cast<const noiseModel::Diagonal*>(model.get())) {
+          newNoiseModel = noiseModel::Gaussian::Information(
+              weights[i] * diagonal->information());
+        } else if (const auto* gaussian =
+                       dynamic_cast<const noiseModel::Gaussian*>(model.get())) {
+          // Scale R directly. Forming R^T R can lose weak directions, and
+          // diagonal detection can discard correlations at small weights.
+          newNoiseModel = noiseModel::Gaussian::SqrtInformation(
+              std::sqrt(weights[i]) * gaussian->R(), false);
         } else {
           throw std::runtime_error(
               "GncOptimizer::makeWeightedGraph: unexpected non-Gaussian noise model.");
         }
+        newGraph[i] = factor->cloneWithNewNoiseModel(newNoiseModel);
       }
     }
     return newGraph;
