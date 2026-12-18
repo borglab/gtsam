@@ -555,8 +555,13 @@ class GncOptimizer {
                        dynamic_cast<const noiseModel::Gaussian*>(model.get())) {
           // Scale R directly. Forming R^T R can lose weak directions, and
           // diagonal detection can discard correlations at small weights.
-          newNoiseModel = noiseModel::Gaussian::SqrtInformation(
-              std::sqrt(weights[i]) * gaussian->R(), false);
+          Matrix R = std::sqrt(weights[i]) * gaussian->R();
+          // CUDA SFM expects a nonnegative diagonal. Flipping a whole row
+          // preserves R^T R, including the off-diagonal correlations.
+          for (Eigen::Index row = 0; row < R.rows(); ++row) {
+            if (R(row, row) < 0.0) R.row(row) *= -1.0;
+          }
+          newNoiseModel = noiseModel::Gaussian::SqrtInformation(R, false);
         } else {
           throw std::runtime_error(
               "GncOptimizer::makeWeightedGraph: unexpected non-Gaussian noise model.");

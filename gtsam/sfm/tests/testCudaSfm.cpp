@@ -21,6 +21,7 @@
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/cuda/internal/BlockOrdering.h>
 #include <gtsam/nonlinear/BatchFactor.h>
+#include <gtsam/nonlinear/GncOptimizer.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/sfm/SfmData.h>
 #include <gtsam/slam/GeneralSFMFactor.h>
@@ -1380,6 +1381,34 @@ TEST(SfmLevenbergMarquardt, RejectsUserOrderingForNonCudssBackends) {
   }
 }
 
+
+// GNC must preserve the projection cost and give CUDA SFM a valid square root.
+TEST(SfmFactorGraphConversion, GncPreservesSignedGaussianCost) {
+  const SfmData data = makeTrueBalLikeData();
+  Values initial;
+  initial.insert(C(0), data.camera(0));
+  initial.insert(P(0), data.track(0).point3());
+  const Point2 measured = data.track(0).measurement(0).second + Point2(1, 1);
+  const Matrix2 R{{-2.0, 1.0}, {0.0, 1.0}};
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BundlerProjectionFactor>(
+      measured, noiseModel::Gaussian::SqrtInformation(R, false), C(0), P(0));
+  using Params = GncParams<SfmLevenbergMarquardtParams>;
+  GncOptimizer<Params> optimizer(graph, initial, Params());
+  CHECK(graph.error(initial) > 0.0);
+  for (double weight : {1.0, 0.25, 1e-10}) {
+    const auto weighted =
+        optimizer.makeWeightedGraph(Vector::Constant(1, weight));
+    DOUBLES_EQUAL(1.0, weighted.error(initial) / (weight * graph.error(initial)),
+                  1e-10);
+    const auto converted = convertGeneralSfmGraph(weighted, initial);
+    const auto& info = converted.sqrtInfoByTrack.at(0).at(0);
+    const double scale = std::sqrt(weight);
+    DOUBLES_EQUAL(2.0 * scale, info.r00, 1e-12);
+    DOUBLES_EQUAL(-scale, info.r01, 1e-12);
+    DOUBLES_EQUAL(scale, info.r11, 1e-12);
+  }
+}
 
 #if GTSAM_ENABLE_CUDSS
 
