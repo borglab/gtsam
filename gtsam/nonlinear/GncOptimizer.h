@@ -545,16 +545,28 @@ class GncOptimizer {
           continue;
         }
         auto factor = std::static_pointer_cast<NoiseModelFactor>(nfg_[i]);
-        auto noiseModel = std::dynamic_pointer_cast<noiseModel::Gaussian>(
-            factor->noiseModel());
-        if (noiseModel) {
-          Matrix newInfo = weights[i] * noiseModel->information();
-          auto newNoiseModel = noiseModel::Gaussian::Information(newInfo);
-          newGraph[i] = factor->cloneWithNewNoiseModel(newNoiseModel);
+        const auto& model = factor->noiseModel();
+        noiseModel::Gaussian::shared_ptr newNoiseModel;
+        if (const auto* diagonal =
+                dynamic_cast<const noiseModel::Diagonal*>(model.get())) {
+          newNoiseModel = noiseModel::Gaussian::Information(
+              weights[i] * diagonal->information());
+        } else if (const auto* gaussian =
+                       dynamic_cast<const noiseModel::Gaussian*>(model.get())) {
+          // Scale R directly. Forming R^T R can lose weak directions, and
+          // diagonal detection can discard correlations at small weights.
+          Matrix R = std::sqrt(weights[i]) * gaussian->R();
+          // CUDA SFM expects a nonnegative diagonal. Flipping a whole row
+          // preserves R^T R, including the off-diagonal correlations.
+          for (Eigen::Index row = 0; row < R.rows(); ++row) {
+            if (R(row, row) < 0.0) R.row(row) *= -1.0;
+          }
+          newNoiseModel = noiseModel::Gaussian::SqrtInformation(R, false);
         } else {
           throw std::runtime_error(
               "GncOptimizer::makeWeightedGraph: unexpected non-Gaussian noise model.");
         }
+        newGraph[i] = factor->cloneWithNewNoiseModel(newNoiseModel);
       }
     }
     return newGraph;
