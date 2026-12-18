@@ -548,8 +548,16 @@ class GncOptimizer {
         auto noiseModel = std::dynamic_pointer_cast<noiseModel::Gaussian>(
             factor->noiseModel());
         if (noiseModel) {
-          Matrix newInfo = weights[i] * noiseModel->information();
-          auto newNoiseModel = noiseModel::Gaussian::Information(newInfo);
+          noiseModel::Gaussian::shared_ptr newNoiseModel;
+          if (dynamic_cast<const noiseModel::Diagonal*>(noiseModel.get())) {
+            newNoiseModel = noiseModel::Gaussian::Information(
+                weights[i] * noiseModel->information());
+          } else {
+            // Scale R directly. Forming R^T R can lose weak directions, and
+            // diagonal detection can discard correlations at small weights.
+            newNoiseModel = noiseModel::Gaussian::SqrtInformation(
+                std::sqrt(weights[i]) * noiseModel->R(), false);
+          }
           newGraph[i] = factor->cloneWithNewNoiseModel(newNoiseModel);
         } else {
           throw std::runtime_error(

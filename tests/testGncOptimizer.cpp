@@ -629,6 +629,34 @@ TEST(GncOptimizer, calculateWeightsTLSSuperLinear2) {
 }
 
 /* ************************************************************************* */
+// A scalar loop weight must preserve the weak direction of a correlated factor.
+TEST(GncOptimizer, CorrelatedLoopWeight) {
+  Values values;
+  values.insert(X(0), Point3(0, 0, 0));
+  values.insert(X(1), Point3(1, -1, 0));
+  GncParams<LevenbergMarquardtParams> params;
+  for (double weak : {0.01, 1e-9}) {
+    Matrix3 R = Matrix3::Identity();
+    R(0, 1) = 1.0;
+    R(1, 1) = weak;
+    NonlinearFactorGraph graph;
+    graph.emplace_shared<BetweenFactor<Point3>>(
+        X(0), X(1), Point3(0, 0, 0), noiseModel::Gaussian::SqrtInformation(R));
+    GncOptimizer<decltype(params)> optimizer(graph, values, params);
+    for (double weight : {1.0, 1e-8, 1e-10, 0.0}) {
+      const auto weighted =
+          optimizer.makeWeightedGraph(Vector::Constant(1, weight));
+      const double expected = weight * graph.error(values);
+      if (weight == 0.0) {
+        CHECK(weighted.error(values) == 0.0);
+      } else {
+        DOUBLES_EQUAL(1.0, weighted.error(values) / expected, 1e-10);
+      }
+    }
+  }
+}
+
+/* ************************************************************************* */
 TEST(GncOptimizer, makeWeightedGraph) {
   // create original factor
   double sigma1 = 0.1;
