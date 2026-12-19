@@ -143,7 +143,16 @@ struct traits<AmbiguityCutSpaceFactor>
 struct GTSAM_EXPORT AmbiguityEdge {
   size_t receiverIndex = 0;   ///< Receiver index (0..R-1).
   size_t satelliteIndex = 0;  ///< Satellite index (0..S-1).
-  size_t frequencyIndex = 0;  ///< Carrier frequency band index (0..F-1).
+  /**
+   * Carrier frequency group index (0..F-1). Edges with distinct
+   * `frequencyIndex` values are placed in separate bipartite components so no
+   * cycles are formed across them. Even on the same nominal carrier frequency
+   * (e.g., GPS L1 and Galileo E1), different receiver models can introduce a
+   * fractional inter-system phase bias (ISB) that breaks integer cycles when
+   * differenced across constellations; on mixed-receiver baselines, assign a
+   * distinct `frequencyIndex` per `(constellation, frequency)` group.
+   */
+  size_t frequencyIndex = 0;
   Key key = 0;                ///< Scalar ambiguity key in the factor graph.
 
   AmbiguityEdge() = default;

@@ -677,6 +677,281 @@ template <>
 struct traits<DoubleDifferenceCarrierPhaseFactorArm>
     : public Testable<DoubleDifferenceCarrierPhaseFactorArm> {};
 
+/// Differential phase factor with explicit clock, correction and ambiguity
+/// keys.
+class GTSAM_EXPORT DifferentialCarrierPhaseFactor
+    : public gnss::CorrectedMeasurementBatch<gnss::CarrierPhase, false> {
+  using Base = gnss::CorrectedMeasurementBatch<gnss::CarrierPhase, false>;
+
+ public:
+  using This = DifferentialCarrierPhaseFactor;
+  using shared_ptr = std::shared_ptr<This>;
+
+  DifferentialCarrierPhaseFactor() = default;
+
+  /// Construct an empty batch with the shared receiver keys.
+  DifferentialCarrierPhaseFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({receiverPositionKey, receiverClockBiasKey}, robust) {}
+
+  /// Append an observation and its satellite-specific keys.
+  void add(Key differentialCorrectionKey, Key ambiguityKey,
+           const gnss::CarrierPhase& model, double measured,
+           double sigma = 1.0) {
+    this->addIndependent({differentialCorrectionKey, ambiguityKey}, model,
+                         measured, sigma);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<DifferentialCarrierPhaseFactor>
+    : public Testable<DifferentialCarrierPhaseFactor> {};
+
+/// Differential phase factor with explicit clock, correction and ambiguity
+/// keys.
+class GTSAM_EXPORT DifferentialCarrierPhaseFactorArm
+    : public gnss::CorrectedMeasurementBatch<gnss::CarrierPhase, true> {
+  using Base = gnss::CorrectedMeasurementBatch<gnss::CarrierPhase, true>;
+
+ public:
+  using This = DifferentialCarrierPhaseFactorArm;
+  using shared_ptr = std::shared_ptr<This>;
+
+  DifferentialCarrierPhaseFactorArm() = default;
+
+  /// Construct an empty batch with the shared receiver keys.
+  DifferentialCarrierPhaseFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
+
+  /// Append an observation and its satellite-specific keys.
+  void add(Key differentialCorrectionKey, Key ambiguityKey,
+           const gnss::CarrierPhase& model, double measured,
+           double sigma = 1.0) {
+    this->addIndependent({differentialCorrectionKey, ambiguityKey}, model,
+                         measured, sigma);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+  /// Antenna configuration shared by all rows.
+  const gnss::LeverArm& arm() const { return this->arm_; }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<DifferentialCarrierPhaseFactorArm>
+    : public Testable<DifferentialCarrierPhaseFactorArm> {};
+
+/// Known-base factor with an explicit differential receiver clock.
+class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactor
+    : public gnss::DifferentialMeasurementBatch<gnss::DifferencedCarrierPhase,
+                                                false, 1> {
+  using Base = gnss::DifferentialMeasurementBatch<gnss::DifferencedCarrierPhase,
+                                                  false, 1>;
+
+ public:
+  using This = ReceiverDifferenceCarrierPhaseFactor;
+  using shared_ptr = std::shared_ptr<This>;
+
+  ReceiverDifferenceCarrierPhaseFactor() = default;
+
+  /// Construct an empty batch with the shared receiver keys.
+  ReceiverDifferenceCarrierPhaseFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({receiverPositionKey, receiverClockBiasKey}, robust) {}
+
+  /// Append an observation and its satellite-specific keys.
+  void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
+           double measured, double sigma = 1.0) {
+    this->addIndependent({ambiguityKey}, model, measured, sigma);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int) {
+    this->serializeBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<ReceiverDifferenceCarrierPhaseFactor>
+    : public Testable<ReceiverDifferenceCarrierPhaseFactor> {};
+
+/// Known-base factor with an explicit differential receiver clock.
+class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactorArm
+    : public gnss::DifferentialMeasurementBatch<gnss::DifferencedCarrierPhase,
+                                                true, 1> {
+  using Base = gnss::DifferentialMeasurementBatch<gnss::DifferencedCarrierPhase,
+                                                  true, 1>;
+
+ public:
+  using This = ReceiverDifferenceCarrierPhaseFactorArm;
+  using shared_ptr = std::shared_ptr<This>;
+
+  ReceiverDifferenceCarrierPhaseFactorArm() = default;
+
+  /// Construct an empty batch with the shared receiver keys.
+  ReceiverDifferenceCarrierPhaseFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
+
+  /// Append an observation and its satellite-specific keys.
+  void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
+           double measured, double sigma = 1.0) {
+    this->addIndependent({ambiguityKey}, model, measured, sigma);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+  /// Antenna configuration shared by all rows.
+  const gnss::LeverArm& arm() const { return this->arm_; }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int) {
+    this->serializeBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<ReceiverDifferenceCarrierPhaseFactorArm>
+    : public Testable<ReceiverDifferenceCarrierPhaseFactorArm> {};
+
+/// Satellite-corrected phase factor with an internally eliminated clock.
+class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
+    : public gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, false> {
+  using Base = gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, false>;
+
+ public:
+  using This = SatelliteDifferenceCarrierPhaseFactor;
+  using shared_ptr = std::shared_ptr<This>;
+
+  SatelliteDifferenceCarrierPhaseFactor() = default;
+
+  /// Construct an empty batch that eliminates the receiver clock internally.
+  explicit SatelliteDifferenceCarrierPhaseFactor(
+      Key receiverPositionKey,
+      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base(receiverPositionKey, mode, robust) {}
+
+  /// Append an observation with explicit correction and ambiguity keys.
+  void add(Key differentialCorrectionKey, Key ambiguityKey,
+           const gnss::CarrierPhase& model, double measured,
+           double sigma = 1.0) {
+    this->addClockEliminated({differentialCorrectionKey, ambiguityKey}, model,
+                             measured, sigma);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int) {
+    this->serializeClockBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<SatelliteDifferenceCarrierPhaseFactor>
+    : public Testable<SatelliteDifferenceCarrierPhaseFactor> {};
+
+/// Satellite-corrected phase factor with lever arm and eliminated clock.
+class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
+    : public gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, true> {
+  using Base = gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, true>;
+
+ public:
+  using This = SatelliteDifferenceCarrierPhaseFactorArm;
+  using shared_ptr = std::shared_ptr<This>;
+
+  SatelliteDifferenceCarrierPhaseFactorArm() = default;
+
+  /// Construct an empty batch that eliminates the receiver clock internally.
+  SatelliteDifferenceCarrierPhaseFactorArm(
+      Key poseKey, const gnss::LeverArm& arm,
+      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base(poseKey, mode, robust, {arm}) {}
+
+  /// Append an observation with explicit correction and ambiguity keys.
+  void add(Key differentialCorrectionKey, Key ambiguityKey,
+           const gnss::CarrierPhase& model, double measured,
+           double sigma = 1.0) {
+    this->addClockEliminated({differentialCorrectionKey, ambiguityKey}, model,
+                             measured, sigma);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+  /// Antenna configuration shared by all rows.
+  const gnss::LeverArm& arm() const { return this->arm_; }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int) {
+    this->serializeClockBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<SatelliteDifferenceCarrierPhaseFactorArm>
+    : public Testable<SatelliteDifferenceCarrierPhaseFactorArm> {};
+
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -686,4 +961,6 @@ BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactor, 3)
 BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactorArm, 3)
 BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactor, 6)
 BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactorArm, 6)
+BOOST_CLASS_VERSION(gtsam::DifferentialCarrierPhaseFactor, 1)
+BOOST_CLASS_VERSION(gtsam::DifferentialCarrierPhaseFactorArm, 1)
 #endif

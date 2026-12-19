@@ -569,7 +569,7 @@ TEST(PseudorangeFactorArm, Serialization) {
 }
 
 /* ************************************************************************* */
-// Verifies Boost serialization of Differential and DoubleDifference
+// Verifies Boost serialization of Differential/ReceiverDiff/SatDiff/DD
 // Pseudorange*.
 TEST(DifferentialPseudorangeFactor, Serialization) {
   DifferentialPseudorangeFactor f(0, 1);
@@ -577,18 +577,39 @@ TEST(DifferentialPseudorangeFactor, Serialization) {
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
+  ReceiverDifferencePseudorangeFactor sf(0, 1);
+  SatelliteDifferencePseudorangeFactor satProj(
+      0, gnss::ClockElimination::Projection);
+  SatelliteDifferencePseudorangeFactor satDd(
+      0, gnss::ClockElimination::DoubleDifference);
   DoubleDifferencePseudorangeFactor srf(0, gnss::ClockElimination::Projection);
+  const gnss::Pseudorange raw1(kSat1, 1e-4), raw2(kSat2, 1e-4);
   const gnss::DifferencedPseudorange first(kBase, kSat1, kSat1),
       second(kBase, kSat2, kSat2);
+  sf.add(first, -1., 0.5);
+  sf.add(second, -1., 0.6);
+  satProj.add(5, raw1, kPr, 0.5);
+  satProj.add(6, raw2, kPr + 2.0, 0.6);
+  satDd.add(5, raw1, kPr, 0.5);
+  satDd.add(6, raw2, kPr + 2.0, 0.6);
   srf.add(first, -1., 0.5);
   srf.add(second, -1., 0.6);
+  EXPECT(equalsObj(sf));
+  EXPECT(equalsXML(sf));
+  EXPECT(equalsBinary(sf));
+  EXPECT(equalsObj(satProj));
+  EXPECT(equalsXML(satProj));
+  EXPECT(equalsBinary(satProj));
+  EXPECT(equalsObj(satDd));
+  EXPECT(equalsXML(satDd));
+  EXPECT(equalsBinary(satDd));
   EXPECT(equalsObj(srf));
   EXPECT(equalsXML(srf));
   EXPECT(equalsBinary(srf));
 }
 
 /* ************************************************************************* */
-// Verifies Boost serialization of Differential and DoubleDifference
+// Verifies Boost serialization of Differential/ReceiverDiff/SatDiff/DD
 // Pseudorange*Arm.
 TEST(DifferentialPseudorangeFactorArm, Serialization) {
   DifferentialPseudorangeFactorArm f(0, 1, kArm);
@@ -596,30 +617,97 @@ TEST(DifferentialPseudorangeFactorArm, Serialization) {
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
+  ReceiverDifferencePseudorangeFactorArm sf(0, 1, kArm);
+  SatelliteDifferencePseudorangeFactorArm satProj(
+      0, kArm, gnss::ClockElimination::Projection);
+  SatelliteDifferencePseudorangeFactorArm satDd(
+      0, kArm, gnss::ClockElimination::DoubleDifference);
   DoubleDifferencePseudorangeFactorArm srf(0, kArm,
                                            gnss::ClockElimination::Projection);
+  const gnss::Pseudorange raw1(kSat1, 1e-4), raw2(kSat2, 1e-4);
   const gnss::DifferencedPseudorange first(kBase, kSat1, kSat1),
       second(kBase, kSat2, kSat2);
+  sf.add(first, -1., 0.5);
+  sf.add(second, -1., 0.6);
+  satProj.add(5, raw1, kPr, 0.5);
+  satProj.add(6, raw2, kPr + 2.0, 0.6);
+  satDd.add(5, raw1, kPr, 0.5);
+  satDd.add(6, raw2, kPr + 2.0, 0.6);
   srf.add(first, -1., 0.5);
   srf.add(second, -1., 0.6);
+  EXPECT(equalsObj(sf));
+  EXPECT(equalsXML(sf));
+  EXPECT(equalsBinary(sf));
+  EXPECT(equalsObj(satProj));
+  EXPECT(equalsXML(satProj));
+  EXPECT(equalsBinary(satProj));
+  EXPECT(equalsObj(satDd));
+  EXPECT(equalsXML(satDd));
+  EXPECT(equalsBinary(satDd));
   EXPECT(equalsObj(srf));
   EXPECT(equalsXML(srf));
   EXPECT(equalsBinary(srf));
 }
 
 /* ************************************************************************* */
-// Verifies Boost serialization of clock-projected DoubleDifferenceCarrierPhase*.
-TEST(DoubleDifferenceCarrierPhaseFactor, ProjectedSerialization) {
+// Verifies Boost serialization of Differential/ReceiverDiff/SatDiff/DD
+// CarrierPhase*.
+TEST(DifferentialCarrierPhaseFactor, Serialization) {
+  DifferentialCarrierPhaseFactor df(0, 1);
+  DifferentialCarrierPhaseFactorArm dfa(0, 1, kArm);
+  ReceiverDifferenceCarrierPhaseFactor sf(0, 1);
+  ReceiverDifferenceCarrierPhaseFactorArm sfa(0, 1, kArm);
+  SatelliteDifferenceCarrierPhaseFactor satProj(
+      0, gnss::ClockElimination::Projection);
+  SatelliteDifferenceCarrierPhaseFactorArm satProjArm(
+      0, kArm, gnss::ClockElimination::Projection);
+  SatelliteDifferenceCarrierPhaseFactor satDd(
+      0, gnss::ClockElimination::DoubleDifference);
+  SatelliteDifferenceCarrierPhaseFactorArm satDdArm(
+      0, kArm, gnss::ClockElimination::DoubleDifference);
   DoubleDifferenceCarrierPhaseFactor srf(0, gnss::ClockElimination::Projection);
   DoubleDifferenceCarrierPhaseFactorArm srfa(
       0, kArm, gnss::ClockElimination::Projection);
   for (Key i = 0; i < 2; ++i) {
     const auto& sat = i == 0 ? kSat1 : kSat2;
     const double sigma = 0.005 + 0.001 * i;
+    const gnss::CarrierPhase raw(0.19, sat, 1e-4);
+    df.add(5 + i, 10 + i, raw, kPr + 2.0 * i, sigma);
+    dfa.add(5 + i, 10 + i, raw, kPr + 2.0 * i, sigma);
+    satProj.add(5 + i, 10 + i, raw, kPr + 2.0 * i, sigma);
+    satProjArm.add(5 + i, 10 + i, raw, kPr + 2.0 * i, sigma);
+    satDd.add(5 + i, 10 + i, raw, kPr + 2.0 * i, sigma);
+    satDdArm.add(5 + i, 10 + i, raw, kPr + 2.0 * i, sigma);
     const gnss::DifferencedCarrierPhase diff(0.19, kBase, sat, sat);
+    sf.add(10 + i, diff, -1., sigma);
+    sfa.add(10 + i, diff, -1., sigma);
     srf.add(10 + i, diff, -1., sigma);
     srfa.add(10 + i, diff, -1., sigma);
   }
+  EXPECT(equalsObj(df));
+  EXPECT(equalsXML(df));
+  EXPECT(equalsBinary(df));
+  EXPECT(equalsObj(dfa));
+  EXPECT(equalsXML(dfa));
+  EXPECT(equalsBinary(dfa));
+  EXPECT(equalsObj(sf));
+  EXPECT(equalsXML(sf));
+  EXPECT(equalsBinary(sf));
+  EXPECT(equalsObj(satProj));
+  EXPECT(equalsXML(satProj));
+  EXPECT(equalsBinary(satProj));
+  EXPECT(equalsObj(satProjArm));
+  EXPECT(equalsXML(satProjArm));
+  EXPECT(equalsBinary(satProjArm));
+  EXPECT(equalsObj(satDd));
+  EXPECT(equalsXML(satDd));
+  EXPECT(equalsBinary(satDd));
+  EXPECT(equalsObj(satDdArm));
+  EXPECT(equalsXML(satDdArm));
+  EXPECT(equalsBinary(satDdArm));
+  EXPECT(equalsObj(sfa));
+  EXPECT(equalsXML(sfa));
+  EXPECT(equalsBinary(sfa));
   EXPECT(equalsObj(srf));
   EXPECT(equalsXML(srf));
   EXPECT(equalsBinary(srf));

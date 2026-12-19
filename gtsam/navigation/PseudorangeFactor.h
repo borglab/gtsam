@@ -799,6 +799,172 @@ template <>
 struct traits<DifferentialPseudorangeFactorArm>
     : public Testable<DifferentialPseudorangeFactorArm> {};
 
+/// Known-base factor with an explicit differential receiver clock.
+class GTSAM_EXPORT ReceiverDifferencePseudorangeFactor
+    : public gnss::DifferentialMeasurementBatch<gnss::DifferencedPseudorange,
+                                                false, 0> {
+  using Base = gnss::DifferentialMeasurementBatch<gnss::DifferencedPseudorange,
+                                                  false, 0>;
+
+ public:
+  using This = ReceiverDifferencePseudorangeFactor;
+  using shared_ptr = std::shared_ptr<This>;
+
+  ReceiverDifferencePseudorangeFactor() = default;
+
+  /// Construct an empty batch with the shared receiver keys.
+  ReceiverDifferencePseudorangeFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({receiverPositionKey, receiverClockBiasKey}, robust) {}
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int) {
+    this->serializeBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<ReceiverDifferencePseudorangeFactor>
+    : public Testable<ReceiverDifferencePseudorangeFactor> {};
+
+/// Known-base factor with an explicit differential receiver clock.
+class GTSAM_EXPORT ReceiverDifferencePseudorangeFactorArm
+    : public gnss::DifferentialMeasurementBatch<gnss::DifferencedPseudorange,
+                                                true, 0> {
+  using Base = gnss::DifferentialMeasurementBatch<gnss::DifferencedPseudorange,
+                                                  true, 0>;
+
+ public:
+  using This = ReceiverDifferencePseudorangeFactorArm;
+  using shared_ptr = std::shared_ptr<This>;
+
+  ReceiverDifferencePseudorangeFactorArm() = default;
+
+  /// Construct an empty batch with the shared receiver keys.
+  ReceiverDifferencePseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+  /// Antenna configuration shared by all rows.
+  const gnss::LeverArm& arm() const { return this->arm_; }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int) {
+    this->serializeBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<ReceiverDifferencePseudorangeFactorArm>
+    : public Testable<ReceiverDifferencePseudorangeFactorArm> {};
+
+/// Satellite-corrected code factor with an internally eliminated clock.
+class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
+    : public gnss::SatelliteDifferenceBatch<gnss::Pseudorange, false> {
+  using Base = gnss::SatelliteDifferenceBatch<gnss::Pseudorange, false>;
+
+ public:
+  using This = SatelliteDifferencePseudorangeFactor;
+  using shared_ptr = std::shared_ptr<This>;
+
+  SatelliteDifferencePseudorangeFactor() = default;
+
+  /// Construct an empty batch that eliminates the receiver clock internally.
+  explicit SatelliteDifferencePseudorangeFactor(
+      Key receiverPositionKey,
+      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base(receiverPositionKey, mode, robust) {}
+
+  /// Append a code observation with an explicit satellite correction key.
+  void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
+           double measured, double sigma = 1.0) {
+    this->addClockEliminated({differentialCorrectionKey}, model, measured,
+                             sigma);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int) {
+    this->serializeClockBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<SatelliteDifferencePseudorangeFactor>
+    : public Testable<SatelliteDifferencePseudorangeFactor> {};
+
+/// Satellite-corrected code factor with lever arm and eliminated clock.
+class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
+    : public gnss::SatelliteDifferenceBatch<gnss::Pseudorange, true> {
+  using Base = gnss::SatelliteDifferenceBatch<gnss::Pseudorange, true>;
+
+ public:
+  using This = SatelliteDifferencePseudorangeFactorArm;
+  using shared_ptr = std::shared_ptr<This>;
+
+  SatelliteDifferencePseudorangeFactorArm() = default;
+
+  /// Construct an empty batch that eliminates the receiver clock internally.
+  SatelliteDifferencePseudorangeFactorArm(
+      Key poseKey, const gnss::LeverArm& arm,
+      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base(poseKey, mode, robust, {arm}) {}
+
+  /// Append a code observation with an explicit satellite correction key.
+  void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
+           double measured, double sigma = 1.0) {
+    this->addClockEliminated({differentialCorrectionKey}, model, measured,
+                             sigma);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+  /// Antenna configuration shared by all rows.
+  const gnss::LeverArm& arm() const { return this->arm_; }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int) {
+    this->serializeClockBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<SatelliteDifferencePseudorangeFactorArm>
+    : public Testable<SatelliteDifferencePseudorangeFactorArm> {};
+
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
