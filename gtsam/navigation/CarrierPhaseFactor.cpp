@@ -32,7 +32,7 @@ CarrierPhaseFactor::CarrierPhaseFactor(
     const Key ambiguityKey, const double measuredCarrierPhaseMeters,
     const Point3& satellitePosition, const double satelliteClockBias,
     double wavelength, const SharedNoiseModel& model)
-    : Base(model, {receiverPositionKey, receiverClockBiasKey, ambiguityKey},
+    : Base(model, {receiverPositionKey, receiverClockBiasKey}, {ambiguityKey},
            {{wavelength, satellitePosition, satelliteClockBias},
             measuredCarrierPhaseMeters}) {}
 
@@ -52,17 +52,7 @@ CarrierPhaseFactor::CarrierPhaseFactor(const Key receiverPositionKey,
 //***************************************************************************
 void CarrierPhaseFactor::print(const std::string& s,
                                const KeyFormatter& keyFormatter) const {
-  if (!isScalar()) {
-    Base::print(s, keyFormatter);
-    return;
-  }
   Base::print(s, keyFormatter);
-  gtsam::print(observation().measured, "carrier phase (m): ");
-  gtsam::print(Vector(observation().model.range.satellitePosition),
-               "sat position (ECEF meters): ");
-  gtsam::print(observation().model.wavelength, "ambiguity scale: ");
-  gtsam::print(observation().model.range.satelliteClockBias,
-               "sat clock bias (s): ");
 }
 
 //***************************************************************************
@@ -81,8 +71,8 @@ UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
     const double lambda_, const double satelliteClockBias,
     const SharedNoiseModel& model)
     : Base(model,
-           {receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey,
-            slantIonoKey, ambiguityKey},
+           {receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey},
+           {slantIonoKey, ambiguityKey},
            {gnss::AtmosphericCarrierPhase{
                 {lambda_, satellitePosition, satelliteClockBias},
                 tropoWetMapping,
@@ -92,19 +82,7 @@ UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
 //***************************************************************************
 void UndifferencedCarrierPhaseFactor::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
-  if (!isScalar()) {
-    Base::print(s, keyFormatter);
-    return;
-  }
   Base::print(s, keyFormatter);
-  gtsam::print(observation().measured, "carrier phase (m): ");
-  gtsam::print(Vector(observation().model.model.range.satellitePosition),
-               "sat position (ECEF meters): ");
-  gtsam::print(observation().model.model.range.satelliteClockBias,
-               "sat clock bias (s): ");
-  gtsam::print(tropoMapping(), "tropo wet mapping: ");
-  gtsam::print(ionoCoefficient(), "iono coefficient: ");
-  gtsam::print(wavelength(), "wavelength (m): ");
 }
 
 //***************************************************************************
@@ -122,9 +100,8 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     const gnss::LeverArm& arm, const double tropoWetMapping,
     const double ionoCoefficient, const double lambda_,
     const double satelliteClockBias, const SharedNoiseModel& model)
-    : Base(model,
-           {poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
-            ambiguityKey},
+    : Base(model, {poseKey, receiverClockBiasKey, tropoZenithWetKey},
+           {slantIonoKey, ambiguityKey},
            {gnss::AtmosphericCarrierPhase{
                 {lambda_, satellitePosition, satelliteClockBias},
                 tropoWetMapping,
@@ -164,23 +141,7 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
 //***************************************************************************
 void UndifferencedCarrierPhaseFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
-  if (!isScalar()) {
-    Base::print(s, keyFormatter);
-    return;
-  }
   Base::print(s, keyFormatter);
-  gtsam::print(observation().measured, "carrier phase (m): ");
-  gtsam::print(Vector(observation().model.model.range.satellitePosition),
-               "sat position (ECEF meters): ");
-  gtsam::print(observation().model.model.range.satelliteClockBias,
-               "sat clock bias (s): ");
-  gtsam::print(Vector(arm_.b), "lever arm (body frame meters): ");
-  gtsam::print(tropoMapping(), "tropo wet mapping: ");
-  gtsam::print(ionoCoefficient(), "iono coefficient: ");
-  gtsam::print(wavelength(), "wavelength (m): ");
-  if (arm_.ecef_T_nav) {
-    arm_.ecef_T_nav->print("ecef_T_nav:\n");
-  }
 }
 
 //***************************************************************************
@@ -196,7 +157,7 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
     const gnss::LeverArm& arm, const double satelliteClockBias,
     double wavelength, const SharedNoiseModel& model)
-    : Base(model, {poseKey, receiverClockBiasKey, ambiguityKey},
+    : Base(model, {poseKey, receiverClockBiasKey}, {ambiguityKey},
            {{wavelength, satellitePosition, satelliteClockBias},
             measuredCarrierPhaseMeters},
            {arm}) {}
@@ -226,21 +187,7 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
 //***************************************************************************
 void CarrierPhaseFactorArm::print(const std::string& s,
                                   const KeyFormatter& keyFormatter) const {
-  if (!isScalar()) {
-    Base::print(s, keyFormatter);
-    return;
-  }
   Base::print(s, keyFormatter);
-  gtsam::print(observation().measured, "carrier phase (m): ");
-  gtsam::print(Vector(observation().model.range.satellitePosition),
-               "sat position (ECEF meters): ");
-  gtsam::print(observation().model.wavelength, "ambiguity scale: ");
-  gtsam::print(observation().model.range.satelliteClockBias,
-               "sat clock bias (s): ");
-  gtsam::print(Vector(arm_.b), "lever arm (body frame meters): ");
-  if (arm_.ecef_T_nav) {
-    arm_.ecef_T_nav->print("ecef_T_nav:\n");
-  }
 }
 
 //***************************************************************************
@@ -269,13 +216,8 @@ DoubleDifferenceCarrierPhaseFactor::DoubleDifferenceCarrierPhaseFactor(
 //***************************************************************************
 void DoubleDifferenceCarrierPhaseFactor::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
-  if (!isScalar()) {
-    Base::print(s, keyFormatter);
-    return;
-  }
   std::cout << (s.empty() ? "" : s + " ")
             << "DoubleDifferenceCarrierPhaseFactor\n";
-  std::cout << "  lam: " << observation().model.wavelength << "\n";
   Base::print("", keyFormatter);
 }
 
@@ -337,13 +279,8 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
 //***************************************************************************
 void DoubleDifferenceCarrierPhaseFactorArm::print(
     const std::string& s, const KeyFormatter& keyFormatter) const {
-  if (!isScalar()) {
-    Base::print(s, keyFormatter);
-    return;
-  }
   std::cout << (s.empty() ? "" : s + " ")
             << "DoubleDifferenceCarrierPhaseFactorArm\n";
-  std::cout << "  lam: " << observation().model.wavelength << "\n";
   Base::print("", keyFormatter);
 }
 

@@ -18,7 +18,6 @@
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
-#include <gtsam/base/numericalDerivative.h>
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/navigation/PseudorangeFactor.h>
 #include <gtsam/navigation/tests/gnssTestHelpers.h>
@@ -38,9 +37,11 @@ TEST(TestPseudorangeFactor, Constructor) {
       PseudorangeFactor(Key(0), Key(1), 0.0, Point3::Zero(), 0.0,
                         noiseModel::Isotropic::Sigma(1, 1.0));
 
-  Matrix Hpos, Hbias;
-  const double error =
-      factor.evaluateError(Point3::Zero(), 0.0, &Hpos, &Hbias)[0];
+  Values values;
+  values.insert(0, Point3(0.0, 0.0, 0.0));
+  values.insert(1, 0.0);
+  std::vector<Matrix> H(2);
+  const double error = factor.unwhitenedError(values, H)[0];
   EXPECT_DOUBLES_EQUAL(0.0, error, 1e-9);
 
   // Derivatives are technically undefined if the receiver and satellite
@@ -48,11 +49,11 @@ TEST(TestPseudorangeFactor, Constructor) {
   // for all intents and purposes, zero-valued derivatives can substitute for
   // undefined gradient at that singularity. So make sure this corner-case does
   // not numerically explode:
-  EXPECT(!Hpos.array().isNaN().any());
-  EXPECT(!Hbias.array().isNaN().any());
-  EXPECT_DOUBLES_EQUAL(Hpos.norm(), 0.0, 1e-9);
+  EXPECT(!H[0].array().isNaN().any());
+  EXPECT(!H[1].array().isNaN().any());
+  EXPECT_DOUBLES_EQUAL(H[0].norm(), 0.0, 1e-9);
   // Clock bias derivative should always be speed-of-light in vacuum:
-  EXPECT_DOUBLES_EQUAL(Hbias(0, 0), kCLight, 1e-9);
+  EXPECT_DOUBLES_EQUAL(H[1](0, 0), kCLight, 1e-9);
 }
 
 // *************************************************************************
@@ -65,22 +66,15 @@ TEST(TestPseudorangeFactor, Jacobians1) {
       Vector3(0.0, 0.0, 3.0),
       0.0  // Sat clock drift bias.
   );
-  const double error = factor.evaluateError(Vector3::Zero(), 0.0)[0];
-  EXPECT_DOUBLES_EQUAL(-1.0, error, 1e-6);
+  Values zeroValues;
+  zeroValues.insert(0, Point3(0.0, 0.0, 0.0));
+  zeroValues.insert(1, 0.0);
+  EXPECT_DOUBLES_EQUAL(-1.0, factor.unwhitenedError(zeroValues)[0], 1e-6);
 
-  Matrix Hpos, Hclk;
-  factor.evaluateError(Point3(1.0, 2.0, 3.0), 0.0, &Hpos, &Hclk);
-  const auto fEval = [&factor](const Point3& p, const double& c) -> Vector {
-    return factor.evaluateError(p, c);
-  };
-  EXPECT(assert_equal(
-      numericalDerivative21<Vector, Point3, double>(fEval, Point3(1, 2, 3), 0.0,
-                                                    1e-3),
-      Hpos, 1e-5));
-  EXPECT(assert_equal(
-      Matrix(numericalDerivative22<Vector, Point3, double>(
-          fEval, Point3(1, 2, 3), 0.0, 1e-3)),
-      Hclk, 1e-5));
+  Values values;
+  values.insert(0, Point3(1.0, 2.0, 3.0));
+  values.insert(1, 0.0);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
 }
 
 // *************************************************************************
@@ -90,20 +84,10 @@ TEST(TestPseudorangeFactor, Jacobians2) {
       Key(0), Key(1), sample::kPseudorange, sample::kSatPos,
       sample::kSatClkBias);
 
-  Matrix Hpos, Hclk;
-  factor.evaluateError(sample::kReceiverPos, sample::kReceiverClock, &Hpos,
-                       &Hclk);
-  const auto fEval = [&factor](const Point3& p, const double& c) -> Vector {
-    return factor.evaluateError(p, c);
-  };
-  EXPECT(assert_equal(numericalDerivative21<Vector, Point3, double>(
-                          fEval, sample::kReceiverPos, sample::kReceiverClock,
-                          1e-3),
-                      Hpos, 1e-5));
-  EXPECT(assert_equal(Matrix(numericalDerivative22<Vector, Point3, double>(
-                          fEval, sample::kReceiverPos, sample::kReceiverClock,
-                          1e-3)),
-                      Hclk, 1e-5));
+  Values values;
+  values.insert(0, sample::kReceiverPos);
+  values.insert(1, sample::kReceiverClock);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
 }
 
 // *************************************************************************
@@ -160,8 +144,10 @@ TEST(TestPseudorangeFactor, SagnacCorrection) {
   const auto factor = PseudorangeFactor(
       Key(0), Key(1), sample::kPseudorange, sample::kSatPos,
       sample::kSatClkBias);
-  const double error =
-      factor.evaluateError(sample::kReceiverPos, sample::kReceiverClock)[0];
+  Values values;
+  values.insert(0, sample::kReceiverPos);
+  values.insert(1, sample::kReceiverClock);
+  const double error = factor.unwhitenedError(values)[0];
 
   // Reference residual built from the Sagnac-corrected range.
   const double range =
@@ -249,26 +235,12 @@ TEST(TestDifferentialPseudorangeFactor, ScalarCompatibility) {
   EXPECT_DOUBLES_EQUAL(kCLight, H[1](0, 0), 1e-9);
   EXPECT(assert_equal(residual, arm.unwhitenedError(poseValues, Harm)));
   EXPECT_LONGS_EQUAL(6, Harm[0].cols());
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  EXPECT(factor.key1() == 1 && factor.key2() == 2 && factor.key3() == 3);
-  Matrix position, clock, pose;
-  EXPECT(assert_equal(residual,
-                      factor.evaluateError(origin, 0, 2, position, clock)));
-  EXPECT_DOUBLES_EQUAL(kCLight, clock(0, 0), 1e-9);
-  EXPECT(assert_equal(factor.evaluateError(origin, 0, 2),
-                      arm.evaluateError(Pose3(), 0, 2, pose)));
-  EXPECT_LONGS_EQUAL(6, pose.cols());
-#endif
   EXPECT_DOUBLES_EQUAL(1, typed.whitenedError(values)(0), 1e-9);
-  using Linear = FixedJacobianFactor<1, 3, 1, 1>;
   const auto linear = factor.linearize(values);
-  EXPECT(std::dynamic_pointer_cast<Linear>(linear));
   EXPECT(assert_equal(
       factor.NoiseModelFactor::linearize(values)->augmentedJacobian(),
       linear->augmentedJacobian()));
-  using ArmLinear = FixedJacobianFactor<1, 6, 1, 1>;
   const auto armLinear = arm.linearize(poseValues);
-  EXPECT(std::dynamic_pointer_cast<ArmLinear>(armLinear));
   EXPECT(assert_equal(
       arm.NoiseModelFactor::linearize(poseValues)->augmentedJacobian(),
       armLinear->augmentedJacobian()));
@@ -395,17 +367,19 @@ TEST(TestPseudorangeFactorArm, Constructor) {
       Key{0}, Key{1}, 0.0, Point3::Zero(), gnss::LeverArm(leverArm), 0.0,
       noiseModel::Isotropic::Sigma(1, 1.0));
 
-  Matrix Hpose, Hbias;
-  const double error =
-      factor.evaluateError(Pose3::Identity(), 0.0, &Hpose, &Hbias)[0];
+  Values values;
+  values.insert(0, Pose3::Identity());
+  values.insert(1, 0.0);
+  std::vector<Matrix> H(2);
+  const double error = factor.unwhitenedError(values, H)[0];
 
   // With identity pose and zero satellite position, the antenna is at the
   // lever arm position, so range = ||leverArm|| = sqrt(0.01+0.04+0.09)
   EXPECT_DOUBLES_EQUAL(leverArm.norm(), error, 1e-9);
 
-  EXPECT(!Hpose.array().isNaN().any());
-  EXPECT(!Hbias.array().isNaN().any());
-  EXPECT_DOUBLES_EQUAL(Hbias(0, 0), kCLight, 1e-9);
+  EXPECT(!H[0].array().isNaN().any());
+  EXPECT(!H[1].array().isNaN().any());
+  EXPECT_DOUBLES_EQUAL(H[1](0, 0), kCLight, 1e-9);
 }
 
 // *************************************************************************
@@ -415,19 +389,10 @@ TEST(TestPseudorangeFactorArm, Jacobians1) {
       PseudorangeFactorArm(Key{0}, Key{1}, 4.0, Vector3(0.0, 0.0, 3.0),
                            gnss::LeverArm(leverArm), 0.0);
 
-  const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
-  Matrix Hpose, Hclk;
-  factor.evaluateError(pose, 0.0, &Hpose, &Hclk);
-  const auto fEval = [&factor](const Pose3& p, const double& c) -> Vector {
-    return factor.evaluateError(p, c);
-  };
-  EXPECT(assert_equal(
-      numericalDerivative21<Vector, Pose3, double>(fEval, pose, 0.0, 1e-5),
-      Hpose, 1e-5));
-  EXPECT(assert_equal(
-      Matrix(numericalDerivative22<Vector, Pose3, double>(fEval, pose, 0.0,
-                                                          1e-5)),
-      Hclk, 1e-5));
+  Values values;
+  values.insert(0, Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0)));
+  values.insert(1, 0.0);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
 }
 
 // *************************************************************************
@@ -437,21 +402,10 @@ TEST(TestPseudorangeFactorArm, Jacobians2) {
       Key{0}, Key{1}, sample::kPseudorange, sample::kSatPos,
       gnss::LeverArm(leverArm), sample::kSatClkBias);
 
-  const Pose3 pose(Rot3::RzRyRx(0.05, -0.03, 0.1), sample::kReceiverPos);
-  Matrix Hpose, Hclk;
-  factor.evaluateError(pose, sample::kReceiverClock, &Hpose, &Hclk);
-  const auto fEval = [&factor](const Pose3& p, const double& c) -> Vector {
-    return factor.evaluateError(p, c);
-  };
-  EXPECT(assert_equal(
-      numericalDerivative21<Vector, Pose3, double>(fEval, pose,
-                                                   sample::kReceiverClock,
-                                                   1e-3),
-      Hpose, 1e-5));
-  EXPECT(assert_equal(
-      Matrix(numericalDerivative22<Vector, Pose3, double>(
-          fEval, pose, sample::kReceiverClock, 1e-3)),
-      Hclk, 1e-5));
+  Values values;
+  values.insert(0, Pose3(Rot3::RzRyRx(0.05, -0.03, 0.1), sample::kReceiverPos));
+  values.insert(1, sample::kReceiverClock);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
 }
 
 // *************************************************************************
@@ -476,8 +430,10 @@ TEST(TestPseudorangeFactorArm, LeverArmZeroError) {
       PseudorangeFactorArm(Key{0}, Key{1}, pseudorange, satPos,
                            gnss::LeverArm(leverArm), satClkBias);
 
-  const double error = factor.evaluateError(ecef_T_body, clockBias)[0];
-  EXPECT_DOUBLES_EQUAL(0.0, error, 1e-6);
+  Values values;
+  values.insert(0, ecef_T_body);
+  values.insert(1, clockBias);
+  EXPECT_DOUBLES_EQUAL(0.0, factor.unwhitenedError(values)[0], 1e-6);
 }
 
 // *************************************************************************
@@ -496,11 +452,13 @@ TEST(TestPseudorangeFactorArm, ZeroLeverArm) {
       PseudorangeFactorArm(Key{0}, Key{1}, pseudorange, satPos,
                            gnss::LeverArm(Point3::Zero()), satClkBias);
 
-  const double errorPoint =
-      factorPoint.evaluateError(receiverPos, clockBias)[0];
-  const double errorArm =
-      factorArm.evaluateError(Pose3(Rot3::Identity(), receiverPos),
-                              clockBias)[0];
+  Values valuesPoint, valuesArm;
+  valuesPoint.insert(0, receiverPos);
+  valuesPoint.insert(1, clockBias);
+  valuesArm.insert(0, Pose3(Rot3::Identity(), receiverPos));
+  valuesArm.insert(1, clockBias);
+  const double errorPoint = factorPoint.unwhitenedError(valuesPoint)[0];
+  const double errorArm = factorArm.unwhitenedError(valuesArm)[0];
   EXPECT_DOUBLES_EQUAL(errorPoint, errorArm, 1e-9);
 }
 
@@ -684,8 +642,11 @@ TEST(TestPseudorangeFactorArm, EcefTnavIdentity) {
   const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
   const double clockBias = 1e-8;
 
-  const double errorEcef = factorEcef.evaluateError(pose, clockBias)[0];
-  const double errorNav = factorNav.evaluateError(pose, clockBias)[0];
+  Values values;
+  values.insert(0, pose);
+  values.insert(1, clockBias);
+  const double errorEcef = factorEcef.unwhitenedError(values)[0];
+  const double errorNav = factorNav.unwhitenedError(values)[0];
   EXPECT_DOUBLES_EQUAL(errorEcef, errorNav, 1e-9);
 }
 
@@ -696,19 +657,10 @@ TEST(TestPseudorangeFactorArm, EcefTnavIdentityJacobians) {
       PseudorangeFactorArm(Key{0}, Key{1}, 4.0, Vector3(0.0, 0.0, 3.0),
                            gnss::LeverArm(leverArm, Pose3::Identity()), 0.0);
 
-  const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
-  Matrix Hpose, Hclk;
-  factor.evaluateError(pose, 0.0, &Hpose, &Hclk);
-  const auto fEval = [&factor](const Pose3& p, const double& c) -> Vector {
-    return factor.evaluateError(p, c);
-  };
-  EXPECT(assert_equal(
-      numericalDerivative21<Vector, Pose3, double>(fEval, pose, 0.0, 1e-5),
-      Hpose, 1e-5));
-  EXPECT(assert_equal(
-      Matrix(numericalDerivative22<Vector, Pose3, double>(fEval, pose, 0.0,
-                                                          1e-5)),
-      Hclk, 1e-5));
+  Values values;
+  values.insert(0, Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0)));
+  values.insert(1, 0.0);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
 }
 
 // *************************************************************************
@@ -719,21 +671,11 @@ TEST(TestPseudorangeFactorArm, EcefTnavENUJacobians) {
       Key{0}, Key{1}, sample::kPseudorange, sample::kSatPos,
       gnss::LeverArm(leverArm, ecef_T_nav), sample::kSatClkBias);
 
-  const Pose3 pose(Rot3::RzRyRx(0.05, -0.03, 0.1), Point3(10.0, 20.0, 5.0));
-  Matrix Hpose, Hclk;
-  factor.evaluateError(pose, sample::kReceiverClock, &Hpose, &Hclk);
-  const auto fEval = [&factor](const Pose3& p, const double& c) -> Vector {
-    return factor.evaluateError(p, c);
-  };
-  EXPECT(assert_equal(
-      numericalDerivative21<Vector, Pose3, double>(fEval, pose,
-                                                   sample::kReceiverClock,
-                                                   1e-3),
-      Hpose, 1e-5));
-  EXPECT(assert_equal(
-      Matrix(numericalDerivative22<Vector, Pose3, double>(
-          fEval, pose, sample::kReceiverClock, 1e-3)),
-      Hclk, 1e-5));
+  Values values;
+  values.insert(0, Pose3(Rot3::RzRyRx(0.05, -0.03, 0.1),
+                         Point3(10.0, 20.0, 5.0)));
+  values.insert(1, sample::kReceiverClock);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
 }
 
 // *************************************************************************
@@ -754,10 +696,13 @@ TEST(TestPseudorangeFactorArm, EcefTnavConsistency) {
       Key{0}, Key{1}, sample::kPseudorange, sample::kSatPos,
       gnss::LeverArm(leverArm, ecef_T_nav), sample::kSatClkBias);
 
-  const double errorEcef =
-      factorEcef.evaluateError(ecef_T_body, sample::kReceiverClock)[0];
-  const double errorNav =
-      factorNav.evaluateError(nav_T_body, sample::kReceiverClock)[0];
+  Values valuesEcef, valuesNav;
+  valuesEcef.insert(0, ecef_T_body);
+  valuesEcef.insert(1, sample::kReceiverClock);
+  valuesNav.insert(0, nav_T_body);
+  valuesNav.insert(1, sample::kReceiverClock);
+  const double errorEcef = factorEcef.unwhitenedError(valuesEcef)[0];
+  const double errorNav = factorNav.unwhitenedError(valuesNav)[0];
   EXPECT_DOUBLES_EQUAL(errorEcef, errorNav, 1e-6);
 }
 
@@ -873,8 +818,9 @@ TEST(TestDoubleDifferencePseudorangeFactor, ZeroError) {
       dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
       dd::kBasePos);
 
-  const double error = factor.evaluateError(dd::kTruePos)[0];
-  EXPECT_DOUBLES_EQUAL(0.0, error, 1e-4);
+  Values values;
+  values.insert(0, dd::kTruePos);
+  EXPECT_DOUBLES_EQUAL(0.0, factor.unwhitenedError(values)[0], 1e-4);
 }
 
 // *************************************************************************
@@ -958,9 +904,11 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, ZeroLeverArm) {
       dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos,
       gnss::LeverArm(Point3::Zero()));
 
-  const double errorPt = factorPt.evaluateError(dd::kTruePos)[0];
-  const double errorArm = factorArm.evaluateError(
-      Pose3(Rot3::Identity(), dd::kTruePos))[0];
+  Values valuesPt, valuesArm;
+  valuesPt.insert(0, dd::kTruePos);
+  valuesArm.insert(0, Pose3(Rot3::Identity(), dd::kTruePos));
+  const double errorPt = factorPt.unwhitenedError(valuesPt)[0];
+  const double errorArm = factorArm.unwhitenedError(valuesArm)[0];
   EXPECT_DOUBLES_EQUAL(errorPt, errorArm, 1e-9);
 }
 
@@ -981,8 +929,11 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, EcefTnavConsistency) {
       dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos,
       gnss::LeverArm(leverArm, ecef_T_nav));
 
-  const double errorEcef = factorEcef.evaluateError(ecef_T_body)[0];
-  const double errorNav = factorNav.evaluateError(nav_T_body)[0];
+  Values valuesEcef, valuesNav;
+  valuesEcef.insert(0, ecef_T_body);
+  valuesNav.insert(0, nav_T_body);
+  const double errorEcef = factorEcef.unwhitenedError(valuesEcef)[0];
+  const double errorNav = factorNav.unwhitenedError(valuesNav)[0];
   EXPECT_DOUBLES_EQUAL(errorEcef, errorNav, 1e-6);
 }
 
@@ -1023,18 +974,19 @@ TEST(DoubleDifferencePseudorangeFactor, SharedReference) {
   const DoubleDifferencePseudorangeFactor factor(0, reference, {first, second});
   DoubleDifferencePseudorangeFactor incremental(0, reference);
   CHECK(incremental.dim() == 0);
-  Matrix empty;
-  CHECK(incremental.evaluateError(dd::kTruePos, &empty).size() == 0);
-  CHECK(empty.rows() == 0 && empty.cols() == 3);
+  Values values;
+  values.insert(0, dd::kTruePos);
+  std::vector<Matrix> empty(1);
+  CHECK(incremental.unwhitenedError(values, empty).size() == 0);
+  CHECK(empty[0].rows() == 0 && empty[0].cols() == 3);
   incremental.add(first);
   incremental.add(second);
   CHECK(factor.equals(incremental));
   CHECK(factor.size() == 1 && factor.dim() == 2);
 
-  Values values;
-  values.insert(0, dd::kTruePos);
-  Matrix H;
-  const Vector residual = factor.evaluateError(dd::kTruePos, &H);
+  std::vector<Matrix> Hs(1);
+  const Vector residual = factor.unwhitenedError(values, Hs);
+  const Matrix& H = Hs[0];
   const Matrix2 covariance{{1.25, 0.25}, {0.25, 4.25}};
   const Matrix2 precision = covariance.inverse();
   EXPECT_DOUBLES_EQUAL(0.5 * residual.dot(precision * residual),
@@ -1071,7 +1023,7 @@ TEST(DoubleDifferencePseudorangeFactor, IndependentTargets) {
   Values values;
   values.insert(0, dd::kTruePos);
   const auto [A, b] = batch.linearize(values)->jacobian();
-  const Vector errors = batch.evaluateError(dd::kTruePos);
+  const Vector errors = batch.unwhitenedError(values);
   double cost = 0;
   int i = 0;
   for (const auto& target : {first, second}) {
@@ -1083,8 +1035,7 @@ TEST(DoubleDifferencePseudorangeFactor, IndependentTargets) {
         i == 0 ? dd::kSatTargetBase : Point3(2e7, 1e7, 1e7 + 50), dd::kBasePos,
         noise);
     const auto [Ai, bi] = scalar.linearize(values)->jacobian();
-    EXPECT_DOUBLES_EQUAL(scalar.evaluateError(dd::kTruePos)(0), errors(i),
-                         1e-10);
+    EXPECT_DOUBLES_EQUAL(scalar.unwhitenedError(values)(0), errors(i), 1e-10);
     EXPECT(assert_equal(Ai, Matrix(A.row(i)), 1e-10));
     EXPECT_DOUBLES_EQUAL(bi(0), b(i), 1e-10);
     cost += scalar.error(values);
@@ -1110,8 +1061,8 @@ TEST(DoubleDifferencePseudorangeFactorArm, BatchedJacobians) {
   values.insert(0, body);
   values.insert(1, local);
   CHECK(localFactor.dim() == 2 && localFactor.size() == 1);
-  EXPECT(assert_equal(ecefFactor.evaluateError(body),
-                      localFactor.evaluateError(local), 1e-8));
+  EXPECT(assert_equal(ecefFactor.unwhitenedError(values),
+                      localFactor.unwhitenedError(values), 1e-8));
   EXPECT_CORRECT_FACTOR_JACOBIANS(ecefFactor, values, 1e-3, 1e-5);
   EXPECT_CORRECT_FACTOR_JACOBIANS(localFactor, values, 1e-3, 1e-5);
 }
@@ -1120,7 +1071,7 @@ TEST(DoubleDifferencePseudorangeFactorArm, BatchedJacobians) {
 TEST(DoubleDifferencePseudorangeFactor, MissingReference) {
   DoubleDifferencePseudorangeFactor factor;
   CHECK_EXCEPTION(factor.add(Row{}), std::logic_error);
-  CHECK_EXCEPTION(factor.evaluateError(dd::kTruePos), std::logic_error);
+  CHECK(factor.dim() == 0);
 }
 
 // Rejecting a target must leave the scalar noise and observations unchanged.
@@ -1129,13 +1080,15 @@ TEST(DoubleDifferencePseudorangeFactor, RejectedScalarExtension) {
   DoubleDifferencePseudorangeFactor factor(
       0, 1.0, 2.0, 3.0, 4.0, dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase,
       dd::kSatTargetBase, dd::kBasePos, scalar);
-  const auto before = factor.evaluateError(dd::kTruePos);
+  Values values;
+  values.insert(0, dd::kTruePos);
+  const auto before = factor.unwhitenedError(values);
   Row second({dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, -1, 2);
   auto invalid = second;
   invalid.sigma = 0.0;
   CHECK_EXCEPTION(factor.add(invalid), std::invalid_argument);
   CHECK(factor.noiseModel() == scalar);
-  EXPECT(assert_equal(before, factor.evaluateError(dd::kTruePos)));
+  EXPECT(assert_equal(before, factor.unwhitenedError(values)));
   factor.add(second);
   EXPECT(
       assert_equal(Vector2(3.0, second.sigma), factor.noiseModel()->sigmas()));
@@ -1202,7 +1155,7 @@ TEST(TestPseudorangeFactor, AsymmetricNoiseMatchesNoiseModel) {
     PseudorangeFactor factor(0, 1, 7.0, satellite, 0.0, model);
     factor.add({{satellite, 0.0}, 13.0});
     factor.add({{satellite, 0.0}, 9.0});
-    const Vector errors = factor.evaluateError(receiver, 0.0);
+    const Vector errors = factor.unwhitenedError(values);
     const Matrix actual = factor.linearize(values)->augmentedJacobian();
     double expected = 0;
     for (Eigen::Index i = 0; i < errors.size(); ++i) {
@@ -1215,7 +1168,7 @@ TEST(TestPseudorangeFactor, AsymmetricNoiseMatchesNoiseModel) {
     }
     EXPECT_DOUBLES_EQUAL(expected, factor.error(values), 1e-12);
 
-    // Exercise the fixed-row fast path with opposite residual signs.
+    // Exercise one-row differential factors with opposite residual signs.
     const auto scalarModel =
         noiseModel::Robust::Create(tukey, noiseModel::Isotropic::Sigma(1, 0.8));
     for (const double measured : {8.5, 11.5}) {
@@ -1224,8 +1177,6 @@ TEST(TestPseudorangeFactor, AsymmetricNoiseMatchesNoiseModel) {
       EXPECT_DOUBLES_EQUAL(scalar.NoiseModelFactor::error(values),
                            scalar.error(values), 1e-12);
       const auto linear = scalar.linearize(values);
-      using Linear = FixedJacobianFactor<1, 3, 1, 1>;
-      EXPECT(std::dynamic_pointer_cast<Linear>(linear));
       EXPECT(assert_equal(
           scalar.NoiseModelFactor::linearize(values)->augmentedJacobian(),
           linear->augmentedJacobian()));
@@ -1283,22 +1234,16 @@ TEST(TestPseudorangeFactor, ObservationStorage) {
   const PseudorangeFactor factor(0, 1, std::move(rows));
   EXPECT(first == factor.observations().data());
   const auto& row = factor.observations().front();
+  Values values;
+  values.insert(0, sample::kReceiverPos);
+  values.insert(1, 1.2e-5);
   EXPECT_DOUBLES_EQUAL(row.residual(sample::kReceiverPos, 1.2e-5),
-                       factor.evaluateError(sample::kReceiverPos, 1.2e-5)[0],
-                       1e-9);
+                       factor.unwhitenedError(values)[0], 1e-9);
 }
 
-// Compare independent typed noise-model factors with the batch path for
-// different standard deviations and a robustly downweighted satellite.
+// Compare independent one-row factors with the batch path for different
+// standard deviations and a robustly downweighted satellite.
 TEST(TestPseudorangeFactor, BatchMatchesTypedMeasurements) {
-  using Model = gnss::Pseudorange;
-  struct ScalarCode : gnss::TypedMeasurementFactor<Model> {
-    using Base = TypedMeasurementFactor;
-    ScalarCode(const gnss::Observation<gnss::Pseudorange>& row,
-               const SharedNoiseModel& noise)
-        : Base(noise, {0, 1}, row) {}
-  };
-
   const auto rows = sampleMeasurements(sample::kReceiverPos, 1.2e-5, 150.0);
   const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
   const PseudorangeFactor batch(0, 1, rows, huber);
@@ -1308,8 +1253,7 @@ TEST(TestPseudorangeFactor, BatchMatchesTypedMeasurements) {
   const Matrix actual = batch.linearize(values)->augmentedJacobian();
   double expected = 0.0;
   for (size_t i = 0; i < rows.size(); ++i) {
-    const auto noise = noiseModel::Isotropic::Sigma(1, rows[i].sigma);
-    const ScalarCode scalar(rows[i], noiseModel::Robust::Create(huber, noise));
+    const PseudorangeFactor scalar(0, 1, {rows[i]}, huber);
     expected += scalar.error(values);
     EXPECT(matricesRelativelyClose(scalar.linearize(values)->augmentedJacobian(),
                                    actual.row(i)));

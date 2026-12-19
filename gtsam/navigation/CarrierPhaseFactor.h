@@ -64,19 +64,6 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({receiverPositionKey, receiverClockBiasKey}, robust) {}
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
-  Vector1 evaluateError(const Point3& receiverPosition,
-                        const double& receiverClockBias,
-                        const double& ambiguity,
-                        OptionalMatrixType Hposition = nullptr,
-                        OptionalMatrixType Hclock = nullptr,
-                        OptionalMatrixType Hambiguity = nullptr) const {
-    return this->evaluateScalar(receiverPosition, receiverClockBias, ambiguity,
-                                Hposition, Hclock, Hambiguity);
-  }
-#endif
-
   /// Append one observation and its satellite-specific keys.
   void add(Key ambiguityKey, const Row& observation) {
     this->addIndependent({ambiguityKey}, observation);
@@ -138,7 +125,7 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
   void serialize(ARCHIVE& ar, const unsigned int version) {
     if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeTypedBatch(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -193,23 +180,6 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey},
              robust) {}
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
-  Vector1 evaluateError(const Point3& receiverPosition,
-                        const double& receiverClockBias,
-                        const double& tropoZenithWet, const double& slantIono,
-                        const double& ambiguity,
-                        OptionalMatrixType Hposition = nullptr,
-                        OptionalMatrixType Hclock = nullptr,
-                        OptionalMatrixType Htropo = nullptr,
-                        OptionalMatrixType Hiono = nullptr,
-                        OptionalMatrixType Hambiguity = nullptr) const {
-    return this->evaluateScalar(receiverPosition, receiverClockBias,
-                                tropoZenithWet, slantIono, ambiguity, Hposition,
-                                Hclock, Htropo, Hiono, Hambiguity);
-  }
-#endif
 
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, Key ambiguityKey, const Row& observation) {
@@ -273,7 +243,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   void serialize(ARCHIVE& ar, const unsigned int version) {
     if (version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeTypedBatch(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -311,22 +281,6 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, robust,
              {arm}) {}
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
-  Vector1 evaluateError(const Pose3& pose, const double& receiverClockBias,
-                        const double& tropoZenithWet, const double& slantIono,
-                        const double& ambiguity,
-                        OptionalMatrixType Hpose = nullptr,
-                        OptionalMatrixType Hclock = nullptr,
-                        OptionalMatrixType Htropo = nullptr,
-                        OptionalMatrixType Hiono = nullptr,
-                        OptionalMatrixType Hambiguity = nullptr) const {
-    return this->evaluateScalar(pose, receiverClockBias, tropoZenithWet,
-                                slantIono, ambiguity, Hpose, Hclock, Htropo,
-                                Hiono, Hambiguity);
-  }
-#endif
 
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, Key ambiguityKey, const Row& observation) {
@@ -407,7 +361,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   void serialize(ARCHIVE& ar, const unsigned int version) {
     if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeTypedBatch(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -450,18 +404,6 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
-  Vector1 evaluateError(const Pose3& pose, const double& receiverClockBias,
-                        const double& ambiguity,
-                        OptionalMatrixType Hpose = nullptr,
-                        OptionalMatrixType Hclock = nullptr,
-                        OptionalMatrixType Hambiguity = nullptr) const {
-    return this->evaluateScalar(pose, receiverClockBias, ambiguity, Hpose,
-                                Hclock, Hambiguity);
-  }
-#endif
 
   /// Append one observation and its satellite-specific keys.
   void add(Key ambiguityKey, const Row& observation) {
@@ -533,7 +475,7 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
   void serialize(ARCHIVE& ar, const unsigned int version) {
     if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeTypedBatch(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };

@@ -145,12 +145,6 @@ class GTSAM_EXPORT PseudorangeFactor
         std::make_shared<This>(*this));
   }
 
-  /// Unwhitened residual vector of size observations().size().
-  Vector evaluateError(const Point3& receiverPosition,
-                       const double& receiverClockBias,
-                       OptionalMatrixType HreceiverPos = nullptr,
-                       OptionalMatrixType HreceiverClockBias = nullptr) const;
-
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
   /// Serialization function
@@ -213,21 +207,6 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
       : Base({receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey},
              robust) {}
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
-  Vector1 evaluateError(const Point3& receiverPosition,
-                        const double& receiverClockBias,
-                        const double& tropoZenithWet, const double& slantIono,
-                        OptionalMatrixType Hposition = nullptr,
-                        OptionalMatrixType Hclock = nullptr,
-                        OptionalMatrixType Htropo = nullptr,
-                        OptionalMatrixType Hiono = nullptr) const {
-    return this->evaluateScalar(receiverPosition, receiverClockBias,
-                                tropoZenithWet, slantIono, Hposition, Hclock,
-                                Htropo, Hiono);
-  }
-#endif
-
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, const Row& observation) {
     this->addIndependent({slantIonoKey}, observation);
@@ -285,7 +264,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
   void serialize(ARCHIVE& ar, const unsigned int version) {
     if (version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeTypedBatch(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -323,19 +302,6 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, robust,
              {arm}) {}
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
-  Vector1 evaluateError(const Pose3& pose, const double& receiverClockBias,
-                        const double& tropoZenithWet, const double& slantIono,
-                        OptionalMatrixType Hpose = nullptr,
-                        OptionalMatrixType Hclock = nullptr,
-                        OptionalMatrixType Htropo = nullptr,
-                        OptionalMatrixType Hiono = nullptr) const {
-    return this->evaluateScalar(pose, receiverClockBias, tropoZenithWet,
-                                slantIono, Hpose, Hclock, Htropo, Hiono);
-  }
-#endif
 
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, const Row& observation) {
@@ -412,7 +378,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   void serialize(ARCHIVE& ar, const unsigned int version) {
     if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeTypedBatch(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -494,11 +460,6 @@ class GTSAM_EXPORT PseudorangeFactorArm
         std::make_shared<This>(*this));
   }
 
-  /// Unwhitened residual vector of size observations().size().
-  Vector evaluateError(const Pose3& pose, const double& receiverClockBias,
-                       OptionalMatrixType H_pose = nullptr,
-                       OptionalMatrixType HreceiverClockBias = nullptr) const;
-
   /// Antenna configuration shared by all observations in this factor.
   const gnss::LeverArm& arm() const { return arm_; }
 
@@ -569,18 +530,6 @@ class ClockEliminatingCodeBatch
   }
 
  public:
-  Vector evaluateError(const State& state,
-                       OptionalMatrixType Hstate = nullptr) const {
-    return this->evaluateClockRows(state, Hstate);
-  }
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Pass a Matrix* (e.g. &H) instead of Matrix&.
-  Vector evaluateError(const State& state, Matrix& Hstate) const {
-    return evaluateError(state, &Hstate);
-  }
-#endif
-
   ClockElimination clockElimination() const {
     return this->clockEliminationMode();
   }
@@ -667,8 +616,6 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
   using Base = ClockEliminatingCodeBatch;
 
  public:
-  using Base::evaluateError;
-
   /// Construct an empty epoch. In DD mode the first observation is the
   /// reference.
   explicit DoubleDifferencePseudorangeFactor(
@@ -758,8 +705,6 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
   using Base = ClockEliminatingCodeBatch;
 
  public:
-  using Base::evaluateError;
-
   /// Construct an empty epoch. In DD mode the first observation is the
   /// reference.
   explicit DoubleDifferencePseudorangeFactorArm(
@@ -845,124 +790,10 @@ template <>
 struct traits<DoubleDifferencePseudorangeFactorArm>
     : public Testable<DoubleDifferencePseudorangeFactorArm> {};
 
-/// Share the batch evaluator while retaining the typed scalar factor API.
-template <bool Arm>
-class DifferentialPseudorangeFactorBase
-    : public gnss::CorrectedMeasurementBatch<gnss::Pseudorange, Arm> {
-  using State = gnss::PositionState<Arm>;
-  using Batch = gnss::CorrectedMeasurementBatch<gnss::Pseudorange, Arm>;
-  using typename Batch::Robust;
-
-  bool scalar_ = false;
-
-  void setScalar(Key correctionKey, double measuredPseudorange,
-                 const Point3& satellitePosition, double satelliteClockBias);
-
-  auto scalarResidual() const {
-    return [this](const Point3& antenna, double clock, double correction,
-                  auto&& Hposition, auto&& Hclock, auto&& Hcorrection) {
-      return gnss::CorrectionEpoch<gnss::Pseudorange>::correctedResidual(
-          this->observation(), antenna, clock, correction,
-          std::forward<decltype(Hcorrection)>(Hcorrection),
-          std::forward<decltype(Hposition)>(Hposition),
-          std::forward<decltype(Hclock)>(Hclock));
-    };
-  }
-
-  Vector1 evaluateScalar(
-      const State& receiver, const double& receiverClockBias,
-      const double& differentialCorrection,
-      OptionalMatrixType Hreceiver = nullptr,
-      OptionalMatrixType HreceiverClockBias = nullptr,
-      OptionalMatrixType HdifferentialCorrection = nullptr) const;
-
- protected:
-  DifferentialPseudorangeFactorBase() = default;
-
-  DifferentialPseudorangeFactorBase(Key receiverKey, Key receiverClockBiasKey,
-                                    const Robust& robust,
-                                    const gnss::ArmStorage<Arm>& arm = {});
-
-  DifferentialPseudorangeFactorBase(Key receiverKey, Key receiverClockBiasKey,
-                                    Key differentialCorrectionKey,
-                                    double measuredPseudorange,
-                                    const Point3& satellitePosition,
-                                    double satelliteClockBias,
-                                    const SharedNoiseModel& model,
-                                    const gnss::ArmStorage<Arm>& arm = {});
-
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-  template <class Archive, class Derived>
-  void serializeDifferential(Archive& ar, Derived& factor) {
-    this->serializeBatch(ar, factor);
-    ar& BOOST_SERIALIZATION_NVP(scalar_);
-  }
-#endif
-
- public:
-  using NoiseModelFactor::unwhitenedError;
-  using typename Batch::Row;
-
-  /// Append a code observation with an explicit satellite correction key.
-  void add(Key differentialCorrectionKey, const Row& observation);
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
-  Vector1 evaluateError(
-      const State& receiver, const double& receiverClockBias,
-      const double& differentialCorrection,
-      OptionalMatrixType Hreceiver = nullptr,
-      OptionalMatrixType HreceiverClockBias = nullptr,
-      OptionalMatrixType HdifferentialCorrection = nullptr) const {
-    return evaluateScalar(receiver, receiverClockBias, differentialCorrection,
-                          Hreceiver, HreceiverClockBias,
-                          HdifferentialCorrection);
-  }
-
-  /// @deprecated Use keys()[0..2] instead.
-  Key key1() const { return this->keys_[0]; }
-  Key key2() const { return this->keys_[1]; }
-  Key key3() const { return this->keys_[2]; }
-
-  /// @deprecated Pass Matrix* (or use unwhitenedError) instead of Matrix&.
-  Vector1 evaluateError(const State& receiver, const double& receiverClockBias,
-                        const double& differentialCorrection,
-                        Matrix& Hreceiver) const {
-    return evaluateScalar(receiver, receiverClockBias, differentialCorrection,
-                          &Hreceiver);
-  }
-  Vector1 evaluateError(const State& receiver, const double& receiverClockBias,
-                        const double& differentialCorrection, Matrix& Hreceiver,
-                        Matrix& HreceiverClockBias) const {
-    return evaluateScalar(receiver, receiverClockBias, differentialCorrection,
-                          &Hreceiver, &HreceiverClockBias);
-  }
-  Vector1 evaluateError(const State& receiver, const double& receiverClockBias,
-                        const double& differentialCorrection, Matrix& Hreceiver,
-                        Matrix& HreceiverClockBias,
-                        Matrix& HdifferentialCorrection) const {
-    return evaluateScalar(receiver, receiverClockBias, differentialCorrection,
-                          &Hreceiver, &HreceiverClockBias,
-                          &HdifferentialCorrection);
-  }
-#endif
-
-  /// Return unwhitened rows and one Jacobian block per distinct key.
-  Vector unwhitenedError(const Values& values,
-                         OptionalMatrixVecType H = nullptr) const override;
-  double error(const Values& values) const override;
-  GaussianFactor::shared_ptr linearize(const Values& values) const override;
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-};
-
-extern template class DifferentialPseudorangeFactorBase<false>;
-extern template class DifferentialPseudorangeFactorBase<true>;
-
 /// Differential code factor with explicit receiver clock and correction keys.
 class GTSAM_EXPORT DifferentialPseudorangeFactor
-    : public DifferentialPseudorangeFactorBase<false> {
-  using Base = DifferentialPseudorangeFactorBase<false>;
+    : public gnss::CorrectedMeasurementBatch<gnss::Pseudorange, false> {
+  using Base = gnss::CorrectedMeasurementBatch<gnss::Pseudorange, false>;
 
  public:
   using This = DifferentialPseudorangeFactor;
@@ -982,6 +813,11 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
       const Point3& satellitePosition, double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
+  /// Append a code observation with an explicit satellite correction key.
+  void add(Key differentialCorrectionKey, const Row& observation) {
+    this->addIndependent({differentialCorrectionKey}, observation);
+  }
+
   NonlinearFactor::shared_ptr clone() const override {
     return std::make_shared<This>(*this);
   }
@@ -993,7 +829,7 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
   void serialize(Archive& ar, unsigned int version) {
     if (version != 4)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeDifferential(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -1004,8 +840,8 @@ struct traits<DifferentialPseudorangeFactor>
 
 /// Differential code measured at an antenna driven by a body pose.
 class GTSAM_EXPORT DifferentialPseudorangeFactorArm
-    : public DifferentialPseudorangeFactorBase<true> {
-  using Base = DifferentialPseudorangeFactorBase<true>;
+    : public gnss::CorrectedMeasurementBatch<gnss::Pseudorange, true> {
+  using Base = gnss::CorrectedMeasurementBatch<gnss::Pseudorange, true>;
 
  public:
   using This = DifferentialPseudorangeFactorArm;
@@ -1042,6 +878,11 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
+  /// Append a code observation with an explicit satellite correction key.
+  void add(Key differentialCorrectionKey, const Row& observation) {
+    this->addIndependent({differentialCorrectionKey}, observation);
+  }
+
   NonlinearFactor::shared_ptr clone() const override {
     return std::make_shared<This>(*this);
   }
@@ -1063,7 +904,7 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
   void serialize(Archive& ar, unsigned int version) {
     if (version != 5)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeDifferential(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };

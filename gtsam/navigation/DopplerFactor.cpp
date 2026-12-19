@@ -52,16 +52,6 @@ DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
        sigma});
 }
 
-Vector DopplerFactor::evaluateError(const Vector3& velocity,
-                                    const double& clockBiasPrev,
-                                    const double& clockBiasCurr,
-                                    OptionalMatrixType Hvelocity,
-                                    OptionalMatrixType HclockBiasPrev,
-                                    OptionalMatrixType HclockBiasCurr) const {
-  return evaluateRows(velocity, clockBiasPrev, clockBiasCurr, Hvelocity,
-                      HclockBiasPrev, HclockBiasCurr);
-}
-
 double DopplerFactor::measuredRangeRate() const {
   if (observations_.empty()) {
     throw std::out_of_range("DopplerFactor has no measurements");
@@ -133,15 +123,6 @@ DopplerFactorArm::DopplerFactorArm(
                        dt, satelliteClockDrift, model) {}
 #endif
 
-Vector DopplerFactorArm::evaluateError(
-    const Pose3& pose, const Vector3& velocity, const double& clockBiasPrev,
-    const double& clockBiasCurr, OptionalMatrixType Hpose,
-    OptionalMatrixType Hvelocity, OptionalMatrixType HclockBiasPrev,
-    OptionalMatrixType HclockBiasCurr) const {
-  return evaluateRows(pose, velocity, clockBiasPrev, clockBiasCurr, Hpose,
-                      Hvelocity, HclockBiasPrev, HclockBiasCurr);
-}
-
 double DopplerFactorArm::measuredRangeRate() const {
   if (observations_.empty()) {
     throw std::out_of_range("DopplerFactorArm has no measurements");
@@ -186,11 +167,6 @@ SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
          receiverPosition}},
        reference - target,
        sigma});
-}
-
-Vector SingleDifferenceDopplerFactor::evaluateError(
-    const Vector3& velocity, OptionalMatrixType Hvelocity) const {
-  return evaluateRows(velocity, Hvelocity);
 }
 
 double SingleDifferenceDopplerFactor::offset() const {
@@ -238,12 +214,6 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
          receiverPosition}},
        reference - target,
        sigma});
-}
-
-Vector SingleDifferenceDopplerFactorArm::evaluateError(
-    const Pose3& pose, const Vector3& velocity, OptionalMatrixType Hpose,
-    OptionalMatrixType Hvelocity) const {
-  return evaluateRows(pose, velocity, Hpose, Hvelocity);
 }
 
 double SingleDifferenceDopplerFactorArm::offset() const {

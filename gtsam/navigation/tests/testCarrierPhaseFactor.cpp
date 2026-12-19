@@ -17,7 +17,6 @@
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/TestableAssertions.h>
-#include <gtsam/base/numericalDerivative.h>
 #include <gtsam/navigation/CarrierPhaseFactor.h>
 #include <gtsam/navigation/PseudorangeFactor.h>
 #include <gtsam/navigation/tests/gnssTestHelpers.h>
@@ -141,8 +140,7 @@ TEST(TestCarrierPhaseFactor, ScalarNoiseModels) {
     const auto actual = factor.linearize(values);
     EXPECT(assert_equal(expected->augmentedJacobian(),
                         actual->augmentedJacobian()));
-    using Linear = FixedJacobianFactor<1, 3, 1, 1>;
-    const auto jacobian = std::dynamic_pointer_cast<Linear>(actual);
+    const auto jacobian = std::dynamic_pointer_cast<JacobianFactor>(actual);
     CHECK(jacobian);
     EXPECT(jacobian->isConstrained() == model->isConstrained());
   }
@@ -159,13 +157,18 @@ TEST(TestCarrierPhaseFactor, LegacyMeterAmbiguity) {
   EXPECT(assert_equal(arm.leverArm(), arm.arm().b));
   EXPECT(!arm.ecefTnav());
   EXPECT(local.ecefTnav()->equals(Pose3()));
-  Matrix H;
-  EXPECT_DOUBLES_EQUAL(
-      2.5, factor.evaluateError(origin, 0.0, 2.5, nullptr, nullptr, &H)[0],
-      1e-12);
-  EXPECT_DOUBLES_EQUAL(1.0, H(0, 0), 1e-12);
-  EXPECT_DOUBLES_EQUAL(2.5, arm.evaluateError(Pose3(), 0.0, 2.5)[0], 1e-12);
-  EXPECT_DOUBLES_EQUAL(2.5, local.evaluateError(Pose3(), 0.0, 2.5)[0], 1e-12);
+  Values values, poseValues;
+  values.insert(0, origin);
+  values.insert(1, 0.0);
+  values.insert(2, 2.5);
+  poseValues.insert(0, Pose3());
+  poseValues.insert(1, 0.0);
+  poseValues.insert(2, 2.5);
+  std::vector<Matrix> H(3);
+  EXPECT_DOUBLES_EQUAL(2.5, factor.unwhitenedError(values, H)[0], 1e-12);
+  EXPECT_DOUBLES_EQUAL(1.0, H[2](0, 0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(2.5, arm.unwhitenedError(poseValues)[0], 1e-12);
+  EXPECT_DOUBLES_EQUAL(2.5, local.unwhitenedError(poseValues)[0], 1e-12);
 }
 #endif
 
@@ -486,50 +489,60 @@ TEST(StandaloneGnss, CodeAndPhase) {
 }
 
 // *************************************************************************
+namespace position_only {
+struct Range {
+  using Variables = std::tuple<>;
+  double operator()(const Point3& antenna, OptionalJacobian<1, 3> H) const {
+    return norm3(antenna, H);
+  }
+};
+inline bool sameModel(const Range&, const Range&, double) { return true; }
+
 // A clock-free model has only the receiver key and its Jacobian.
 TEST(GnssMeasurementFactor, PositionOnly) {
-  struct Range {
-    using Variables = std::tuple<>;
-    double operator()(const Point3& antenna, OptionalJacobian<1, 3> H) const {
-      return norm3(antenna, H);
-    }
+  struct RangePolicy : gnss::SharedKeys {
+    using Input = gnss::Observation<Range>;
+    static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
+    static void prepare(Input&, const gnss::LeverArm&) {}
+    static Input observation(const Input& row) { return row; }
   };
-  struct RangeFactor : gnss::TypedMeasurementFactor<Range> {
-    using Base = TypedMeasurementFactor;
-    RangeFactor() : Base(noiseModel::Unit::Create(1), {7}, {{}, 4.0}) {}
+  struct RangeFactor
+      : gnss::MeasurementFactor<Range, false, std::tuple<Point3>, std::tuple<>,
+                                RangePolicy> {
+    RangeFactor() : MeasurementFactor({7}, {{{}, 4.0}}, nullptr) {}
   };
-
-  struct RangeFactorArm : gnss::TypedMeasurementFactor<Range, true> {
+  struct RangeFactorArm
+      : gnss::MeasurementFactor<Range, true, std::tuple<Pose3>, std::tuple<>,
+                                RangePolicy> {
     RangeFactorArm()
-        : TypedMeasurementFactor(noiseModel::Unit::Create(1), {8}, {{}, 4.0},
-                                 {gnss::LeverArm(Point3(1, 0, 0))}) {}
+        : MeasurementFactor({8}, {{{}, 4.0}}, nullptr,
+                            {gnss::LeverArm(Point3(1, 0, 0))}) {}
   };
 
   const RangeFactor factor;
-  static_assert(RangeFactor::N == 1);
-  Matrix H;
-  const double error = factor.evaluateError(Point3(3, 4, 0), &H)[0];
-  EXPECT_DOUBLES_EQUAL(1.0, error, 1e-12);
-  EXPECT(assert_equal(Matrix13{0.6, 0.8, 0.0}, H));
   Values values;
   values.insert(7, Point3(3, 4, 0));
+  std::vector<Matrix> H(1);
+  const double error = factor.unwhitenedError(values, H)[0];
+  EXPECT_DOUBLES_EQUAL(1.0, error, 1e-12);
+  EXPECT(assert_equal(Matrix13{0.6, 0.8, 0.0}, H[0]));
   EXPECT_DOUBLES_EQUAL(0.5, factor.error(values), 1e-12);
   EXPECT(assert_equal(
       factor.NoiseModelFactor::linearize(values)->augmentedJacobian(),
       factor.linearize(values)->augmentedJacobian()));
 
   const RangeFactorArm arm;
-  static_assert(RangeFactorArm::N == 1);
   const Pose3 pose(Rot3(), Point3(2, 4, 0));
   values.insert(8, pose);
-  Matrix Hpose;
-  EXPECT_DOUBLES_EQUAL(error, arm.evaluateError(pose, Hpose)[0], 1e-12);
-  EXPECT(assert_equal(Matrix16{0.0, 0.0, 0.8, 0.6, 0.8, 0.0}, Hpose));
+  std::vector<Matrix> Hpose(1);
+  EXPECT_DOUBLES_EQUAL(error, arm.unwhitenedError(values, Hpose)[0], 1e-12);
+  EXPECT(assert_equal(Matrix16{0.0, 0.0, 0.8, 0.6, 0.8, 0.0}, Hpose[0]));
   EXPECT_DOUBLES_EQUAL(factor.error(values), arm.error(values), 1e-12);
   EXPECT(
       assert_equal(arm.NoiseModelFactor::linearize(values)->augmentedJacobian(),
                    arm.linearize(values)->augmentedJacobian()));
 }
+}  // namespace position_only
 
 // *************************************************************************
 // Code and phase share geometry in a local frame but have opposite ionosphere
@@ -700,8 +713,6 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, Jacobians) {
   values.insert(Key(0), dd::kTruePos);
   values.insert(Key(1), 100.0);  // ambRef
   values.insert(Key(2), 200.0);  // ambTarget
-  using Linear = FixedJacobianFactor<1, 3, 1, 1>;
-  EXPECT(std::dynamic_pointer_cast<Linear>(factor.linearize(values)));
   EXPECT(assert_equal(
       factor.NoiseModelFactor::linearize(values)->augmentedJacobian(),
       factor.linearize(values)->augmentedJacobian()));
@@ -738,8 +749,6 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, ScalarNoiseAndAppend) {
     EXPECT_DOUBLES_EQUAL(factor.NoiseModelFactor::error(values),
                          factor.error(values), 1e-9);
     const auto linear = factor.linearize(values);
-    using Linear = FixedJacobianFactor<1, 3, 1, 1>;
-    EXPECT(std::dynamic_pointer_cast<Linear>(linear));
     EXPECT(assert_equal(
         factor.NoiseModelFactor::linearize(values)->augmentedJacobian(),
         linear->augmentedJacobian()));

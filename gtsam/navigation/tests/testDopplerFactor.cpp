@@ -16,13 +16,13 @@
  */
 
 #include <CppUnitLite/TestHarness.h>
-#include <gtsam/base/numericalDerivative.h>
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/navigation/DopplerFactor.h>
 #include <gtsam/navigation/tests/gnssTestHelpers.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/PriorFactor.h>
+#include <gtsam/nonlinear/factorTesting.h>
 
 #include <cmath>
 #include <limits>
@@ -72,8 +72,11 @@ TEST(TestDopplerFactor, Model) {
       Key(0), Key(1), Key(2), measDoppler, kLambdaL1, sample::kSatPos, satVel,
       sample::kReceiverPos, dt, satClkDrift);
 
-  const double error =
-      factor.evaluateError((Vector3)rcvVel, biasPrev, biasCurr)[0];
+  Values values;
+  values.insert(0, rcvVel);
+  values.insert(1, biasPrev);
+  values.insert(2, biasCurr);
+  const double error = factor.unwhitenedError(values)[0];
 
   // Reference: range rate via Sagnac-aware LOS, plus the earth-rotation
   // (Sagnac) rate term, minus the measured range rate.  The receiver clock
@@ -93,25 +96,7 @@ TEST(TestDopplerFactor, Model) {
   const auto& row = factor.observations().front();
   EXPECT_DOUBLES_EQUAL(error, row.residual(rcvVel, (biasCurr - biasPrev) / dt),
                        1e-6);
-
-  Matrix Hvel, Hprev, Hcurr;
-  factor.evaluateError((Vector3)rcvVel, biasPrev, biasCurr, &Hvel, &Hprev,
-                       &Hcurr);
-  const auto fEval = [&factor](const Vector3& v, const double& bp,
-                               const double& bc) -> Vector {
-    return factor.evaluateError(v, bp, bc);
-  };
-  EXPECT(assert_equal(numericalDerivative31<Vector, Vector3, double, double>(
-                          fEval, (Vector3)rcvVel, biasPrev, biasCurr, 1e-3),
-                      Hvel, 1e-5));
-  EXPECT(assert_equal(
-      Matrix(numericalDerivative32<Vector, Vector3, double, double>(
-          fEval, (Vector3)rcvVel, biasPrev, biasCurr, 1e-3)),
-      Hprev, 1e-5));
-  EXPECT(assert_equal(
-      Matrix(numericalDerivative33<Vector, Vector3, double, double>(
-          fEval, (Vector3)rcvVel, biasPrev, biasCurr, 1e-3)),
-      Hcurr, 1e-5));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
 }
 
 // *************************************************************************
@@ -142,10 +127,15 @@ TEST(TestDopplerFactor, CommonBiasOffsetInvariance) {
   const auto factor = DopplerFactor(0, 1, 2, -1500.0, kLambdaL1,
                                     sample::kSatPos, satVel,
                                     sample::kReceiverPos, dt, 1.2e-9);
-  const double e1 = factor.evaluateError(rcvVel, biasPrev, biasCurr)[0];
+  Values values;
+  values.insert(0, rcvVel);
+  values.insert(1, biasPrev);
+  values.insert(2, biasCurr);
+  const double e1 = factor.unwhitenedError(values)[0];
   const double offset = 3.7e-4;  // common clock offset [s]
-  const double e2 =
-      factor.evaluateError(rcvVel, biasPrev + offset, biasCurr + offset)[0];
+  values.update(1, biasPrev + offset);
+  values.update(2, biasCurr + offset);
+  const double e2 = factor.unwhitenedError(values)[0];
   EXPECT_DOUBLES_EQUAL(e1, e2, 1e-6);
 }
 
@@ -195,9 +185,13 @@ TEST(TestDopplerFactorArm, ReducesToBaseWhenNoRotationRate) {
   const auto base = DopplerFactor(1, 2, 3, measDoppler, kLambdaL1,
                                   sample::kSatPos, satVel,
                                   sample::kReceiverPos, dt, satClkDrift);
-  EXPECT_DOUBLES_EQUAL(
-      base.evaluateError((Vector3)rcvVel, biasPrev, biasCurr)[0],
-      arm.evaluateError(pose, (Vector3)rcvVel, biasPrev, biasCurr)[0], 1e-9);
+  Values values;
+  values.insert(0, pose);
+  values.insert(1, rcvVel);
+  values.insert(2, biasPrev);
+  values.insert(3, biasCurr);
+  EXPECT_DOUBLES_EQUAL(base.unwhitenedError(values)[0],
+                       arm.unwhitenedError(values)[0], 1e-9);
 }
 
 // *************************************************************************
@@ -228,34 +222,13 @@ TEST(TestDopplerFactorArm, Model) {
   const double rangeRate = e.dot(satVel - Point3(vAnt)) +
                            kCLight * (rcvClkDrift - satClkDrift) + sagnac;
   const double expected = rangeRate - (-kLambdaL1 * measDoppler);
-  EXPECT_DOUBLES_EQUAL(
-      expected,
-      factor.evaluateError(pose, (Vector3)rcvVel, biasPrev, biasCurr)[0],
-      1e-6);
-
-  Matrix Hpose, Hvel, Hprev, Hcurr;
-  factor.evaluateError(pose, (Vector3)rcvVel, biasPrev, biasCurr, &Hpose, &Hvel,
-                       &Hprev, &Hcurr);
-  const auto fEval = [&factor](const Pose3& p, const Vector3& v,
-                               const double& bp, const double& bc) -> Vector {
-    return factor.evaluateError(p, v, bp, bc);
-  };
-  EXPECT(
-      assert_equal(numericalDerivative41<Vector, Pose3, Vector3, double, double>(
-                       fEval, pose, (Vector3)rcvVel, biasPrev, biasCurr, 1e-5),
-                   Hpose, 1e-6));
-  EXPECT(
-      assert_equal(numericalDerivative42<Vector, Pose3, Vector3, double, double>(
-                       fEval, pose, (Vector3)rcvVel, biasPrev, biasCurr, 1e-5),
-                   Hvel, 1e-6));
-  EXPECT(assert_equal(
-      Matrix(numericalDerivative43<Vector, Pose3, Vector3, double, double>(
-          fEval, pose, (Vector3)rcvVel, biasPrev, biasCurr, 1e-5)),
-      Hprev, 1e-6));
-  EXPECT(assert_equal(
-      Matrix(numericalDerivative44<Vector, Pose3, Vector3, double, double>(
-          fEval, pose, (Vector3)rcvVel, biasPrev, biasCurr, 1e-5)),
-      Hcurr, 1e-6));
+  Values values;
+  values.insert(0, pose);
+  values.insert(1, rcvVel);
+  values.insert(2, biasPrev);
+  values.insert(3, biasCurr);
+  EXPECT_DOUBLES_EQUAL(expected, factor.unwhitenedError(values)[0], 1e-6);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-6);
 }
 
 // *************************************************************************
@@ -290,33 +263,13 @@ TEST(TestDopplerFactorArm, NavFrame) {
   const double rangeRate = e.dot(satVel - Point3(vAnt)) +
                            kCLight * (rcvClkDrift - satClkDrift) + sagnac;
   const double expected = rangeRate - (-kLambdaL1 * measDoppler);
-  EXPECT_DOUBLES_EQUAL(
-      expected,
-      factor.evaluateError(navPose, navVel, biasPrev, biasCurr)[0], 1e-6);
-
-  Matrix Hpose, Hvel, Hprev, Hcurr;
-  factor.evaluateError(navPose, navVel, biasPrev, biasCurr, &Hpose, &Hvel,
-                       &Hprev, &Hcurr);
-  const auto fEval = [&factor](const Pose3& p, const Vector3& v,
-                               const double& bp, const double& bc) -> Vector {
-    return factor.evaluateError(p, v, bp, bc);
-  };
-  EXPECT(
-      assert_equal(numericalDerivative41<Vector, Pose3, Vector3, double, double>(
-                       fEval, navPose, navVel, biasPrev, biasCurr, 1e-5),
-                   Hpose, 1e-6));
-  EXPECT(
-      assert_equal(numericalDerivative42<Vector, Pose3, Vector3, double, double>(
-                       fEval, navPose, navVel, biasPrev, biasCurr, 1e-5),
-                   Hvel, 1e-6));
-  EXPECT(assert_equal(
-      Matrix(numericalDerivative43<Vector, Pose3, Vector3, double, double>(
-          fEval, navPose, navVel, biasPrev, biasCurr, 1e-5)),
-      Hprev, 1e-6));
-  EXPECT(assert_equal(
-      Matrix(numericalDerivative44<Vector, Pose3, Vector3, double, double>(
-          fEval, navPose, navVel, biasPrev, biasCurr, 1e-5)),
-      Hcurr, 1e-6));
+  Values values;
+  values.insert(0, navPose);
+  values.insert(1, navVel);
+  values.insert(2, biasPrev);
+  values.insert(3, biasCurr);
+  EXPECT_DOUBLES_EQUAL(expected, factor.unwhitenedError(values)[0], 1e-6);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-6);
 }
 
 // *************************************************************************
@@ -362,7 +315,11 @@ TEST(TestDopplerFactor, SagnacRateMatchesGeometricRangeDerivative) {
   DopplerFactor factor(0, 1, 2, /*measuredDoppler=*/0.0, kLambdaL1,
                        sample::kSatPos, satVel, sample::kReceiverPos,
                        /*dt=*/1.0);
-  const double modelled = factor.evaluateError((Vector3)rcvVel, 0.0, 0.0)[0];
+  Values values;
+  values.insert(0, Vector3(rcvVel));
+  values.insert(1, 0.0);
+  values.insert(2, 0.0);
+  const double modelled = factor.unwhitenedError(values)[0];
 
   const double h = 0.1;
   const double rangePlus = gnss::geometricRange(
@@ -381,8 +338,12 @@ TEST(TestDopplerFactor, SagnacRateSignMatchesRangeDomain) {
                        sample::kReceiverPos, 1.0);
   Point3 e;
   gnss::geometricRange(sample::kSatPos, sample::kReceiverPos, {}, &e);
+  Values values;
+  values.insert(0, Vector3(rcvVel));
+  values.insert(1, 0.0);
+  values.insert(2, 0.0);
   const double applied =
-      factor.evaluateError((Vector3)rcvVel, 0.0, 0.0)[0] - e.dot(satVel - rcvVel);
+      factor.unwhitenedError(values)[0] - e.dot(satVel - rcvVel);
 
   const double expected =
       kSag * (satVel.x() * sample::kReceiverPos.y() +
@@ -620,21 +581,25 @@ TEST(TestDopplerFactorArm, SelectiveJacobiansAcrossClockModels) {
     }
   }
 
-  Matrix Hvelocity, Hcurrent, Hpose;
-  const Vector errors = raw.evaluateError(pose, velocity, 1e-6, 1.1e-6, nullptr,
-                                          &Hvelocity, nullptr, &Hcurrent);
-  const Vector pairs = differences.evaluateError(pose, velocity, &Hpose);
+  Values values;
+  values.insert(0, pose);
+  values.insert(1, velocity);
+  values.insert(2, 1e-6);
+  values.insert(3, 1.1e-6);
+  std::vector<Matrix> Hraw(4), Hdiff(2);
+  const Vector errors = raw.unwhitenedError(values, Hraw);
+  const Vector pairs = differences.unwhitenedError(values, Hdiff);
   EXPECT(assert_equal(Vector::Constant(errors.size(), gnss::C_LIGHT / dt),
-                      Vector(Hcurrent)));
+                      Vector(Hraw[3])));
   for (Eigen::Index i = 0; i < errors.size(); ++i) {
     const Matrix13 expected = rows[i].model.velocityGradient.transpose() *
                               ecef_T_nav.rotation().matrix();
-    EXPECT(assert_equal(expected, Matrix13(Hvelocity.row(i)), 1e-12));
+    EXPECT(assert_equal(expected, Matrix13(Hraw[1].row(i)), 1e-12));
   }
   EXPECT(assert_equal(Vector(errors.tail(pairs.size()).array() - errors(0)),
                       pairs, 1e-10));
   EXPECT(
-      assert_equal(Matrix::Zero(pairs.size(), 3), Matrix(Hpose.rightCols(3))));
+      assert_equal(Matrix::Zero(pairs.size(), 3), Matrix(Hdiff[0].rightCols(3))));
 }
 
 // Check the packed blocks against the separately evaluated Jacobians. Include
@@ -655,11 +620,10 @@ TEST(TestDopplerFactorArm, WhitenedNavigationJacobian) {
                 -kLambdaL1 * d.measDoppler,
                 d.sigma});
   }
-  Matrix Hpose, Hvel, Hprev, Hcurr;
-  const Vector errors = factor.evaluateError(pose, velocity, 0.0, 1e-9, &Hpose,
-                                             &Hvel, &Hprev, &Hcurr);
+  std::vector<Matrix> H(4);
+  const Vector errors = factor.unwhitenedError(values, H);
   Matrix expected(errors.size(), 12);
-  expected << Hpose, Hvel, Hprev, Hcurr, -errors;
+  expected << H[0], H[1], H[2], H[3], -errors;
   for (Eigen::Index i = 0; i < expected.rows(); ++i)
     expected.row(i) /= factor.observations()[i].sigma;
   EXPECT(matricesRelativelyClose(
@@ -795,14 +759,11 @@ TEST(SingleDifferenceDopplerFactor, Model) {
 
   const Geometry g = f.expectedGeometry();
   const double expected = g.offset + g.velCoeff.dot(f.kVelocity);
-  Matrix Hvel;
-  const Vector err = factor.evaluateError(f.kVelocity, &Hvel);
+  Values values;
+  values.insert(0, f.kVelocity);
+  const Vector err = factor.unwhitenedError(values);
   EXPECT_DOUBLES_EQUAL(expected, err(0), 1e-6);
-
-  const Matrix Hnum = numericalDerivative11<Vector, Vector3>(
-      [&](const Vector3& v) { return factor.evaluateError(v); }, f.kVelocity,
-      1e-5);
-  EXPECT(assert_equal(Hnum, Hvel, 1e-5));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
 
   EXPECT_DOUBLES_EQUAL(g.offset, factor.offset(), 1e-9);
   EXPECT(assert_equal(Vector(g.velCoeff), Vector(factor.velocityCoefficient()),
@@ -829,9 +790,12 @@ TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
                                        kLambdaL5, f.kSatPosRef, f.kSatVelRef,
                                        f.kReceiverPos, dt, satClkDriftRef);
 
-  const Vector targetError =
-      targetFactor.evaluateError(velocity, biasPrev, biasCurr);
-  const Vector refError = refFactor.evaluateError(velocity, biasPrev, biasCurr);
+  Values values;
+  values.insert(0, velocity);
+  values.insert(1, biasPrev);
+  values.insert(2, biasCurr);
+  const Vector targetError = targetFactor.unwhitenedError(values);
+  const Vector refError = refFactor.unwhitenedError(values);
   const double expectedSD = refError(0) - targetError(0);
 
   const SharedNoiseModel model = noiseModel::Isotropic::Sigma(1, 0.05);
@@ -840,7 +804,7 @@ TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
       f.kSatPosRef, f.kSatVelRef, f.kSatPosTarget, f.kSatVelTarget,
       f.kReceiverPos, satClkDriftRef, satClkDriftTarget, model);
 
-  const Vector sdError = sdFactor.evaluateError(velocity);
+  const Vector sdError = sdFactor.unwhitenedError(values);
   EXPECT_DOUBLES_EQUAL(expectedSD, sdError(0), 1e-9);
 }
 
@@ -883,9 +847,11 @@ TEST(SingleDifferenceDopplerFactorArm, ReducesWithoutRotation) {
       f.kSatVelRef, f.kSatPosTarget, f.kSatVelTarget, f.kReceiverPos, 0.0, 0.0,
       f.kModel);
 
-  const Pose3 pose;
-  EXPECT_DOUBLES_EQUAL(plain.evaluateError(f.kVelocity)(0),
-                       arm.evaluateError(pose, f.kVelocity)(0), 1e-9);
+  Values values;
+  values.insert(1, Pose3());
+  values.insert(2, f.kVelocity);
+  EXPECT_DOUBLES_EQUAL(plain.unwhitenedError(values)(0),
+                       arm.unwhitenedError(values)(0), 1e-9);
 }
 
 // Verifies SingleDifferenceDopplerFactorArm model and Jacobians in ECEF frame.
@@ -903,22 +869,12 @@ TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansEcef) {
   const Point3 leverVelEcef = pose.rotation().rotate(leverVel);
   const Vector3 vAntenna = f.kVelocity + Vector3(leverVelEcef);
   const double expected = g.offset + g.velCoeff.dot(vAntenna);
-  Matrix Hpose, Hvel;
-  const Vector err = factor.evaluateError(pose, f.kVelocity, &Hpose, &Hvel);
+  Values values;
+  values.insert(1, pose);
+  values.insert(2, f.kVelocity);
+  const Vector err = factor.unwhitenedError(values);
   EXPECT_DOUBLES_EQUAL(expected, err(0), 1e-6);
-
-  const Matrix HposeNum = numericalDerivative21<Vector, Pose3, Vector3>(
-      [&](const Pose3& p, const Vector3& v) {
-        return factor.evaluateError(p, v);
-      },
-      pose, f.kVelocity, 1e-5);
-  const Matrix HvelNum = numericalDerivative22<Vector, Pose3, Vector3>(
-      [&](const Pose3& p, const Vector3& v) {
-        return factor.evaluateError(p, v);
-      },
-      pose, f.kVelocity, 1e-5);
-  EXPECT(assert_equal(HposeNum, Hpose, 1e-5));
-  EXPECT(assert_equal(HvelNum, Hvel, 1e-5));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
 }
 
 // Verifies SingleDifferenceDopplerFactorArm model and Jacobians in nav frame.
@@ -939,22 +895,12 @@ TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansNav) {
   const Vector3 vAntenna =
       ecefTnav.rotation().matrix() * f.kVelocity + Vector3(leverVelEcef);
   const double expected = g.offset + g.velCoeff.dot(vAntenna);
-  Matrix Hpose, Hvel;
-  const Vector err = factor.evaluateError(pose, f.kVelocity, &Hpose, &Hvel);
+  Values values;
+  values.insert(1, pose);
+  values.insert(2, f.kVelocity);
+  const Vector err = factor.unwhitenedError(values);
   EXPECT_DOUBLES_EQUAL(expected, err(0), 1e-6);
-
-  const Matrix HposeNum = numericalDerivative21<Vector, Pose3, Vector3>(
-      [&](const Pose3& p, const Vector3& v) {
-        return factor.evaluateError(p, v);
-      },
-      pose, f.kVelocity, 1e-5);
-  const Matrix HvelNum = numericalDerivative22<Vector, Pose3, Vector3>(
-      [&](const Pose3& p, const Vector3& v) {
-        return factor.evaluateError(p, v);
-      },
-      pose, f.kVelocity, 1e-5);
-  EXPECT(assert_equal(HposeNum, Hpose, 1e-5));
-  EXPECT(assert_equal(HvelNum, Hvel, 1e-5));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
 }
 
 // Verifies batched SingleDifferenceDopplerFactor matches multiple scalar
@@ -1094,10 +1040,10 @@ TEST(SingleDifferenceDopplerFactorArm, WhitenedNavigationJacobian) {
   for (const auto& p : sampleSingleDiffPairs(sample::kReceiverPos, velocity)) {
     factor.add(difference(p, sample::kReceiverPos));
   }
-  Matrix Hpose, Hvel;
-  const Vector errors = factor.evaluateError(pose, velocity, &Hpose, &Hvel);
+  std::vector<Matrix> H(2);
+  const Vector errors = factor.unwhitenedError(values, H);
   Matrix expected(errors.size(), 10);
-  expected << Hpose, Hvel, -errors;
+  expected << H[0], H[1], -errors;
   for (Eigen::Index i = 0; i < expected.rows(); ++i) {
     expected.row(i) /= factor.observations()[static_cast<size_t>(i)].sigma;
   }

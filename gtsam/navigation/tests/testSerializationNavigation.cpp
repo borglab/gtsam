@@ -692,9 +692,13 @@ TEST(CarrierPhaseFactor, LegacyMeterSerialization) {
   const CarrierPhaseFactor input(0, 1, 2, kPr, kSat1, 1e-4, kGnss);
   CarrierPhaseFactor restored;
   roundtrip(input, restored);
-  Matrix H;
-  restored.evaluateError(Point3::Zero(), 0.0, 3.0, nullptr, nullptr, &H);
-  EXPECT_DOUBLES_EQUAL(1.0, H(0, 0), 1e-12);
+  Values values;
+  values.insert(0, Point3(0.0, 0.0, 0.0));
+  values.insert(1, 0.0);
+  values.insert(2, 3.0);
+  std::vector<Matrix> H(3);
+  restored.unwhitenedError(values, H);
+  EXPECT_DOUBLES_EQUAL(1.0, H[2](0, 0), 1e-12);
 }
 #endif
 

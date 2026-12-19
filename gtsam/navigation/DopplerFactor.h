@@ -150,13 +150,6 @@ class GTSAM_EXPORT DopplerFactor
         std::make_shared<This>(*this));
   }
 
-  /// Unwhitened residual vector of size observations().size().
-  Vector evaluateError(const Vector3& velocity, const double& clockBiasPrev,
-                       const double& clockBiasCurr,
-                       OptionalMatrixType Hvelocity = nullptr,
-                       OptionalMatrixType HclockBiasPrev = nullptr,
-                       OptionalMatrixType HclockBiasCurr = nullptr) const;
-
   /// Measured range rate (= -lambda * Doppler) [m/s] of the first measurement.
   double measuredRangeRate() const;
   /// Unit line-of-sight vector (receiver -> satellite) of the first measurement.
@@ -257,14 +250,6 @@ class GTSAM_EXPORT DopplerFactorArm
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         std::make_shared<This>(*this));
   }
-
-  /// Unwhitened residual vector of size observations().size().
-  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
-                       const double& clockBiasPrev, const double& clockBiasCurr,
-                       OptionalMatrixType Hpose = nullptr,
-                       OptionalMatrixType Hvelocity = nullptr,
-                       OptionalMatrixType HclockBiasPrev = nullptr,
-                       OptionalMatrixType HclockBiasCurr = nullptr) const;
 
   /// Measured range rate (= -lambda * Doppler) [m/s] of the first measurement.
   double measuredRangeRate() const;
@@ -386,10 +371,6 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
         std::make_shared<This>(*this));
   }
 
-  /// Unwhitened residual vector of size observations().size().
-  Vector evaluateError(const Vector3& velocity,
-                       OptionalMatrixType Hvelocity = nullptr) const;
-
   /// v_r-independent range-rate term [m/s] of the first measurement.
   double offset() const;
   /// Coefficient of the receiver velocity of the first measurement.
@@ -464,11 +445,6 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         std::make_shared<This>(*this));
   }
-
-  /// Unwhitened residual vector of size observations().size().
-  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
-                       OptionalMatrixType Hpose = nullptr,
-                       OptionalMatrixType Hvelocity = nullptr) const;
 
   /// v-independent range-rate term [m/s] of the first measurement.
   double offset() const;

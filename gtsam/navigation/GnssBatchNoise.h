@@ -158,40 +158,6 @@ inline double robustArgument(const noiseModel::mEstimator::Base& robust,
              : rhs;
 }
 
-/// Accumulate independent satellite losses without allocating a residual
-/// vector.
-template <typename Measurement, typename Residual>
-double batchedError(const std::vector<Measurement>& measurements,
-                    const noiseModel::mEstimator::Base::shared_ptr& robust,
-                    Residual residual) {
-  // The loss and its reweighting scheme are shared by the whole batch.
-  const auto sum = [&](auto loss) {
-    double total = 0.0;
-    for (const auto& measurement : measurements) {
-      const double rhs = -residual(measurement) / measurement.sigma;
-      total += loss(rhs);
-    }
-    return total;
-  };
-  if (!robust) return sum([](double rhs) { return 0.5 * rhs * rhs; });
-  const bool block =
-      robust->reweightScheme() == noiseModel::mEstimator::Base::Block;
-  return sum(
-      [&](double rhs) { return robust->loss(block ? std::abs(rhs) : rhs); });
-}
-
-/// Write one whitened right-hand side and return its Jacobian row scale.
-inline double whitenRow(double residual, double sigma,
-                        const noiseModel::mEstimator::Base::shared_ptr& robust,
-                        double& b) {
-  const double invSigma = 1.0 / sigma;
-  const double rhs = -residual * invSigma;
-  const double weight =
-      robust ? robust->sqrtWeight(robustArgument(*robust, rhs)) : 1.0;
-  b = weight * rhs;
-  return weight * invSigma;
-}
-
 /// Remove a shared clock from whitened residuals or augmented Jacobians.
 /// The right-hand projection must be evaluated before modifying the rows.
 template <class Derived, class Clock>
