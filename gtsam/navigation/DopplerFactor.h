@@ -169,7 +169,8 @@ class GTSAM_EXPORT DopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version == 0) throw std::invalid_argument("Obsolete Doppler archive");
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
     epoch_.serializeInterval(ar);
     Base::serializeObservations(ar);
@@ -286,7 +287,8 @@ class GTSAM_EXPORT DopplerFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version == 0) throw std::invalid_argument("Obsolete Doppler archive");
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
     epoch_.serializeInterval(ar);
     ar& boost::serialization::make_nvp("bL_", arm_.b);
@@ -398,7 +400,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version == 0) throw std::invalid_argument("Obsolete Doppler archive");
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
     Base::serializeObservations(ar);
   }
@@ -479,7 +482,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version == 0) throw std::invalid_argument("Obsolete Doppler archive");
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
     ar& boost::serialization::make_nvp("arm_", arm_);
     Base::serializeObservations(ar);

@@ -61,6 +61,16 @@ end
 % Each observation appends the measured value and optional sigma.
 rangeModel = gtsam.gnss.Pseudorange(satellite, 0);
 phaseModel = gtsam.gnss.CarrierPhase(0.25, satellite, 0);
+
+% Keyed batches use independent robust weights in residuals and linearization.
+robustPhase = gtsam.CarrierPhaseFactor(0, 1, huber);
+robustPhase.add(2, gtsam.gnss.ObservationCarrierPhase(phaseModel, 8.75, 1));
+robustPhase.add(3, gtsam.gnss.ObservationCarrierPhase(phaseModel, 2.25, 1));
+weights = sqrt(1.345 * [2; 8]);
+assert(norm(robustPhase.whitenedError(state) - weights) < 1e-12);
+robustJacobian = robustPhase.linearize(state).augmentedJacobian();
+assert(norm(robustJacobian(:, end) + weights) < 1e-12);
+
 rateModel = gtsam.gnss.RangeRate(satellite, origin, 0, origin);
 cases = {
     'Pseudorange', {satellite, 0}

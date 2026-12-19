@@ -608,64 +608,6 @@ TEST(DifferentialPseudorangeFactorArm, Serialization) {
 }
 
 /* ************************************************************************* */
-// GTSAM 4.3 stored the typed factor and its code measurement as flat fields.
-TEST(DifferentialPseudorangeFactor, ReleasedScalarArchive) {
-  using Base = NoiseModelFactorT<Vector1, Point3, double, double>;
-  const double satelliteClockBias = 1e-4;
-  DifferentialPseudorangeFactor input(0, 1, 2, kPr, kSat1, satelliteClockBias,
-                                      kGnss);
-  std::stringstream buffer;
-  {
-    boost::archive::text_oarchive output(buffer);
-    output << boost::serialization::base_object<Base>(input) << kPr << kSat1
-           << satelliteClockBias;
-  }
-  DifferentialPseudorangeFactor restored;
-  boost::archive::text_iarchive archive(buffer);
-  boost::serialization::access::serialize(archive, restored, 0);
-  EXPECT(input.equals(restored));
-}
-
-/* ************************************************************************* */
-// GTSAM 4.3 stored the lever-arm offset and frame separately.
-TEST(DifferentialPseudorangeFactorArm, ReleasedScalarArchive) {
-  using Base = NoiseModelFactorT<Vector1, Pose3, double, double>;
-  const double satelliteClockBias = 1e-4;
-  const gnss::LeverArm arm(kArm.b, kArm.ecef_T_nav);
-  DifferentialPseudorangeFactorArm input(0, 1, 2, kPr, kSat1, arm,
-                                         satelliteClockBias, kGnss);
-  std::stringstream buffer;
-  {
-    boost::archive::text_oarchive output(buffer);
-    output << boost::serialization::base_object<Base>(input) << kPr << kSat1
-           << satelliteClockBias << arm.b << arm.ecef_T_nav;
-  }
-  DifferentialPseudorangeFactorArm restored;
-  boost::archive::text_iarchive archive(buffer);
-  boost::serialization::access::serialize(archive, restored, 0);
-  EXPECT(input.equals(restored));
-}
-
-/* ************************************************************************* */
-// The scalar architecture stored a complete arm after the flat code fields.
-TEST(DifferentialPseudorangeFactorArm, ScalarArchive) {
-  using Base = NoiseModelFactorT<Vector1, Pose3, double, double>;
-  DifferentialPseudorangeFactorArm input(0, 1, 2, kPr, kSat1, kArm, 1e-4,
-                                         kGnss);
-  std::stringstream buffer;
-  {
-    boost::archive::text_oarchive output(buffer);
-    output << boost::serialization::base_object<Base>(input) << kPr << kSat1
-           << 1e-4 << kArm;
-  }
-  DifferentialPseudorangeFactorArm restored;
-  boost::archive::text_iarchive archive(buffer);
-  boost::serialization::access::serialize(archive, restored, 1);
-  EXPECT(input.equals(restored));
-  EXPECT(kArm.equals(restored.arm(), 1e-12));
-}
-
-/* ************************************************************************* */
 // Verifies Boost serialization of clock-projected DoubleDifferenceCarrierPhase*.
 TEST(DoubleDifferenceCarrierPhaseFactor, ProjectedSerialization) {
   DoubleDifferenceCarrierPhaseFactor srf(0, gnss::ClockElimination::Projection);
@@ -743,42 +685,6 @@ TEST(CarrierPhaseFactorArm, Serialization) {
   EXPECT(equalsBinary(f));
 }
 
-/* ************************************************************************* */
-// Write the 4.3 fields independently of the current wavelength-aware writer.
-TEST(CarrierPhaseFactor, VersionZeroArchive) {
-  using Base = NoiseModelFactorT<Vector1, Point3, double, double>;
-  CarrierPhaseFactor input(0, 1, 2, kPr, kSat1, 1e-4, 1.0, kGnss);
-  std::stringstream buffer;
-  {
-    boost::archive::text_oarchive output(buffer);
-    output << boost::serialization::base_object<Base>(input) << kPr << kSat1
-           << 1e-4;
-  }
-  CarrierPhaseFactor restored;
-  boost::archive::text_iarchive archive(buffer);
-  boost::serialization::access::serialize(archive, restored, 0);
-  EXPECT(input.equals(restored));
-  Matrix H;
-  restored.evaluateError(Point3::Zero(), 0.0, 3.0, nullptr, nullptr, &H);
-  EXPECT_DOUBLES_EQUAL(1.0, H(0, 0), 1e-12);
-}
-
-/* ************************************************************************* */
-// Version zero stores the pose offset and frame, with ambiguities in meters.
-TEST(CarrierPhaseFactorArm, VersionZeroArchive) {
-  const gnss::LeverArm arm(kLever, Pose3());
-  CarrierPhaseFactorArm input(0, 1, 2, kPr, kSat1, arm, 1e-4, 1.0, kGnss);
-  std::stringstream buffer;
-  {
-    boost::archive::text_oarchive output(buffer);
-    boost::serialization::access::serialize(output, input, 0);
-  }
-  CarrierPhaseFactorArm restored;
-  boost::archive::text_iarchive archive(buffer);
-  boost::serialization::access::serialize(archive, restored, 0);
-  EXPECT(input.equals(restored));
-}
-
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 /* ************************************************************************* */
 // Round-tripping a deprecated constructor preserves its unit ambiguity slope.
@@ -816,27 +722,6 @@ TEST(DoubleDifferenceCarrierPhaseFactorArm, Serialization) {
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
-}
-
-/* ************************************************************************* */
-// The 4.3 release stored flat rover/base observations and a separate arm.
-TEST(DoubleDifferenceCarrierPhaseFactorArm, ReleasedScalarArchive) {
-  using Base = NoiseModelFactorT<Vector1, Pose3, double, double>;
-  const gnss::LeverArm arm(kArm.b, kArm.ecef_T_nav);
-  DoubleDifferenceCarrierPhaseFactorArm input(0, 1, 2, 32.0, 21.0, 19.0, 15.0,
-                                              kSat1, kSat2, kSat3, kSat4, kBase,
-                                              kLam, arm, kGnss);
-  std::stringstream buffer;
-  {
-    boost::archive::text_oarchive output(buffer);
-    output << boost::serialization::base_object<Base>(input) << 32.0 << 21.0
-           << 19.0 << 15.0 << kSat1 << kSat2 << kSat3 << kSat4 << kBase << kLam
-           << arm.b << arm.ecef_T_nav;
-  }
-  DoubleDifferenceCarrierPhaseFactorArm restored;
-  boost::archive::text_iarchive archive(buffer);
-  boost::serialization::access::serialize(archive, restored, 0);
-  EXPECT(assert_equal(input, restored));
 }
 
 /* ************************************************************************* */
@@ -918,9 +803,10 @@ TEST(UndifferencedCarrierPhaseFactorArm, Serialization) {
 /* ************************************************************************* */
 // Round-trip shared keys, repeated row keys and the DD reference covariance.
 TEST(GnssMeasurementBatch, Serialization) {
-  CarrierPhaseFactor phase(0, 1);
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+  CarrierPhaseFactor phase(0, 1, huber);
   CarrierPhaseFactorArm phaseArm(0, 1, kArm);
-  UndifferencedPseudorangeFactor code(0, 1, 2);
+  UndifferencedPseudorangeFactor code(0, 1, 2, huber);
   UndifferencedPseudorangeFactorArm codeArm(0, 1, 2, kArm);
   UndifferencedCarrierPhaseFactor pppPhase(0, 1, 2);
   UndifferencedCarrierPhaseFactorArm pppPhaseArm(0, 1, 2, kArm);
@@ -957,55 +843,6 @@ TEST(GnssMeasurementBatch, Serialization) {
   EXPECT(roundTrips(pppPhaseArm));
   EXPECT(roundTrips(dd));
   EXPECT(roundTrips(ddArm));
-}
-
-/* ************************************************************************* */
-// A matching dense model from an older archive becomes compact on load.
-TEST(SharedReferenceGaussian, ReadDenseWhitenerArchive) {
-  using Code = gnss::Observation<gnss::DifferencedPseudorange>;
-  using Phase = gnss::Observation<gnss::DifferencedCarrierPhase>;
-  const Code reference({kBase, kSat3, kSat1}, 11.0, 0.5);
-  const Phase phaseRef({kLam, kBase, kSat3, kSat1}, 11.0, 0.5);
-  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
-  DoubleDifferencePseudorangeFactor code(0, reference, {}, huber);
-  DoubleDifferencePseudorangeFactorArm codeArm(0, kArm, reference, {}, huber);
-  DoubleDifferenceCarrierPhaseFactor phase(0, 1, phaseRef, huber);
-  DoubleDifferenceCarrierPhaseFactorArm phaseArm(0, 1, phaseRef, kArm, huber);
-  for (Key key : {2, 3}) {
-    const double sigma = 0.2 * key;
-    const Code target({kBase, kSat4, kSat2}, 8.0, sigma);
-    const Phase phaseTarget({kLam, kBase, kSat4, kSat2}, 8.0, sigma);
-    code.add(target);
-    codeArm.add(target);
-    phase.add(key, phaseTarget);
-    phaseArm.add(key, phaseTarget);
-  }
-  const auto verify = [&](const auto& expected, unsigned oldVersion) {
-    using Factor = std::decay_t<decltype(expected)>;
-    const auto robust =
-        std::dynamic_pointer_cast<noiseModel::Robust>(expected.noiseModel());
-    const auto gaussian =
-        std::dynamic_pointer_cast<noiseModel::Gaussian>(robust->noise());
-    const auto dense =
-        noiseModel::Gaussian::SqrtInformation(gaussian->R(), false);
-    const auto legacy =
-        std::dynamic_pointer_cast<Factor>(expected.cloneWithNewNoiseModel(
-            noiseModel::Robust::Create(huber, dense)));
-    std::stringstream buffer;
-    {
-      boost::archive::text_oarchive output(buffer);
-      boost::serialization::access::serialize(output, *legacy, oldVersion);
-    }
-    Factor restored;
-    boost::archive::text_iarchive input(buffer);
-    boost::serialization::access::serialize(input, restored, oldVersion);
-    return expected.equals(restored) && equalsObj(expected) &&
-           equalsXML(expected) && equalsBinary(expected);
-  };
-  EXPECT(verify(code, 0));
-  EXPECT(verify(codeArm, 0));
-  EXPECT(verify(phase, 2));
-  EXPECT(verify(phaseArm, 2));
 }
 
 /* ************************************************************************* */

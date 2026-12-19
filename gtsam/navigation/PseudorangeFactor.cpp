@@ -326,7 +326,7 @@ DifferentialPseudorangeFactorBase<Arm>::DifferentialPseudorangeFactorBase(
     Key receiverKey, Key receiverClockBiasKey, const Robust& robust,
     const gnss::ArmStorage<Arm>& arm)
     : Batch({receiverKey, receiverClockBiasKey}, robust, arm) {
-  updateBatchNoise();
+  this->updateIndependentNoise();
 }
 
 template <bool Arm>
@@ -364,20 +364,6 @@ void DifferentialPseudorangeFactorBase<Arm>::setScalar(
 }
 
 template <bool Arm>
-void DifferentialPseudorangeFactorBase<Arm>::updateBatchNoise() {
-  const size_t count = this->observations_.size();
-  Vector sigmas(count);
-  for (size_t i = 0; i < count; ++i) {
-    sigmas(i) = this->observations_[i].sigma;
-  }
-  this->noiseModel_ = noiseModel::Diagonal::Sigmas(sigmas, false);
-  if (this->robust_ && count == 1) {
-    this->noiseModel_ =
-        noiseModel::Robust::Create(this->robust_, this->noiseModel_);
-  }
-}
-
-template <bool Arm>
 void DifferentialPseudorangeFactorBase<Arm>::add(Key differentialCorrectionKey,
                                                  const Row& observation) {
   double sigma = 1.0;
@@ -393,7 +379,7 @@ void DifferentialPseudorangeFactorBase<Arm>::add(Key differentialCorrectionKey,
     this->robust_ = std::move(robust);
     scalar_ = false;
   }
-  updateBatchNoise();
+  this->updateIndependentNoise();
 }
 
 template <bool Arm>

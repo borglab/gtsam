@@ -22,9 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
-#include <limits>
 #include <stdexcept>
-#include <typeinfo>
 
 namespace gtsam {
 namespace gnss {
@@ -323,26 +321,80 @@ SharedNoiseModel sharedReferenceNoise(
   return robust ? noiseModel::Robust::Create(robust, noise) : noise;
 }
 
-void restoreSharedReferenceNoise(double referenceSigma,
-                                 const Vector& targetSigmas,
-                                 SharedNoiseModel& noise) {
-  if (referenceSigma <= 0 || targetSigmas.size() == 0 || !noise) return;
-  const auto* wrapper = dynamic_cast<const noiseModel::Robust*>(noise.get());
-  if (wrapper && typeid(*wrapper) != typeid(noiseModel::Robust)) return;
-  const auto* inner = wrapper ? wrapper->noise().get() : noise.get();
-  if (!inner || typeid(*inner) != typeid(noiseModel::Gaussian) ||
-      inner->dim() != static_cast<size_t>(targetSigmas.size())) {
-    return;
-  }
-  const auto compact =
-      std::make_shared<SharedReferenceGaussian>(referenceSigma, targetSigmas);
-  const auto& dense = static_cast<const noiseModel::Gaussian&>(*inner);
-  // Preserve a user-supplied replacement noise model in the archive.
-  if (dense.R().isApprox(compact->R(),
-                         32 * std::numeric_limits<double>::epsilon())) {
-    noise = wrapper ? noiseModel::Robust::Create(wrapper->robust(), compact)
-                    : SharedNoiseModel(compact);
-  }
+Vector IndependentRobust::rowWeights(const Vector& rhs) const {
+  return rhs.unaryExpr([&](double value) {
+    return robust_->sqrtWeight(robustArgument(*robust_, value));
+  });
+}
+
+bool IndependentRobust::equals(const noiseModel::Base& expected,
+                               double tol) const {
+  const auto* other = dynamic_cast<const IndependentRobust*>(&expected);
+  return other && noise_->equals(*other->noise_, tol) &&
+         robustEquals(robust_, other->robust_, tol);
+}
+
+double IndependentRobust::loss(const Vector& residual) const {
+  const Vector rhs = -noise_->whiten(residual);
+  double cost = 0.0;
+  for (double value : rhs)
+    cost += robust_->loss(robustArgument(*robust_, value));
+  return cost;
+}
+
+Vector IndependentRobust::whiten(const Vector& residual) const {
+  Vector rhs = -residual;
+  WhitenSystem(rhs);
+  return -rhs;
+}
+
+void IndependentRobust::whitenInPlace(Vector& residual) const {
+  residual = whiten(residual);
+}
+
+void IndependentRobust::WhitenSystem(Vector& b) const {
+  noise_->whitenInPlace(b);
+  b.array() *= rowWeights(b).array();
+}
+
+void IndependentRobust::WhitenSystem(std::vector<Matrix>& A, Vector& b) const {
+  noise_->WhitenSystem(A, b);
+  const Vector weights = rowWeights(b);
+  for (auto& block : A) block.array().colwise() *= weights.array();
+  b.array() *= weights.array();
+}
+
+void IndependentRobust::WhitenSystem(Matrix& A, Vector& b) const {
+  noise_->WhitenSystem(A, b);
+  const Vector weights = rowWeights(b);
+  A.array().colwise() *= weights.array();
+  b.array() *= weights.array();
+}
+
+void IndependentRobust::WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const {
+  noise_->WhitenSystem(A1, A2, b);
+  const Vector weights = rowWeights(b);
+  A1.array().colwise() *= weights.array();
+  A2.array().colwise() *= weights.array();
+  b.array() *= weights.array();
+}
+
+void IndependentRobust::WhitenSystem(Matrix& A1, Matrix& A2, Matrix& A3,
+                                     Vector& b) const {
+  noise_->WhitenSystem(A1, A2, A3, b);
+  const Vector weights = rowWeights(b);
+  A1.array().colwise() *= weights.array();
+  A2.array().colwise() *= weights.array();
+  A3.array().colwise() *= weights.array();
+  b.array() *= weights.array();
+}
+
+SharedNoiseModel independentNoise(
+    const Vector& sigmas,
+    const noiseModel::mEstimator::Base::shared_ptr& robust) {
+  auto gaussian = noiseModel::Diagonal::Sigmas(sigmas, false);
+  return robust ? std::make_shared<IndependentRobust>(robust, gaussian)
+                : SharedNoiseModel(gaussian);
 }
 
 }  // namespace gnss

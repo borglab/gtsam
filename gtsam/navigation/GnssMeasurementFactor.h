@@ -107,62 +107,6 @@ bool sameObservation(const Observation<Model>& a, const Observation<Model>& b,
          traits<double>::Equals(a.measured, b.measured, tol);
 }
 
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-/// Keep the observation and satellite fields flat in factor archives.
-template <class Archive>
-void serializeRange(Archive& ar, double& measured, detail::ClockedRange& code) {
-  using boost::serialization::make_nvp;
-  ar& make_nvp("measurement_", measured);
-  ar& make_nvp("satPos_", code.satellitePosition);
-  ar& make_nvp("satClkBias_", code.satelliteClockBias);
-}
-
-/// Store the measured phase in meters and its ambiguity scale in m/cycle.
-template <class Archive>
-void serializeRange(Archive& ar, double& measured, CarrierPhase& phase,
-                    unsigned int version) {
-  serializeRange(ar, measured, phase.range);
-  if (version == 0) {
-    // GTSAM 4.3 stored the ambiguity in meters and omitted the wavelength.
-    if constexpr (Archive::is_loading::value) phase.wavelength = 1.0;
-    return;
-  }
-  ar& boost::serialization::make_nvp("wavelength", phase.wavelength);
-  if constexpr (Archive::is_loading::value) checkedWavelength(phase.wavelength);
-}
-
-/// GTSAM 4.3 stored the offset and frame separately in scalar Arm factors.
-template <class Archive>
-void serializeArm(Archive& ar, LeverArm& arm, unsigned int version) {
-  using boost::serialization::make_nvp;
-  if (version == 0) {
-    ar& make_nvp("bL_", arm.b);
-    ar& make_nvp("ecef_T_nav_", arm.ecef_T_nav);
-    if constexpr (Archive::is_loading::value) arm.leverVelocity.setZero();
-  } else {
-    ar& make_nvp("arm_", arm);
-  }
-}
-
-/// Serialize the PPP observation and optional antenna geometry.
-template <class Archive, class Model>
-void serializePpp(Archive& ar, Observation<Model>& observation,
-                  LeverArm* arm = nullptr, unsigned int version = 0) {
-  using boost::serialization::make_nvp;
-  if constexpr (std::is_same_v<Model, AtmosphericCarrierPhase>) {
-    serializeRange(ar, observation.measured, observation.model.model.range);
-  } else {
-    serializeRange(ar, observation.measured, observation.model.model);
-  }
-  if (arm) serializeArm(ar, *arm, version);
-  ar& make_nvp("tropoMap_", observation.model.tropoMapping);
-  ar& make_nvp("ionoCoeff_", observation.model.ionoCoefficient);
-  if constexpr (std::is_same_v<Model, AtmosphericCarrierPhase>) {
-    ar& make_nvp("lambda_", observation.model.model.wavelength);
-  }
-}
-#endif
-
 /// Scalar parameters of the built-in robust model with isotropic noise.
 struct ScalarRobustNoise {
   const noiseModel::mEstimator::Base* estimator = nullptr;
@@ -240,7 +184,6 @@ struct Epoch;
 /// Defaults for epochs whose observations all use the same graph keys.
 struct SharedKeys {
   static constexpr size_t rowKeyCount = 0;
-  static constexpr bool eliminateClock = false;
   static constexpr bool singleRow = false;
   static constexpr bool rowDependentSharedJacobian = false;
 };
@@ -316,32 +259,6 @@ class BatchKeySlots<0> {};
 /// Select how an epoch eliminates the common receiver clock.
 enum class ClockElimination { DoubleDifference, Projection };
 
-/// Cache the clock direction for clock-free batches.
-template <bool Project>
-class BatchClockWeights {};
-
-template <>
-class BatchClockWeights<true> {
-  std::vector<double> inverseSigmas_;
-
- protected:
-  ClockElimination mode_ = ClockElimination::DoubleDifference;
-
-  void reserveClockWeight() {
-    if (inverseSigmas_.size() == inverseSigmas_.capacity())
-      inverseSigmas_.reserve(std::max(size_t{1}, 2 * inverseSigmas_.size()));
-  }
-  void appendClockWeight(double sigma) {
-    inverseSigmas_.push_back(sigma == 0.0 ? 0.0 : 1.0 / sigma);
-  }
-  void clearClockWeights() { inverseSigmas_.clear(); }
-
-  Eigen::Map<const Vector> clockWeights() const {
-    return {inverseSigmas_.data(),
-            static_cast<Eigen::Index>(inverseSigmas_.size())};
-  }
-};
-
 /// The first keys describe an ECEF position or velocity, or the body states
 /// needed to compute them. Epoch<Model> supplies the remaining clock keys.
 template <class Model, bool Arm = false,
@@ -358,8 +275,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
                         std::tuple<Clocks...>, Policy, FactorBase>
     : public FactorBase,
       protected ArmStorage<Arm>,
-      private BatchKeySlots<Policy::rowKeyCount>,
-      private BatchClockWeights<Policy::eliminateClock> {
+      private BatchKeySlots<Policy::rowKeyCount> {
  protected:
   using Base = FactorBase;
   using Input = typename Policy::Input;
@@ -376,7 +292,6 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }();
 
   static constexpr size_t rowKeyCount = Policy::rowKeyCount;
-  static constexpr bool eliminateClock = Policy::eliminateClock;
   static constexpr bool singleRow = Policy::singleRow;
   using Slots = BatchKeySlots<rowKeyCount>;
   using RowKeys = std::array<Key, rowKeyCount>;
@@ -402,13 +317,13 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     }
   }
 
+  template <size_t Count = rowKeyCount, std::enable_if_t<Count == 0, int> = 0>
   MeasurementFactor(const std::array<Key, widths.size()>& keys,
                     std::vector<Input> observations, const Robust& robust,
                     const ArmStorage<Arm>& storage = {},
                     const Policy& epoch = {})
       : MeasurementFactor(keys, robust, storage, epoch) {
-    static_assert(rowKeyCount == 0, "Batch rows require explicit key bindings");
-    if constexpr (std::is_same_v<Input, Row> && !eliminateClock) {
+    if constexpr (std::is_same_v<Input, Row>) {
       observations_ = std::move(observations);
       for (auto& row : observations_) prepare(row);
     } else {
@@ -417,12 +332,11 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     }
   }
 
+  template <bool Single = singleRow, std::enable_if_t<Single, int> = 0>
   MeasurementFactor(const SharedNoiseModel& noise,
                     const std::array<Key, widths.size()>& keys,
                     const Row& observation, const ArmStorage<Arm>& arm = {})
-      : Base(noise, keys), ArmStorage<Arm>(arm), observations_{observation} {
-    static_assert(singleRow, "Expected one observation");
-  }
+      : Base(noise, keys), ArmStorage<Arm>(arm), observations_{observation} {}
 
   Row& observation() { return observations_.front(); }
   const Row& observation() const { return observations_.front(); }
@@ -504,27 +418,6 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     return linearizePositionRow<Arguments...>(values, observation());
   }
 
-  bool doubleDifferenceMode() const {
-    if constexpr (eliminateClock)
-      return this->mode_ == ClockElimination::DoubleDifference;
-    return false;
-  }
-
-  void setClockElimination(ClockElimination mode) { this->mode_ = mode; }
-
-  ClockElimination clockEliminationMode() const { return this->mode_; }
-
-  // Construct the covariance before publishing a new observation or its keys.
-  SharedNoiseModel referenceNoiseWith(const Row& row) const {
-    if (observations_.empty())
-      return sharedReferenceNoise(row.sigma, Vector(0), robust_);
-    Vector sigmas(observations_.size());
-    for (size_t i = 1; i < observations_.size(); ++i)
-      sigmas(i - 1) = observations_[i].sigma;
-    sigmas(sigmas.size() - 1) = row.sigma;
-    return sharedReferenceNoise(observations_.front().sigma, sigmas, robust_);
-  }
-
   RowKeys observationKeys(size_t row) const {
     RowKeys result{};
     if constexpr (rowKeyCount != 0) {
@@ -535,9 +428,9 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 
   // Validate mutable input fields as well as constructor arguments.
-  void prepare(Row& row, bool first = false) const {
+  void prepare(Row& row, bool allowZero = false) const {
     if (!std::isfinite(row.sigma) || row.sigma < 0.0 ||
-        (row.sigma == 0.0 && !(first && doubleDifferenceMode()))) {
+        (row.sigma == 0.0 && !allowZero)) {
       throw std::invalid_argument(
           "GNSS batch sigma must be finite and positive");
     }
@@ -556,8 +449,6 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   Vector evaluateRows(const States&... states, const Clocks&... clocks,
                       Jacobian<States>... Hstates,
                       Jacobian<Clocks>... Hclocks) const {
-    if (doubleDifferenceMode() && this->keys_.empty())
-      throw std::logic_error("Missing DD receiver key");
     const auto n = static_cast<Eigen::Index>(observations_.size());
     Vector errors(n);
     const std::array<Matrix*, widths.size()> blocks{Hstates..., Hclocks...};
@@ -576,7 +467,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
         if (blocks[j]) blocks[j]->setConstant(coefficient);
         ++j;
       }
-      return differenceErrors(std::move(errors));
+      return errors;
     }
     const auto store = [&](Eigen::Index i, double error) {
       errors(i) = error;
@@ -586,66 +477,20 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
       if (blocks[j]) blocks[j]->row(i) = row;
     };
     evaluate(states..., clocks..., store, block, blocks[0] != nullptr);
-    if (doubleDifferenceMode() && n) {
-      for (auto* H : blocks) {
-        if (H) {
-          H->bottomRows(n - 1).rowwise() -= H->row(0);
-          *H = (-H->bottomRows(n - 1)).eval();
-        }
-      }
-    }
-    if constexpr (eliminateClock) {
-      if (!doubleDifferenceMode() && n) {
-        const auto weights = this->clockWeights();
-        for (auto* H : blocks) {
-          if (H) {
-            H->array().colwise() *= weights.array();
-            projectClock(*H, weights);
-          }
-        }
-      }
-    }
-    return differenceErrors(std::move(errors));
-  }
-
-  Vector differenceErrors(Vector errors) const {
-    if (doubleDifferenceMode() && errors.size()) {
-      const auto count = errors.size() - 1;
-      errors.tail(count) = errors(0) - errors.tail(count).array();
-      return errors.tail(count);
-    }
-    if constexpr (eliminateClock) {
-      if (errors.size()) {
-        const auto weights = this->clockWeights();
-        errors.array() *= weights.array();
-        projectClock(errors, weights);
-      }
-    }
     return errors;
-  }
-
-  SharedNoiseModel projectionNoiseWith() const {
-    if (!robust_) return nullptr;
-    return noiseModel::Robust::Create(
-        robust_, noiseModel::Unit::Create(observations_.size() + 1));
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   /// Store prepared observations in the receiver frame.
   template <class Archive>
-  void serializeObservations(Archive& ar) {
+  void serializeObservations(Archive& ar, bool allowZeroFirst = false) {
     ar& BOOST_SERIALIZATION_NVP(observations_);
     ar& BOOST_SERIALIZATION_NVP(robust_);
     if constexpr (Archive::is_loading::value &&
                   (rowKeyCount != 0 ||
                    !std::is_base_of_v<SharedKeys, Policy>)) {
-      if constexpr (eliminateClock) this->clearClockWeights();
-      for (auto& row : observations_) {
-        prepare(row, &row == observations_.data());
-        if constexpr (eliminateClock) {
-          if (!doubleDifferenceMode()) this->appendClockWeight(row.sigma);
-        }
-      }
+      for (auto& row : observations_)
+        prepare(row, allowZeroFirst && &row == observations_.data());
     }
     if constexpr (rowKeyCount != 0) {
       std::vector<RowKeys> bindings;
@@ -671,30 +516,17 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     }
   }
 
-  template <class Archive>
-  void serializeEliminationMode(Archive& ar) {
-    ar& boost::serialization::make_nvp("mode", this->mode_);
-  }
-
-  void restoreReferenceNoise() {
-    if (observations_.size() < 2 || observations_.front().sigma <= 0.0) return;
-    Vector sigmas(observations_.size() - 1);
-    for (Eigen::Index i = 0; i < sigmas.size(); ++i)
-      sigmas(i) = observations_[i + 1].sigma;
-    restoreSharedReferenceNoise(observations_.front().sigma, sigmas,
-                                this->noiseModel_);
-  }
-
   void clearBatchRows() {
     observations_.clear();
-    if constexpr (eliminateClock) this->clearClockWeights();
     robust_.reset();
     static_cast<Slots&>(*this) = Slots{};
   }
 
-  /// Preserve the direct archive relationship to NonlinearFactor.
+  /// Serialize the concrete factor's nonlinear or noise-model base.
   template <class Archive, class Derived>
   static void serializeBase(Archive& ar, Derived& factor) {
+    if constexpr (std::is_base_of_v<NoiseModelFactor, Base>)
+      ar.template register_type<IndependentRobust>();
     ar& boost::serialization::make_nvp(
         "Base", boost::serialization::base_object<Base>(factor));
   }
@@ -707,78 +539,100 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
 #endif
 
   /// Append one observation and bind its satellite-specific graph keys.
-  void appendObservation(const RowKeys& rowKeys, Row row) {
-    prepare(row, observations_.empty());
-    if constexpr (eliminateClock) {
-      if (!doubleDifferenceMode()) this->reserveClockWeight();
-    }
+  void appendObservation(const RowKeys& rowKeys, Row row,
+                         bool allowZero = false) {
+    prepare(row, allowZero);
     if constexpr (rowKeyCount != 0) {
       if (observations_.size() == observations_.capacity())
         observations_.reserve(std::max(size_t{1}, 2 * observations_.size()));
       Slots::append(this->keys_, widths.size(), rowKeys);
     }
-    if constexpr (eliminateClock) {
-      if (!doubleDifferenceMode()) this->appendClockWeight(row.sigma);
-    }
     observations_.push_back(std::move(row));
   }
 
   Vector batchUnwhitened(const Values& values, OptionalMatrixVecType H) const {
-    if constexpr (rowKeyCount != 0 || eliminateClock) {
-      if (observations_.empty()) {
-        if (H) H->clear();
-        return Vector(0);
-      }
-      if (!H) {
-        return withValues(
-            values,
-            [&](const States&... states, const Clocks&... clocks) {
-              Vector errors(observations_.size());
-              if (observations_.empty()) return errors;
-              const auto antenna = antennaState(states...);
-              const auto clock = epoch_.clock(clocks...);
-              for (size_t i = 0; i < observations_.size(); ++i)
-                errors(i) = rowResidual(observations_[i], i, antenna,
-                                        clock.first, nullptr, &values);
-              return differenceErrors(std::move(errors));
-            },
-            std::make_index_sequence<widths.size()>{});
-      }
+    if (observations_.empty()) {
+      if (H) H->clear();
+      return Vector(0);
+    }
+    if (!H) {
+      return withValues(
+          values,
+          [&](const States&... states, const Clocks&... clocks) {
+            Vector errors(observations_.size());
+            const auto antenna = antennaState(states...);
+            const auto clock = epoch_.clock(clocks...);
+            for (size_t i = 0; i < observations_.size(); ++i)
+              errors(i) = rowResidual(observations_[i], i, antenna, clock.first,
+                                      nullptr, &values);
+            return errors;
+          },
+          std::make_index_sequence<widths.size()>{});
     }
     auto matrix = assemble<false>(values);
-    if constexpr (eliminateClock) {
-      if (!doubleDifferenceMode() && !observations_.empty()) {
-        auto rows = matrix.full();
-        const auto weights = this->clockWeights();
-        rows.array().colwise() *= weights.array();
-        projectClock(matrix.matrix(), weights);
-      }
-    }
-    if (H) {
-      H->resize(this->keys_.size());
-      for (size_t j = 0; j < H->size(); ++j) H->at(j) = matrix(j);
-    }
+    H->resize(this->keys_.size());
+    for (size_t j = 0; j < H->size(); ++j) H->at(j) = matrix(j);
     return -matrix(this->keys_.size()).col(0);
+  }
+
+  /// Whiten a raw augmented system using the factor's current noise model.
+  template <class B = Base,
+            std::enable_if_t<std::is_base_of_v<NoiseModelFactor, B>, int> = 0>
+  GaussianFactor::shared_ptr linearizeWithNoise(
+      const Values& values, VerticalBlockMatrix matrix) const {
+    const auto* noise = this->noiseModel().get();
+    if (noise && (noise->isConstrained() || noise->dim() != dim()))
+      return this->NoiseModelFactor::linearize(values);
+    if (const auto* gaussian =
+            dynamic_cast<const noiseModel::Gaussian*>(noise)) {
+      gaussian->WhitenInPlace(matrix.full());
+    } else if (noise) {
+      Matrix system = matrix.full();
+      Vector rhs = system.col(system.cols() - 1);
+      noise->WhitenSystem(system, rhs);
+      system.col(system.cols() - 1) = rhs;
+      matrix.full() = system;
+    }
+    return std::make_shared<JacobianFactor>(this->keys_, std::move(matrix),
+                                            nullptr);
+  }
+
+  /// Create the authoritative noise model for a keyed independent batch.
+  template <class B = Base,
+            std::enable_if_t<std::is_base_of_v<NoiseModelFactor, B>, int> = 0>
+  void updateIndependentNoise() {
+    Vector sigmas(observations_.size());
+    for (Eigen::Index i = 0; i < sigmas.size(); ++i)
+      sigmas(i) = observations_[i].sigma;
+    this->noiseModel_ = independentNoise(sigmas, robust_);
   }
 
  public:
   /// Append an observation to the same receiver epoch.
+  template <size_t Count = rowKeyCount, std::enable_if_t<Count == 0, int> = 0>
   void add(const Input& observation) {
-    static_assert(rowKeyCount == 0, "Batch rows require explicit key bindings");
     appendObservation({}, epoch_.observation(observation));
   }
 
   /// Return the number of observations.
-  size_t dim() const override {
-    const size_t n = observations_.size();
-    return doubleDifferenceMode() && n ? n - 1 : n;
-  }
+  size_t dim() const override { return observations_.size(); }
 
   /// Prepared rows in residual order, with gradients in the receiver frame.
   const auto& observations() const { return observations_; }
 
   /// Return the optional estimator applied independently to each row.
-  const Robust& robust() const { return robust_; }
+  const Robust& robust() const {
+    if constexpr (std::is_base_of_v<NoiseModelFactor, Base>) {
+      if (const auto& noise = this->noiseModel()) {
+        if (const auto* robust =
+                dynamic_cast<const noiseModel::Robust*>(noise.get()))
+          return robust->robust();
+        static const Robust none;
+        return none;
+      }
+    }
+    return robust_;
+  }
 
   /// Print the keys, measurement data and receiver configuration.
   void print(
@@ -816,9 +670,6 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
               static_cast<const Slots&>(*other)))
           return false;
       }
-      if constexpr (eliminateClock) {
-        if (this->mode_ != other->mode_) return false;
-      }
       const auto same = [tol](const Row& a, const Row& b) {
         return sameObservation(a, b, tol) &&
                traits<double>::Equals(a.sigma, b.sigma, tol);
@@ -835,41 +686,23 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     if constexpr (singleRow) {
       return positionRowError<Clocks...>(values);
     } else {
-      if (dim() == 0) return 0.0;
-      if constexpr (eliminateClock) {
-        if (doubleDifferenceMode()) return Base::error(values);
-      }
-      return withValues(
-          values,
-          [&](const States&... states, const Clocks&... clocks) {
-            const Vector3 antenna = antennaState(states...);
-            const auto clock = epoch_.clock(clocks...);
-            size_t i = 0;
-            if constexpr (eliminateClock) {
-              const auto invSigmas = this->clockWeights();
-              Vector rhs(dim());
-              for (; i < dim(); ++i) {
-                rhs(i) = -rowResidual(observations_[i], i, antenna, clock.first,
-                                      nullptr, &values) *
-                         invSigmas(i);
-              }
-              projectClock(rhs, invSigmas);
-              if (!robust_) return 0.5 * rhs.squaredNorm();
-              if (robust_->reweightScheme() ==
-                  noiseModel::mEstimator::Base::Block)
-                return robust_->loss(rhs.norm());
-              double cost = 0.0;
-              for (double b : rhs)
-                cost += robust_->loss(robustArgument(*robust_, b));
-              return cost;
-            } else {
+      if (observations_.empty() || !this->active(values)) return 0.0;
+      if constexpr (std::is_base_of_v<NoiseModelFactor, Base>) {
+        return this->NoiseModelFactor::error(values);
+      } else {
+        return withValues(
+            values,
+            [&](const States&... states, const Clocks&... clocks) {
+              const Vector3 antenna = antennaState(states...);
+              const auto clock = epoch_.clock(clocks...);
+              size_t i = 0;
               return batchedError(observations_, robust_, [&](const auto& row) {
                 return rowResidual(row, i++, antenna, clock.first, nullptr,
                                    &values);
               });
-            }
-          },
-          std::make_index_sequence<widths.size()>{});
+            },
+            std::make_index_sequence<widths.size()>{});
+      }
     }
   }
 
@@ -878,27 +711,18 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     if constexpr (singleRow) {
       return linearizePositionRow<Clocks...>(values);
     } else {
-      if (dim() == 0) return std::make_shared<JacobianFactor>();
-      if constexpr (eliminateClock) {
-        if (doubleDifferenceMode()) {
-          const auto* gaussian = dynamic_cast<const noiseModel::Gaussian*>(
-              this->noiseModel().get());
-          if (!gaussian || gaussian->isConstrained() ||
-              gaussian->dim() != dim())
-            return this->NoiseModelFactor::linearize(values);
-          if (!this->active(values)) return nullptr;
-          auto matrix = assemble<false>(values);
-          gaussian->WhitenInPlace(matrix.full());
-          return std::make_shared<JacobianFactor>(this->keys_,
-                                                  std::move(matrix), nullptr);
-        }
+      if (observations_.empty()) return std::make_shared<JacobianFactor>();
+      if (!this->active(values)) return nullptr;
+      if constexpr (std::is_base_of_v<NoiseModelFactor, Base>) {
+        return linearizeWithNoise(values, assemble<false>(values));
+      } else {
+        return std::make_shared<JacobianFactor>(
+            this->keys_, assemble<true>(values), nullptr);
       }
-      return std::make_shared<JacobianFactor>(this->keys_,
-                                              assemble<true>(values), nullptr);
     }
   }
 
- private:
+ protected:
   template <class... Arguments, class Residual, size_t... I>
   void fillSingleRow(const PositionState<Arm>& state, const Values& values,
                      Matrix& Ab, const Residual& residual,
@@ -953,11 +777,6 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
                 if constexpr (!Whiten) {
                   b(i, 0) = -residual;
                   return 1.0;
-                } else if constexpr (eliminateClock) {
-                  const double invSigma =
-                      doubleDifferenceMode() ? 1.0 : this->clockWeights()(i);
-                  b(i, 0) = -residual * invSigma;
-                  return invSigma;
                 } else {
                   return whitenRow(residual, observations_[i].sigma, robust_,
                                    b(i, 0));
@@ -979,23 +798,6 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
               true, &values);
         },
         std::make_index_sequence<widths.size()>{});
-    if constexpr (eliminateClock) {
-      if (doubleDifferenceMode()) {
-        matrix.bottomRows(n - 1).rowwise() -= matrix.row(0);
-        matrix.bottomRows(n - 1) *= -1.0;
-        Ab.rowStart() = 1;
-      } else if constexpr (Whiten) {
-        projectClock(matrix, this->clockWeights());
-        if (robust_) {
-          if (robust_->reweightScheme() == noiseModel::mEstimator::Base::Block)
-            matrix *= robust_->sqrtWeight(b.norm());
-          else
-            for (Eigen::Index i = 0; i < n; ++i)
-              matrix.row(i) *=
-                  robust_->sqrtWeight(robustArgument(*robust_, b(i, 0)));
-        }
-      }
-    }
     return Ab;
   }
 
@@ -1101,7 +903,6 @@ template <class Model, bool HasClock, size_t KeyCount, bool AddClock = false>
 struct DifferentialEpoch {
   using Input = Observation<Model>;
   static constexpr size_t rowKeyCount = KeyCount;
-  static constexpr bool eliminateClock = !HasClock;
   static constexpr bool singleRow = false;
   static constexpr bool rowDependentSharedJacobian = false;
 
@@ -1147,12 +948,176 @@ struct DifferentialEpoch {
   }
 };
 
-template <class Model, bool Arm, bool HasClock, size_t KeyCount,
-          bool AddClock = false, class Base = NonlinearFactor>
-using DifferentialMeasurementBatch = MeasurementFactor<
-    Model, Arm, std::tuple<PositionState<Arm>>,
-    std::conditional_t<HasClock, std::tuple<double>, std::tuple<>>,
-    DifferentialEpoch<Model, HasClock, KeyCount, AddClock>, Base>;
+/// An epoch that eliminates the receiver clock before applying its noise model.
+template <class Model, bool Arm, size_t KeyCount, class FactorBase>
+class ClockEliminatingMeasurementFactor
+    : public MeasurementFactor<
+          Model, Arm, std::tuple<PositionState<Arm>>, std::tuple<>,
+          DifferentialEpoch<Model, false, KeyCount>, FactorBase> {
+  using Base =
+      MeasurementFactor<Model, Arm, std::tuple<PositionState<Arm>>,
+                        std::tuple<>, DifferentialEpoch<Model, false, KeyCount>,
+                        FactorBase>;
+  using State = PositionState<Arm>;
+
+ protected:
+  using typename Base::Robust;
+  using typename Base::Row;
+  using typename Base::RowKeys;
+
+ private:
+  ClockElimination mode_ = ClockElimination::DoubleDifference;
+  std::vector<double> inverseSigmas_;
+
+  Eigen::Map<const Vector> clockWeights() const {
+    return {inverseSigmas_.data(),
+            static_cast<Eigen::Index>(inverseSigmas_.size())};
+  }
+
+  template <class Derived>
+  void projectRows(Eigen::MatrixBase<Derived>& rows) const {
+    const auto weights = clockWeights();
+    rows.array().colwise() *= weights.array();
+    projectClock(rows, weights);
+  }
+
+  template <class Derived>
+  void differenceRows(Eigen::MatrixBase<Derived>& rows) const {
+    if (rows.rows()) {
+      rows.bottomRows(rows.rows() - 1).rowwise() -= rows.row(0);
+      rows.bottomRows(rows.rows() - 1) *= -1.0;
+    }
+  }
+
+  Vector eliminateErrors(Vector errors) const {
+    if (doubleDifferenceMode()) {
+      if (errors.size()) {
+        differenceRows(errors);
+        return errors.tail(errors.size() - 1);
+      }
+    } else if (errors.size()) {
+      projectRows(errors);
+    }
+    return errors;
+  }
+
+  void eliminateJacobian(Matrix& jacobian) const {
+    if (doubleDifferenceMode()) {
+      if (jacobian.rows()) {
+        differenceRows(jacobian);
+        jacobian = jacobian.bottomRows(jacobian.rows() - 1).eval();
+      }
+    } else if (jacobian.rows()) {
+      projectRows(jacobian);
+    }
+  }
+
+ protected:
+  ClockEliminatingMeasurementFactor() = default;
+  using Base::Base;
+
+  bool doubleDifferenceMode() const {
+    return mode_ == ClockElimination::DoubleDifference;
+  }
+
+  void setClockElimination(ClockElimination mode) { mode_ = mode; }
+
+  ClockElimination clockEliminationMode() const { return mode_; }
+
+  void prepare(Row& row, bool first) const {
+    Base::prepare(row, first && doubleDifferenceMode());
+  }
+
+  void appendObservation(const RowKeys& keys, const Row& row) {
+    if (!doubleDifferenceMode()) {
+      if (inverseSigmas_.size() == inverseSigmas_.capacity())
+        inverseSigmas_.reserve(std::max(size_t{1}, 2 * inverseSigmas_.size()));
+    }
+    Base::appendObservation(
+        keys, row, this->observations_.empty() && doubleDifferenceMode());
+    if (!doubleDifferenceMode()) inverseSigmas_.push_back(1.0 / row.sigma);
+  }
+
+  SharedNoiseModel noiseWith(const Row& row) const {
+    if (!doubleDifferenceMode()) {
+      auto unit = noiseModel::Unit::Create(this->observations_.size() + 1);
+      return this->robust_ ? noiseModel::Robust::Create(this->robust_, unit)
+                           : SharedNoiseModel(unit);
+    }
+    if (this->observations_.empty())
+      return sharedReferenceNoise(row.sigma, Vector(0), this->robust_);
+    Vector sigmas(this->observations_.size());
+    for (size_t i = 1; i < this->observations_.size(); ++i)
+      sigmas(i - 1) = this->observations_[i].sigma;
+    sigmas(sigmas.size() - 1) = row.sigma;
+    return sharedReferenceNoise(this->observations_.front().sigma, sigmas,
+                                this->robust_);
+  }
+
+  Vector batchUnwhitened(const Values& values, OptionalMatrixVecType H) const {
+    Vector errors = Base::batchUnwhitened(values, H);
+    if (H)
+      for (auto& jacobian : *H) eliminateJacobian(jacobian);
+    return eliminateErrors(std::move(errors));
+  }
+
+  template <size_t Count = KeyCount, std::enable_if_t<Count == 0, int> = 0>
+  Vector evaluateClockRows(const State& state, Matrix* Hstate) const {
+    if (this->keys_.empty()) throw std::logic_error("Missing DD receiver key");
+    Vector errors = Base::evaluateRows(state, Hstate);
+    if (Hstate) eliminateJacobian(*Hstate);
+    return eliminateErrors(std::move(errors));
+  }
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  template <class Archive, class Derived>
+  void serializeClockBatch(Archive& ar, Derived& derived) {
+    ar.template register_type<SharedReferenceGaussian>();
+    Base::serializeBase(ar, derived);
+    ar& boost::serialization::make_nvp("mode", mode_);
+    this->serializeObservations(ar, doubleDifferenceMode());
+    if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
+    if constexpr (Archive::is_loading::value) {
+      inverseSigmas_.clear();
+      if (!doubleDifferenceMode()) {
+        for (const auto& row : this->observations_)
+          inverseSigmas_.push_back(1.0 / row.sigma);
+      }
+    }
+  }
+#endif
+
+ public:
+  size_t dim() const override {
+    const size_t n = this->observations_.size();
+    return doubleDifferenceMode() && n ? n - 1 : n;
+  }
+
+  double error(const Values& values) const override {
+    if (!dim()) return 0.0;
+    return this->NoiseModelFactor::error(values);
+  }
+
+  GaussianFactor::shared_ptr linearize(const Values& values) const override {
+    if (!dim()) return std::make_shared<JacobianFactor>();
+    if (!this->active(values)) return nullptr;
+    auto augmented = this->template assemble<false>(values);
+    if (doubleDifferenceMode()) {
+      differenceRows(augmented.matrix());
+      augmented.rowStart() = 1;
+    } else {
+      projectRows(augmented.matrix());
+    }
+    return this->linearizeWithNoise(values, std::move(augmented));
+  }
+
+  bool equals(const NonlinearFactor& expected,
+              double tol = 1e-9) const override {
+    const auto* other =
+        dynamic_cast<const ClockEliminatingMeasurementFactor*>(&expected);
+    return other && mode_ == other->mode_ && Base::equals(expected, tol);
+  }
+};
 
 /// Bind a satellite correction before any ordinary observation-specific keys.
 template <class Model>
@@ -1258,19 +1223,6 @@ class TypedMeasurementBatch<Model, Arm, Policy, SharedArguments,
  protected:
   std::optional<ScalarRow> scalar_;
 
- private:
-  void updateIndependentNoise() {
-    Vector sigmas(Batch::dim());
-    for (Eigen::Index i = 0; i < sigmas.size(); ++i) {
-      sigmas(i) = this->observations_[i].sigma;
-    }
-    this->noiseModel_ = noiseModel::Diagonal::Sigmas(sigmas);
-    if (this->robust_ && sigmas.size() == 1) {
-      this->noiseModel_ =
-          noiseModel::Robust::Create(this->robust_, this->noiseModel_);
-    }
-  }
-
  protected:
   using typename Batch::Robust;
   using typename Batch::Row;
@@ -1322,30 +1274,27 @@ class TypedMeasurementBatch<Model, Arm, Policy, SharedArguments,
       *this = std::move(next);
     } else {
       this->appendObservation(keys, row);
-      updateIndependentNoise();
+      this->updateIndependentNoise();
     }
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-  template <class Archive, class Derived, class SerializeScalar>
-  void serializeTypedBatch(Archive& ar, Derived& derived, unsigned version,
-                           unsigned batchVersion,
-                           SerializeScalar serializeScalar) {
+  template <class Archive, class Derived>
+  void serializeTypedBatch(Archive& ar, Derived& derived) {
     Batch::serializeBase(ar, derived);
-    bool scalar = version < batchVersion || isScalar();
-    if (version >= batchVersion)
-      ar& boost::serialization::make_nvp("scalar", scalar);
+    bool scalar = isScalar();
+    ar& boost::serialization::make_nvp("scalar", scalar);
     if constexpr (Archive::is_loading::value) {
       scalar_.reset();
       this->clearBatchRows();
     }
     if (scalar) {
       if constexpr (Archive::is_loading::value) scalar_.emplace();
-      serializeScalar(*scalar_);
+      ar& boost::serialization::make_nvp("observation", *scalar_);
     } else {
       this->serializeObservations(ar);
-      if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
     }
+    if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
   }
 #endif
 
@@ -1413,13 +1362,13 @@ using PppBatch = TypedMeasurementBatch<Model, Arm, PppEpoch<Model>,
 /// Share the ordinary batch rows with the original two-ambiguity interface.
 template <bool Arm>
 class ClockEliminatingPhaseBatch
-    : public DifferentialMeasurementBatch<
-          DifferencedCarrierPhase, Arm, false, 1, false,
+    : public ClockEliminatingMeasurementFactor<
+          DifferencedCarrierPhase, Arm, 1,
           NoiseModelFactorT<Vector1, PositionState<Arm>, double, double>> {
   using State = PositionState<Arm>;
   using Typed = NoiseModelFactorT<Vector1, State, double, double>;
-  using Base = DifferentialMeasurementBatch<DifferencedCarrierPhase, Arm, false,
-                                            1, false, Typed>;
+  using Base =
+      ClockEliminatingMeasurementFactor<DifferencedCarrierPhase, Arm, 1, Typed>;
   bool scalar_ = false;
 
   // The same reference-minus-target operation serves the typed and fast paths.
@@ -1485,77 +1434,9 @@ class ClockEliminatingPhaseBatch
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   template <class Archive, class Derived>
-  void serializeClockBatch(Archive& ar, Derived& derived, unsigned version) {
-    using boost::serialization::make_nvp;
-    if (version >= 3) ar.template register_type<SharedReferenceGaussian>();
-    this->serializeBase(ar, derived);
-    if constexpr (Archive::is_loading::value) this->clearBatchRows();
-
-    if (version == 0) {
-      // The 4.3 release stored the original measurements and satellite states.
-      if constexpr (Archive::is_loading::value) {
-        double rovRef, baseRef, rovTarget, baseTarget, wavelength;
-        Point3 satRefRov, satTargetRov, satRefBase, satTargetBase, base;
-        ar& make_nvp("cpRovRef_", rovRef);
-        ar& make_nvp("cpBaseRef_", baseRef);
-        ar& make_nvp("cpRovTarget_", rovTarget);
-        ar& make_nvp("cpBaseTarget_", baseTarget);
-        ar& make_nvp("satRefRov_", satRefRov);
-        ar& make_nvp("satTargetRov_", satTargetRov);
-        ar& make_nvp("satRefBase_", satRefBase);
-        ar& make_nvp("satTargetBase_", satTargetBase);
-        ar& make_nvp("basePos_", base);
-        ar& make_nvp("lam_", wavelength);
-        if constexpr (Arm) serializeArm(ar, this->arm_, 0);
-        const auto refKey = this->keys_.at(1), targetKey = this->keys_.at(2);
-        this->keys_.resize(1);
-        setScalar(this->noiseModel_, refKey,
-                  Row{{wavelength, base, satRefBase, satRefRov},
-                      rovRef - baseRef,
-                      0.0},
-                  targetKey,
-                  Row{{wavelength, base, satTargetBase, satTargetRov},
-                      rovTarget - baseTarget});
-      } else {
-        throw std::invalid_argument(
-            "Writing obsolete DD scalar archives is unsupported");
-      }
-      return;
-    }
-
-    if (version == 1)
-      throw std::invalid_argument("Obsolete private DD phase scalar archive");
-    ar& make_nvp("scalar", scalar_);
-    if (scalar_ && version < 5)
-      throw std::invalid_argument("Obsolete private DD phase scalar archive");
-    if (version >= 4) {
-      this->serializeEliminationMode(ar);
-      this->serializeObservations(ar);
-    } else {
-      std::vector<Row> targets;
-      std::vector<std::array<Key, 1>> bindings;
-      Row reference;
-      if constexpr (Archive::is_saving::value) {
-        reference = this->observations_.at(0);
-        targets.assign(this->observations_.begin() + 1,
-                       this->observations_.end());
-        for (size_t i = 1; i < this->observations_.size(); ++i)
-          bindings.push_back(this->observationKeys(i));
-      }
-      ar& make_nvp("observations_", targets);
-      ar& make_nvp("robust_", this->robust_);
-      ar& make_nvp("bindings", bindings);
-      ar& make_nvp("reference_", reference);
-      if constexpr (Archive::is_loading::value) {
-        const auto refKey = this->keys_.at(1);
-        this->keys_.resize(1);
-        this->appendObservation({refKey}, reference);
-        for (size_t i = 0; i < targets.size(); ++i)
-          this->appendObservation(bindings.at(i), targets[i]);
-        this->restoreReferenceNoise();
-      }
-    }
-    if constexpr (Arm) ar& make_nvp("arm_", this->arm_);
+  void serializeClockBatch(Archive& ar, Derived& derived) {
+    Base::serializeClockBatch(ar, derived);
+    ar& boost::serialization::make_nvp("scalar", scalar_);
   }
 #endif
 
@@ -1600,10 +1481,8 @@ class ClockEliminatingPhaseBatch
         scalar_ = false;
         return;
       }
-      noise = this->referenceNoiseWith(row);
-    } else {
-      noise = this->projectionNoiseWith();
     }
+    noise = this->noiseWith(checked);
     this->appendObservation({key}, std::move(checked));
     this->noiseModel_ = std::move(noise);
   }

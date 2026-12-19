@@ -107,6 +107,10 @@ virtual class GPSFactor2ArmCalib : gtsam::NoiseModelFactor{
 #include <gtsam/navigation/GnssObservation.h>
 enum class ClockElimination { DoubleDifference, Projection };
 namespace gnss {
+virtual class IndependentRobust : gtsam::noiseModel::Robust {
+  void serializable() const;
+};
+
 virtual class SharedReferenceGaussian : gtsam::noiseModel::Gaussian {
   void serializable() const;
 };

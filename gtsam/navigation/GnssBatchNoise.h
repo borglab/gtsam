@@ -114,10 +114,41 @@ GTSAM_EXPORT SharedNoiseModel
 sharedReferenceNoise(double refSigma, const Vector& targetSigmas,
                      const noiseModel::mEstimator::Base::shared_ptr& robust);
 
-/// Reconstruct the compact model when an archived dense whitener matches it.
-GTSAM_EXPORT void restoreSharedReferenceNoise(double referenceSigma,
-                                              const Vector& targetSigmas,
-                                              SharedNoiseModel& noise);
+/// Robust noise that treats each scalar observation independently.
+class GTSAM_EXPORT IndependentRobust final : public noiseModel::Robust {
+  Vector rowWeights(const Vector& rhs) const;
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int) {
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Robust);
+  }
+#endif
+
+ public:
+  IndependentRobust() = default;
+  IndependentRobust(const noiseModel::mEstimator::Base::shared_ptr& robust,
+                    const SharedNoiseModel& noise)
+      : Robust(robust, noise) {}
+
+  bool equals(const noiseModel::Base& expected,
+              double tol = 1e-9) const override;
+  double loss(const Vector& residual) const override;
+  Vector whiten(const Vector& residual) const override;
+  void whitenInPlace(Vector& residual) const override;
+  void WhitenSystem(Vector& b) const override;
+  void WhitenSystem(std::vector<Matrix>& A, Vector& b) const override;
+  void WhitenSystem(Matrix& A, Vector& b) const override;
+  void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const override;
+  void WhitenSystem(Matrix& A1, Matrix& A2, Matrix& A3,
+                    Vector& b) const override;
+};
+
+/// Noise for independent observations, including per-row robust weights.
+GTSAM_EXPORT SharedNoiseModel
+independentNoise(const Vector& sigmas,
+                 const noiseModel::mEstimator::Base::shared_ptr& robust);
 
 /// A one-row block uses its norm. Scalar estimators see the signed RHS.
 inline double robustArgument(const noiseModel::mEstimator::Base& robust,

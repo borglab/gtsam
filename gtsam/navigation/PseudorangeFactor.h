@@ -271,9 +271,9 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    this->serializeTypedBatch(ar, *this, version, 1, [&](auto& observation) {
-      gnss::serializePpp(ar, observation);
-    });
+    if (version != 2)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeTypedBatch(ar, *this);
   }
 #endif
 };
@@ -387,9 +387,9 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    this->serializeTypedBatch(ar, *this, version, 2, [&](auto& observation) {
-      gnss::serializePpp(ar, observation, &arm_, version);
-    });
+    if (version != 3)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeTypedBatch(ar, *this);
   }
 #endif
 };
@@ -509,12 +509,13 @@ namespace gnss {
 /// Code epochs with an eliminated clock and the original typed interface.
 template <bool Arm>
 class ClockEliminatingCodeBatch
-    : public TypedMeasurementFactor<
-          DifferencedPseudorange, Arm, Vector,
-          DifferentialEpoch<DifferencedPseudorange, false, 0>, std::tuple<>> {
-  using Base = TypedMeasurementFactor<
-      DifferencedPseudorange, Arm, Vector,
-      DifferentialEpoch<DifferencedPseudorange, false, 0>, std::tuple<>>;
+    : public ClockEliminatingMeasurementFactor<
+          DifferencedPseudorange, Arm, 0,
+          NoiseModelFactorT<Vector, PositionState<Arm>>> {
+  using Base = ClockEliminatingMeasurementFactor<
+      DifferencedPseudorange, Arm, 0,
+      NoiseModelFactorT<Vector, PositionState<Arm>>>;
+  using State = PositionState<Arm>;
   using typename Base::Robust;
   using typename Base::Row;
 
@@ -547,40 +548,12 @@ class ClockEliminatingCodeBatch
     for (const auto& target : targets) add(target);
   }
 
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-  template <class Archive, class Derived>
-  void serializeClockBatch(Archive& ar, Derived& derived, unsigned version) {
-    if (version > 0) ar.template register_type<SharedReferenceGaussian>();
-    this->serializeBase(ar, derived);
-    if (version >= 2) {
-      this->serializeEliminationMode(ar);
-      this->serializeObservations(ar);
-    } else {
-      Row reference;
-      std::vector<Row> targets;
-      if constexpr (Archive::is_saving::value) {
-        reference = this->observations_.at(0);
-        targets.assign(this->observations_.begin() + 1,
-                       this->observations_.end());
-      }
-      ar& boost::serialization::make_nvp("reference_", reference);
-      ar& boost::serialization::make_nvp("targets_", targets);
-      if constexpr (Archive::is_loading::value) {
-        this->clearBatchRows();
-        this->appendObservation({}, reference);
-        for (const auto& target : targets) this->appendObservation({}, target);
-        if (const auto robust =
-                std::dynamic_pointer_cast<noiseModel::Robust>(this->noiseModel_))
-          this->robust_ = robust->robust();
-        this->restoreReferenceNoise();
-      }
-    }
-    if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
-  }
-#endif
-
  public:
   using Base::evaluateError;
+
+  Vector evaluateError(const State& state, Matrix* Hstate) const override {
+    return this->evaluateClockRows(state, Hstate);
+  }
 
   ClockElimination clockElimination() const {
     return this->clockEliminationMode();
@@ -611,10 +584,8 @@ class ClockEliminatingCodeBatch
         this->noiseModel_ = std::move(noise);
         return;
       }
-      noise = this->referenceNoiseWith(checked);
-    } else {
-      noise = this->projectionNoiseWith();
     }
+    noise = this->noiseWith(checked);
     this->appendObservation({}, std::move(checked));
     this->noiseModel_ = std::move(noise);
   }
@@ -732,7 +703,9 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    Base::serializeClockBatch(ar, *this, version);
+    if (version != 3)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    Base::serializeClockBatch(ar, *this);
   }
 #endif
 };
@@ -835,7 +808,9 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    Base::serializeClockBatch(ar, *this, version);
+    if (version != 3)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    Base::serializeClockBatch(ar, *this);
   }
 #endif
 };
@@ -861,7 +836,6 @@ class DifferentialPseudorangeFactorBase
 
   void setScalar(Key correctionKey, double measuredPseudorange,
                  const Point3& satellitePosition, double satelliteClockBias);
-  void updateBatchNoise();
 
   auto scalarResidual() const {
     return [this](const Point3& antenna, double clock, double correction,
@@ -891,26 +865,7 @@ class DifferentialPseudorangeFactorBase
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   template <class Archive, class Derived>
-  void serializeDifferential(Archive& ar, Derived& factor,
-                             unsigned int version) {
-    constexpr unsigned int scalarVersion = Arm ? 1 : 0;
-    if constexpr (Archive::is_loading::value) {
-      if (version <= scalarVersion) {
-        Batch::serializeBase(ar, factor);
-        gnss::Pseudorange model;
-        double measured;
-        gnss::serializeRange(ar, measured, model);
-        if constexpr (Arm) gnss::serializeArm(ar, this->arm_, version);
-        const Key correctionKey = this->keys_.at(2);
-        this->keys_.resize(2);
-        setScalar(correctionKey, measured, model.satellitePosition,
-                  model.satelliteClockBias);
-        return;
-      }
-      if (version < scalarVersion + 3)
-        throw std::invalid_argument(
-            "Obsolete private differential batch archive");
-    }
+  void serializeDifferential(Archive& ar, Derived& factor) {
     this->serializeBatch(ar, factor);
     ar& BOOST_SERIALIZATION_NVP(scalar_);
   }
@@ -975,7 +930,9 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    this->serializeDifferential(ar, *this, version);
+    if (version != 4)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeDifferential(ar, *this);
   }
 #endif
 };
@@ -1043,7 +1000,9 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    this->serializeDifferential(ar, *this, version);
+    if (version != 5)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeDifferential(ar, *this);
   }
 #endif
 };
@@ -1055,10 +1014,10 @@ struct traits<DifferentialPseudorangeFactorArm>
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactor, 1)
-BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactorArm, 2)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 2)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 2)
-BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactor, 3)
-BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactorArm, 4)
+BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactor, 2)
+BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactorArm, 3)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 3)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 3)
+BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactor, 4)
+BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactorArm, 5)
 #endif

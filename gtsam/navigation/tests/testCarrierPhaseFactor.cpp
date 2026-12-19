@@ -21,8 +21,10 @@
 #include <gtsam/navigation/CarrierPhaseFactor.h>
 #include <gtsam/navigation/PseudorangeFactor.h>
 #include <gtsam/navigation/tests/gnssTestHelpers.h>
+#include <gtsam/nonlinear/GncOptimizer.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
+#include <gtsam/nonlinear/PriorFactor.h>
 #include <gtsam/nonlinear/factorTesting.h>
 
 #include <array>
@@ -66,6 +68,49 @@ TEST(TestCarrierPhaseFactor, AmbiguityEffect) {
   EXPECT_DOUBLES_EQUAL(kLambdaL1, H(0, 0), 1e-12);
   CHECK_EXCEPTION(CarrierPhaseFactor(0, 1, 2, range, satPos, 0.0, 0.0),
                   std::invalid_argument);
+}
+
+// GNC's zero weight must remove a known-outlier batch from the objective.
+TEST(TestCarrierPhaseFactor, GncRejectsBatch) {
+  const Point3 origin = Point3::Zero();
+  Values values;
+  values.insert(0, origin);
+  values.insert(1, 0.0);
+  values.insert(2, 0.0);
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<PriorFactor<Point3>>(
+      0, origin, noiseModel::Isotropic::Sigma(3, 0.01));
+  graph.emplace_shared<PriorFactor<double>>(
+      1, 0.0, noiseModel::Isotropic::Sigma(1, 1e-12));
+  graph.emplace_shared<PriorFactor<double>>(2, 0.0,
+                                            noiseModel::Unit::Create(1));
+  using Robust = noiseModel::mEstimator::Base;
+  const std::array<Robust::shared_ptr, 2> estimators{
+      nullptr, noiseModel::mEstimator::Huber::Create(1.0)};
+  for (const auto& robust : estimators) {
+    CarrierPhaseFactor batch(0, 1, robust);
+    for (double z : {10.0, -10.0})
+      batch.add(2, {{0.25, Point3(0, 0, z), 0.0}, 12.0, 0.25});
+    auto weighted = batch.cloneWithNewNoiseModel(noiseModel::Unit::Create(2));
+    EXPECT_DOUBLES_EQUAL(4.0, weighted->error(values), 1e-12);
+    EXPECT(assert_equal(Vector2(-2.0, -2.0), weighted->whitenedError(values)));
+    if (robust) {
+      EXPECT(assert_equal(Vector2(-std::sqrt(8.0), -std::sqrt(8.0)),
+                          batch.whitenedError(values), 1e-12));
+      EXPECT(std::dynamic_pointer_cast<noiseModel::Robust>(
+                 batch.noiseModel()) != nullptr);
+    }
+    NonlinearFactorGraph current = graph;
+    current.add(batch);
+    GncParams<LevenbergMarquardtParams> params;
+    params.setKnownInliers({0, 1, 2});
+    params.setKnownOutliers({3});
+    GncOptimizer<GncParams<LevenbergMarquardtParams>> optimizer(current, values,
+                                                                params);
+    const Values result = optimizer.optimize();
+    EXPECT_DOUBLES_EQUAL(0.0, result.at<double>(2), 1e-9);
+    EXPECT_DOUBLES_EQUAL(0.0, optimizer.getWeights()(3), 1e-12);
+  }
 }
 
 // Direct assembly and typed fallback must agree with GTSAM's noise handling.

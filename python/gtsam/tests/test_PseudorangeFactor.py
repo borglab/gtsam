@@ -222,6 +222,28 @@ class TestPseudorangeFactor(GtsamTestCase):
                     np.testing.assert_allclose(actual.augmentedJacobian(ordering),
                                                expected.augmentedJacobian(ordering))
 
+    def test_keyed_batch_robust_noise_introspection(self):
+        """A robust keyed batch exposes the same weighting used by its linearization."""
+        gnss = gtsam.gnss
+        origin = np.zeros(3)
+        huber = gtsam.noiseModel.mEstimator.Huber.Create(1.)
+        batch = gtsam.CarrierPhaseFactor(0, 1, huber)
+        values = gtsam.Values()
+        values.insertPoint3(0, origin)
+        values.insertDouble(1, 0.)
+        for key, measurement in ((2, 8.), (3, 2.)):
+            values.insertDouble(key, 0.)
+            model = gnss.CarrierPhase(0.25, np.array([0., 0., 10.]), 0.)
+            batch.add(key, gnss.ObservationCarrierPhase(model, measurement, 1.))
+        noise = batch.noiseModel()
+        self.assertIsInstance(noise, gtsam.noiseModel.Robust)
+        self.assertAlmostEqual(noise.loss(batch.unwhitenedError(values)), 9.)
+        np.testing.assert_allclose(batch.whitenedError(values), np.sqrt([2., 8.]))
+        np.testing.assert_allclose(noise.noise().sigmas(), [1., 1.])
+        if hasattr(batch, "serialize"):
+            restored = pickle.loads(pickle.dumps(batch))
+            self.assertTrue(restored.equals(batch, 1e-12))
+
     def test_shared_reference_carrier_phase_batch(self):
         origin = np.zeros(3)
         satellite = np.array([0., 0., 10.])
