@@ -285,6 +285,8 @@ void ISAM2::recalculateBatch(const ISAM2UpdateParams& updateParams,
                 bayesTree->roots().end());
   nodes_.clear();
   nodes_.insert(bayesTree->nodes().begin(), bayesTree->nodes().end());
+  // This tree owns the cliques now, so spare the temporary one a teardown walk.
+  bayesTree->clear();
   gttoc(insert);
 
   result->variablesReeliminated = affectedKeysSet->size();
@@ -429,6 +431,8 @@ void ISAM2::recalculateIncremental(const ISAM2UpdateParams& updateParams,
   roots_.insert(roots_.end(), bayesTree->roots().begin(),
                 bayesTree->roots().end());
   nodes_.insert(bayesTree->nodes().begin(), bayesTree->nodes().end());
+  // This tree owns the cliques now, so spare the temporary one a teardown walk.
+  bayesTree->clear();
   gttoc(reassemble);
 
   // 4. The orphans have already been inserted during elimination

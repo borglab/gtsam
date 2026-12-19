@@ -55,6 +55,8 @@ void ISAM<BAYESTREE>::updateInternal(const FactorGraphType& newFactors,
   this->roots_.insert(this->roots_.end(), bayesTree->roots().begin(),
       bayesTree->roots().end());
   this->nodes_.insert(bayesTree->nodes().begin(), bayesTree->nodes().end());
+  // This tree owns the cliques now, so spare the temporary one a teardown walk.
+  bayesTree->clear();
 }
 
 /* ************************************************************************* */
