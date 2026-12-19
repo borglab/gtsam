@@ -326,7 +326,7 @@ class TestWnoaAugmentedPoint(unittest.TestCase):
 
 
 def lifted_state(values, state, position, velocity):
-    """Insert the exact QCQP columns [h, x, u] and an unlifted 3x1 velocity."""
+    """Insert the exact QCQP columns [x, u] and an unlifted 3x1 velocity."""
     gtsam_unstable.insertQcqpValue3(state.pose, gtsam_unstable.AugmentedPoint3(np.asarray(position, dtype=float)), values)
     values.insert(state.velocity, np.asarray(velocity, dtype=float).reshape(3, 1))
 
@@ -344,9 +344,9 @@ class TestWnoaQcqp(unittest.TestCase):
         graph.add(gtsam_unstable.WnoaQcqpMotionFactorAugmentedPoint3(left, right, self.Q))
         problem = gtsam.QcqpProblem(graph)
 
-        # Three lift equalities per AugmentedPoint, no inequalities.
+        # One lift equality per AugmentedPoint, none for velocities.
         _, equality_dim, inequality_dim = problem.dim()
-        self.assertEqual((equality_dim, inequality_dim), (6, 0))
+        self.assertEqual((equality_dim, inequality_dim), (2, 0))
 
         typed, lifted = gtsam.Values(), gtsam.Values()
         states = [([0.1, -0.2, 0.3], [0.5, 0.1, -0.4]), ([0.4, 0.0, 0.1], [0.3, -0.2, 0.2])]
@@ -358,12 +358,15 @@ class TestWnoaQcqp(unittest.TestCase):
         self.assertAlmostEqual(cost, graph.error(typed), places=9)
         self.assertAlmostEqual(equality_violation, 0.0, places=12)
 
-        # A lifted norm that disagrees with the coordinates violates a constraint.
+        # A lifted norm u that disagrees with x violates the lift equality by
+        # u - x'x, while the motion cost, which reads only x, is unchanged.
         broken = gtsam.Values()
         lifted_state(broken, right, *states[1])
-        broken.insert(pose_key(0), np.array([[1.0], [0.1], [-0.2], [0.3], [5.0]]))
+        broken.insert(pose_key(0), np.array([[0.1], [-0.2], [0.3], [5.0]]))
         broken.insert(velocity_key(0), np.array(states[0][1]).reshape(3, 1))
-        self.assertGreater(problem.evaluate(broken)[1], 1.0)
+        broken_cost, broken_violation, _ = problem.evaluate(broken)
+        self.assertAlmostEqual(broken_violation, 5.0 - 0.14, places=12)
+        self.assertAlmostEqual(broken_cost, cost, places=12)
 
     def test_unsupported_configurations_are_rejected(self):
         left = gtsam.StateData(pose_key(0), velocity_key(0), 0.0)
@@ -466,8 +469,8 @@ class TestWnoaFullGp(unittest.TestCase):
         qcqp_graph = self.qcqp_full_gp()
         self.assertEqual(qcqp_graph.size(), full_gp.size())
         problem = gtsam.QcqpProblem(qcqp_graph)
-        # Only the three lift equalities of each AugmentedPoint: no coupling rows.
-        self.assertEqual(problem.dim()[1:], (3 * len(self.all_states), 0))
+        # Only the lift equality of each AugmentedPoint: no coupling rows.
+        self.assertEqual(problem.dim()[1:], (len(self.all_states), 0))
         values = gtsam.Values()
         for state in self.all_states:
             insert_state(values, state,
@@ -520,23 +523,34 @@ class TestWnoaFullGp(unittest.TestCase):
 
         problem = gtsam.QcqpProblem(self.qcqp_full_gp())
 
+        nonlinear_cost = full_gp.error(nonlinear)
+        cost, eq, ineq = problem.evaluate(self.lift(nonlinear))
+        self.assertAlmostEqual(cost, nonlinear_cost, delta=1e-8)
+        self.assertAlmostEqual(eq, 0.0, delta=1e-10)
+        self.assertAlmostEqual(ineq, 0.0, delta=1e-10)
+
         for sdp in (
             gtsam.MosekMonolithicSDP(problem),
             gtsam.MosekChordalSDP(
                 problem, gtsam.ChordalOrderingType.Colamd),
         ):
             with self.subTest(solver=type(sdp).__name__):
-                # Relax convergence tolerances to avoid numerical stalling
-                # with COLAMD.
+                # Tight convergence tolerances are needed for the objective check.
                 self.assertTrue(sdp.solve({
-                    "intpntCoTolRelGap": 1e-8,
-                    "intpntCoTolDfeas": 1e-8,
-                    "intpntCoTolPfeas": 1e-8,
+                    "intpntCoTolRelGap": 1e-12,
+                    "intpntCoTolDfeas": 1e-12,
+                    "intpntCoTolPfeas": 1e-12,
                     "intpntCoTolInfeas": 1e-10,
                 }))
                 self.assertLessEqual(
-                    sdp.objectiveValue(),
-                    full_gp.error(nonlinear) * (1 + 1e-6) + 1e-9)
+                    sdp.objectiveValue(), nonlinear_cost * (1 + 1e-6) + 1e-9)
+                # Each position block holds [x, u]; each velocity block holds v.
+                dims = sdp.orderedKeyDims()
+                solution = sdp.qcqpValues()
+                for state in self.all_states:
+                    self.assertEqual(dims[state.pose], 4)
+                    self.assertEqual(dims[state.velocity], 3)
+                    self.assertEqual(solution.atMatrix(state.pose).shape, (4, 1))
 
 
 if __name__ == "__main__":

@@ -73,16 +73,25 @@ class TestAugmentedPoint(unittest.TestCase):
                 point = getattr(gtsam_unstable, f"AugmentedPoint{dimension}")(coordinates)
                 key = (1 << 40) + dimension
                 lift = getattr(gtsam_unstable, f"qcqpValue{dimension}")(point)
-                expected = np.r_[
-                    1.0, coordinates, coordinates @ coordinates
-                ].reshape(-1, 1)
+                expected = np.r_[coordinates, coordinates @ coordinates].reshape(-1, 1)
+                self.assertEqual(lift.shape, (dimension + 1, 1))
                 np.testing.assert_allclose(lift, expected)
                 recover = getattr(gtsam_unstable, f"fromQcqpValue{dimension}")
                 self.assertTrue(recover(lift).equals(point))
-                self.assertTrue(recover(-lift).equals(point))
-                for invalid in (np.zeros((dimension + 1, 1)), np.zeros_like(lift)):
-                    with self.assertRaises(ValueError):
-                        recover(invalid)
+                # Recovery reads x directly: no sign removal and no projection of u.
+                np.testing.assert_allclose(recover(-lift).vector(), -coordinates)
+                inconsistent = lift.copy()
+                inconsistent[-1, 0] += 1.0
+                self.assertTrue(recover(inconsistent).equals(point))
+                np.testing.assert_allclose(
+                    recover(np.zeros_like(lift)).vector(), np.zeros(dimension)
+                )
+                for shape in ((dimension, 1), (dimension + 2, 1), (dimension + 1, 2)):
+                    with self.subTest(shape=shape):
+                        with self.assertRaisesRegex(
+                            ValueError, f"requires a {dimension + 1}-by-1"
+                        ):
+                            recover(np.zeros(shape))
                 lifted = gtsam.Values()
                 insert = getattr(gtsam_unstable, f"insertQcqpValue{dimension}")
                 insert(key, point, lifted)

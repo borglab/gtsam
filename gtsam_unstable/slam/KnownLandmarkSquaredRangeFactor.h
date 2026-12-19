@@ -39,7 +39,7 @@ namespace gtsam {
  *
  * Supports fixed-size Eigen vectors (e.g., Point3) and AugmentedPoint<N>
  * as position types. Both support nonlinear optimization, but AugmentedPoint<N>
- * additionally enables exact D=1 QCQP conversion using N+2 lifted coordinates.
+ * additionally enables exact D=1 QCQP conversion using N+1 lifted coordinates.
  * AugmentedPoint<N> is defined in gtsam_unstable/geometry/AugmentedPoint.h.
  *
  * @tparam Position Euclidean point representing robot location.
@@ -188,16 +188,15 @@ class KnownLandmarkSquaredRangeFactor : public NoiseModelFactorN<Position> {
   }
 
   /**
-   * Append this factor's exact D=1 QCQP quadratic cost and lift constraints.
+   * Append this factor's exact D=1 QCQP cost and the point's lift constraint.
    *
-   * For X=[h,x,u], the scalar residual is B*X with
-   * B=[||L||^2-d^2, -2*L.transpose(), 1]. Its whitened squared residual
-   * contributes 0.5*X.transpose()*Q*X, with Q=B.transpose()*Sigma^-1*B.
-   * GTSAM's HessianFactor adds a final constant slot, whose coefficient is
-   * zero because h is already part of the lifted state.
+   * For X=[x,u] and C=d^2-||L||^2, the scalar residual is
+   * [-2*L.transpose(), 1]*X - C, an affine function of X. Its whitened square
+   * is the affine quadratic cost of the HessianFactor built from the whitened
+   * augmented row [-2*L.transpose(), 1, C], evaluated at [X; -1].
    *
    * The method is supported only when Position = AugmentedPoint<N>.
-   * Its two lift equalities are added once per key through variableConstraints;
+   * Its lift equality is added once per key through variableConstraints;
    * there are no factor-specific or redundant constraints.
    *
    * @throws std::invalid_argument for columnDimension != 1 or a noise model
@@ -232,11 +231,11 @@ class KnownLandmarkSquaredRangeFactor : public NoiseModelFactorN<Position> {
       }
 
       constexpr int LiftedDim = traits<Point>::QcqpVectorDim;
-      // The last column is GTSAM's HessianFactor constant slot (coefficient 0).
+      // The last column is the HessianFactor constant slot, holding C.
       Matrix B = Matrix::Zero(1, LiftedDim + 1);
-      B(0, 0) = wL_.squaredNorm() - measuredRangeSquared_;
-      B.block(0, 1, 1, N) = -2.0 * wL_.transpose();
-      B(0, N + 1) = 1.0;
+      B.block(0, 0, 1, N) = -2.0 * wL_.transpose();
+      B(0, N) = 1.0;
+      B(0, LiftedDim) = measuredRangeSquared_ - wL_.squaredNorm();
 
       const Matrix whitenedB = this->noiseModel_->Whiten(B);
       const Matrix Q = whitenedB.transpose() * whitenedB;
