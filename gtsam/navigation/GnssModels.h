@@ -23,7 +23,12 @@
 
 #include <gtsam/base/Matrix.h>
 #include <gtsam/base/OptionalJacobian.h>
+#include <gtsam/config.h>
 #include <gtsam/geometry/Point3.h>
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+#include <boost/serialization/nvp.hpp>
+#endif
 
 #include <cmath>
 #include <limits>
@@ -384,5 +389,85 @@ struct DifferencedCarrierPhase {
            traits<double>::Equals(wavelength, other.wavelength, tol);
   }
 };
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+namespace detail {
+template <class Archive>
+void serialize(Archive& ar, ClockedRange& model, unsigned int) {
+  using boost::serialization::make_nvp;
+  ar& make_nvp("satellitePosition", model.satellitePosition);
+  ar& make_nvp("satelliteClockBias", model.satelliteClockBias);
+}
+
+template <class Archive>
+void serialize(Archive& ar, DifferencedRange& model, unsigned int) {
+  using boost::serialization::make_nvp;
+  ar& make_nvp("satelliteAtRover", model.satelliteAtRover);
+  ar& make_nvp("baseRange", model.baseRange);
+}
+
+template <class Archive, class Model>
+void serializeAtmospheric(Archive& ar, Model& model) {
+  using boost::serialization::make_nvp;
+  ar& make_nvp("model", model.model);
+  ar& make_nvp("tropoMapping", model.tropoMapping);
+  ar& make_nvp("ionoCoefficient", model.ionoCoefficient);
+}
+}  // namespace detail
+
+/// Serialize the fixed data of a pseudorange prediction.
+template <class Archive>
+void serialize(Archive& ar, Pseudorange& model, unsigned int version) {
+  detail::serialize(ar, static_cast<detail::ClockedRange&>(model), version);
+}
+
+/// Store satellite geometry and the phase ambiguity scale.
+template <class Archive>
+void serialize(Archive& ar, CarrierPhase& model, unsigned int) {
+  ar& boost::serialization::make_nvp("pseudorange", model.range);
+  ar& boost::serialization::make_nvp("wavelength", model.wavelength);
+  if constexpr (Archive::is_loading::value) checkedWavelength(model.wavelength);
+}
+
+template <class Archive>
+void serialize(Archive& ar, AtmosphericPseudorange& model, unsigned int) {
+  detail::serializeAtmospheric(ar, model);
+}
+
+template <class Archive>
+void serialize(Archive& ar, AtmosphericCarrierPhase& model, unsigned int) {
+  detail::serializeAtmospheric(ar, model);
+}
+
+template <class Archive>
+void serialize(Archive& ar, DifferencedPseudorange& model,
+               unsigned int version) {
+  detail::serialize(ar, static_cast<detail::DifferencedRange&>(model), version);
+}
+
+template <class Archive>
+void serialize(Archive& ar, DifferencedCarrierPhase& model, unsigned int) {
+  ar& boost::serialization::make_nvp("range", model.range);
+  ar& boost::serialization::make_nvp("wavelength", model.wavelength);
+  if constexpr (Archive::is_loading::value) checkedWavelength(model.wavelength);
+}
+
+/// Store the affine rate coefficients and ECEF line of sight.
+template <class Archive>
+void serialize(Archive& ar, RangeRate& model, unsigned int) {
+  using boost::serialization::make_nvp;
+  ar& make_nvp("velocityGradient", model.velocityGradient);
+  ar& make_nvp("satelliteRate", model.satelliteRate);
+  ar& make_nvp("lineOfSight", model.lineOfSight);
+}
+
+/// Store only the two differenced range-rate coefficients.
+template <class Archive>
+void serialize(Archive& ar, InterSatRangeRate& model, unsigned int) {
+  using boost::serialization::make_nvp;
+  ar& make_nvp("velocityGradient", model.velocityGradient);
+  ar& make_nvp("satelliteRate", model.satelliteRate);
+}
+#endif
 
 }  // namespace gtsam::gnss

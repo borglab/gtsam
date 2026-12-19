@@ -39,7 +39,7 @@ using namespace gtsam::gnss_test;
 TEST(TestCarrierPhaseFactor, Constructor) {
   // All zeros: error = 0 + 0 - 0 + 0 - 0 = 0
   CarrierPhaseFactor factor(0, 1);
-  factor.add(2, {{kLambdaL1, Point3::Zero(), 0.0}, 0.0});
+  factor.add(2, {kLambdaL1, Point3::Zero(), 0.0}, 0.0);
   Values values;
   values.insert(0, Point3(0.0, 0.0, 0.0));
   values.insert(1, 0.0);
@@ -57,7 +57,7 @@ TEST(TestCarrierPhaseFactor, AmbiguityEffect) {
   const double range = 20200000.0;
 
   CarrierPhaseFactor factor(0, 1);
-  factor.add(2, {{kLambdaL1, satPos, 0.0}, range});
+  factor.add(2, {kLambdaL1, satPos, 0.0}, range);
 
   Values values;
   values.insert(0, recvPos);
@@ -95,7 +95,7 @@ TEST(TestCarrierPhaseFactor, GncRejectsBatch) {
   for (const auto& robust : estimators) {
     CarrierPhaseFactor batch(0, 1, robust);
     for (double z : {10.0, -10.0})
-      batch.add(2, {{0.25, Point3(0, 0, z), 0.0}, 12.0, 0.25});
+      batch.add(2, {0.25, Point3(0, 0, z), 0.0}, 12.0, 0.25);
     auto weighted = batch.cloneWithNewNoiseModel(noiseModel::Unit::Create(2));
     EXPECT_DOUBLES_EQUAL(4.0, weighted->error(values), 1e-12);
     EXPECT(assert_equal(Vector2(-2.0, -2.0), weighted->whitenedError(values)));
@@ -174,8 +174,8 @@ TEST(TestCarrierPhaseFactor, LegacyMeterAmbiguity) {
 // *************************************************************************
 TEST(TestCarrierPhaseFactor, Jacobians) {
   CarrierPhaseFactor factor(0, 1);
-  factor.add(2, {{kLambdaL1, sample::kSatPos, sample::kSatClkBias},
-                 sample::kPseudorange});
+  factor.add(2, {kLambdaL1, sample::kSatPos, sample::kSatClkBias},
+             sample::kPseudorange);
 
   Values values;
   values.insert(0, sample::kReceiverPos);
@@ -187,7 +187,7 @@ TEST(TestCarrierPhaseFactor, Jacobians) {
 // *************************************************************************
 TEST(TestCarrierPhaseFactor, print) {
   CarrierPhaseFactor factor(0, 1);
-  factor.add(2, {{kLambdaL1, Point3::Zero(), 0.0}, 0.0});
+  factor.add(2, {kLambdaL1, Point3::Zero(), 0.0}, 0.0);
   factor.print("test ");
 }
 
@@ -195,7 +195,7 @@ TEST(TestCarrierPhaseFactor, print) {
 TEST(TestCarrierPhaseFactor, equals) {
   const auto makeFactor = [](double measured, double wavelength) {
     CarrierPhaseFactor factor(1, 2);
-    factor.add(3, {{wavelength, Point3(1, 2, 3), 0.0}, measured});
+    factor.add(3, {wavelength, Point3(1, 2, 3), 0.0}, measured);
     return factor;
   };
   const auto f1 = makeFactor(100.0, kLambdaL1);
@@ -213,7 +213,7 @@ TEST(TestCarrierPhaseFactor, equals) {
 TEST(TestCarrierPhaseFactorArm, Constructor) {
   const Point3 leverArm(0.5, -0.3, 1.0);
   CarrierPhaseFactorArm factor(0, 1, gnss::LeverArm(leverArm));
-  factor.add(2, {{kLambdaL1, Point3::Zero(), 0.0}, 0.0});
+  factor.add(2, {kLambdaL1, Point3::Zero(), 0.0}, 0.0);
 
   Values values;
   values.insert(0, Pose3(Rot3::Identity(), Point3::Zero()));
@@ -228,8 +228,8 @@ TEST(TestCarrierPhaseFactorArm, Constructor) {
 TEST(TestCarrierPhaseFactorArm, Jacobians) {
   const Point3 leverArm(0.1, 0.0, -0.5);
   CarrierPhaseFactorArm factor(0, 1, gnss::LeverArm(leverArm));
-  factor.add(2, {{kLambdaL1, sample::kSatPos, sample::kSatClkBias},
-                 sample::kPseudorange});
+  factor.add(2, {kLambdaL1, sample::kSatPos, sample::kSatClkBias},
+             sample::kPseudorange);
 
   Values values;
   values.insert(0, Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), sample::kReceiverPos));
@@ -242,13 +242,13 @@ TEST(TestCarrierPhaseFactorArm, Jacobians) {
 TEST(TestCarrierPhaseFactorArm, ZeroLeverArm) {
   const double clock = 1e-7;
   const double cycles = 500.0;
-  const gnss::Observation<gnss::CarrierPhase> obs(
-      {kLambdaL1, sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange);
+  const gnss::CarrierPhase model(kLambdaL1, sample::kSatPos,
+                                 sample::kSatClkBias);
 
   CarrierPhaseFactor factorPt(0, 1);
-  factorPt.add(2, obs);
+  factorPt.add(2, model, sample::kPseudorange);
   CarrierPhaseFactorArm factorArm(0, 1, gnss::LeverArm(Point3::Zero()));
-  factorArm.add(2, obs);
+  factorArm.add(2, model, sample::kPseudorange);
 
   Values valuesPt, valuesArm;
   valuesPt.insert(0, sample::kReceiverPos);
@@ -267,14 +267,13 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavIdentity) {
   const Point3 leverArm(0.5, -0.3, 1.0);
   const Point3 satPos(0.0, 0.0, 3.0);
   const double phi = 4.0;
-  const gnss::Observation<gnss::CarrierPhase> obs({kLambdaL1, satPos, 0.0},
-                                                  phi);
+  const gnss::CarrierPhase model(kLambdaL1, satPos, 0.0);
 
   CarrierPhaseFactorArm factorEcef(0, 1, gnss::LeverArm(leverArm));
-  factorEcef.add(2, obs);
+  factorEcef.add(2, model, phi);
   CarrierPhaseFactorArm factorNav(
       0, 1, gnss::LeverArm(leverArm, Pose3::Identity()));
-  factorNav.add(2, obs);
+  factorNav.add(2, model, phi);
 
   Values values;
   values.insert(0, Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0)));
@@ -290,7 +289,7 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavIdentityJacobians) {
   const Point3 leverArm(0.5, -0.3, 1.0);
   CarrierPhaseFactorArm factor(0, 1,
                                gnss::LeverArm(leverArm, Pose3::Identity()));
-  factor.add(2, {{kLambdaL1, Vector3(0.0, 0.0, 3.0), 0.0}, 4.0});
+  factor.add(2, {kLambdaL1, Vector3(0.0, 0.0, 3.0), 0.0}, 4.0);
 
   Values values;
   values.insert(0, Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0)));
@@ -305,8 +304,8 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavENUJacobians) {
   const Point3 leverArm(0.1, 0.0, -0.5);
 
   CarrierPhaseFactorArm factor(0, 1, gnss::LeverArm(leverArm, ecef_T_nav));
-  factor.add(2, {{kLambdaL1, sample::kSatPos, sample::kSatClkBias},
-                 sample::kPseudorange});
+  factor.add(2, {kLambdaL1, sample::kSatPos, sample::kSatClkBias},
+             sample::kPseudorange);
 
   Values values;
   values.insert(0,
@@ -325,13 +324,13 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavConsistency) {
 
   const Point3 leverArm(0.1, 0.0, -0.5);
   const double cycles = 1000.0;
-  const gnss::Observation<gnss::CarrierPhase> obs(
-      {kLambdaL1, sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange);
+  const gnss::CarrierPhase model(kLambdaL1, sample::kSatPos,
+                                 sample::kSatClkBias);
 
   CarrierPhaseFactorArm factorEcef(0, 1, gnss::LeverArm(leverArm));
-  factorEcef.add(2, obs);
+  factorEcef.add(2, model, sample::kPseudorange);
   CarrierPhaseFactorArm factorNav(0, 1, gnss::LeverArm(leverArm, ecef_T_nav));
-  factorNav.add(2, obs);
+  factorNav.add(2, model, sample::kPseudorange);
 
   Values valuesEcef, valuesNav;
   valuesEcef.insert(0, ecef_T_body);
@@ -349,13 +348,12 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavConsistency) {
 TEST(TestCarrierPhaseFactorArm, EcefTnavEquals) {
   const Point3 leverArm(0.1, 0.2, 0.3);
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
-  const gnss::Observation<gnss::CarrierPhase> obs(
-      {kLambdaL1, Point3::Zero(), 0.0}, 0.0);
+  const gnss::CarrierPhase model(kLambdaL1, Point3::Zero(), 0.0);
 
   CarrierPhaseFactorArm f1(1, 2, gnss::LeverArm(leverArm));
-  f1.add(3, obs);
+  f1.add(3, model, 0.0);
   CarrierPhaseFactorArm f2(1, 2, gnss::LeverArm(leverArm, ecef_T_nav));
-  f2.add(3, obs);
+  f2.add(3, model, 0.0);
 
   CHECK(!f1.equals(f2));
   CHECK(f2.equals(f2));
@@ -363,15 +361,14 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavEquals) {
 
 // *************************************************************************
 TEST(TestCarrierPhaseFactorArm, print) {
-  const gnss::Observation<gnss::CarrierPhase> obs(
-      {kLambdaL1, Point3::Zero(), 0.0}, 0.0);
+  const gnss::CarrierPhase model(kLambdaL1, Point3::Zero(), 0.0);
   CarrierPhaseFactorArm factor(0, 1, gnss::LeverArm(Point3(0.1, 0.2, 0.3)));
-  factor.add(2, obs);
+  factor.add(2, model, 0.0);
   factor.print("test ");
 
   CarrierPhaseFactorArm factorNav(
       0, 1, gnss::LeverArm(Point3(0.1, 0.2, 0.3), Pose3::Identity()));
-  factorNav.add(2, obs);
+  factorNav.add(2, model, 0.0);
   factorNav.print("test nav ");
 }
 
@@ -380,7 +377,7 @@ TEST(TestCarrierPhaseFactorArm, equals) {
   const Point3 leverArm(0.1, 0.2, 0.3);
   const auto makeFactor = [&](double satClockBias) {
     CarrierPhaseFactorArm factor(1, 2, gnss::LeverArm(leverArm));
-    factor.add(3, {{kLambdaL1, Point3(1, 2, 3), satClockBias}, 100.0});
+    factor.add(3, {kLambdaL1, Point3(1, 2, 3), satClockBias}, 100.0);
     return factor;
   };
   const auto f1 = makeFactor(0.0);
@@ -398,9 +395,9 @@ TEST(TestUndifferencedCarrierPhaseFactor, Model) {
   const double m_w = 3.0, mu_f = 1.28, lam = kLambdaL1;
   UndifferencedCarrierPhaseFactor factor(0, 1, 2);
   factor.add(3, 4,
-             {gnss::AtmosphericCarrierPhase(
-                  {lam, sample::kSatPos, sample::kSatClkBias}, m_w, mu_f),
-              sample::kPseudorange});
+             gnss::AtmosphericCarrierPhase(
+                 {lam, sample::kSatPos, sample::kSatClkBias}, m_w, mu_f),
+             sample::kPseudorange);
 
   const double ztd = 0.15, iono = 5.3, amb = 1234.0;  // amb in cycles
   Values values;
@@ -426,9 +423,9 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, Jacobians) {
   const double m_w = 2.9, mu_f = 1.0, lam = kLambdaL1;
   UndifferencedCarrierPhaseFactorArm factor(0, 1, 2, gnss::LeverArm(leverArm));
   factor.add(3, 4,
-             {gnss::AtmosphericCarrierPhase(
-                  {lam, sample::kSatPos, sample::kSatClkBias}, m_w, mu_f),
-              sample::kPseudorange});
+             gnss::AtmosphericCarrierPhase(
+                 {lam, sample::kSatPos, sample::kSatClkBias}, m_w, mu_f),
+             sample::kPseudorange);
 
   Values values;
   values.insert(0, Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), sample::kReceiverPos));
@@ -447,16 +444,14 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, EcefTnavConsistency) {
   const Pose3 ecef_T_body = ecef_T_nav.compose(nav_T_body);
   const Point3 leverArm(0.1, 0.0, -0.5);
   const double m_w = 2.7, mu_f = 1.0, lam = kLambdaL1;
-  const gnss::Observation<gnss::AtmosphericCarrierPhase> obs(
-      gnss::AtmosphericCarrierPhase({lam, sample::kSatPos, sample::kSatClkBias},
-                                    m_w, mu_f),
-      sample::kPseudorange);
+  const gnss::AtmosphericCarrierPhase model(
+      {lam, sample::kSatPos, sample::kSatClkBias}, m_w, mu_f);
 
   UndifferencedCarrierPhaseFactorArm fEcef(0, 1, 2, gnss::LeverArm(leverArm));
-  fEcef.add(3, 4, obs);
+  fEcef.add(3, 4, model, sample::kPseudorange);
   UndifferencedCarrierPhaseFactorArm fNav(
       0, 1, 2, gnss::LeverArm(leverArm, ecef_T_nav));
-  fNav.add(3, 4, obs);
+  fNav.add(3, 4, model, sample::kPseudorange);
 
   Values valuesEcef, valuesNav;
   valuesEcef.insert(0, ecef_T_body);
@@ -478,16 +473,17 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, EcefTnavConsistency) {
 // Both standalone observables use the same range and clock derivatives.
 // The standalone phase model scales the ambiguity to meters.
 TEST(StandaloneGnss, CodeAndPhase) {
-  const gnss::Observation<gnss::Pseudorange> code{
-      {sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange};
-  const gnss::Observation<gnss::CarrierPhase> phase{
-      {kLambdaL1, sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange};
+  const gnss::Pseudorange code{sample::kSatPos, sample::kSatClkBias};
+  const gnss::CarrierPhase phase{kLambdaL1, sample::kSatPos,
+                                 sample::kSatClkBias};
   Matrix13 Hcode, Hphase;
   Matrix1 Hclock, Hambiguity;
-  const double c = code.residual(sample::kReceiverPos, sample::kReceiverClock,
-                                 Hcode, Hclock);
-  const double p = phase.residual(sample::kReceiverPos, sample::kReceiverClock,
-                                  5.25, Hphase, nullptr, Hambiguity);
+  const double c =
+      code(sample::kReceiverPos, sample::kReceiverClock, Hcode, Hclock) -
+      sample::kPseudorange;
+  const double p = phase(sample::kReceiverPos, sample::kReceiverClock, 5.25,
+                         Hphase, nullptr, Hambiguity) -
+                   sample::kPseudorange;
   EXPECT_DOUBLES_EQUAL(kLambdaL1 * 5.25, p - c, 1e-8);
   EXPECT_DOUBLES_EQUAL(gnss::C_LIGHT, Hclock(0, 0), 1e-12);
   EXPECT_DOUBLES_EQUAL(kLambdaL1, Hambiguity(0, 0), 1e-12);
@@ -508,12 +504,11 @@ struct RangePolicy {
   static constexpr size_t rowKeyCount = 0;
   static constexpr bool rowDependentSharedJacobian = false;
   static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
-  static void prepare(gnss::Observation<Range>&, const gnss::LeverArm&) {}
-  static double residual(const gnss::Observation<Range>& row,
-                         const Point3& antenna, double,
-                         const std::array<double, 0>&, Matrix13* H,
-                         std::array<Matrix1, 0>*) {
-    return row.residual(antenna, H);
+  static void prepare(Range&, const gnss::LeverArm&) {}
+  static double predict(const Range& model, const Point3& antenna, double,
+                        const std::array<double, 0>&, Matrix13* H,
+                        std::array<Matrix1, 0>*) {
+    return model(antenna, H);
   }
 };
 
@@ -522,14 +517,14 @@ TEST(GnssMeasurementFactor, PositionOnly) {
   struct RangeFactor
       : gnss::MeasurementFactor<Range, false, std::tuple<Point3>, std::tuple<>,
                                 RangePolicy> {
-    RangeFactor() : MeasurementFactor({7}, nullptr) { add({{}, 4.0}); }
+    RangeFactor() : MeasurementFactor({7}, nullptr) { this->add({}, 4.0); }
   };
   struct RangeFactorArm
       : gnss::MeasurementFactor<Range, true, std::tuple<Pose3>, std::tuple<>,
                                 RangePolicy> {
     RangeFactorArm()
         : MeasurementFactor({8}, nullptr, {gnss::LeverArm(Point3(1, 0, 0))}) {
-      add({{}, 4.0});
+      this->add({}, 4.0);
     }
   };
 
@@ -567,18 +562,14 @@ TEST(UndifferencedGnss, SharedAntenna) {
   const Point3 lever(0.31, 0.0, 0.55);
   const gnss::LeverArm arm(lever, nav);
   const double mapping = 2.7, mu = 1.28;
-  const gnss::Observation<gnss::AtmosphericPseudorange> codeObs(
-      gnss::AtmosphericPseudorange({sample::kSatPos, sample::kSatClkBias},
-                                   mapping, mu),
-      sample::kPseudorange);
-  const gnss::Observation<gnss::AtmosphericCarrierPhase> phaseObs(
-      gnss::AtmosphericCarrierPhase(
-          {kLambdaL1, sample::kSatPos, sample::kSatClkBias}, mapping, mu),
-      sample::kPseudorange);
+  const gnss::AtmosphericPseudorange codeModel(
+      {sample::kSatPos, sample::kSatClkBias}, mapping, mu);
+  const gnss::AtmosphericCarrierPhase phaseModel(
+      {kLambdaL1, sample::kSatPos, sample::kSatClkBias}, mapping, mu);
   UndifferencedPseudorangeFactorArm code(0, 1, 2, arm);
-  code.add(3, codeObs);
+  code.add(3, codeModel, sample::kPseudorange);
   UndifferencedCarrierPhaseFactorArm phase(0, 1, 2, arm);
-  phase.add(3, 4, phaseObs);
+  phase.add(3, 4, phaseModel, sample::kPseudorange);
 
   EXPECT(code.arm().equals(phase.arm(), 1e-12));
 
@@ -603,9 +594,9 @@ TEST(UndifferencedGnss, SharedAntenna) {
   // Express the same antenna as an ECEF point using the two frame transforms.
   // Changing the receiver representation must leave each residual unchanged.
   UndifferencedPseudorangeFactor pointCode(5, 1, 2);
-  pointCode.add(3, codeObs);
+  pointCode.add(3, codeModel, sample::kPseudorange);
   UndifferencedCarrierPhaseFactor pointPhase(5, 1, 2);
-  pointPhase.add(3, 4, phaseObs);
+  pointPhase.add(3, 4, phaseModel, sample::kPseudorange);
   EXPECT_DOUBLES_EQUAL(pr, pointCode.unwhitenedError(values)[0], 1e-7);
   EXPECT_DOUBLES_EQUAL(cp, pointPhase.unwhitenedError(values)[0], 1e-7);
   EXPECT_CORRECT_FACTOR_JACOBIANS(pointCode, values, 1e-3, 1e-5);
@@ -647,22 +638,20 @@ TEST(StandaloneGnss, ZeroAtmosphere) {
     EXPECT_DOUBLES_EQUAL(kLambdaL1, HpppCp[4](0, 0), 1e-12);
   };
 
-  const gnss::Observation<gnss::Pseudorange> codeObs({sat, bias}, z);
-  const gnss::Observation<gnss::CarrierPhase> phaseObs({kLambdaL1, sat, bias},
-                                                       z);
-  const gnss::Observation<gnss::AtmosphericPseudorange> pppCodeObs(
-      gnss::AtmosphericPseudorange({sat, bias}, 2.7, 1.2), z);
-  const gnss::Observation<gnss::AtmosphericCarrierPhase> pppPhaseObs(
-      gnss::AtmosphericCarrierPhase({kLambdaL1, sat, bias}, 2.7, 1.2), z);
+  const gnss::Pseudorange codeModel(sat, bias);
+  const gnss::CarrierPhase phaseModel(kLambdaL1, sat, bias);
+  const gnss::AtmosphericPseudorange pppCodeModel({sat, bias}, 2.7, 1.2);
+  const gnss::AtmosphericCarrierPhase pppPhaseModel({kLambdaL1, sat, bias}, 2.7,
+                                                    1.2);
 
   PseudorangeFactor code(0, 1);
-  code.add(codeObs);
+  code.add(codeModel, z);
   CarrierPhaseFactor phase(0, 1);
-  phase.add(4, phaseObs);
+  phase.add(4, phaseModel, z);
   UndifferencedPseudorangeFactor pppCode(0, 1, 2);
-  pppCode.add(3, pppCodeObs);
+  pppCode.add(3, pppCodeModel, z);
   UndifferencedCarrierPhaseFactor pppPhase(0, 1, 2);
-  pppPhase.add(3, 4, pppPhaseObs);
+  pppPhase.add(3, 4, pppPhaseModel, z);
   compare(sample::kReceiverPos, code, phase, pppCode, pppPhase);
 
   const Point3 lever(0.31, 0.0, 0.55);
@@ -670,13 +659,13 @@ TEST(StandaloneGnss, ZeroAtmosphere) {
   const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3(10, 20, 5));
   const gnss::LeverArm arm(lever, nav);
   PseudorangeFactorArm codeArm(0, 1, arm);
-  codeArm.add(codeObs);
+  codeArm.add(codeModel, z);
   CarrierPhaseFactorArm phaseArm(0, 1, arm);
-  phaseArm.add(4, phaseObs);
+  phaseArm.add(4, phaseModel, z);
   UndifferencedPseudorangeFactorArm pppCodeArm(0, 1, 2, arm);
-  pppCodeArm.add(3, pppCodeObs);
+  pppCodeArm.add(3, pppCodeModel, z);
   UndifferencedCarrierPhaseFactorArm pppPhaseArm(0, 1, 2, arm);
-  pppPhaseArm.add(3, 4, pppPhaseObs);
+  pppPhaseArm.add(3, 4, pppPhaseModel, z);
   compare(pose, codeArm, phaseArm, pppCodeArm, pppPhaseArm);
 }
 
@@ -687,11 +676,10 @@ TEST(StandaloneGnss, ZeroAtmosphere) {
 TEST(TestDoubleDifferenceCarrierPhaseFactor, PreparedObservations) {
   const auto makeFactor = [](double ref, double base, double lambda) {
     DoubleDifferenceCarrierPhaseFactor factor(0);
-    factor.add(1, {{lambda, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
-                   ref - base, 0.0});
-    factor.add(2,
-               {{lambda, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
-                30.0 - 25.0, 1.0});
+    factor.add(1, {lambda, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
+               ref - base, 0.0);
+    factor.add(2, {lambda, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
+               30.0 - 25.0, 1.0);
     return factor;
   };
   const auto factor = makeFactor(12.0, 10.0, kLambdaL1);
@@ -724,11 +712,10 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, ZeroError) {
   const double cpBaseTarget = 500.0;
 
   DoubleDifferenceCarrierPhaseFactor factor(0);
-  factor.add(1, {{kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
-                 cpRovRef - cpBaseRef, 0.0});
-  factor.add(2,
-             {{kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
-              cpRovTarget - cpBaseTarget, 1.0});
+  factor.add(1, {kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
+             cpRovRef - cpBaseRef, 0.0);
+  factor.add(2, {kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
+             cpRovTarget - cpBaseTarget, 1.0);
 
   Values values;
   values.insert(0, dd::kTruePos);
@@ -740,11 +727,10 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, ZeroError) {
 // *************************************************************************
 TEST(TestDoubleDifferenceCarrierPhaseFactor, Jacobians) {
   DoubleDifferenceCarrierPhaseFactor factor(0);
-  factor.add(1, {{kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
-                 25000000.0 - 24999500.0, 0.0});
-  factor.add(2,
-             {{kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
-              22000000.0 - 21999800.0, 1.0});
+  factor.add(1, {kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
+             25000000.0 - 24999500.0, 0.0);
+  factor.add(2, {kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
+             22000000.0 - 21999800.0, 1.0);
 
   Values values;
   values.insert(0, dd::kTruePos);
@@ -769,14 +755,11 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, ScalarNoiseAndAppend) {
   const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
   const auto robust = noiseModel::Robust::Create(huber, gaussian);
   const auto constrained = noiseModel::Constrained::All(1);
-  using Row = gnss::Observation<gnss::DifferencedCarrierPhase>;
-  const Row reference(
-      {kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 2.0, 0.0);
-  const Row target(
-      {kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, 5.0,
-      0.4);
-  const Row next({kLambdaL1, dd::kBasePos, sample::kSatPos, sample::kSatPos},
-                 3.0, 0.6);
+  using Model = gnss::DifferencedCarrierPhase;
+  const Model reference(kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov);
+  const Model target(kLambdaL1, dd::kBasePos, dd::kSatTargetBase,
+                     dd::kSatTargetRov);
+  const Model next(kLambdaL1, dd::kBasePos, sample::kSatPos, sample::kSatPos);
   const auto makeScalar = [](const SharedNoiseModel& model) {
     return DoubleDifferenceCarrierPhaseFactor(
         0, 1, 2, 12.0, 10.0, 30.0, 25.0, dd::kSatRefRov, dd::kSatTargetRov,
@@ -787,23 +770,24 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, ScalarNoiseAndAppend) {
                             noiseModel::mEstimator::Base::shared_ptr>,
                   2>{{{gaussian, nullptr}, {robust, huber}}}) {
     auto factor = makeScalar(model);
-    EXPECT_LONGS_EQUAL(2, factor.observations().size());
+    EXPECT_LONGS_EQUAL(2, factor.epoch().size());
     EXPECT(factor.noiseModel() == model);
     EXPECT_DOUBLES_EQUAL(factor.NoiseModelFactor::error(values),
                          factor.error(values), 1e-9);
-    factor.add(3, next);
+    factor.add(3, next, 3.0, 0.6);
     DoubleDifferenceCarrierPhaseFactor batch(
         0, gnss::ClockElimination::DoubleDifference, estimator);
-    batch.add(1, reference);
-    batch.add(2, target);
-    batch.add(3, next);
+    batch.add(1, reference, 2.0, 0.0);
+    batch.add(2, target, 5.0, 0.4);
+    batch.add(3, next, 3.0, 0.6);
     EXPECT(assert_equal(batch, factor));
     EXPECT(assert_equal(batch.linearize(values)->augmentedJacobian(),
                         factor.linearize(values)->augmentedJacobian()));
   }
   auto constrainedFactor = makeScalar(constrained);
-  CHECK_EXCEPTION(constrainedFactor.add(3, next), std::invalid_argument);
-  EXPECT_LONGS_EQUAL(2, constrainedFactor.observations().size());
+  CHECK_EXCEPTION(constrainedFactor.add(3, next, 3.0, 0.6),
+                  std::invalid_argument);
+  EXPECT_LONGS_EQUAL(2, constrainedFactor.epoch().size());
   EXPECT(constrainedFactor.noiseModel() == constrained);
 }
 #endif
@@ -812,11 +796,11 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, ScalarNoiseAndAppend) {
 TEST(TestDoubleDifferenceCarrierPhaseFactor, equals) {
   const auto makeFactor = [](double wavelength) {
     DoubleDifferenceCarrierPhaseFactor factor(0);
-    factor.add(1, {{wavelength, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
-                   100.0 - 99.0, 0.0});
-    factor.add(
-        2, {{wavelength, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
-            80.0 - 79.0, 1.0});
+    factor.add(1, {wavelength, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
+               100.0 - 99.0, 0.0);
+    factor.add(2,
+               {wavelength, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
+               80.0 - 79.0, 1.0);
     return factor;
   };
   const auto f1 = makeFactor(kLambdaL1);
@@ -830,11 +814,10 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, equals) {
 // *************************************************************************
 TEST(TestDoubleDifferenceCarrierPhaseFactor, print) {
   DoubleDifferenceCarrierPhaseFactor factor(0);
-  factor.add(1, {{kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
-                 100.0 - 99.0, 0.0});
-  factor.add(2,
-             {{kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
-              80.0 - 79.0, 1.0});
+  factor.add(1, {kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
+             100.0 - 99.0, 0.0);
+  factor.add(2, {kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
+             80.0 - 79.0, 1.0);
   factor.print("test ");
 }
 
@@ -844,11 +827,10 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, print) {
 TEST(TestDoubleDifferenceCarrierPhaseFactorArm, Jacobians) {
   const Point3 leverArm(0.1, 0.0, -0.5);
   DoubleDifferenceCarrierPhaseFactorArm factor(0, gnss::LeverArm(leverArm));
-  factor.add(1, {{kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
-                 25000000.0 - 24999500.0, 0.0});
-  factor.add(2,
-             {{kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
-              22000000.0 - 21999800.0, 1.0});
+  factor.add(1, {kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
+             25000000.0 - 24999500.0, 0.0);
+  factor.add(2, {kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
+             22000000.0 - 21999800.0, 1.0);
 
   Values values;
   values.insert(0, Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), dd::kTruePos));
@@ -863,11 +845,10 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, EcefTnavJacobians) {
   const Point3 leverArm(0.1, 0.0, -0.5);
   DoubleDifferenceCarrierPhaseFactorArm factor(
       0, gnss::LeverArm(leverArm, ecef_T_nav));
-  factor.add(1, {{kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
-                 25000000.0 - 24999500.0, 0.0});
-  factor.add(2,
-             {{kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
-              22000000.0 - 21999800.0, 1.0});
+  factor.add(1, {kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
+             25000000.0 - 24999500.0, 0.0);
+  factor.add(2, {kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
+             22000000.0 - 21999800.0, 1.0);
 
   Values values;
   values.insert(0, Pose3(Rot3::RzRyRx(0.05, -0.03, 0.1),
@@ -879,19 +860,17 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, EcefTnavJacobians) {
 
 // *************************************************************************
 TEST(TestDoubleDifferenceCarrierPhaseFactorArm, ZeroLeverArm) {
-  const gnss::Observation<gnss::DifferencedCarrierPhase> refObs(
-      {kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
-      25000000.0 - 24999500.0, 0.0);
-  const gnss::Observation<gnss::DifferencedCarrierPhase> targetObs(
-      {kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
-      22000000.0 - 21999800.0, 1.0);
+  const gnss::DifferencedCarrierPhase refModel(kLambdaL1, dd::kBasePos,
+                                               dd::kSatRefBase, dd::kSatRefRov);
+  const gnss::DifferencedCarrierPhase targetModel(
+      kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov);
   DoubleDifferenceCarrierPhaseFactor factorPt(0);
-  factorPt.add(1, refObs);
-  factorPt.add(2, targetObs);
+  factorPt.add(1, refModel, 25000000.0 - 24999500.0, 0.0);
+  factorPt.add(2, targetModel, 22000000.0 - 21999800.0, 1.0);
   DoubleDifferenceCarrierPhaseFactorArm factorArm(
       0, gnss::LeverArm(Point3::Zero()));
-  factorArm.add(1, refObs);
-  factorArm.add(2, targetObs);
+  factorArm.add(1, refModel, 25000000.0 - 24999500.0, 0.0);
+  factorArm.add(2, targetModel, 22000000.0 - 21999800.0, 1.0);
 
   Values valuesPt, valuesArm;
   valuesPt.insert(0, dd::kTruePos);
@@ -912,20 +891,18 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, EcefTnavConsistency) {
                           Point3(10.0, 20.0, 5.0));
   const Pose3 ecef_T_body = ecef_T_nav.compose(nav_T_body);
   const Point3 leverArm(0.1, 0.0, -0.5);
-  const gnss::Observation<gnss::DifferencedCarrierPhase> refObs(
-      {kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
-      25000000.0 - 24999500.0, 0.0);
-  const gnss::Observation<gnss::DifferencedCarrierPhase> targetObs(
-      {kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
-      22000000.0 - 21999800.0, 1.0);
+  const gnss::DifferencedCarrierPhase refModel(kLambdaL1, dd::kBasePos,
+                                               dd::kSatRefBase, dd::kSatRefRov);
+  const gnss::DifferencedCarrierPhase targetModel(
+      kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov);
 
   DoubleDifferenceCarrierPhaseFactorArm factorEcef(0, gnss::LeverArm(leverArm));
-  factorEcef.add(1, refObs);
-  factorEcef.add(2, targetObs);
+  factorEcef.add(1, refModel, 25000000.0 - 24999500.0, 0.0);
+  factorEcef.add(2, targetModel, 22000000.0 - 21999800.0, 1.0);
   DoubleDifferenceCarrierPhaseFactorArm factorNav(
       0, gnss::LeverArm(leverArm, ecef_T_nav));
-  factorNav.add(1, refObs);
-  factorNav.add(2, targetObs);
+  factorNav.add(1, refModel, 25000000.0 - 24999500.0, 0.0);
+  factorNav.add(2, targetModel, 22000000.0 - 21999800.0, 1.0);
 
   Values valuesEcef, valuesNav;
   valuesEcef.insert(0, ecef_T_body);
@@ -943,20 +920,18 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, EcefTnavConsistency) {
 TEST(TestDoubleDifferenceCarrierPhaseFactorArm, equals) {
   const Point3 leverArm(0.1, 0.0, -0.5);
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
-  const gnss::Observation<gnss::DifferencedCarrierPhase> refObs(
-      {kLambdaL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 100.0 - 99.0,
-      0.0);
-  const gnss::Observation<gnss::DifferencedCarrierPhase> targetObs(
-      {kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
-      80.0 - 79.0, 1.0);
+  const gnss::DifferencedCarrierPhase refModel(kLambdaL1, dd::kBasePos,
+                                               dd::kSatRefBase, dd::kSatRefRov);
+  const gnss::DifferencedCarrierPhase targetModel(
+      kLambdaL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov);
 
   DoubleDifferenceCarrierPhaseFactorArm f1(0, gnss::LeverArm(leverArm));
-  f1.add(1, refObs);
-  f1.add(2, targetObs);
+  f1.add(1, refModel, 100.0 - 99.0, 0.0);
+  f1.add(2, targetModel, 80.0 - 79.0, 1.0);
   DoubleDifferenceCarrierPhaseFactorArm f2(
       0, gnss::LeverArm(leverArm, ecef_T_nav));
-  f2.add(1, refObs);
-  f2.add(2, targetObs);
+  f2.add(1, refModel, 100.0 - 99.0, 0.0);
+  f2.add(2, targetModel, 80.0 - 79.0, 1.0);
 
   CHECK(!f1.equals(f2));
   CHECK(f1.equals(f1));

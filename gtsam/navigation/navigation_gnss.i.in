@@ -102,9 +102,8 @@ virtual class GPSFactor2ArmCalib : gtsam::NoiseModelFactor{
   void serialize() const;
 };
 
-#include <gtsam/navigation/GnssBatchNoise.h>
 #include <gtsam/navigation/GnssCommon.h>
-#include <gtsam/navigation/GnssObservation.h>
+#include <gtsam/navigation/GnssEpoch.h>
 enum class ClockElimination { DoubleDifference, Projection };
 namespace gnss {
 virtual class IndependentRobust : gtsam::noiseModel::Robust {
@@ -160,18 +159,6 @@ class DifferencedCarrierPhase {
                           const gtsam::Point3& satelliteAtBase,
                           const gtsam::Point3& satelliteAtRover);
 };
-
-// Each observation pairs a concrete model with its measurement and sigma.
-template<M = {gtsam::gnss::Pseudorange, gtsam::gnss::CarrierPhase,
-              gtsam::gnss::AtmosphericPseudorange, gtsam::gnss::AtmosphericCarrierPhase,
-              gtsam::gnss::RangeRate, gtsam::gnss::InterSatRangeRate,
-              gtsam::gnss::DifferencedPseudorange, gtsam::gnss::DifferencedCarrierPhase}>
-class Observation {
-  Observation(const M& model, double measured, double sigma = 1.0);
-  M model;
-  double measured;
-  double sigma;
-};
 }
 
 #include <gtsam/navigation/PseudorangeFactor.h>
@@ -188,7 +175,7 @@ virtual class PseudorangeFactor : gtsam::NoiseModelFactor {
                     const gtsam::noiseModel::Base* model);
 @GNSS_LEGACY_END@
 
-  void add(const gtsam::gnss::Observation<gtsam::gnss::Pseudorange>& measurement);
+  void add(const gtsam::gnss::Pseudorange& model, double measured, double sigma = 1.0);
 
   // enable serialization functionality
   void serialize() const;
@@ -199,7 +186,7 @@ virtual class UndifferencedPseudorangeFactor : gtsam::NoiseModelFactor {
       gtsam::Key receiverClockBiasKey,
       gtsam::Key tropoZenithWetKey,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  void add(gtsam::Key slantIonoKey, const gtsam::gnss::Observation<gtsam::gnss::AtmosphericPseudorange>& observation);
+  void add(gtsam::Key slantIonoKey, const gtsam::gnss::AtmosphericPseudorange& model, double measured, double sigma = 1.0);
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   UndifferencedPseudorangeFactor(gtsam::Key receiverPositionKey,
@@ -224,7 +211,7 @@ virtual class UndifferencedPseudorangeFactorArm : gtsam::NoiseModelFactor {
       gtsam::Key tropoZenithWetKey,
       const gtsam::gnss::LeverArm& arm,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  void add(gtsam::Key slantIonoKey, const gtsam::gnss::Observation<gtsam::gnss::AtmosphericPseudorange>& observation);
+  void add(gtsam::Key slantIonoKey, const gtsam::gnss::AtmosphericPseudorange& model, double measured, double sigma = 1.0);
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   UndifferencedPseudorangeFactorArm(gtsam::Key poseKey,
@@ -261,7 +248,7 @@ virtual class PseudorangeFactorArm : gtsam::NoiseModelFactor {
                         const gtsam::noiseModel::Base* model);
 @GNSS_LEGACY_END@
 
-  void add(const gtsam::gnss::Observation<gtsam::gnss::Pseudorange>& measurement);
+  void add(const gtsam::gnss::Pseudorange& model, double measured, double sigma = 1.0);
 
   const gtsam::gnss::LeverArm& arm() const;
 
@@ -274,7 +261,7 @@ virtual class DoubleDifferencePseudorangeFactor : gtsam::NoiseModelFactor {
       gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   gtsam::ClockElimination clockElimination() const;
-  void add(const gtsam::gnss::Observation<gtsam::gnss::DifferencedPseudorange>& target);
+  void add(const gtsam::gnss::DifferencedPseudorange& model, double measured, double sigma = 1.0);
 @GNSS_LEGACY_BEGIN@
   DoubleDifferencePseudorangeFactor(gtsam::Key positionKey,
                       double prRovRef, double prBaseRef,
@@ -301,7 +288,7 @@ virtual class DoubleDifferencePseudorangeFactorArm : gtsam::NoiseModelFactor {
                          const gtsam::Point3& basePos, const gtsam::gnss::LeverArm& arm,
                          const gtsam::noiseModel::Base* model);
 @GNSS_LEGACY_END@
-  void add(const gtsam::gnss::Observation<gtsam::gnss::DifferencedPseudorange>& target);
+  void add(const gtsam::gnss::DifferencedPseudorange& model, double measured, double sigma = 1.0);
   const gtsam::gnss::LeverArm& arm() const;
   void serialize() const;
 };
@@ -312,7 +299,8 @@ virtual class DifferentialPseudorangeFactor : gtsam::NoiseModelFactor {
       gtsam::Key receiverClockBiasKey,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   void add(gtsam::Key differentialCorrectionKey,
-           const gtsam::gnss::Observation<gtsam::gnss::Pseudorange>& observation);
+           const gtsam::gnss::Pseudorange& model, double measured,
+           double sigma = 1.0);
 @GNSS_LEGACY_BEGIN@
   DifferentialPseudorangeFactor(gtsam::Key receiverPositionKey,
                                 gtsam::Key receiverClockBiasKey,
@@ -332,7 +320,8 @@ virtual class DifferentialPseudorangeFactorArm : gtsam::NoiseModelFactor {
       const gtsam::gnss::LeverArm& arm,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   void add(gtsam::Key differentialCorrectionKey,
-           const gtsam::gnss::Observation<gtsam::gnss::Pseudorange>& observation);
+           const gtsam::gnss::Pseudorange& model, double measured,
+           double sigma = 1.0);
 @GNSS_LEGACY_BEGIN@
   DifferentialPseudorangeFactorArm(
       gtsam::Key poseKey, gtsam::Key receiverClockBiasKey,
@@ -363,7 +352,7 @@ virtual class DopplerFactor : gtsam::NoiseModelFactor {
   const gtsam::Point3& lineOfSight() const;
 @GNSS_LEGACY_END@
 
-  void add(const gtsam::gnss::Observation<gtsam::gnss::RangeRate>& measurement);
+  void add(const gtsam::gnss::RangeRate& model, double measured, double sigma = 1.0);
 
   double dt() const;
   void serialize() const;
@@ -388,7 +377,7 @@ virtual class DopplerFactorArm : gtsam::NoiseModelFactor {
   const gtsam::Point3& lineOfSight() const;
 @GNSS_LEGACY_END@
 
-  void add(const gtsam::gnss::Observation<gtsam::gnss::RangeRate>& measurement);
+  void add(const gtsam::gnss::RangeRate& model, double measured, double sigma = 1.0);
 
   double dt() const;
   const gtsam::gnss::LeverArm& arm() const;
@@ -416,7 +405,7 @@ virtual class SingleDifferenceDopplerFactor : gtsam::NoiseModelFactor {
   const gtsam::Point3& velocityCoefficient() const;
 @GNSS_LEGACY_END@
 
-  void add(const gtsam::gnss::Observation<gtsam::gnss::InterSatRangeRate>& measurement);
+  void add(const gtsam::gnss::InterSatRangeRate& model, double measured, double sigma = 1.0);
 
   void serialize() const;
 };
@@ -442,7 +431,7 @@ virtual class SingleDifferenceDopplerFactorArm : gtsam::NoiseModelFactor {
   const gtsam::Point3& velocityCoefficient() const;
 @GNSS_LEGACY_END@
 
-  void add(const gtsam::gnss::Observation<gtsam::gnss::InterSatRangeRate>& measurement);
+  void add(const gtsam::gnss::InterSatRangeRate& model, double measured, double sigma = 1.0);
 
   const gtsam::gnss::LeverArm& arm() const;
   void serialize() const;
@@ -453,7 +442,7 @@ virtual class CarrierPhaseFactor : gtsam::NoiseModelFactor {
   CarrierPhaseFactor(gtsam::Key receiverPositionKey,
       gtsam::Key receiverClockBiasKey,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  void add(gtsam::Key ambiguityKey, const gtsam::gnss::Observation<gtsam::gnss::CarrierPhase>& observation);
+  void add(gtsam::Key ambiguityKey, const gtsam::gnss::CarrierPhase& model, double measured, double sigma = 1.0);
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   CarrierPhaseFactor(gtsam::Key receiverPositionKey,
@@ -482,7 +471,7 @@ virtual class UndifferencedCarrierPhaseFactor : gtsam::NoiseModelFactor {
       gtsam::Key receiverClockBiasKey,
       gtsam::Key tropoZenithWetKey,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  void add(gtsam::Key slantIonoKey, gtsam::Key ambiguityKey, const gtsam::gnss::Observation<gtsam::gnss::AtmosphericCarrierPhase>& observation);
+  void add(gtsam::Key slantIonoKey, gtsam::Key ambiguityKey, const gtsam::gnss::AtmosphericCarrierPhase& model, double measured, double sigma = 1.0);
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   UndifferencedCarrierPhaseFactor(gtsam::Key receiverPositionKey,
@@ -508,7 +497,7 @@ virtual class UndifferencedCarrierPhaseFactorArm : gtsam::NoiseModelFactor {
       gtsam::Key tropoZenithWetKey,
       const gtsam::gnss::LeverArm& arm,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  void add(gtsam::Key slantIonoKey, gtsam::Key ambiguityKey, const gtsam::gnss::Observation<gtsam::gnss::AtmosphericCarrierPhase>& observation);
+  void add(gtsam::Key slantIonoKey, gtsam::Key ambiguityKey, const gtsam::gnss::AtmosphericCarrierPhase& model, double measured, double sigma = 1.0);
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   UndifferencedCarrierPhaseFactorArm(gtsam::Key poseKey,
@@ -537,7 +526,7 @@ virtual class CarrierPhaseFactorArm : gtsam::NoiseModelFactor {
       gtsam::Key receiverClockBiasKey,
       const gtsam::gnss::LeverArm& arm,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  void add(gtsam::Key ambiguityKey, const gtsam::gnss::Observation<gtsam::gnss::CarrierPhase>& observation);
+  void add(gtsam::Key ambiguityKey, const gtsam::gnss::CarrierPhase& model, double measured, double sigma = 1.0);
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   CarrierPhaseFactorArm(gtsam::Key poseKey,
@@ -563,7 +552,7 @@ virtual class DoubleDifferenceCarrierPhaseFactor : gtsam::NoiseModelFactor {
       gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   gtsam::ClockElimination clockElimination() const;
-  void add(gtsam::Key ambTargetKey, const gtsam::gnss::Observation<gtsam::gnss::DifferencedCarrierPhase>& target);
+  void add(gtsam::Key ambTargetKey, const gtsam::gnss::DifferencedCarrierPhase& model, double measured, double sigma = 1.0);
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   DoubleDifferenceCarrierPhaseFactor(gtsam::Key positionKey, gtsam::Key ambRefKey,
@@ -583,7 +572,7 @@ virtual class DoubleDifferenceCarrierPhaseFactorArm : gtsam::NoiseModelFactor {
       gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   gtsam::ClockElimination clockElimination() const;
-  void add(gtsam::Key ambTargetKey, const gtsam::gnss::Observation<gtsam::gnss::DifferencedCarrierPhase>& target);
+  void add(gtsam::Key ambTargetKey, const gtsam::gnss::DifferencedCarrierPhase& model, double measured, double sigma = 1.0);
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   DoubleDifferenceCarrierPhaseFactorArm(gtsam::Key poseKey, gtsam::Key ambRefKey, gtsam::Key ambTargetKey,

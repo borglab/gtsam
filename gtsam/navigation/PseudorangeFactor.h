@@ -37,7 +37,7 @@
 namespace gtsam {
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-/// @deprecated Use gnss::Observation<gnss::Pseudorange>.
+/// @deprecated Use gnss::Pseudorange with add().
 using PseudorangeBase = GnssMeasurementBase;
 #endif
 
@@ -45,7 +45,7 @@ namespace gnss {
 
 /// Code observations share a single clock bias in seconds.
 template <>
-struct Epoch<Pseudorange> : DifferentialEpoch<Pseudorange, 0> {
+struct EpochPolicy<Pseudorange> : DifferentialEpoch<Pseudorange, 0> {
   using ArmStates = std::tuple<Pose3>;
   using Clocks = std::tuple<double>;
 };
@@ -194,8 +194,9 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
              robust) {}
 
   /// Append one observation and its satellite-specific keys.
-  void add(Key slantIonoKey, const Row& observation) {
-    this->addIndependent({slantIonoKey}, observation);
+  void add(Key slantIonoKey, const gnss::AtmosphericPseudorange& model,
+           double measured, double sigma = 1.0) {
+    this->addIndependent({slantIonoKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<UndifferencedPseudorangeFactor> shared_ptr;
@@ -223,13 +224,13 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   inline double tropoMapping() const {
-    return observation().model.tropoMapping;
+    return this->epoch_.model(0).tropoMapping;
   }
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   inline double ionoCoefficient() const {
-    return observation().model.ionoCoefficient;
+    return this->epoch_.model(0).ionoCoefficient;
   }
 #endif
 
@@ -280,8 +281,9 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
              {arm}) {}
 
   /// Append one observation and its satellite-specific keys.
-  void add(Key slantIonoKey, const Row& observation) {
-    this->addIndependent({slantIonoKey}, observation);
+  void add(Key slantIonoKey, const gnss::AtmosphericPseudorange& model,
+           double measured, double sigma = 1.0) {
+    this->addIndependent({slantIonoKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<UndifferencedPseudorangeFactorArm> shared_ptr;
@@ -332,13 +334,13 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   const Point3& leverArm() const { return arm_.b; }
   /// @deprecated Use arm().ecef_T_nav.
   const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   inline double tropoMapping() const {
-    return observation().model.tropoMapping;
+    return this->epoch_.model(0).tropoMapping;
   }
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   inline double ionoCoefficient() const {
-    return observation().model.ionoCoefficient;
+    return this->epoch_.model(0).ionoCoefficient;
   }
 #endif
 
@@ -518,8 +520,9 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
       : Base(positionKey, mode, robust) {}
 
   /// Append a satellite observation. The first row is the DD reference.
-  void add(const Row& observation) {
-    this->addClockEliminated({}, observation);
+  void add(const gnss::DifferencedPseudorange& model, double measured,
+           double sigma = 1.0) {
+    this->addClockEliminated({}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<DoubleDifferencePseudorangeFactor> shared_ptr;
@@ -597,8 +600,9 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
       : Base(poseKey, mode, robust, {arm}) {}
 
   /// Append a satellite observation. The first row is the DD reference.
-  void add(const Row& observation) {
-    this->addClockEliminated({}, observation);
+  void add(const gnss::DifferencedPseudorange& model, double measured,
+           double sigma = 1.0) {
+    this->addClockEliminated({}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<DoubleDifferencePseudorangeFactorArm> shared_ptr;
@@ -694,8 +698,9 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
 #endif
 
   /// Append a code observation with an explicit satellite correction key.
-  void add(Key differentialCorrectionKey, const Row& observation) {
-    this->addIndependent({differentialCorrectionKey}, observation);
+  void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
+           double measured, double sigma = 1.0) {
+    this->addIndependent({differentialCorrectionKey}, model, measured, sigma);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
@@ -759,8 +764,9 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
 #endif
 
   /// Append a code observation with an explicit satellite correction key.
-  void add(Key differentialCorrectionKey, const Row& observation) {
-    this->addIndependent({differentialCorrectionKey}, observation);
+  void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
+           double measured, double sigma = 1.0) {
+    this->addIndependent({differentialCorrectionKey}, model, measured, sigma);
   }
 
   NonlinearFactor::shared_ptr clone() const override {

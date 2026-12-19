@@ -15,8 +15,8 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/numericalDerivative.h>
+#include <gtsam/navigation/GnssEpoch.h>
 #include <gtsam/navigation/GnssModels.h>
-#include <gtsam/navigation/GnssObservation.h>
 
 #include <limits>
 #include <stdexcept>
@@ -28,11 +28,11 @@ using namespace gtsam;
 namespace gnss_models {
 
 static_assert(
-    !std::is_convertible_v<gnss::Observation<gnss::DifferencedPseudorange>,
-                           gnss::Observation<gnss::DifferencedCarrierPhase>>);
+    !std::is_convertible_v<gnss::DifferencedPseudorange,
+                           gnss::DifferencedCarrierPhase>);
 static_assert(
-    !std::is_convertible_v<gnss::Observation<gnss::AtmosphericPseudorange>,
-                           gnss::Observation<gnss::AtmosphericCarrierPhase>>);
+    !std::is_convertible_v<gnss::AtmosphericPseudorange,
+                           gnss::AtmosphericCarrierPhase>);
 
 constexpr double kLightSpeed = 299792458.0;
 constexpr double kEarthRate = 7.2921151467e-5;
@@ -197,46 +197,51 @@ TEST(GnssModels, AtmosphericDelays) {
   EXPECT_DOUBLES_EQUAL(kWavelength, Hcycles(0, 0), 1e-12);
 }
 
-// Observations of atmospheric phase use the corresponding phase model.
-TEST(GnssModels, ComposedObservation) {
+// Epoch stores typed models, measurements and sigmas with single-point checks.
+TEST(GnssModels, EpochStorageAndNoise) {
   using Phase = gnss::AtmosphericCarrierPhase;
-  using Row = gnss::Observation<Phase>;
-  static_assert(std::is_constructible_v<Row, Phase, double, double>);
-  static_assert(!std::is_constructible_v<Row, gnss::CarrierPhase, double,
-                                         double, double, double>);
   static_assert(!std::is_constructible_v<Phase, const Point3&, double, double,
                                          double, double>);
   static_assert(std::is_constructible_v<Phase, gnss::CarrierPhase>);
-  const Row row{gnss::AtmosphericCarrierPhase{
-                    {kWavelength, kSatellite, kSatelliteClock}, 2.0, 1.5},
-                42.0};
-  EXPECT_DOUBLES_EQUAL(1.0, row.sigma, 1e-12);
   const gnss::CarrierPhase phase{kWavelength, kSatellite, kSatelliteClock};
   const Phase zenith{phase};
   EXPECT_DOUBLES_EQUAL(1.0, zenith.tropoMapping, 1e-12);
   EXPECT_DOUBLES_EQUAL(1.0, zenith.ionoCoefficient, 1e-12);
-  const Row defaultCoefficients{zenith, 42.0};
+  const Phase scaled{phase, 2.0, 1.5};
+
+  gnss::Epoch<Phase> epoch;
+  epoch.push(scaled, 42.0, 0.5);
+  EXPECT_LONGS_EQUAL(1, static_cast<long>(epoch.size()));
+  EXPECT_DOUBLES_EQUAL(0.5, epoch.sigma(0), 1e-12);
   EXPECT_DOUBLES_EQUAL(
-      phase(kReceiver, kClock, kAmbiguity) + 0.5 - 4.0 - 42.0,
-      defaultCoefficients.residual(kReceiver, kClock, 0.5, 4.0, kAmbiguity),
+      phase(kReceiver, kClock, kAmbiguity) - 5.0 - 42.0,
+      epoch.model(0)(kReceiver, kClock, 0.5, 4.0, kAmbiguity) -
+          epoch.measured(0),
       1e-8);
-  EXPECT_DOUBLES_EQUAL(phase(kReceiver, kClock, kAmbiguity) - 5.0 - 42.0,
-                       row.residual(kReceiver, kClock, 0.5, 4.0, kAmbiguity),
-                       1e-8);
-  CHECK_EXCEPTION(Row(
-                      gnss::AtmosphericCarrierPhase{
-                          {0.0, kSatellite, kSatelliteClock}, 2.0, 1.5},
-                      42.0),
+  CHECK_EXCEPTION(epoch.push(scaled, 42.0, 0.0), std::invalid_argument);
+  CHECK_EXCEPTION(epoch.push(scaled, 42.0, -1.0), std::invalid_argument);
+  CHECK_EXCEPTION(epoch.push(scaled, 42.0,
+                             std::numeric_limits<double>::quiet_NaN()),
                   std::invalid_argument);
+  gnss::Epoch<Phase> other;
+  other.push(scaled, 42.0, 0.5);
+  EXPECT(epoch.equals(other));
+  EXPECT(epoch.independentNoiseModel() != nullptr);
+
+  gnss::Epoch<gnss::DifferencedPseudorange> dd;
+  const gnss::DifferencedPseudorange refModel{kBase, kSatellite, kSatellite};
+  EXPECT(dd.clockEliminatedNoiseWith(0.0, true) != nullptr);
+  dd.push(refModel, 0.0, 0.0, true);
+  EXPECT(dd.clockEliminatedNoiseWith(1.0, true) != nullptr);
 }
 
-// The residual forwards derivatives without applying the observation sigma.
-TEST(GnssModels, UnweightedObservation) {
+// Forward derivatives without applying observation sigma.
+TEST(GnssModels, UnweightedResidual) {
   const gnss::Pseudorange code(kSatellite, kSatelliteClock);
-  const gnss::Observation<gnss::Pseudorange> row{
-      {kSatellite, kSatelliteClock}, code(kReceiver, kClock) - 3.0, 0.25};
+  const double measured = code(kReceiver, kClock) - 3.0;
   Matrix1 H;
-  EXPECT_DOUBLES_EQUAL(3.0, row.residual(kReceiver, kClock, nullptr, H), 1e-10);
+  EXPECT_DOUBLES_EQUAL(3.0, code(kReceiver, kClock, nullptr, H) - measured,
+                       1e-10);
   EXPECT_DOUBLES_EQUAL(gnss::C_LIGHT, H(0, 0), 1e-12);
 }
 

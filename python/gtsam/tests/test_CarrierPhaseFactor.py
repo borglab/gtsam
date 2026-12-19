@@ -19,14 +19,13 @@ class TestCarrierPhaseFactor(unittest.TestCase):
         origin = np.zeros(3)
         satellite = np.array([0., 0., 10.])
         pose = gtsam.Pose3()
-        obs = gtsam.gnss.ObservationCarrierPhase(
-            gtsam.gnss.CarrierPhase(0.25, satellite, 0.), 10., 0.1)
+        obs = (gtsam.gnss.CarrierPhase(0.25, satellite, 0.), 10., 0.1)
         phase = gtsam.CarrierPhaseFactor(0, 1)
         ecef = gtsam.CarrierPhaseFactorArm(0, 1, gtsam.gnss.LeverArm(origin))
         local = gtsam.CarrierPhaseFactorArm(
             0, 1, gtsam.gnss.LeverArm(origin, pose))
         for factor in (phase, ecef, local):
-            factor.add(2, obs)
+            factor.add(2, *obs)
         self.assertIsNone(ecef.arm().ecef_T_nav)
         self.assertTrue(local.arm().ecef_T_nav.equals(pose, 1e-12))
         for factor, state in [(phase, origin), (ecef, pose), (local, pose)]:
@@ -45,21 +44,26 @@ class TestCarrierPhaseFactor(unittest.TestCase):
         pose = gtsam.Pose3(gtsam.Rot3(), -offset)
         arm = gtsam.gnss.LeverArm(offset, np.array([0., 0., 1.]))
         code = gtsam.UndifferencedPseudorangeFactorArm(0, 1, 2, arm)
-        code.add(3, gtsam.gnss.ObservationAtmosphericPseudorange(
+        code.add(
+            3,
             gtsam.gnss.AtmosphericPseudorange(gtsam.gnss.Pseudorange(sat), 2., 1.),
-            10., 1.))
+            10.,
+            1.)
         phase = gtsam.UndifferencedCarrierPhaseFactorArm(0, 1, 2, code.arm())
-        phase.add(3, 4, gtsam.gnss.ObservationAtmosphericCarrierPhase(
+        phase.add(
+            3, 4,
             gtsam.gnss.AtmosphericCarrierPhase(
-                gtsam.gnss.CarrierPhase(0.25, sat), 2., 1.), 10., 1.))
+                gtsam.gnss.CarrierPhase(0.25, sat), 2., 1.),
+            10., 1.)
         corrected = gtsam.DifferentialPseudorangeFactorArm(0, 1, arm)
-        corrected.add(2, gtsam.gnss.ObservationPseudorange(
-            gtsam.gnss.Pseudorange(sat), 10., 1.))
+        corrected.add(2, gtsam.gnss.Pseudorange(sat), 10., 1.)
         dd = gtsam.DoubleDifferenceCarrierPhaseFactorArm(0, arm)
-        dd.add(1, gtsam.gnss.ObservationDifferencedCarrierPhase(
-            gtsam.gnss.DifferencedCarrierPhase(0.25, origin, sat, sat), 0., 0.))
-        dd.add(2, gtsam.gnss.ObservationDifferencedCarrierPhase(
-            gtsam.gnss.DifferencedCarrierPhase(0.25, origin, target, target), 0., 1.))
+        dd.add(
+            1, gtsam.gnss.DifferencedCarrierPhase(0.25, origin, sat, sat),
+            0., 0.)
+        dd.add(
+            2, gtsam.gnss.DifferencedCarrierPhase(0.25, origin, target, target),
+            0., 1.)
         values = gtsam.Values()
         values.insert(0, pose)
         values.insert(1, 0.)

@@ -250,28 +250,25 @@ Reuse one reference `RangeRate` across targets at an epoch. Both models must use
 
 ## 3. Observations
 
-[`Observation<Model>`](../../GnssObservation.h) pairs a model containing the fixed satellite data with a measured value $z$ and standard deviation $\sigma$.
+Each factor's `add(...)` method accepts a measurement model containing the fixed satellite data, followed directly by the measured value $z$ and optional standard deviation $\sigma$ (default `1.0`). Internally, [`Epoch<Model>`](../../GnssEpoch.h) stores these rows as a struct of arrays alongside the optional M-estimator. `GnssEpoch.h` consolidates epoch storage, sigma validation, and batch noise helpers, and [`GnssModels.h`](../../GnssModels.h) defines Boost serialization for the models.
 
 ```cpp
 template <class Model>
-struct Observation {
-  Model model;
-  double measured;
-  double sigma;
+class Epoch {
+  std::vector<Model> models_;
+  std::vector<double> measured_;
+  std::vector<double> sigmas_;
+  Robust robust_;
 
-  Observation(const Model& model, double measured, double sigma = 1.0);
-
-  // State arguments followed by the model's optional Jacobians.
-  template <class... Args>
-  double residual(Args&&... args) const {
-    return model(std::forward<Args>(args)...) - measured;
-  }
+ public:
+  void push(Model model, double measured, double sigma,
+            bool allowZero = false);
 };
 ```
 
-C++, Python and MATLAB construct an observation from one model, followed by `measured` and optional `sigma` (default 1). Each model defines its own constructor and defaults. Python and MATLAB expose the concrete models in `gtsam.gnss` and instantiate the observation template by prefixing each model name with `Observation`.
+In C++, Python and MATLAB, pass any per-row keys first, followed by `model`, `measured` and optional `sigma` (default `1.0`) to `factor.add(...)`. Each model defines its own constructor and defaults. Python and MATLAB expose the concrete models in `gtsam.gnss`.
 
-`residual` returns $r=h(x)-z$ and forwards Jacobian arguments unchanged. Supply $z$ and $\sigma$ in the stored units below. For `ObservationInterSatRangeRate`, supply $z_j-z_i$ and the standard deviation of that difference (Section 2.3).
+Each row evaluates the residual $r=h(x)-z$ using the model's `operator()` and optional Jacobians. Supply $z$ and $\sigma$ in the stored units below. For `InterSatRangeRate`, supply $z_j-z_i$ and the standard deviation of that difference (Section 2.3).
 
 | Receiver measurement | Input units | Stored value $z$ | Units of $z$, $\sigma$ and $r$ |
 | --- | --- | --- | --- |
@@ -287,7 +284,7 @@ A [`MeasurementFactor`](../../GnssMeasurementFactor.h) derives directly from `No
 
 | Row layout | Storage and key binding | Weighting |
 | --- | --- | --- |
-| Epoch batch | A vector of observations with shared keys and optional per-row keys | Independent observation sigmas and optional robust weighting (`Diagonal` or `IndependentRobust`) |
+| Epoch batch | Struct-of-arrays epoch (`Epoch<Model>`) with shared keys and optional per-row keys | Independent observation sigmas and optional robust weighting (`Diagonal` or `IndependentRobust`) |
 | Clock-eliminating epoch | The same raw rows, with a dedicated intermediate factor layer | Correlated double-difference covariance or weighted projection |
 
 ```cpp
@@ -299,7 +296,7 @@ class MeasurementFactor;
 
 ### 4.1. Epoch batches
 
-`DopplerFactor` stores `Observation<RangeRate>` directly. The epoch supplies $\Delta t$ once and computes receiver clock drift from consecutive clock biases, so the factor can share the clock keys used by range and phase factors.
+`DopplerFactor` stores `RangeRate` rows in an internal `Epoch<RangeRate>` via `add(model, measured, sigma)`. The epoch supplies $\Delta t$ once and computes receiver clock drift from consecutive clock biases, so the factor can share the clock keys used by range and phase factors.
 
 $$
 \dot b_r=\frac{b_k-b_{k-1}}{\Delta t}.
@@ -309,11 +306,11 @@ Clock key order is chronological (previous, current). The epoch caches $c/\Delta
 
 The factor computes the antenna state and any clock drift once per batch. Weighting divides each $r_i$ by $\sigma_i$ and optionally applies a robust estimator per row.
 
-`CarrierPhaseFactor` shares the receiver and clock keys. Each `add(ambiguityKey, observation)` binds one phase observation in meters to an ambiguity in cycles. The PPP factors also share the zenith wet delay key. Code appends `add(slantIonoKey, observation)` and phase appends `add(slantIonoKey, ambiguityKey, observation)`. Several signals from the same satellite can use the same slant ionosphere key. Each observation supplies its own wet mapping and ionosphere coefficient.
+`CarrierPhaseFactor` shares the receiver and clock keys. Each `add(ambiguityKey, model, measured, sigma)` binds one phase observation in meters to an ambiguity in cycles. The PPP factors also share the zenith wet delay key. Code appends `add(slantIonoKey, model, measured, sigma)` and phase appends `add(slantIonoKey, ambiguityKey, model, measured, sigma)`. Several signals from the same satellite can use the same slant ionosphere key. Each observation supplies its own wet mapping and ionosphere coefficient.
 
-Differential and Double Difference use the same batch layout. The constructor supplies the receiver and any shared clock key. Each `add()` supplies the correction or ambiguity keys used by that observation, followed by the observation. Repeated keys reuse a column. The factor lists the receiver, the clock if present, then corrections and ambiguities in first-seen order within each group. Known-base observations cache the base-side range when constructed.
+Differential and Double Difference use the same batch layout. The constructor supplies the receiver and any shared clock key. Each `add()` supplies the correction or ambiguity keys used by that observation, followed by `model`, `measured` and optional `sigma`. Repeated keys reuse a column. The factor lists the receiver, the clock if present, then corrections and ambiguities in first-seen order within each group. Known-base observations cache the base-side range when constructed.
 
-`DifferentialPseudorangeFactor` uses ordinary `Observation<Pseudorange>`. `CorrectionEpoch<Model>` subtracts the satellite correction $\delta_s$ (meters) from each residual and supplies its constant derivative $-1$.
+`DifferentialPseudorangeFactor` uses ordinary `Pseudorange` models passed to `add(differentialCorrectionKey, model, measured, sigma)`. `CorrectionEpoch<Model>` subtracts the satellite correction $\delta_s$ (meters) from each residual and supplies its constant derivative $-1$.
 
 $$
 r_P=P(p,b_r)-z_P-\delta_s.
@@ -329,7 +326,7 @@ Base and rover factors can share correction keys and have separate position and 
 enum class ClockElimination { DoubleDifference, Projection };
 ```
 
-Both modes store one observation per satellite and evaluate the same residual and Jacobian rows. Construct the factor with the receiver key (and lever arm for the Arm variant); append each observation and, for phase, its ambiguity key. The default mode uses the first observation as a reference.
+Both modes store one observation per satellite and evaluate the same residual and Jacobian rows. Construct the factor with the receiver key (and lever arm for the Arm variant); append each `(model, measured, sigma)` row and, for phase, its ambiguity key. The default mode uses the first observation as a reference.
 
 For **double differences**, group observations by epoch, constellation and frequency. Even at the same frequency, biases between constellations can introduce fractional cycles. Each $z_s$ is **rover minus base** in meters, cancelling the common satellite clock term. Following [RTKLIB’s sign convention](https://github.com/tomojitakasu/RTKLIB/blob/71db0ffa0d9735697c6adfd06fdf766d0e5ce807/src/rtkpos.c#L1032-L1055), both prediction and observation use **reference $j$ minus target $i$** to cancel the receiver clock difference.
 
@@ -348,7 +345,7 @@ $$
 
 For $\sigma_j>0$, `SharedReferenceGaussian` applies the upper-triangular whitener by conditioning on targets in reverse order. It keeps the reference estimate from subsequent rows, whitens the current innovation, and updates the estimate. This uses linear storage and takes linear time per residual or Jacobian column. Whitening mixes rows, so prefer `ReweightScheme::Block` for the correlated batch. With $\sigma_j=0$, `Scalar` can downweight individual targets.
 
-`DoubleDifferenceCarrierPhaseFactor` uses the same shared-reference covariance. Each `add(ambiguityKey, observation)` supplies an `Observation<DifferencedCarrierPhase>` on the same frequency. The first call supplies the reference ambiguity. Every observation stores its own rover-minus-base phase in meters and its standard deviation. For a common wavelength,
+`DoubleDifferenceCarrierPhaseFactor` uses the same shared-reference covariance. Each `add(ambiguityKey, model, measured, sigma)` supplies a `DifferencedCarrierPhase` model, measured value, and sigma on the same frequency. The first call supplies the reference ambiguity. Every observation stores its own rover-minus-base phase in meters and its standard deviation. For a common wavelength,
 
 $$
 e_i=g_j(p_R)-g_i(p_R)+\lambda(\Delta N_j-\Delta N_i)-(z_j-z_i).

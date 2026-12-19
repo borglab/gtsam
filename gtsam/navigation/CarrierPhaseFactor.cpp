@@ -34,8 +34,8 @@ CarrierPhaseFactor::CarrierPhaseFactor(
     const Point3& satellitePosition, const double satelliteClockBias,
     double wavelength, const SharedNoiseModel& model)
     : Base(model, {receiverPositionKey, receiverClockBiasKey}, {ambiguityKey},
-           {{wavelength, satellitePosition, satelliteClockBias},
-            measuredCarrierPhaseMeters}) {}
+           {wavelength, satellitePosition, satelliteClockBias},
+           measuredCarrierPhaseMeters) {}
 
 CarrierPhaseFactor::CarrierPhaseFactor(const Key receiverPositionKey,
                                        const Key receiverClockBiasKey,
@@ -61,11 +61,11 @@ UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
     : Base(model,
            {receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey},
            {slantIonoKey, ambiguityKey},
-           {gnss::AtmosphericCarrierPhase{
-                {lambda_, satellitePosition, satelliteClockBias},
-                tropoWetMapping,
-                ionoCoefficient},
-            measuredCarrierPhaseMeters}) {}
+           gnss::AtmosphericCarrierPhase{
+               {lambda_, satellitePosition, satelliteClockBias},
+               tropoWetMapping,
+               ionoCoefficient},
+           measuredCarrierPhaseMeters) {}
 
 //***************************************************************************
 UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
@@ -77,12 +77,11 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     const double satelliteClockBias, const SharedNoiseModel& model)
     : Base(model, {poseKey, receiverClockBiasKey, tropoZenithWetKey},
            {slantIonoKey, ambiguityKey},
-           {gnss::AtmosphericCarrierPhase{
-                {lambda_, satellitePosition, satelliteClockBias},
-                tropoWetMapping,
-                ionoCoefficient},
-            measuredCarrierPhaseMeters},
-           {arm}) {}
+           gnss::AtmosphericCarrierPhase{
+               {lambda_, satellitePosition, satelliteClockBias},
+               tropoWetMapping,
+               ionoCoefficient},
+           measuredCarrierPhaseMeters, {arm}) {}
 
 UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
@@ -118,9 +117,8 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const gnss::LeverArm& arm, const double satelliteClockBias,
     double wavelength, const SharedNoiseModel& model)
     : Base(model, {poseKey, receiverClockBiasKey}, {ambiguityKey},
-           {{wavelength, satellitePosition, satelliteClockBias},
-            measuredCarrierPhaseMeters},
-           {arm}) {}
+           {wavelength, satellitePosition, satelliteClockBias},
+           measuredCarrierPhaseMeters, {arm}) {}
 
 CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Key ambiguityKey,
@@ -151,12 +149,10 @@ DoubleDifferenceCarrierPhaseFactor::DoubleDifferenceCarrierPhaseFactor(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const double lam, const SharedNoiseModel& model)
     : Base(model, positionKey, {ambRefKey},
-           {{lam, basePos, satRefBase, satRefRov},
-            cpRovRefMeters - cpBaseRefMeters,
-            0.0},
-           {ambTargetKey},
-           {{lam, basePos, satTargetBase, satTargetRov},
-            cpRovTargetMeters - cpBaseTargetMeters}) {
+           {lam, basePos, satRefBase, satRefRov},
+           cpRovRefMeters - cpBaseRefMeters, {ambTargetKey},
+           {lam, basePos, satTargetBase, satTargetRov},
+           cpRovTargetMeters - cpBaseTargetMeters) {
   if (ambRefKey == ambTargetKey) {
     throw std::invalid_argument(
         "DD phase reference ambiguity must be distinct");
@@ -182,14 +178,10 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const double lam, const gnss::LeverArm& arm,
     const SharedNoiseModel& model)
-    : Base(model, poseKey, {ambRefKey},
-           {{lam, basePos, satRefBase, satRefRov},
-            cpRovRefMeters - cpBaseRefMeters,
-            0.0},
-           {ambTargetKey},
-           {{lam, basePos, satTargetBase, satTargetRov},
-            cpRovTargetMeters - cpBaseTargetMeters},
-           {arm}) {
+    : Base(model, poseKey, {ambRefKey}, {lam, basePos, satRefBase, satRefRov},
+           cpRovRefMeters - cpBaseRefMeters, {ambTargetKey},
+           {lam, basePos, satTargetBase, satTargetRov},
+           cpRovTargetMeters - cpBaseTargetMeters, {arm}) {
   if (ambRefKey == ambTargetKey) {
     throw std::invalid_argument(
         "DD phase reference ambiguity must be distinct");

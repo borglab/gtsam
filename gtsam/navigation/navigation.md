@@ -343,9 +343,9 @@ The [GNSS carrier-phase odometry example](../../python/gtsam/examples/navigation
 
 ### 2. Velocity from Doppler
 
-Two factor families (four factors including `Arm` variants) estimate receiver velocity in m/s and batch observations by epoch. Supply the satellite position, velocity and clock drift, the nominal receiver position and the measured range rate $-\lambda D$ in m/s to `ObservationRangeRate`. Here $D$ is the Doppler shift in Hz and $\lambda$ is the wavelength in meters per cycle.
+Two factor families (four factors including `Arm` variants) estimate receiver velocity in m/s and batch observations by epoch. Construct a `RangeRate` model from the satellite position, velocity and clock drift and the nominal receiver position, then pass it with the measured range rate $-\lambda D$ in m/s (and optional `sigma`) to `DopplerFactor.add(...)`. Here $D$ is the Doppler shift in Hz and $\lambda$ is the wavelength in meters per cycle.
 
-Construct an `InterSatRangeRate` from the reference and target `RangeRate` models, then supply it and the reference minus target measurement to `ObservationInterSatRangeRate`. Construct both models at the same nominal receiver position and reuse the reference across pairs. See the [velocity example](../../python/gtsam/examples/navigation/SingleDifferenceDopplerExample.ipynb) for a complete batch.
+Construct an `InterSatRangeRate` from the reference and target `RangeRate` models, then pass it with the reference minus target measurement (and optional `sigma`) to `SingleDifferenceDopplerFactor.add(...)`. Construct both models at the same nominal receiver position and reuse the reference across pairs. See the [velocity example](../../python/gtsam/examples/navigation/SingleDifferenceDopplerExample.ipynb) for a complete batch.
 
 ![Factor graphs for standalone and single-difference Doppler.](doc/gnss/fgz/table-2-velocity-from-doppler.svg)
 

@@ -40,7 +40,7 @@ namespace gnss {
  * model. Only the antenna velocity and the clock rate vary during optimization.
  */
 template <>
-struct Epoch<RangeRate> {
+struct EpochPolicy<RangeRate> {
   static constexpr size_t rowKeyCount = 0;
   static constexpr bool rowDependentSharedJacobian = false;
   using ArmStates = std::tuple<Pose3, Vector3>;
@@ -49,7 +49,7 @@ struct Epoch<RangeRate> {
   double coefficient;  ///< Range-rate derivative with respect to current bias.
 
   /// Cache the common clock derivative once for this epoch.
-  Epoch(double interval = 1.0) : dt(interval) {
+  EpochPolicy(double interval = 1.0) : dt(interval) {
     if (!(dt > 0.0) || !std::isfinite(dt))
       throw std::invalid_argument("Doppler dt must be finite and positive");
     coefficient = C_LIGHT / dt;
@@ -61,7 +61,7 @@ struct Epoch<RangeRate> {
   void serializeInterval(Archive& ar) {
     double interval = dt;
     ar& boost::serialization::make_nvp("dt_", interval);
-    if constexpr (Archive::is_loading::value) *this = Epoch(interval);
+    if constexpr (Archive::is_loading::value) *this = EpochPolicy(interval);
   }
 #endif
 
@@ -69,7 +69,7 @@ struct Epoch<RangeRate> {
   void print() const { gtsam::print(dt, "epoch interval dt (s): "); }
 
   /// Compare the time intervals used to estimate clock drift.
-  bool equals(const Epoch& other, double tol) const {
+  bool equals(const EpochPolicy& other, double tol) const {
     return traits<double>::Equals(dt, other.dt, tol);
   }
 
@@ -80,17 +80,15 @@ struct Epoch<RangeRate> {
   }
 
   /// Express the cached velocity coefficient in the velocity key's frame.
-  static void prepare(Observation<RangeRate>& row, const LeverArm& arm) {
-    auto& g = row.model.velocityGradient;
-    g = arm.velocityGradient(g);
+  static void prepare(RangeRate& model, const LeverArm& arm) {
+    model.velocityGradient = arm.velocityGradient(model.velocityGradient);
   }
 
-  /// Evaluate a single range-rate residual with respect to antenna velocity.
-  static double residual(const Observation<RangeRate>& row,
-                         const Vector3& antenna, double drift,
-                         const std::array<double, 0>&, Matrix13* H,
-                         std::array<Matrix1, 0>*) {
-    return row.residual(antenna, drift, H);
+  /// Evaluate a single range-rate prediction with respect to antenna velocity.
+  static double predict(const RangeRate& model, const Vector3& antenna,
+                        double drift, const std::array<double, 0>&, Matrix13* H,
+                        std::array<Matrix1, 0>*) {
+    return model(antenna, drift, H);
   }
 };
 
@@ -154,13 +152,13 @@ class GTSAM_EXPORT DopplerFactor
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   double measuredRangeRate() const;
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   const Point3& lineOfSight() const;
 #endif
   /// Epoch interval t_k - t_{k-1} [s].
-  inline double dt() const { return epoch_.dt; }
+  inline double dt() const { return policy_.dt; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -170,7 +168,7 @@ class GTSAM_EXPORT DopplerFactor
     if (version != 1)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
-    epoch_.serializeInterval(ar);
+    policy_.serializeInterval(ar);
     Base::serializeObservations(ar);
   }
 #endif
@@ -256,13 +254,13 @@ class GTSAM_EXPORT DopplerFactorArm
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   double measuredRangeRate() const;
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   const Point3& lineOfSight() const;
 #endif
   /// Epoch interval t_k - t_{k-1} [s].
-  inline double dt() const { return epoch_.dt; }
+  inline double dt() const { return policy_.dt; }
   /// Antenna configuration shared by all observations in this factor.
   const gnss::LeverArm& arm() const { return arm_; }
 
@@ -281,7 +279,7 @@ class GTSAM_EXPORT DopplerFactorArm
     if (version != 1)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
-    epoch_.serializeInterval(ar);
+    policy_.serializeInterval(ar);
     ar& boost::serialization::make_nvp("bL_", arm_.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
     ar& boost::serialization::make_nvp("leverVel_", arm_.leverVelocity);
@@ -296,30 +294,27 @@ struct traits<DopplerFactorArm> : public Testable<DopplerFactorArm> {};
 
 namespace gnss {
 
-/// Differencing satellites cancels the clock term.
+  /// Differencing satellites cancels the clock term.
 template <>
-struct Epoch<InterSatRangeRate> {
+struct EpochPolicy<InterSatRangeRate> {
   static constexpr size_t rowKeyCount = 0;
   static constexpr bool rowDependentSharedJacobian = false;
   using ArmStates = std::tuple<Pose3, Vector3>;
   using Clocks = std::tuple<>;
 
   /// Rotate the differenced coefficient once for a local velocity key.
-  static void prepare(Observation<InterSatRangeRate>& row,
-                      const LeverArm& arm) {
-    auto& g = row.model.velocityGradient;
-    g = arm.velocityGradient(g);
+  static void prepare(InterSatRangeRate& model, const LeverArm& arm) {
+    model.velocityGradient = arm.velocityGradient(model.velocityGradient);
   }
 
   /// No shared clock term or clock derivatives.
   static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
 
-  /// Evaluate a single differenced range-rate residual.
-  static double residual(const Observation<InterSatRangeRate>& row,
-                         const Vector3& antenna, double,
-                         const std::array<double, 0>&, Matrix13* H,
-                         std::array<Matrix1, 0>*) {
-    return row.residual(antenna, H);
+  /// Evaluate a single differenced range-rate prediction.
+  static double predict(const InterSatRangeRate& model, const Vector3& antenna,
+                        double, const std::array<double, 0>&, Matrix13* H,
+                        std::array<Matrix1, 0>*) {
+    return model(antenna, H);
   }
 };
 
@@ -382,9 +377,9 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   double offset() const;
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   const Point3& velocityCoefficient() const;
 #endif
 
@@ -460,9 +455,9 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   double offset() const;
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   const Point3& velocityCoefficient() const;
 #endif
   /// Antenna configuration shared by all observations in this factor.

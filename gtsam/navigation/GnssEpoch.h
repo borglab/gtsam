@@ -10,23 +10,32 @@
  * -------------------------------------------------------------------------- */
 
 /**
- * @file GnssBatchNoise.h
- * Scalar noise conversion and independent per-observation GNSS losses.
+ * @file GnssEpoch.h
+ * Internal GNSS epoch storage, sigma validation, and batch noise helpers.
  *
  * Independent batches apply a loss to each row. Double differences with a
  * shared reference use a joint noise model.
  */
 #pragma once
 
+#include <gtsam/config.h>
 #include <gtsam/dllexport.h>
 #include <gtsam/linear/LossFunctions.h>
 #include <gtsam/linear/NoiseModel.h>
+#include <gtsam/navigation/GnssModels.h>
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 #include <gtsam/base/MatrixSerialization.h>
+
+#include <boost/serialization/nvp.hpp>
+#include <boost/serialization/vector.hpp>
 #endif
 
+#include <algorithm>
 #include <cmath>
+#include <iostream>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace gtsam::gnss {
@@ -176,5 +185,138 @@ void projectClock(Eigen::MatrixBase<Derived>& rows,
       ((invSigmas.transpose() * rows) / invSigmas.squaredNorm()).eval();
   rows.noalias() -= invSigmas * mean;
 }
+
+/// Internal struct-of-arrays storage for one epoch of GNSS observations.
+template <class Model>
+class Epoch {
+  using Robust = noiseModel::mEstimator::Base::shared_ptr;
+
+  std::vector<Model> models_;
+  std::vector<double> measured_;
+  std::vector<double> sigmas_;
+  Robust robust_;
+
+ public:
+  Epoch() = default;
+  explicit Epoch(const Robust& robust) : robust_(robust) {}
+
+  /// Validate a scalar observation standard deviation.
+  static double checkedSigma(double sigma, bool allowZero = false) {
+    if (!std::isfinite(sigma) || sigma < 0.0 || (sigma == 0.0 && !allowZero)) {
+      throw std::invalid_argument(
+          "GNSS batch sigma must be finite and positive");
+    }
+    return sigma;
+  }
+
+  size_t size() const { return models_.size(); }
+  bool empty() const { return models_.empty(); }
+
+  const std::vector<Model>& models() const { return models_; }
+  const std::vector<double>& measured() const { return measured_; }
+  const std::vector<double>& sigmas() const { return sigmas_; }
+
+  const Model& model(size_t i) const { return models_.at(i); }
+  double measured(size_t i) const { return measured_.at(i); }
+  double sigma(size_t i) const { return sigmas_.at(i); }
+  const Robust& robust() const { return robust_; }
+
+  /// Reserve capacity for one additional row before mutating key slots.
+  void reserveNext() {
+    if (models_.size() == models_.capacity()) {
+      const size_t next = std::max(size_t{1}, 2 * models_.size());
+      models_.reserve(next);
+      measured_.reserve(next);
+      sigmas_.reserve(next);
+    }
+  }
+
+  /// Append one validated observation row.
+  void push(Model model, double measured, double sigma,
+            bool allowZero = false) {
+    checkedSigma(sigma, allowZero);
+    reserveNext();
+    models_.push_back(std::move(model));
+    measured_.push_back(measured);
+    sigmas_.push_back(sigma);
+  }
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  void setSigma(size_t i, double sigma) { sigmas_.at(i) = sigma; }
+  void setRobust(Robust robust) { robust_ = std::move(robust); }
+#endif
+
+  /// Build the independent noise model for the stored observation sigmas.
+  SharedNoiseModel independentNoiseModel() const {
+    const Eigen::Map<const Vector> map(sigmas_.data(),
+                                       static_cast<Eigen::Index>(sigmas_.size()));
+    return independentNoise(map, robust_);
+  }
+
+  /// Build the clock-eliminated noise model after appending one more sigma.
+  SharedNoiseModel clockEliminatedNoiseWith(double nextSigma,
+                                            bool ddMode) const {
+    if (!ddMode) {
+      auto unit = noiseModel::Unit::Create(sigmas_.size() + 1);
+      return robust_ ? noiseModel::Robust::Create(robust_, unit)
+                     : SharedNoiseModel(unit);
+    }
+    if (sigmas_.empty()) {
+      return sharedReferenceNoise(nextSigma, Vector(0), robust_);
+    }
+    Vector targets(sigmas_.size());
+    for (size_t i = 1; i < sigmas_.size(); ++i) {
+      targets(i - 1) = sigmas_[i];
+    }
+    targets(targets.size() - 1) = nextSigma;
+    return sharedReferenceNoise(sigmas_.front(), targets, robust_);
+  }
+
+  /// Print the stored observation count, measurements, sigmas and loss.
+  void print() const {
+    std::cout << "  observations: " << models_.size() << '\n';
+    for (size_t i = 0; i < models_.size(); ++i) {
+      std::cout << "  measured " << measured_[i] << ", sigma " << sigmas_[i]
+                << '\n';
+    }
+    if (robust_) robust_->print("  robust: ");
+  }
+
+  /// Compare models, measurements, sigmas and optional M-estimator.
+  bool equals(const Epoch& other, double tol = 1e-9) const {
+    if (models_.size() != other.models_.size() ||
+        !robustEquals(robust_, other.robust_, tol)) {
+      return false;
+    }
+    for (size_t i = 0; i < models_.size(); ++i) {
+      if (!models_[i].equals(other.models_[i], tol) ||
+          !traits<double>::Equals(measured_[i], other.measured_[i], tol) ||
+          !traits<double>::Equals(sigmas_[i], other.sigmas_[i], tol)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  /// Serialize the epoch rows and optional M-estimator.
+  template <class Archive>
+  void serialize(Archive& ar, bool allowZeroFirst = false) {
+    ar& BOOST_SERIALIZATION_NVP(models_);
+    ar& BOOST_SERIALIZATION_NVP(measured_);
+    ar& BOOST_SERIALIZATION_NVP(sigmas_);
+    ar& BOOST_SERIALIZATION_NVP(robust_);
+    if constexpr (Archive::is_loading::value) {
+      if (models_.size() != measured_.size() ||
+          models_.size() != sigmas_.size()) {
+        throw std::invalid_argument("Invalid GNSS epoch array lengths");
+      }
+      for (size_t i = 0; i < sigmas_.size(); ++i) {
+        checkedSigma(sigmas_[i], allowZeroFirst && i == 0);
+      }
+    }
+  }
+#endif
+};
 
 }  // namespace gtsam::gnss

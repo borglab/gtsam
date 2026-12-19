@@ -101,11 +101,11 @@ def dd_observations(frame, data):
     tuple gives rover and base readings followed by satellite positions.
     Construct DifferencedPseudorange with the base position and satellite
     positions at base and rover times, then pass that model, the rover minus
-    base reading and sigma to ObservationDifferencedPseudorange and append to
-    an empty DoubleDifferencePseudorangeFactor via ``add(...)``.
+    base reading and sigma to an empty DoubleDifferencePseudorangeFactor via
+    ``add(model, measured, sigma)``.
     Carrier-phase observations follow the same pattern with
-    ``DifferencedCarrierPhase``, ``ObservationDifferencedCarrierPhase``, and
-    ``DoubleDifferenceCarrierPhaseFactor.add(ambKey, obs)``.
+    ``DifferencedCarrierPhase`` and
+    ``DoubleDifferenceCarrierPhaseFactor.add(ambKey, model, measured, sigma)``.
     """
     obs, obsb, dd = frame
     by_sys = {}
@@ -344,9 +344,9 @@ def doppler_observations(previous, current, data):
         factor = DopplerFactor(vel, biasPrev, biasCurr, dt)
         for o in doppler_observations(previous, current, data):
             hz, wavelength, position, velocity, receiver = o.meas_args
-            factor.add(gtsam.gnss.ObservationRangeRate(
+            factor.add(
                 gtsam.gnss.RangeRate(position, velocity, receiver, o.sat_drift),
-                -wavelength * hz, sigma * o.w))
+                -wavelength * hz, sigma * o.w)
     """
     from cssrlib.gnss import timediff
 

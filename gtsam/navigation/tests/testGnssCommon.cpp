@@ -19,8 +19,8 @@
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/navigation/CarrierPhaseFactor.h>
-#include <gtsam/navigation/GnssBatchNoise.h>
 #include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/navigation/GnssEpoch.h>
 #include <gtsam/navigation/PseudorangeFactor.h>
 
 #include <array>
@@ -249,12 +249,11 @@ TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
   const Pose3 pose(Rot3::Rx(0.3), Point3(5, 2, -1));
   const gnss::LeverArm arm(Point3(0.1, 0.3, 0.4),
                            Pose3(Rot3::Ry(-0.4), kReceiverEcef));
-  using Code = gnss::Observation<gnss::DifferencedPseudorange>;
-  using Phase = gnss::Observation<gnss::DifferencedCarrierPhase>;
   const Matrix R = denseWhitener(refSigma, Vector3(0.6, 1.2, 0.3));
-  const Code reference({base, kSatelliteEcef, kSatelliteEcef}, 0.3, refSigma);
-  const Phase phaseRef({wavelength, base, kSatelliteEcef, kSatelliteEcef}, 0.3,
-                       refSigma);
+  const gnss::DifferencedPseudorange reference(base, kSatelliteEcef,
+                                               kSatelliteEcef);
+  const gnss::DifferencedCarrierPhase phaseRef(wavelength, base, kSatelliteEcef,
+                                               kSatelliteEcef);
   Values values;
   values.insert(0, kReceiverEcef);
   values.insert(1, pose);
@@ -277,21 +276,20 @@ TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
         0, gnss::ClockElimination::DoubleDifference, robust);
     DoubleDifferenceCarrierPhaseFactorArm phaseArm(
         1, arm, gnss::ClockElimination::DoubleDifference, robust);
-    code.add(reference);
-    codeArm.add(reference);
-    phase.add(2, phaseRef);
-    phaseArm.add(2, phaseRef);
+    code.add(reference, 0.3, refSigma);
+    codeArm.add(reference, 0.3, refSigma);
+    phase.add(2, phaseRef, 0.3, refSigma);
+    phaseArm.add(2, phaseRef, 0.3, refSigma);
     const Vector3 sigmas(0.6, 1.2, 0.3), measurements(0.5, -2.2, 1.3);
     for (int i = 0; i < 3; ++i) {
       const Point3 satellite = kSatelliteEcef + Point3(4e5 * i, 5e6, -8e6);
-      const Code target({base, satellite, satellite}, measurements(i),
-                        sigmas(i));
-      const Phase phaseTarget({wavelength, base, satellite, satellite},
-                              measurements(i), sigmas(i));
-      code.add(target);
-      codeArm.add(target);
-      phase.add(3 + i, phaseTarget);
-      phaseArm.add(3 + i, phaseTarget);
+      const gnss::DifferencedPseudorange target(base, satellite, satellite);
+      const gnss::DifferencedCarrierPhase phaseTarget(wavelength, base,
+                                                      satellite, satellite);
+      code.add(target, measurements(i), sigmas(i));
+      codeArm.add(target, measurements(i), sigmas(i));
+      phase.add(3 + i, phaseTarget, measurements(i), sigmas(i));
+      phaseArm.add(3 + i, phaseTarget, measurements(i), sigmas(i));
     }
     const SharedNoiseModel expected =
         robust ? noiseModel::Robust::Create(robust, gaussian)

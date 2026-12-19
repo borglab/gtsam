@@ -45,25 +45,26 @@ DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
                              const SharedNoiseModel& model)
     : DopplerFactor(velocityKey, clockBiasPrevKey, clockBiasCurrKey, dt) {
   double sigma = 1.0;
-  gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({{satellitePosition, satelliteVelocity, receiverPosition,
-        satelliteClockDrift},
-       -gnss::checkedWavelength(wavelength) * measuredDoppler,
-       sigma});
+  noiseModel::mEstimator::Base::shared_ptr robust;
+  gnss::extractScalarNoiseModel(model, sigma, robust);
+  epoch_.setRobust(std::move(robust));
+  add({satellitePosition, satelliteVelocity, receiverPosition,
+       satelliteClockDrift},
+      -gnss::checkedWavelength(wavelength) * measuredDoppler, sigma);
 }
 
 double DopplerFactor::measuredRangeRate() const {
-  if (observations_.empty()) {
+  if (epoch_.empty()) {
     throw std::out_of_range("DopplerFactor has no measurements");
   }
-  return observations_.front().measured;
+  return epoch_.measured(0);
 }
 
 const Point3& DopplerFactor::lineOfSight() const {
-  if (observations_.empty()) {
+  if (epoch_.empty()) {
     throw std::out_of_range("DopplerFactor has no measurements");
   }
-  return observations_.front().model.lineOfSight;
+  return epoch_.model(0).lineOfSight;
 }
 #endif
 
@@ -88,11 +89,12 @@ DopplerFactorArm::DopplerFactorArm(
     : DopplerFactorArm(poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey,
                        arm, dt) {
   double sigma = 1.0;
-  gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({{satellitePosition, satelliteVelocity, receiverPosition,
-        satelliteClockDrift},
-       -gnss::checkedWavelength(wavelength) * measuredDoppler,
-       sigma});
+  noiseModel::mEstimator::Base::shared_ptr robust;
+  gnss::extractScalarNoiseModel(model, sigma, robust);
+  epoch_.setRobust(std::move(robust));
+  add({satellitePosition, satelliteVelocity, receiverPosition,
+       satelliteClockDrift},
+      -gnss::checkedWavelength(wavelength) * measuredDoppler, sigma);
 }
 
 DopplerFactorArm::DopplerFactorArm(
@@ -123,17 +125,17 @@ DopplerFactorArm::DopplerFactorArm(
                        dt, satelliteClockDrift, model) {}
 
 double DopplerFactorArm::measuredRangeRate() const {
-  if (observations_.empty()) {
+  if (epoch_.empty()) {
     throw std::out_of_range("DopplerFactorArm has no measurements");
   }
-  return observations_.front().measured;
+  return epoch_.measured(0);
 }
 
 const Point3& DopplerFactorArm::lineOfSight() const {
-  if (observations_.empty()) {
+  if (epoch_.empty()) {
     throw std::out_of_range("DopplerFactorArm has no measurements");
   }
-  return observations_.front().model.lineOfSight;
+  return epoch_.model(0).lineOfSight;
 }
 #endif
 
@@ -156,32 +158,32 @@ SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
     const SharedNoiseModel& model)
     : SingleDifferenceDopplerFactor(velocityKey) {
   double sigma = 1.0;
-  gnss::extractScalarNoiseModel(model, sigma, robust_);
+  noiseModel::mEstimator::Base::shared_ptr robust;
+  gnss::extractScalarNoiseModel(model, sigma, robust);
+  epoch_.setRobust(std::move(robust));
   const double reference =
       -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
   const double target =
       -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
-  add({{{satellitePosRef, satelliteVelRef, receiverPosition,
-         satelliteClkDriftRef},
-        {satellitePosTarget, satelliteVelTarget, receiverPosition,
-         satelliteClkDriftTarget}},
-       reference - target,
-       sigma});
+  add({{satellitePosRef, satelliteVelRef, receiverPosition,
+        satelliteClkDriftRef},
+       {satellitePosTarget, satelliteVelTarget, receiverPosition,
+        satelliteClkDriftTarget}},
+      reference - target, sigma);
 }
 
 double SingleDifferenceDopplerFactor::offset() const {
-  if (observations_.empty()) {
+  if (epoch_.empty()) {
     throw std::out_of_range("SingleDifferenceDopplerFactor has no measurements");
   }
-  const auto& row = observations_.front();
-  return row.model.satelliteRate - row.measured;
+  return epoch_.model(0).satelliteRate - epoch_.measured(0);
 }
 
 const Point3& SingleDifferenceDopplerFactor::velocityCoefficient() const {
-  if (observations_.empty()) {
+  if (epoch_.empty()) {
     throw std::out_of_range("SingleDifferenceDopplerFactor has no measurements");
   }
-  return observations_.front().model.velocityGradient;
+  return epoch_.model(0).velocityGradient;
 }
 #endif
 
@@ -204,34 +206,34 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const double satelliteClkDriftTarget, const SharedNoiseModel& model)
     : SingleDifferenceDopplerFactorArm(poseKey, velocityKey, arm) {
   double sigma = 1.0;
-  gnss::extractScalarNoiseModel(model, sigma, robust_);
+  noiseModel::mEstimator::Base::shared_ptr robust;
+  gnss::extractScalarNoiseModel(model, sigma, robust);
+  epoch_.setRobust(std::move(robust));
   const double reference =
       -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
   const double target =
       -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
-  add({{{satellitePosRef, satelliteVelRef, receiverPosition,
-         satelliteClkDriftRef},
-        {satellitePosTarget, satelliteVelTarget, receiverPosition,
-         satelliteClkDriftTarget}},
-       reference - target,
-       sigma});
+  add({{satellitePosRef, satelliteVelRef, receiverPosition,
+        satelliteClkDriftRef},
+       {satellitePosTarget, satelliteVelTarget, receiverPosition,
+        satelliteClkDriftTarget}},
+      reference - target, sigma);
 }
 
 double SingleDifferenceDopplerFactorArm::offset() const {
-  if (observations_.empty()) {
+  if (epoch_.empty()) {
     throw std::out_of_range(
         "SingleDifferenceDopplerFactorArm has no measurements");
   }
-  const auto& row = observations_.front();
-  return row.model.satelliteRate - row.measured;
+  return epoch_.model(0).satelliteRate - epoch_.measured(0);
 }
 
 const Point3& SingleDifferenceDopplerFactorArm::velocityCoefficient() const {
-  if (observations_.empty()) {
+  if (epoch_.empty()) {
     throw std::out_of_range(
         "SingleDifferenceDopplerFactorArm has no measurements");
   }
-  return observations_.front().model.velocityGradient;
+  return epoch_.model(0).velocityGradient;
 }
 #endif
 

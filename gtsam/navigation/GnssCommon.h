@@ -23,7 +23,7 @@
 #include <gtsam/dllexport.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
-#include <gtsam/navigation/GnssBatchNoise.h>
+#include <gtsam/navigation/GnssEpoch.h>
 #include <gtsam/navigation/GnssModels.h>
 
 #include <optional>
@@ -32,7 +32,7 @@
 namespace gtsam {
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-/// @deprecated Use gnss::Observation with a Pseudorange or CarrierPhase model.
+/// @deprecated Use gnss::Pseudorange or gnss::CarrierPhase with add().
 struct GnssMeasurementBase {
   /// Measurement in meters (pseudorange, or carrier phase * wavelength).
   double measurement_;

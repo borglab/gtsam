@@ -29,7 +29,7 @@
 namespace gtsam {
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-/// @deprecated Use gnss::Observation<gnss::CarrierPhase>.
+/// @deprecated Use gnss::CarrierPhase with add().
 using CarrierPhaseBase = GnssMeasurementBase;
 #endif
 
@@ -65,8 +65,9 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
       : Base({receiverPositionKey, receiverClockBiasKey}, robust) {}
 
   /// Append one observation and its satellite-specific keys.
-  void add(Key ambiguityKey, const Row& observation) {
-    this->addIndependent({ambiguityKey}, observation);
+  void add(Key ambiguityKey, const gnss::CarrierPhase& model, double measured,
+           double sigma = 1.0) {
+    this->addIndependent({ambiguityKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<CarrierPhaseFactor> shared_ptr;
@@ -163,8 +164,10 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
              robust) {}
 
   /// Append one observation and its satellite-specific keys.
-  void add(Key slantIonoKey, Key ambiguityKey, const Row& observation) {
-    this->addIndependent({slantIonoKey, ambiguityKey}, observation);
+  void add(Key slantIonoKey, Key ambiguityKey,
+           const gnss::AtmosphericCarrierPhase& model, double measured,
+           double sigma = 1.0) {
+    this->addIndependent({slantIonoKey, ambiguityKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<UndifferencedCarrierPhaseFactor> shared_ptr;
@@ -189,17 +192,17 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   inline double tropoMapping() const {
-    return observation().model.tropoMapping;
+    return this->epoch_.model(0).tropoMapping;
   }
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   inline double ionoCoefficient() const {
-    return observation().model.ionoCoefficient;
+    return this->epoch_.model(0).ionoCoefficient;
   }
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   inline double wavelength() const {
-    return observation().model.model.wavelength;
+    return this->epoch_.model(0).model.wavelength;
   }
 #endif
 
@@ -250,8 +253,10 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
              {arm}) {}
 
   /// Append one observation and its satellite-specific keys.
-  void add(Key slantIonoKey, Key ambiguityKey, const Row& observation) {
-    this->addIndependent({slantIonoKey, ambiguityKey}, observation);
+  void add(Key slantIonoKey, Key ambiguityKey,
+           const gnss::AtmosphericCarrierPhase& model, double measured,
+           double sigma = 1.0) {
+    this->addIndependent({slantIonoKey, ambiguityKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<UndifferencedCarrierPhaseFactorArm> shared_ptr;
@@ -302,17 +307,17 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   const Point3& leverArm() const { return arm_.b; }
   /// @deprecated Use arm().ecef_T_nav.
   const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   inline double tropoMapping() const {
-    return observation().model.tropoMapping;
+    return this->epoch_.model(0).tropoMapping;
   }
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   inline double ionoCoefficient() const {
-    return observation().model.ionoCoefficient;
+    return this->epoch_.model(0).ionoCoefficient;
   }
-  /// @deprecated Inspect observations() instead.
+  /// @deprecated Inspect epoch() instead.
   inline double wavelength() const {
-    return observation().model.model.wavelength;
+    return this->epoch_.model(0).model.wavelength;
   }
 #endif
 
@@ -368,8 +373,9 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
       : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
 
   /// Append one observation and its satellite-specific keys.
-  void add(Key ambiguityKey, const Row& observation) {
-    this->addIndependent({ambiguityKey}, observation);
+  void add(Key ambiguityKey, const gnss::CarrierPhase& model, double measured,
+           double sigma = 1.0) {
+    this->addIndependent({ambiguityKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<CarrierPhaseFactorArm> shared_ptr;
@@ -439,11 +445,11 @@ struct traits<CarrierPhaseFactorArm>
 
 namespace gnss::detail {
 inline void checkDoubleDifferencePhase(
-    bool ddMode, const std::vector<Observation<DifferencedCarrierPhase>>& rows,
+    bool ddMode, const Epoch<DifferencedCarrierPhase>& epoch,
     const KeyVector& keys, Key ambiguityKey,
-    const Observation<DifferencedCarrierPhase>& observation) {
-  if (ddMode && !rows.empty()) {
-    if (observation.model.wavelength != rows.front().model.wavelength) {
+    const DifferencedCarrierPhase& model) {
+  if (ddMode && !epoch.empty()) {
+    if (model.wavelength != epoch.model(0).wavelength) {
       throw std::invalid_argument("DD phase requires a common wavelength");
     }
     if (ambiguityKey == keys[1]) {
@@ -510,11 +516,12 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
       : Base(positionKey, mode, robust) {}
 
   /// Append a satellite observation and its ambiguity key.
-  void add(Key ambiguityKey, const Row& observation) {
-    gnss::detail::checkDoubleDifferencePhase(this->doubleDifferenceMode(),
-                                             this->observations_, this->keys_,
-                                             ambiguityKey, observation);
-    this->addClockEliminated({ambiguityKey}, observation);
+  void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
+           double measured, double sigma = 1.0) {
+    gnss::detail::checkDoubleDifferencePhase(
+        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey,
+        model);
+    this->addClockEliminated({ambiguityKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<DoubleDifferenceCarrierPhaseFactor> shared_ptr;
@@ -589,11 +596,12 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
       : Base(poseKey, mode, robust, {arm}) {}
 
   /// Append a satellite observation and its ambiguity key.
-  void add(Key ambiguityKey, const Row& observation) {
-    gnss::detail::checkDoubleDifferencePhase(this->doubleDifferenceMode(),
-                                             this->observations_, this->keys_,
-                                             ambiguityKey, observation);
-    this->addClockEliminated({ambiguityKey}, observation);
+  void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
+           double measured, double sigma = 1.0) {
+    gnss::detail::checkDoubleDifferencePhase(
+        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey,
+        model);
+    this->addClockEliminated({ambiguityKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<DoubleDifferenceCarrierPhaseFactorArm> shared_ptr;
