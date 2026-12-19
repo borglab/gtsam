@@ -265,7 +265,7 @@ endforeach()
 
 option(GTSAM_PYTHON_BUNDLE_DATA
        "Bundle examples/Data inside the Python package and wheel"
-       OFF)
+       ON)
 if(GTSAM_PYTHON_BUNDLE_DATA)
     file(WRITE ${GTSAM_PYTHON_BUILD_DIRECTORY}/MANIFEST.in "recursive-include gtsam/Data *\n")
     file(COPY "${GTSAM_SOURCE_DIR}/examples/Data" DESTINATION "${GTSAM_MODULE_PATH}")
@@ -275,7 +275,10 @@ else()
     execute_process(
         COMMAND "${PYTHON_EXECUTABLE}" "${PROJECT_PYTHON_SOURCE_DIR}/generate_data_manifest.py"
                 "${GTSAM_SOURCE_DIR}/examples/Data" "${GTSAM_MODULE_PATH}/data_manifest.json" "${GTSAM_SOURCE_DIR}"
-        COMMAND_ERROR_IS_FATAL ANY)
+        RESULT_VARIABLE _gtsam_data_manifest_result)
+    if(NOT _gtsam_data_manifest_result EQUAL 0)
+        message(FATAL_ERROR "Failed to generate GTSAM Python example data manifest")
+    endif()
 endif()
 
 # Add gtsam as a dependency to the install target
