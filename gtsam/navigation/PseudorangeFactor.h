@@ -45,7 +45,7 @@ namespace gnss {
 
 /// Code observations share a single clock bias in seconds.
 template <>
-struct EpochPolicy<Pseudorange> : DifferentialEpoch<Pseudorange, 0> {
+struct EpochPolicy<Pseudorange> : RangePolicy<Pseudorange, 0, true> {
   using ArmStates = std::tuple<Pose3>;
   using Clocks = std::tuple<double>;
 };

@@ -1383,6 +1383,9 @@ TEST(TestPseudorangeFactor, EmptyAndValidation) {
                   std::invalid_argument);
   CHECK_EXCEPTION(empty.add({sample::kSatPos, 0.0}, 2.0e7, -1.0),
                   std::invalid_argument);
+  CHECK_EXCEPTION(PseudorangeFactor().add({sample::kSatPos, 0.0}, 1.0),
+                  std::logic_error);
+  CHECK_EXCEPTION(PseudorangeFactor(0, 0), std::invalid_argument);
 }
 
 }  // namespace batched_pseudorange

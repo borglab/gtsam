@@ -18,9 +18,6 @@
 
 #include "PseudorangeFactor.h"
 
-#include <gtsam/base/MatrixConstants.h>
-#include <gtsam/linear/JacobianFactor.h>
-
 #include <stdexcept>
 #include <utility>
 

@@ -23,7 +23,6 @@
 #include <gtsam/dllexport.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
-#include <gtsam/navigation/GnssEpoch.h>
 #include <gtsam/navigation/GnssModels.h>
 
 #include <optional>

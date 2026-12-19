@@ -26,7 +26,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <iostream>
 #include <tuple>
 #include <type_traits>
@@ -34,6 +33,21 @@
 #include <vector>
 
 namespace gtsam::gnss {
+
+/// Default traits and hooks for a MeasurementFactor policy.
+///
+/// Derived policies supply:
+///   - clock(Clocks...) -> std::pair<SharedValue, std::array<double, N>>
+///   - predict(model, antenna, shared, rowScalars, Hpos, HrowScalars)
+/// Optional overrides: rowDependentSharedJacobian + sharedDerivatives,
+/// prepare(Model&, const LeverArm&), and (if stateful) print()/equals().
+template <class Model, size_t RowKeys = 0>
+struct EpochPolicyBase {
+  static constexpr size_t rowKeyCount = RowKeys;
+  static constexpr bool rowDependentSharedJacobian = false;
+
+  static void prepare(Model&, const LeverArm&) {}
+};
 
 /// Prepare the observation model and clock arguments shared by a batch.
 template <class Model>
@@ -147,12 +161,10 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
                     const Policy& policy = {})
       : ArmStorage<Arm>(storage), epoch_(robust), policy_(policy) {
     this->keys_.assign(keys.begin(), keys.end());
-    if constexpr (rowKeyCount != 0) {
-      for (size_t j = 0; j < keys.size(); ++j) {
-        if (std::find(keys.begin(), keys.begin() + j, keys[j]) !=
-            keys.begin() + j)
-          throw std::invalid_argument("GNSS key used for different variables");
-      }
+    for (size_t j = 0; j < keys.size(); ++j) {
+      if (std::find(keys.begin(), keys.begin() + j, keys[j]) !=
+          keys.begin() + j)
+        throw std::invalid_argument("GNSS key used for different variables");
     }
   }
 
@@ -265,6 +277,9 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   /// Append an observation with independent per-row noise.
   void addIndependent(const RowKeys& keys, const Model& model, double measured,
                       double sigma = 1.0) {
+    if (this->keys_.empty()) {
+      throw std::logic_error("Use an epoch constructor to add observations");
+    }
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
     if (epoch_.size() == 1) {
       double firstSigma;
@@ -384,7 +399,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
 
   /// Evaluate cost with the weighting appropriate to the row layout.
   double error(const Values& values) const override {
-    if (epoch_.empty() || !this->active(values)) return 0.0;
+    if (!dim()) return 0.0;
     return this->NoiseModelFactor::error(values);
   }
 
@@ -396,75 +411,93 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 
  protected:
+  VerticalBlockMatrix allocateAugmented(Eigen::Index n) const {
+    if constexpr (rowKeyCount == 0) {
+      return VerticalBlockMatrix(widths, n, true);
+    } else {
+#if EIGEN_VERSION_AT_LEAST(3, 4, 0)
+      const auto blockWidths = Eigen::VectorXi::NullaryExpr(
+          this->keys_.size(), [](Eigen::Index j) {
+            return j < static_cast<Eigen::Index>(widths.size()) ? widths[j] : 1;
+          });
+#else
+      std::vector<int> blockWidths(this->keys_.size(), 1);
+      std::copy(widths.begin(), widths.end(), blockWidths.begin());
+#endif
+      VerticalBlockMatrix result(blockWidths, n, true);
+      result.matrix().setZero();
+      return result;
+    }
+  }
+
+  static size_t columnOffset(size_t keyIndex) {
+    return keyIndex < widths.size()
+               ? columnOffsets[keyIndex]
+               : columnOffsets.back() + keyIndex - widths.size();
+  }
+
+  template <class RowMatrix>
+  static void writeBlock(Matrix& matrix, Eigen::Index i, size_t j,
+                         const RowMatrix& row) {
+    constexpr int width = std::decay_t<RowMatrix>::ColsAtCompileTime;
+    const size_t column = columnOffset(j);
+    if constexpr (width == 1) {
+      matrix(i, column) = row(0, 0);
+    } else {
+      matrix.template block<1, width>(i, column) = row;
+    }
+  }
+
   VerticalBlockMatrix assemble(const Values& values) const {
     const auto n = static_cast<Eigen::Index>(epoch_.size());
-    auto Ab = [&] {
-      if constexpr (rowKeyCount == 0) {
-        return VerticalBlockMatrix(widths, n, true);
-      } else {
-#if EIGEN_VERSION_AT_LEAST(3, 4, 0)
-        const auto blockWidths = Eigen::VectorXi::NullaryExpr(
-            this->keys_.size(), [](Eigen::Index j) {
-              return j < static_cast<Eigen::Index>(widths.size()) ? widths[j]
-                                                                  : 1;
-            });
-#else
-        std::vector<int> blockWidths(this->keys_.size(), 1);
-        std::copy(widths.begin(), widths.end(), blockWidths.begin());
-#endif
-        VerticalBlockMatrix result(blockWidths, n, true);
-        result.matrix().setZero();
-        return result;
-      }
-    }();
+    auto Ab = allocateAugmented(n);
     if (!n) return Ab;
     Matrix& matrix = Ab.matrix();
     auto b = matrix.col(matrix.cols() - 1);
-    const auto writeBlock = [&](Eigen::Index i, size_t j, const auto& row) {
-      constexpr int width = std::decay_t<decltype(row)>::ColsAtCompileTime;
-      const size_t column = j < widths.size()
-                                ? columnOffsets[j]
-                                : columnOffsets.back() + j - widths.size();
-      if constexpr (width == 1) {
-        matrix(i, column) = row(0, 0);
-      } else {
-        matrix.template block<1, width>(i, column) = row;
-      }
-    };
     withValues(
         values,
         [&](const States&... states, const Clocks&... clocks) {
+          Vector3 antenna;
+          Matrix36 Dpose;
+          Matrix3 Drot;
+          if constexpr (Arm && sizeof...(States) == 1) {
+            antenna = antennaPosition(states..., &Dpose);
+          } else if constexpr (Arm) {
+            antenna = this->arm_(states..., &Drot);
+          } else {
+            antenna = (states, ...);
+          }
           const auto clock = policy_.clock(clocks...);
-          const auto fillRows = [&](const Vector3& antenna,
-                                    const auto& writeState) {
-            for (Eigen::Index i = 0; i < n; ++i) {
-              Matrix13 gradient;
-              std::array<Matrix1, rowKeyCount> derivatives;
-              b(i, 0) = -rowResidual(i, antenna, clock.first, &gradient,
-                                     &values, &derivatives);
-              writeState(i, gradient);
-              size_t j = sizeof...(States);
-              auto coefficients = clock.second;
-              if constexpr (Policy::rowDependentSharedJacobian) {
-                policy_.sharedDerivatives(epoch_.model(i), coefficients);
-              }
-              for (double coefficient : coefficients) {
-                writeBlock(i, j++, Matrix1::Constant(coefficient));
-              }
-              if constexpr (rowKeyCount != 0) {
-                for (size_t role = 0; role < rowKeyCount; ++role) {
-                  writeBlock(i, Slots::column(widths.size(), i, role),
-                             derivatives[role]);
-                }
+          for (Eigen::Index i = 0; i < n; ++i) {
+            Matrix13 gradient;
+            std::array<Matrix1, rowKeyCount> derivatives;
+            b(i, 0) = -rowResidual(i, antenna, clock.first, &gradient, &values,
+                                   &derivatives);
+            if constexpr (Arm && sizeof...(States) == 1) {
+              writeBlock(matrix, i, 0, gradient * Dpose);
+            } else if constexpr (Arm) {
+              Matrix16 Hpose;
+              Hpose.head<3>() = gradient * Drot;
+              Hpose.tail<3>().setZero();
+              writeBlock(matrix, i, 0, Hpose);
+              writeBlock(matrix, i, 1, gradient);
+            } else {
+              writeBlock(matrix, i, 0, gradient);
+            }
+            size_t j = sizeof...(States);
+            auto coefficients = clock.second;
+            if constexpr (Policy::rowDependentSharedJacobian) {
+              policy_.sharedDerivatives(epoch_.model(i), coefficients);
+            }
+            for (double coefficient : coefficients) {
+              writeBlock(matrix, i, j++, Matrix1::Constant(coefficient));
+            }
+            if constexpr (rowKeyCount != 0) {
+              for (size_t role = 0; role < rowKeyCount; ++role) {
+                writeBlock(matrix, i, Slots::column(widths.size(), i, role),
+                           derivatives[role]);
               }
             }
-          };
-          if constexpr (Arm) {
-            evaluateArm(states..., fillRows, writeBlock);
-          } else {
-            fillRows(states..., [&](Eigen::Index i, const Matrix13& g) {
-              writeBlock(i, 0, g);
-            });
           }
         },
         std::make_index_sequence<widths.size()>{});
@@ -493,45 +526,16 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
                            derivatives) -
            epoch_.measured(index);
   }
-
-  // A position measurement depends on all six pose coordinates.
-  template <class Rows, class Block>
-  void evaluateArm(const Pose3& pose, const Rows& rows,
-                   const Block& block) const {
-    Matrix36 Dpose;
-    const Point3 p = antennaPosition(pose, &Dpose);
-    rows(p, [&](Eigen::Index i, const Matrix13& g) { block(i, 0, g * Dpose); });
-  }
-
-  // A velocity measurement depends on rotation and the separate velocity key.
-  template <class Rows, class Block>
-  void evaluateArm(const Pose3& pose, const Vector3& velocity, const Rows& rows,
-                   const Block& block) const {
-    Matrix3 Drotation;
-    const Vector3 v = this->arm_(pose, velocity, &Drotation);
-    rows(v, [&](Eigen::Index i, const Matrix13& g) {
-      Matrix16 Hpose;
-      Hpose.head<3>() = g * Drotation;
-      Hpose.tail<3>().setZero();
-      block(i, 0, Hpose);
-      block(i, 1, g);
-    });
-  }
 };
 
-/// An epoch of differential ranges with an explicit or eliminated clock.
-template <class Model, size_t KeyCount>
-struct DifferentialEpoch {
-  static constexpr size_t rowKeyCount = KeyCount;
-  static constexpr bool rowDependentSharedJacobian = false;
-
+/// Policy for range and phase models with an explicit or eliminated clock.
+template <class Model, size_t KeyCount, bool ModelTakesClock>
+struct RangePolicy : EpochPolicyBase<Model, KeyCount> {
   static auto clock(double bias) {
     return std::make_pair(bias, std::array{C_LIGHT});
   }
 
   static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
-
-  static void prepare(Model&, const LeverArm&) {}
 
   static double predict(const Model& model, const Point3& antenna, double clock,
                         const std::array<double, KeyCount>& scalars,
@@ -547,8 +551,7 @@ struct DifferentialEpoch {
                         const std::array<double, KeyCount>& scalars,
                         Matrix13* H, std::array<Matrix1, KeyCount>* derivatives,
                         std::index_sequence<I...>) {
-    if constexpr (std::tuple_size_v<typename Model::Variables> ==
-                  KeyCount + 1) {
+    if constexpr (ModelTakesClock) {
       return model(antenna, clock, scalars[I]..., H, nullptr,
                    (derivatives ? &(*derivatives)[I] : nullptr)...);
     } else {
@@ -561,7 +564,7 @@ struct DifferentialEpoch {
 
 /// An epoch that eliminates the receiver clock before applying its noise model.
 template <class Model, bool Arm, size_t KeyCount,
-          class Policy = DifferentialEpoch<Model, KeyCount>>
+          class Policy = RangePolicy<Model, KeyCount, false>>
 class ClockEliminatingMeasurementFactor
     : public MeasurementFactor<Model, Arm, std::tuple<PositionState<Arm>>,
                                std::tuple<>, Policy> {
@@ -574,16 +577,13 @@ class ClockEliminatingMeasurementFactor
 
  private:
   ClockElimination mode_ = ClockElimination::DoubleDifference;
-  std::vector<double> inverseSigmas_;
-
-  Eigen::Map<const Vector> clockWeights() const {
-    return {inverseSigmas_.data(),
-            static_cast<Eigen::Index>(inverseSigmas_.size())};
-  }
 
   template <class Derived>
   void projectRows(Eigen::MatrixBase<Derived>& rows) const {
-    const auto weights = clockWeights();
+    const Eigen::Map<const Vector> sigmas(
+        this->epoch_.sigmas().data(),
+        static_cast<Eigen::Index>(this->epoch_.size()));
+    const Vector weights = sigmas.cwiseInverse();
     rows.array().colwise() *= weights.array();
     projectClock(rows, weights);
   }
@@ -619,17 +619,6 @@ class ClockEliminatingMeasurementFactor
     }
   }
 
-  void appendClockObservation(const RowKeys& keys, Model model, double measured,
-                              double sigma) {
-    const bool allowZero = this->epoch_.empty() && doubleDifferenceMode();
-    if (!doubleDifferenceMode()) {
-      if (inverseSigmas_.size() == inverseSigmas_.capacity())
-        inverseSigmas_.reserve(std::max(size_t{1}, 2 * inverseSigmas_.size()));
-    }
-    Base::appendObservation(keys, std::move(model), measured, sigma, allowZero);
-    if (!doubleDifferenceMode()) inverseSigmas_.push_back(1.0 / sigma);
-  }
-
  protected:
   ClockEliminatingMeasurementFactor() = default;
 
@@ -650,8 +639,9 @@ class ClockEliminatingMeasurementFactor
             key, ClockElimination::DoubleDifference, nullptr, arm) {
     if (noise && noise->dim() != 1)
       throw std::invalid_argument("Expected a scalar DD noise model");
-    appendClockObservation(refKeys, refModel, refMeasured, 0.0);
-    appendClockObservation(targetKeys, targetModel, targetMeasured, 1.0);
+    Base::appendObservation(refKeys, refModel, refMeasured, 0.0, true);
+    Base::appendObservation(targetKeys, targetModel, targetMeasured, 1.0,
+                            false);
     this->noiseModel_ = noise;
   }
 #endif
@@ -678,7 +668,7 @@ class ClockEliminatingMeasurementFactor
             "Cannot extend a constrained DD observation");
       SharedNoiseModel noise =
           sharedReferenceNoise(0.0, Vector2(targetSigma, sigma), robust);
-      appendClockObservation(keys, model, measured, sigma);
+      Base::appendObservation(keys, model, measured, sigma, allowZero);
       this->epoch_.setSigma(1, targetSigma);
       this->epoch_.setRobust(std::move(robust));
       this->noiseModel_ = std::move(noise);
@@ -687,7 +677,7 @@ class ClockEliminatingMeasurementFactor
 #endif
     SharedNoiseModel noise =
         this->epoch_.clockEliminatedNoiseWith(sigma, doubleDifferenceMode());
-    appendClockObservation(keys, model, measured, sigma);
+    Base::appendObservation(keys, model, measured, sigma, allowZero);
     this->noiseModel_ = std::move(noise);
   }
 
@@ -699,12 +689,6 @@ class ClockEliminatingMeasurementFactor
     ar& boost::serialization::make_nvp("mode", mode_);
     this->serializeObservations(ar, doubleDifferenceMode());
     if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
-    if constexpr (Archive::is_loading::value) {
-      inverseSigmas_.clear();
-      if (!doubleDifferenceMode()) {
-        for (double s : this->epoch_.sigmas()) inverseSigmas_.push_back(1.0 / s);
-      }
-    }
   }
 #endif
 
@@ -754,27 +738,25 @@ class ClockEliminatingMeasurementFactor
 };
 
 /// Bind a satellite correction before any ordinary observation-specific keys.
-template <class Model>
-struct CorrectionEpoch
-    : DifferentialEpoch<Model, std::tuple_size_v<typename Model::Variables>> {
-  static constexpr size_t rowKeyCount =
-      std::tuple_size_v<typename Model::Variables>;
+template <class Model, size_t ExtraKeys =
+                           std::is_same_v<Model, CarrierPhase> ? 1 : 0>
+struct CorrectionPolicy : EpochPolicyBase<Model, 1 + ExtraKeys> {
+  static constexpr size_t rowKeyCount = 1 + ExtraKeys;
 
-  template <class... Args>
-  static double correctedPredict(const Model& model, const Point3& antenna,
-                                 double clock, double correction,
-                                 OptionalJacobian<1, 1> Hcorrection,
-                                 Args&&... args) {
-    if (Hcorrection) (*Hcorrection)(0, 0) = -1.0;
-    return model(antenna, clock, std::forward<Args>(args)...) - correction;
+  static auto clock(double bias) {
+    return std::make_pair(bias, std::array{C_LIGHT});
   }
+
+  static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
 
   static double predict(const Model& model, const Point3& antenna, double clock,
                         const std::array<double, rowKeyCount>& scalars,
                         Matrix13* H,
                         std::array<Matrix1, rowKeyCount>* derivatives) {
+    if (derivatives) (*derivatives)[0](0, 0) = -1.0;
     return evaluate(model, antenna, clock, scalars, H, derivatives,
-                    std::make_index_sequence<rowKeyCount - 1>{});
+                    std::make_index_sequence<ExtraKeys>{}) -
+           scalars[0];
   }
 
  private:
@@ -785,16 +767,16 @@ struct CorrectionEpoch
                          Matrix13* H,
                          std::array<Matrix1, rowKeyCount>* derivatives,
                          std::index_sequence<I...>) {
-    return correctedPredict(
-        model, antenna, clock, scalars[0],
-        derivatives ? &(*derivatives)[0] : nullptr, scalars[I + 1]..., H,
-        nullptr, (derivatives ? &(*derivatives)[I + 1] : nullptr)...);
+    return model(antenna, clock, scalars[I + 1]..., H, nullptr,
+                 (derivatives ? &(*derivatives)[I + 1] : nullptr)...);
   }
 };
 
 /// PPP batches share the clock and zenith wet delay across satellites.
 template <class Model>
-struct PppEpoch {
+struct PppPolicy
+    : EpochPolicyBase<Model,
+                      std::is_same_v<Model, AtmosphericCarrierPhase> ? 2 : 1> {
   static constexpr bool phase = std::is_same_v<Model, AtmosphericCarrierPhase>;
   static constexpr size_t rowKeyCount = phase ? 2 : 1;
   static constexpr bool rowDependentSharedJacobian = true;
@@ -807,8 +789,6 @@ struct PppEpoch {
                                 std::array<double, 2>& coefficients) {
     coefficients[1] = model.tropoMapping;
   }
-
-  static void prepare(Model&, const LeverArm&) {}
 
   static double predict(const Model& model, const Point3& position,
                         const std::array<double, 2>& shared,
@@ -830,17 +810,17 @@ struct PppEpoch {
 template <class Model, bool Arm>
 using CorrectedMeasurementBatch =
     MeasurementFactor<Model, Arm, std::tuple<PositionState<Arm>>,
-                      std::tuple<double>, CorrectionEpoch<Model>>;
+                      std::tuple<double>, CorrectionPolicy<Model>>;
 
 template <bool Arm>
 using CarrierPhaseBatch =
     MeasurementFactor<CarrierPhase, Arm, std::tuple<PositionState<Arm>>,
-                      std::tuple<double>, DifferentialEpoch<CarrierPhase, 1>>;
+                      std::tuple<double>, RangePolicy<CarrierPhase, 1, true>>;
 
 template <class Model, bool Arm>
 using PppBatch =
     MeasurementFactor<Model, Arm, std::tuple<PositionState<Arm>>,
-                      std::tuple<double, double>, PppEpoch<Model>>;
+                      std::tuple<double, double>, PppPolicy<Model>>;
 
 }  // namespace gtsam::gnss
 

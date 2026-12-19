@@ -17,8 +17,6 @@
 
 #include "CarrierPhaseFactor.h"
 
-#include <gtsam/linear/JacobianFactor.h>
-
 #include <cmath>
 #include <iostream>
 #include <stdexcept>

@@ -310,7 +310,7 @@ The factor computes the antenna state and any clock drift once per batch. Weight
 
 Differential and Double Difference use the same batch layout. The constructor supplies the receiver and any shared clock key. Each `add()` supplies the correction or ambiguity keys used by that observation, followed by `model`, `measured` and optional `sigma`. Repeated keys reuse a column. The factor lists the receiver, the clock if present, then corrections and ambiguities in first-seen order within each group. Known-base observations cache the base-side range when constructed.
 
-`DifferentialPseudorangeFactor` uses ordinary `Pseudorange` models passed to `add(differentialCorrectionKey, model, measured, sigma)`. `CorrectionEpoch<Model>` subtracts the satellite correction $\delta_s$ (meters) from each residual and supplies its constant derivative $-1$.
+`DifferentialPseudorangeFactor` uses ordinary `Pseudorange` models passed to `add(differentialCorrectionKey, model, measured, sigma)`. `CorrectionPolicy<Model>` subtracts the satellite correction $\delta_s$ (meters) from each residual and supplies its constant derivative $-1$.
 
 $$
 r_P=P(p,b_r)-z_P-\delta_s.

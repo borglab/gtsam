@@ -493,18 +493,14 @@ TEST(StandaloneGnss, CodeAndPhase) {
 // *************************************************************************
 namespace position_only {
 struct Range {
-  using Variables = std::tuple<>;
   double operator()(const Point3& antenna, OptionalJacobian<1, 3> H) const {
     return norm3(antenna, H);
   }
   bool equals(const Range&, double = 1e-9) const { return true; }
 };
 
-struct RangePolicy {
-  static constexpr size_t rowKeyCount = 0;
-  static constexpr bool rowDependentSharedJacobian = false;
+struct RangePolicy : gnss::EpochPolicyBase<Range> {
   static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
-  static void prepare(Range&, const gnss::LeverArm&) {}
   static double predict(const Range& model, const Point3& antenna, double,
                         const std::array<double, 0>&, Matrix13* H,
                         std::array<Matrix1, 0>*) {

@@ -33,7 +33,6 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
-#include <tuple>
 
 namespace gtsam::gnss {
 
@@ -133,8 +132,6 @@ inline double atmosphericDelay(double wet, double iono, double wetMapping,
 
 /// Pseudorange from one satellite to a receiver, in meters.
 struct Pseudorange : public detail::ClockedRange {
-  using Variables = std::tuple<double>;
-
   Pseudorange() = default;
   Pseudorange(const Point3& satellitePosition, double satelliteClockBias = 0.0)
       : ClockedRange(satellitePosition, satelliteClockBias) {}
@@ -144,7 +141,6 @@ struct Pseudorange : public detail::ClockedRange {
 
 /// Carrier phase in meters, with an ambiguity in cycles.
 struct CarrierPhase {
-  using Variables = std::tuple<double, double>;
   detail::ClockedRange range;
   double wavelength = 1.0;
 
@@ -173,7 +169,6 @@ struct CarrierPhase {
 
 /// Pseudorange with zenith wet and slant ionospheric delays in meters.
 struct AtmosphericPseudorange {
-  using Variables = std::tuple<double, double, double>;
   Pseudorange model;
   double tropoMapping = 1.0;
   double ionoCoefficient = 1.0;
@@ -206,7 +201,6 @@ struct AtmosphericPseudorange {
 
 /// Carrier phase with atmospheric delays and an ambiguity in cycles.
 struct AtmosphericCarrierPhase {
-  using Variables = std::tuple<double, double, double, double>;
   CarrierPhase model;
   double tropoMapping = 1.0;
   double ionoCoefficient = 1.0;
@@ -298,7 +292,6 @@ struct RangeRate {
 
 /// Range-rate difference between satellites (reference minus target).
 struct InterSatRangeRate {
-  using Variables = std::tuple<>;
   Vector3 velocityGradient = Vector3::Zero();
   double satelliteRate = 0.0;
 
@@ -352,7 +345,6 @@ struct DifferencedRange {
 
 /// Rover-minus-base pseudorange with the receiver clock difference excluded.
 struct DifferencedPseudorange : public detail::DifferencedRange {
-  using Variables = std::tuple<>;
   DifferencedPseudorange() = default;
   /// Fix the base position and satellite positions at base and rover times.
   DifferencedPseudorange(const Point3& basePosition,
@@ -365,7 +357,6 @@ struct DifferencedPseudorange : public detail::DifferencedRange {
 
 /// Rover-minus-base phase in meters with an ambiguity in cycles.
 struct DifferencedCarrierPhase {
-  using Variables = std::tuple<double>;
   detail::DifferencedRange range;
   double wavelength = 1.0;
 

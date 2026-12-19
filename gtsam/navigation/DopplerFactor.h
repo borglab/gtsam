@@ -40,9 +40,7 @@ namespace gnss {
  * model. Only the antenna velocity and the clock rate vary during optimization.
  */
 template <>
-struct EpochPolicy<RangeRate> {
-  static constexpr size_t rowKeyCount = 0;
-  static constexpr bool rowDependentSharedJacobian = false;
+struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
   using ArmStates = std::tuple<Pose3, Vector3>;
   using Clocks = std::tuple<double, double>;
   double dt;           ///< Time between the two clock epochs in seconds.
@@ -296,9 +294,7 @@ namespace gnss {
 
   /// Differencing satellites cancels the clock term.
 template <>
-struct EpochPolicy<InterSatRangeRate> {
-  static constexpr size_t rowKeyCount = 0;
-  static constexpr bool rowDependentSharedJacobian = false;
+struct EpochPolicy<InterSatRangeRate> : EpochPolicyBase<InterSatRangeRate> {
   using ArmStates = std::tuple<Pose3, Vector3>;
   using Clocks = std::tuple<>;
 
