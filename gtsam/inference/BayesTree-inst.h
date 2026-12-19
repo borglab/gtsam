@@ -210,6 +210,12 @@ namespace gtsam {
         auto current = std::move(bfs_queue.front());
         bfs_queue.pop();
 
+        // A clique that someone else still owns survives this destructor, and
+        // so does its subtree: there is nothing to unwind below it. ISAM2 hits
+        // this on every update, where the temporary tree adopts the unaffected
+        // subtrees of the live one.
+        if (current.use_count() > 1) continue;
+
         // add the children of the current node to the queue, so that the queue will also own the children nodes.
         for (auto child: current->children) {
           bfs_queue.push(std::move(child));

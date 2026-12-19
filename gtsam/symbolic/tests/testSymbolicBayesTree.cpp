@@ -773,6 +773,59 @@ TEST(SymbolicBayesTree, COLAMDvsMETIS) {
 }
 
 /* ************************************************************************* */
+// ISAM2 builds a temporary tree that adopts subtrees of the live tree, so the
+// destructor must leave cliques owned elsewhere intact and free all others.
+TEST(SymbolicBayesTree, destructorKeepsSharedSubtrees) {
+  using sharedClique = SymbolicBayesTree::sharedClique;
+  const auto clique = [](const SymbolicConditional& conditional) {
+    return std::make_shared<SymbolicBayesTreeClique>(
+        std::make_shared<SymbolicConditional>(conditional));
+  };
+
+  std::weak_ptr<SymbolicBayesTreeClique> weakRoot, weakShared, weakLeaf;
+  sharedClique shared = clique(SymbolicConditional(1, 0));
+  {
+    SymbolicBayesTree tree;
+    const sharedClique root = clique(SymbolicConditional(Key{0}));
+    const sharedClique leaf = clique(SymbolicConditional(2, 1));
+    tree.addClique(root);
+    tree.addClique(shared, root);
+    tree.addClique(leaf, shared);
+    weakRoot = root;
+    weakShared = shared;
+    weakLeaf = leaf;
+  }
+
+  // Only the clique nobody else owned is gone.
+  EXPECT(weakRoot.expired());
+  EXPECT_LONGS_EQUAL(1, shared->children.size());
+  EXPECT(!weakLeaf.expired());
+
+  shared.reset();
+  EXPECT(weakShared.expired());
+  EXPECT(weakLeaf.expired());
+}
+
+/* ************************************************************************* */
+// A deep tree must still be torn down without recursing once per level.
+TEST(SymbolicBayesTree, destructorDeepChain) {
+  SymbolicBayesTree::sharedClique parent;
+  std::weak_ptr<SymbolicBayesTreeClique> weakLeaf;
+  {
+    SymbolicBayesTree tree;
+    for (Key j = 0; j < 500000; ++j) {
+      const auto next = std::make_shared<SymbolicBayesTreeClique>(
+          std::make_shared<SymbolicConditional>(j));
+      tree.addClique(next, parent);
+      parent = next;
+    }
+    weakLeaf = parent;
+    parent.reset();
+  }
+  EXPECT(weakLeaf.expired());
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);
