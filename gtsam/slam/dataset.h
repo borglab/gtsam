@@ -194,6 +194,14 @@ struct DatasetWriteOptions {
   DatasetPrecision measurementPrecision = DatasetPrecision::Default;
 };
 
+namespace internal {
+/// Fewest "%g" digits that parse back to the same double, always written with
+/// '.' as the decimal separator whatever the C locale is. This is the fallback
+/// for toolchains without floating-point std::to_chars; it is exported so the
+/// tests can exercise it on every toolchain.
+GTSAM_EXPORT std::string shortestRoundTripFallback(double value);
+}  // namespace internal
+
 /// Save a 2D graph. With default options the output is unchanged.
 GTSAM_EXPORT void save2D(const NonlinearFactorGraph& graph,
     const Values& config, const noiseModel::Diagonal::shared_ptr model,

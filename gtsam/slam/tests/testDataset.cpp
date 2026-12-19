@@ -17,6 +17,9 @@
  */
 
 
+#include <utility>
+#include <iterator>
+#include <clocale>
 #include <gtsam/slam/dataset.h>
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/geometry/Pose2.h>
@@ -862,6 +865,101 @@ TEST(dataSet, writeG2oTrackXYZPrecision) {
                  17));
   EXPECT(matches(tokensOfLine(filename, "VERTEX_SE3:QUAT"), 1, exactVertex,
                  6));
+}
+
+/* ************************************************************************* */
+namespace {
+// Switches the C numeric locale to one with a decimal comma for the lifetime of
+// the object and restores the previous one afterwards. `active()` is false when
+// the machine has no such locale installed.
+class ScopedCommaLocale {
+ public:
+  ScopedCommaLocale() {
+    const char* previous = std::setlocale(LC_NUMERIC, nullptr);
+    previous_ = previous ? previous : "C";
+    for (const char* name : {"fr_FR.UTF-8", "de_DE.UTF-8", "fr_FR.utf8",
+                             "de_DE.utf8", "fr_FR", "de_DE"}) {
+      if (std::setlocale(LC_NUMERIC, name) &&
+          string(std::localeconv()->decimal_point) == ",") {
+        active_ = true;
+        return;
+      }
+    }
+    std::setlocale(LC_NUMERIC, previous_.c_str());
+  }
+  ~ScopedCommaLocale() { std::setlocale(LC_NUMERIC, previous_.c_str()); }
+  bool active() const { return active_; }
+
+ private:
+  string previous_;
+  bool active_ = false;
+};
+}  // namespace
+
+/* ************************************************************************* */
+// The fallback must write a decimal point whatever the C locale is, and must
+// still choose the shortest digits that read back exactly.
+TEST(dataSet, shortestRoundTripFallbackIgnoresLocale) {
+  const std::vector<std::pair<double, string>> cases{
+      {1.25, "1.25"},   {0.5, "0.5"},          {-0.1, "-0.1"},
+      {1234.56789, "1234.56789"},              {1e-300, "1e-300"},
+      {100.0, "1e+02"},   {0.0, "0"}};
+  {
+    ScopedCommaLocale locale;
+    if (!locale.active()) {
+      std::cout << "no decimal-comma locale installed; checking the C locale only"
+                << std::endl;
+    }
+    for (const auto& [value, text] : cases) {
+      EXPECT(internal::shortestRoundTripFallback(value) == text);
+    }
+  }
+  EXPECT(string(std::setlocale(LC_NUMERIC, nullptr)) == "C");
+}
+
+/* ************************************************************************* */
+// Files written under a decimal-comma C locale must still reload, for both
+// writers and whichever of vertices and measurements use the shortest mode.
+TEST(dataSet, shortestRoundTripWritesReloadableFilesInCommaLocale) {
+  const auto model = noiseModel::Diagonal::Sigmas(Vector3(0.1, 0.2, 0.3));
+  const string filename = outputFile(".locale.g2o");
+
+  for (const bool vertices : {true, false}) {
+    for (const bool measurements : {true, false}) {
+      if (!vertices && !measurements) continue;
+      DatasetWriteOptions options;
+      if (vertices) options.vertexPrecision = DatasetPrecision::ShortestRoundTrip;
+      if (measurements)
+        options.measurementPrecision = DatasetPrecision::ShortestRoundTrip;
+
+      for (const bool useSave2D : {false, true}) {
+        ScopedCommaLocale locale;
+        if (!locale.active()) return;  // nothing to check on this machine
+        if (useSave2D) {
+          save2D(graph2D(), values2D(), model, filename, options);
+        } else {
+          writeG2o(graph2D(), values2D(), filename, options);
+        }
+        // The text must not contain a decimal comma.
+        ifstream file(filename);
+        const string text((std::istreambuf_iterator<char>(file)),
+                          std::istreambuf_iterator<char>());
+        EXPECT(text.find(',') == string::npos);
+
+        // save2D writes information in the GRAPH noise order, not g2o's.
+        const GraphAndValues loaded =
+            useSave2D ? load2D(filename, SharedNoiseModel(), 0, false, true,
+                               NoiseFormatGRAPH)
+                      : readG2o(filename, false);
+        EXPECT_LONGS_EQUAL(1, loaded.first->size());
+        EXPECT_LONGS_EQUAL(2, loaded.second->size());
+        if (vertices && loaded.second->size() == 2) {
+          EXPECT(loaded.second->at<Pose2>(0).equals(kPose0, 0));
+          EXPECT(loaded.second->at<Pose2>(1).equals(kPose1, 0));
+        }
+      }
+    }
+  }
 }
 
 /* ************************************************************************* */

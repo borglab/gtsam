@@ -40,6 +40,7 @@
 #include <Eigen/Cholesky>
 #include <algorithm>
 #include <charconv>
+#include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -656,6 +657,30 @@ static void validatePoint3Information(const Matrix3 &information) {
 }
 
 /* ************************************************************************* */
+namespace internal {
+std::string shortestRoundTripFallback(double value) {
+  char buffer[64];
+  int length = 0;
+  for (int digits = 1; digits <= std::numeric_limits<double>::max_digits10;
+       ++digits) {
+    length = std::snprintf(buffer, sizeof(buffer), "%.*g", digits, value);
+    if (!std::isfinite(value) || std::strtod(buffer, nullptr) == value) {
+      break;
+    }
+  }
+  std::string text(buffer, length);
+  // snprintf and strtod follow the C locale, which may use a decimal comma;
+  // the g2o reader expects a decimal point.
+  const std::string point = std::localeconv()->decimal_point;
+  if (point != ".") {
+    const size_t position = text.find(point);
+    if (position != std::string::npos) text.replace(position, point.size(), ".");
+  }
+  return text;
+}
+}  // namespace internal
+
+/* ************************************************************************* */
 namespace {
 // Writes doubles with a fixed policy. `defaultDigits` is what the Default
 // policy means at the call site.
@@ -680,22 +705,12 @@ class DoubleWriter {
 
  private:
   void writeShortest(double value) const {
+#ifdef GTSAM_HAVE_FLOAT_TO_CHARS
     char buffer[64];
-#if defined(__cpp_lib_to_chars)
     const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
     stream_.write(buffer, result.ptr - buffer);
 #else
-    // Fallback for standard libraries without floating-point to_chars: use the
-    // fewest %g digits that parse back to the same double.
-    int length = 0;
-    for (int digits = 1; digits <= std::numeric_limits<double>::max_digits10;
-         ++digits) {
-      length = std::snprintf(buffer, sizeof(buffer), "%.*g", digits, value);
-      if (!std::isfinite(value) || std::strtod(buffer, nullptr) == value) {
-        break;
-      }
-    }
-    stream_.write(buffer, length);
+    stream_ << internal::shortestRoundTripFallback(value);
 #endif
   }
 
