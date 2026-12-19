@@ -648,7 +648,7 @@ TEST(DoubleDifferencePseudorangeFactor, BatchedSerialization) {
   arm.add(ref);
   gnss::Observation<gnss::DifferencedPseudorange> restored;
   roundtrip(ref, restored);
-  EXPECT(gnss::sameObservation(ref, restored, 1e-9));
+  EXPECT(ref.equals(restored, 1e-9));
   EXPECT_DOUBLES_EQUAL(ref.sigma, restored.sigma, 1e-9);
   EXPECT(equalsObj(point));
   EXPECT(equalsXML(point));

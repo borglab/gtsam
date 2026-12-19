@@ -104,6 +104,13 @@ struct ClockedRange {
     return geometricRange(satellitePosition, position, Hposition) +
            C_LIGHT * (clockBias - satelliteClockBias);
   }
+
+  bool equals(const ClockedRange& other, double tol = 1e-9) const {
+    return traits<Point3>::Equals(satellitePosition, other.satellitePosition,
+                                  tol) &&
+           traits<double>::Equals(satelliteClockBias, other.satelliteClockBias,
+                                  tol);
+  }
 };
 
 /// Atmospheric prediction and derivatives, with an observable-specific iono
@@ -152,6 +159,11 @@ struct CarrierPhase {
     return range(position, clockBias, Hposition, Hclock) +
            wavelength * ambiguity;
   }
+
+  bool equals(const CarrierPhase& other, double tol = 1e-9) const {
+    return range.equals(other.range, tol) &&
+           traits<double>::Equals(wavelength, other.wavelength, tol);
+  }
 };
 
 /// Pseudorange with zenith wet and slant ionospheric delays in meters.
@@ -178,6 +190,12 @@ struct AtmosphericPseudorange {
     const double delay = detail::atmosphericDelay(wet, iono, tropoMapping,
                                                   ionoCoefficient, Hwet, Hiono);
     return model(position, clock, Hposition, Hclock) + delay;
+  }
+
+  bool equals(const AtmosphericPseudorange& other, double tol = 1e-9) const {
+    return model.equals(other.model, tol) &&
+           traits<double>::Equals(tropoMapping, other.tropoMapping, tol) &&
+           traits<double>::Equals(ionoCoefficient, other.ionoCoefficient, tol);
   }
 };
 
@@ -208,6 +226,12 @@ struct AtmosphericCarrierPhase {
         wet, iono, tropoMapping, -ionoCoefficient, Hwet, Hiono);
     return model(position, clock, cycles, Hposition, Hclock, Hambiguity) +
            delay;
+  }
+
+  bool equals(const AtmosphericCarrierPhase& other, double tol = 1e-9) const {
+    return model.equals(other.model, tol) &&
+           traits<double>::Equals(tropoMapping, other.tropoMapping, tol) &&
+           traits<double>::Equals(ionoCoefficient, other.ionoCoefficient, tol);
   }
 };
 
@@ -258,6 +282,13 @@ struct RangeRate {
     return satelliteRate + C_LIGHT * clockDrift +
            velocityGradient.dot(velocity);
   }
+
+  bool equals(const RangeRate& other, double tol = 1e-9) const {
+    return traits<Vector3>::Equals(velocityGradient, other.velocityGradient,
+                                   tol) &&
+           traits<double>::Equals(satelliteRate, other.satelliteRate, tol) &&
+           traits<Point3>::Equals(lineOfSight, other.lineOfSight, tol);
+  }
 };
 
 /// Range-rate difference between satellites (reference minus target).
@@ -278,6 +309,12 @@ struct InterSatRangeRate {
     if (Hvelocity) *Hvelocity = velocityGradient.transpose();
     return satelliteRate + velocityGradient.dot(velocity);
   }
+
+  bool equals(const InterSatRangeRate& other, double tol = 1e-9) const {
+    return traits<Vector3>::Equals(velocityGradient, other.velocityGradient,
+                                   tol) &&
+           traits<double>::Equals(satelliteRate, other.satelliteRate, tol);
+  }
 };
 
 namespace detail {
@@ -297,6 +334,12 @@ struct DifferencedRange {
                     OptionalJacobian<1, 3> Hposition = {}) const {
     return geometricRange(satelliteAtRover, roverPosition, Hposition) -
            baseRange;
+  }
+
+  bool equals(const DifferencedRange& other, double tol = 1e-9) const {
+    return traits<Point3>::Equals(satelliteAtRover, other.satelliteAtRover,
+                                  tol) &&
+           traits<double>::Equals(baseRange, other.baseRange, tol);
   }
 };
 
@@ -334,6 +377,11 @@ struct DifferencedCarrierPhase {
                     OptionalJacobian<1, 1> Hambiguity = {}) const {
     if (Hambiguity) (*Hambiguity)(0, 0) = wavelength;
     return range(position, Hposition) + wavelength * cycles;
+  }
+
+  bool equals(const DifferencedCarrierPhase& other, double tol = 1e-9) const {
+    return range.equals(other.range, tol) &&
+           traits<double>::Equals(wavelength, other.wavelength, tol);
   }
 };
 

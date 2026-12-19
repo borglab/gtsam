@@ -30,7 +30,7 @@ DopplerFactor::DopplerFactor(
     const Key velocityKey, const Key clockBiasPrevKey,
     const Key clockBiasCurrKey, const double dt,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({velocityKey, clockBiasPrevKey, clockBiasCurrKey}, {}, robust, {},
+    : Base({velocityKey, clockBiasPrevKey, clockBiasCurrKey}, robust, {},
            {dt}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -74,8 +74,8 @@ DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
     const Key clockBiasCurrKey, const gnss::LeverArm& arm, const double dt,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey}, {},
-           robust, {arm}, {dt}) {}
+    : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey}, robust,
+           {arm}, {dt}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 DopplerFactorArm::DopplerFactorArm(
@@ -143,7 +143,7 @@ const Point3& DopplerFactorArm::lineOfSight() const {
 SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
     const Key velocityKey,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({velocityKey}, {}, robust) {}
+    : Base({velocityKey}, robust) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
@@ -191,7 +191,7 @@ const Point3& SingleDifferenceDopplerFactor::velocityCoefficient() const {
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const Key poseKey, const Key velocityKey, const gnss::LeverArm& arm,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({poseKey, velocityKey}, {}, robust, {arm}) {}
+    : Base({poseKey, velocityKey}, robust, {arm}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(

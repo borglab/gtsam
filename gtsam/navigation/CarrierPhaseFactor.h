@@ -99,14 +99,6 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
         gtsam::NonlinearFactor::shared_ptr(new This(*this)));
   }
 
-  /// print
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-
-  /// equals
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
   friend class boost::serialization::access;
@@ -195,11 +187,6 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         gtsam::NonlinearFactor::shared_ptr(new This(*this)));
   }
-
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Inspect observations() instead.
@@ -306,11 +293,6 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         gtsam::NonlinearFactor::shared_ptr(new This(*this)));
   }
-
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
 
   /// Antenna configuration shared by all observations in this factor.
   const gnss::LeverArm& arm() const { return arm_; }
@@ -428,14 +410,6 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
         gtsam::NonlinearFactor::shared_ptr(new This(*this)));
   }
 
-  /// print
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-
-  /// equals
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
   /// Antenna configuration shared by all observations in this factor.
   const gnss::LeverArm& arm() const { return arm_; }
 
@@ -462,6 +436,23 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
 template <>
 struct traits<CarrierPhaseFactorArm>
     : public Testable<CarrierPhaseFactorArm> {};
+
+namespace gnss::detail {
+inline void checkDoubleDifferencePhase(
+    bool ddMode, const std::vector<Observation<DifferencedCarrierPhase>>& rows,
+    const KeyVector& keys, Key ambiguityKey,
+    const Observation<DifferencedCarrierPhase>& observation) {
+  if (ddMode && !rows.empty()) {
+    if (observation.model.wavelength != rows.front().model.wavelength) {
+      throw std::invalid_argument("DD phase requires a common wavelength");
+    }
+    if (ambiguityKey == keys[1]) {
+      throw std::invalid_argument(
+          "DD phase reference ambiguity must be distinct");
+    }
+  }
+}
+}  // namespace gnss::detail
 
 /**
  * Double-difference carrier phase factor.
@@ -502,9 +493,12 @@ struct traits<CarrierPhaseFactorArm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
-    : public gnss::ClockEliminatingPhaseBatch<false> {
+    : public gnss::ClockEliminatingMeasurementFactor<
+          gnss::DifferencedCarrierPhase, false, 1> {
  private:
-  using Base = gnss::ClockEliminatingPhaseBatch<false>;
+  using Base =
+      gnss::ClockEliminatingMeasurementFactor<gnss::DifferencedCarrierPhase,
+                                              false, 1>;
 
  public:
   /// Construct an empty epoch. In DD mode the first observation is the
@@ -514,6 +508,14 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(positionKey, mode, robust) {}
+
+  /// Append a satellite observation and its ambiguity key.
+  void add(Key ambiguityKey, const Row& observation) {
+    gnss::detail::checkDoubleDifferencePhase(this->doubleDifferenceMode(),
+                                             this->observations_, this->keys_,
+                                             ambiguityKey, observation);
+    this->addClockEliminated({ambiguityKey}, observation);
+  }
 
   typedef std::shared_ptr<DoubleDifferenceCarrierPhaseFactor> shared_ptr;
   typedef DoubleDifferenceCarrierPhaseFactor This;
@@ -541,9 +543,6 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
 
   void print(const std::string& s = "", const KeyFormatter& keyFormatter =
                                             DefaultKeyFormatter) const override;
-
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -573,9 +572,12 @@ struct traits<DoubleDifferenceCarrierPhaseFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
-    : public gnss::ClockEliminatingPhaseBatch<true> {
+    : public gnss::ClockEliminatingMeasurementFactor<
+          gnss::DifferencedCarrierPhase, true, 1> {
  private:
-  using Base = gnss::ClockEliminatingPhaseBatch<true>;
+  using Base =
+      gnss::ClockEliminatingMeasurementFactor<gnss::DifferencedCarrierPhase,
+                                              true, 1>;
 
  public:
   /// Construct an empty epoch. In DD mode the first observation is the
@@ -585,6 +587,14 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(poseKey, mode, robust, {arm}) {}
+
+  /// Append a satellite observation and its ambiguity key.
+  void add(Key ambiguityKey, const Row& observation) {
+    gnss::detail::checkDoubleDifferencePhase(this->doubleDifferenceMode(),
+                                             this->observations_, this->keys_,
+                                             ambiguityKey, observation);
+    this->addClockEliminated({ambiguityKey}, observation);
+  }
 
   typedef std::shared_ptr<DoubleDifferenceCarrierPhaseFactorArm> shared_ptr;
   typedef DoubleDifferenceCarrierPhaseFactorArm This;
@@ -632,9 +642,6 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
 
   void print(const std::string& s = "", const KeyFormatter& keyFormatter =
                                             DefaultKeyFormatter) const override;
-
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
 
   /// Antenna configuration shared by all observations in this factor.
   const gnss::LeverArm& arm() const { return arm_; }

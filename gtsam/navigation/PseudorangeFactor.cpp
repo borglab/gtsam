@@ -32,7 +32,7 @@ namespace gtsam {
 PseudorangeFactor::PseudorangeFactor(
     const Key receiverPositionKey, const Key receiverClockBiasKey,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({receiverPositionKey, receiverClockBiasKey}, {}, robust) {}
+    : Base({receiverPositionKey, receiverClockBiasKey}, robust) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 PseudorangeFactor::PseudorangeFactor(const Key receiverPositionKey,
@@ -64,26 +64,13 @@ UndifferencedPseudorangeFactor::UndifferencedPseudorangeFactor(
 #endif
 
 //***************************************************************************
-void UndifferencedPseudorangeFactor::print(
-    const std::string& s, const KeyFormatter& keyFormatter) const {
-  Base::print(s, keyFormatter);
-}
-
-//***************************************************************************
-bool UndifferencedPseudorangeFactor::equals(const NonlinearFactor& expected,
-                                         double tol) const {
-  const This* e = dynamic_cast<const This*>(&expected);
-  return e && Base::equals(*e, tol);
-}
-
-//***************************************************************************
 // PseudorangeFactorArm
 //***************************************************************************
 PseudorangeFactorArm::PseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
     const gnss::LeverArm& arm,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({poseKey, receiverClockBiasKey}, {}, robust, {arm}) {}
+    : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 PseudorangeFactorArm::PseudorangeFactorArm(const Key poseKey,
@@ -162,19 +149,6 @@ UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
           ionoCoefficient, satelliteClockBias, model) {}
 #endif
 
-//***************************************************************************
-void UndifferencedPseudorangeFactorArm::print(
-    const std::string& s, const KeyFormatter& keyFormatter) const {
-  Base::print(s, keyFormatter);
-}
-
-//***************************************************************************
-bool UndifferencedPseudorangeFactorArm::equals(const NonlinearFactor& expected,
-                                            double tol) const {
-  const This* e = dynamic_cast<const This*>(&expected);
-  return e && Base::equals(*e, tol);
-}
-
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //***************************************************************************
 DoubleDifferencePseudorangeFactor::DoubleDifferencePseudorangeFactor(
@@ -183,10 +157,10 @@ DoubleDifferencePseudorangeFactor::DoubleDifferencePseudorangeFactor(
     const Point3& satRefRov, const Point3& satTargetRov,
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const SharedNoiseModel& model)
-    : Base(model, positionKey,
-           {{basePos, satRefBase, satRefRov}, prRovRef - prBaseRef, 0.0},
-           {{{basePos, satTargetBase, satTargetRov},
-             prRovTarget - prBaseTarget}}) {}
+    : Base(model, positionKey, {},
+           {{basePos, satRefBase, satRefRov}, prRovRef - prBaseRef, 0.0}, {},
+           {{basePos, satTargetBase, satTargetRov},
+            prRovTarget - prBaseTarget}) {}
 #endif
 
 //***************************************************************************
@@ -195,13 +169,6 @@ void DoubleDifferencePseudorangeFactor::print(
   std::cout << (s.empty() ? "" : s + " ")
             << "DoubleDifferencePseudorangeFactor\n";
   Base::print("", keyFormatter);
-}
-
-//***************************************************************************
-bool DoubleDifferencePseudorangeFactor::equals(const NonlinearFactor& expected,
-                                               double tol) const {
-  const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol);
 }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -213,10 +180,9 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const gnss::LeverArm& arm,
     const SharedNoiseModel& model)
-    : Base(model, poseKey,
-           {{basePos, satRefBase, satRefRov}, prRovRef - prBaseRef, 0.0},
-           {{{basePos, satTargetBase, satTargetRov},
-             prRovTarget - prBaseTarget}},
+    : Base(model, poseKey, {},
+           {{basePos, satRefBase, satRefRov}, prRovRef - prBaseRef, 0.0}, {},
+           {{basePos, satTargetBase, satTargetRov}, prRovTarget - prBaseTarget},
            {arm}) {}
 
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
@@ -250,13 +216,6 @@ void DoubleDifferencePseudorangeFactorArm::print(
   std::cout << (s.empty() ? "" : s + " ")
             << "DoubleDifferencePseudorangeFactorArm\n";
   Base::print("", keyFormatter);
-}
-
-//***************************************************************************
-bool DoubleDifferencePseudorangeFactorArm::equals(
-    const NonlinearFactor& expected, double tol) const {
-  const This* e = dynamic_cast<const This*>(&expected);
-  return e != nullptr && Base::equals(*e, tol) && arm_.equals(e->arm_, tol);
 }
 
 //***************************************************************************

@@ -31,6 +31,7 @@
 
 namespace gtsam::gnss {
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 /**
  * Extract a 1-D standard deviation and optional M-estimator from a
  * SharedNoiseModel for single-measurement compatibility constructors.
@@ -41,6 +42,7 @@ namespace gtsam::gnss {
 GTSAM_EXPORT void extractScalarNoiseModel(
     const SharedNoiseModel& model, double& sigma,
     noiseModel::mEstimator::Base::shared_ptr& robust);
+#endif
 
 /// Compare two optional M-estimator pointers for equality up to tolerance.
 GTSAM_EXPORT bool robustEquals(
@@ -117,6 +119,8 @@ sharedReferenceNoise(double refSigma, const Vector& targetSigmas,
 /// Robust noise that treats each scalar observation independently.
 class GTSAM_EXPORT IndependentRobust final : public noiseModel::Robust {
   Vector rowWeights(const Vector& rhs) const;
+  friend GTSAM_EXPORT bool whitenAugmented(const noiseModel::Base& noise,
+                                           Eigen::Block<Matrix> augmented);
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
@@ -149,6 +153,10 @@ class GTSAM_EXPORT IndependentRobust final : public noiseModel::Robust {
 GTSAM_EXPORT SharedNoiseModel
 independentNoise(const Vector& sigmas,
                  const noiseModel::mEstimator::Base::shared_ptr& robust);
+
+/// Whiten an augmented Jacobian [A | b] in place when supported.
+GTSAM_EXPORT bool whitenAugmented(const noiseModel::Base& noise,
+                                  Eigen::Block<Matrix> augmented);
 
 /// A one-row block uses its norm. Scalar estimators see the signed RHS.
 inline double robustArgument(const noiseModel::mEstimator::Base& robust,

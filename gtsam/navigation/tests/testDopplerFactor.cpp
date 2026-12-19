@@ -48,12 +48,10 @@ TEST(RangeRateObservation, PredictionAndStorage) {
   second.measured += 2.0;
   const double prediction = geometry(velocity, drift);
   EXPECT_DOUBLES_EQUAL(prediction - first.measured,
-                       epoch.observation(first).residual(
-                           velocity, epoch.clock(0.0, drift).first),
+                       first.residual(velocity, epoch.clock(0.0, drift).first),
                        1e-10);
   EXPECT_DOUBLES_EQUAL(prediction - second.measured,
-                       epoch.observation(second).residual(
-                           velocity, epoch.clock(0.0, drift).first),
+                       second.residual(velocity, epoch.clock(0.0, drift).first),
                        1e-10);
 }
 

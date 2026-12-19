@@ -45,21 +45,9 @@ namespace gnss {
 
 /// Code observations share a single clock bias in seconds.
 template <>
-struct Epoch<Pseudorange> : SharedKeys {
-  using Input = Observation<Pseudorange>;
+struct Epoch<Pseudorange> : DifferentialEpoch<Pseudorange, 0> {
   using ArmStates = std::tuple<Pose3>;
   using Clocks = std::tuple<double>;
-
-  /// Code uses the ECEF antenna position directly.
-  static void prepare(Input&, const LeverArm&) {}
-
-  /// Code observations already carry the complete prediction.
-  static Input observation(const Input& row) { return row; }
-
-  /// The clock derivative is constant across satellites.
-  static auto clock(double bias) {
-    return std::make_pair(bias, std::array{C_LIGHT});
-  }
 };
 
 }  // namespace gnss
@@ -234,11 +222,6 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
         gtsam::NonlinearFactor::shared_ptr(new This(*this)));
   }
 
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Inspect observations() instead.
   inline double tropoMapping() const {
@@ -340,11 +323,6 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         gtsam::NonlinearFactor::shared_ptr(new This(*this)));
   }
-
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
 
   /// Antenna configuration shared by all observations in this factor.
   const gnss::LeverArm& arm() const { return arm_; }
@@ -480,77 +458,6 @@ template <>
 struct traits<PseudorangeFactorArm>
     : public Testable<PseudorangeFactorArm> {};
 
-namespace gnss {
-
-/// Code epochs with an eliminated clock and the original typed interface.
-template <bool Arm>
-class ClockEliminatingCodeBatch
-    : public ClockEliminatingMeasurementFactor<DifferencedPseudorange, Arm, 0> {
-  using Base =
-      ClockEliminatingMeasurementFactor<DifferencedPseudorange, Arm, 0>;
-  using State = PositionState<Arm>;
-  using typename Base::Robust;
-  using typename Base::Row;
-
- protected:
-  ClockEliminatingCodeBatch() = default;
-
-  ClockEliminatingCodeBatch(Key key, ClockElimination mode,
-                            const Robust& robust,
-                            const ArmStorage<Arm>& storage = {})
-      : Base({key}, robust, storage) {
-    this->setClockElimination(mode);
-  }
-
-  ClockEliminatingCodeBatch(const SharedNoiseModel& noise, Key key,
-                            const Row& reference, std::vector<Row> targets,
-                            const ArmStorage<Arm>& storage = {})
-      : ClockEliminatingCodeBatch(key, ClockElimination::DoubleDifference,
-                                  nullptr, storage) {
-    this->appendObservation({}, reference);
-    for (const auto& target : targets) this->appendObservation({}, target);
-    this->noiseModel_ = noise;
-  }
-
- public:
-  ClockElimination clockElimination() const {
-    return this->clockEliminationMode();
-  }
-
-  /// Append a satellite observation. The first row is the DD reference.
-  void add(const Row& row) {
-    if (this->keys_.empty())
-      throw std::logic_error("Use an epoch constructor to add DD observations");
-    Row checked = row;
-    this->prepare(checked, this->observations_.empty());
-    SharedNoiseModel noise;
-    if (this->doubleDifferenceMode()) {
-      if (this->observations_.size() == 2 &&
-          this->observations_.front().sigma == 0.0) {
-        // A released scalar constructor may have supplied its own noise model.
-        double sigma;
-        Robust robust;
-        extractScalarNoiseModel(this->noiseModel_, sigma, robust);
-        if (!(sigma > 0.0) || !std::isfinite(sigma))
-          throw std::invalid_argument(
-              "Cannot extend a constrained DD observation");
-        Vector2 sigmas(sigma, checked.sigma);
-        noise = sharedReferenceNoise(0.0, sigmas, robust);
-        this->appendObservation({}, checked);
-        this->observations_[1].sigma = sigma;
-        this->robust_ = std::move(robust);
-        this->noiseModel_ = std::move(noise);
-        return;
-      }
-    }
-    noise = this->noiseWith(checked);
-    this->appendObservation({}, std::move(checked));
-    this->noiseModel_ = std::move(noise);
-  }
-};
-
-}  // namespace gnss
-
 /**
  * Double-difference pseudorange factor for one reference and multiple targets.
  *
@@ -594,9 +501,12 @@ class ClockEliminatingCodeBatch
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
-    : public gnss::ClockEliminatingCodeBatch<false> {
+    : public gnss::ClockEliminatingMeasurementFactor<
+          gnss::DifferencedPseudorange, false, 0> {
  private:
-  using Base = ClockEliminatingCodeBatch;
+  using Base =
+      gnss::ClockEliminatingMeasurementFactor<gnss::DifferencedPseudorange,
+                                              false, 0>;
 
  public:
   /// Construct an empty epoch. In DD mode the first observation is the
@@ -606,6 +516,11 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(positionKey, mode, robust) {}
+
+  /// Append a satellite observation. The first row is the DD reference.
+  void add(const Row& observation) {
+    this->addClockEliminated({}, observation);
+  }
 
   typedef std::shared_ptr<DoubleDifferencePseudorangeFactor> shared_ptr;
   typedef DoubleDifferencePseudorangeFactor This;
@@ -636,9 +551,6 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
   void print(const std::string& s = "", const KeyFormatter& keyFormatter =
                                             DefaultKeyFormatter) const override;
 
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
@@ -668,9 +580,12 @@ struct traits<DoubleDifferencePseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
-    : public gnss::ClockEliminatingCodeBatch<true> {
+    : public gnss::ClockEliminatingMeasurementFactor<
+          gnss::DifferencedPseudorange, true, 0> {
  private:
-  using Base = ClockEliminatingCodeBatch;
+  using Base =
+      gnss::ClockEliminatingMeasurementFactor<gnss::DifferencedPseudorange,
+                                              true, 0>;
 
  public:
   /// Construct an empty epoch. In DD mode the first observation is the
@@ -680,6 +595,11 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(poseKey, mode, robust, {arm}) {}
+
+  /// Append a satellite observation. The first row is the DD reference.
+  void add(const Row& observation) {
+    this->addClockEliminated({}, observation);
+  }
 
   typedef std::shared_ptr<DoubleDifferencePseudorangeFactorArm> shared_ptr;
   typedef DoubleDifferencePseudorangeFactorArm This;
@@ -721,9 +641,6 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
 
   void print(const std::string& s = "", const KeyFormatter& keyFormatter =
                                             DefaultKeyFormatter) const override;
-
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
 
   /// Antenna configuration shared by all observations in this factor.
   const gnss::LeverArm& arm() const { return arm_; }

@@ -49,6 +49,13 @@ struct Observation {
     return model(std::forward<Args>(args)...) - measured;
   }
 
+  /// Compare model parameters, measured value and standard deviation.
+  bool equals(const Observation& other, double tol = 1e-9) const {
+    return model.equals(other.model, tol) &&
+           traits<double>::Equals(measured, other.measured, tol) &&
+           traits<double>::Equals(sigma, other.sigma, tol);
+  }
+
  private:
   static double checkedSigma(double sigma) {
     if (!std::isfinite(sigma) || sigma < 0.0 ||

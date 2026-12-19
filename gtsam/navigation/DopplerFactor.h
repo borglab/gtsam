@@ -40,8 +40,9 @@ namespace gnss {
  * model. Only the antenna velocity and the clock rate vary during optimization.
  */
 template <>
-struct Epoch<RangeRate> : SharedKeys {
-  using Input = Observation<RangeRate>;
+struct Epoch<RangeRate> {
+  static constexpr size_t rowKeyCount = 0;
+  static constexpr bool rowDependentSharedJacobian = false;
   using ArmStates = std::tuple<Pose3, Vector3>;
   using Clocks = std::tuple<double, double>;
   double dt;           ///< Time between the two clock epochs in seconds.
@@ -84,8 +85,13 @@ struct Epoch<RangeRate> : SharedKeys {
     g = arm.velocityGradient(g);
   }
 
-  /// Preserve the prepared range-rate observation.
-  static Input observation(const Input& row) { return row; }
+  /// Evaluate a single range-rate residual with respect to antenna velocity.
+  static double residual(const Observation<RangeRate>& row,
+                         const Vector3& antenna, double drift,
+                         const std::array<double, 0>&, Matrix13* H,
+                         std::array<Matrix1, 0>*) {
+    return row.residual(antenna, drift, H);
+  }
 };
 
 }  // namespace gnss
@@ -292,22 +298,29 @@ namespace gnss {
 
 /// Differencing satellites cancels the clock term.
 template <>
-struct Epoch<InterSatRangeRate> : SharedKeys {
-  using Input = Observation<InterSatRangeRate>;
+struct Epoch<InterSatRangeRate> {
+  static constexpr size_t rowKeyCount = 0;
+  static constexpr bool rowDependentSharedJacobian = false;
   using ArmStates = std::tuple<Pose3, Vector3>;
   using Clocks = std::tuple<>;
 
   /// Rotate the differenced coefficient once for a local velocity key.
-  static void prepare(Input& row, const LeverArm& arm) {
+  static void prepare(Observation<InterSatRangeRate>& row,
+                      const LeverArm& arm) {
     auto& g = row.model.velocityGradient;
     g = arm.velocityGradient(g);
   }
 
-  /// The two rates have already been differenced.
-  static Input observation(const Input& row) { return row; }
-
   /// No shared clock term or clock derivatives.
   static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
+
+  /// Evaluate a single differenced range-rate residual.
+  static double residual(const Observation<InterSatRangeRate>& row,
+                         const Vector3& antenna, double,
+                         const std::array<double, 0>&, Matrix13* H,
+                         std::array<Matrix1, 0>*) {
+    return row.residual(antenna, H);
+  }
 };
 
 }  // namespace gnss

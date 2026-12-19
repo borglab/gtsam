@@ -501,28 +501,36 @@ struct Range {
   double operator()(const Point3& antenna, OptionalJacobian<1, 3> H) const {
     return norm3(antenna, H);
   }
+  bool equals(const Range&, double = 1e-9) const { return true; }
 };
-inline bool sameModel(const Range&, const Range&, double) { return true; }
+
+struct RangePolicy {
+  static constexpr size_t rowKeyCount = 0;
+  static constexpr bool rowDependentSharedJacobian = false;
+  static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
+  static void prepare(gnss::Observation<Range>&, const gnss::LeverArm&) {}
+  static double residual(const gnss::Observation<Range>& row,
+                         const Point3& antenna, double,
+                         const std::array<double, 0>&, Matrix13* H,
+                         std::array<Matrix1, 0>*) {
+    return row.residual(antenna, H);
+  }
+};
 
 // A clock-free model has only the receiver key and its Jacobian.
 TEST(GnssMeasurementFactor, PositionOnly) {
-  struct RangePolicy : gnss::SharedKeys {
-    using Input = gnss::Observation<Range>;
-    static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
-    static void prepare(Input&, const gnss::LeverArm&) {}
-    static Input observation(const Input& row) { return row; }
-  };
   struct RangeFactor
       : gnss::MeasurementFactor<Range, false, std::tuple<Point3>, std::tuple<>,
                                 RangePolicy> {
-    RangeFactor() : MeasurementFactor({7}, {{{}, 4.0}}, nullptr) {}
+    RangeFactor() : MeasurementFactor({7}, nullptr) { add({{}, 4.0}); }
   };
   struct RangeFactorArm
       : gnss::MeasurementFactor<Range, true, std::tuple<Pose3>, std::tuple<>,
                                 RangePolicy> {
     RangeFactorArm()
-        : MeasurementFactor({8}, {{{}, 4.0}}, nullptr,
-                            {gnss::LeverArm(Point3(1, 0, 0))}) {}
+        : MeasurementFactor({8}, nullptr, {gnss::LeverArm(Point3(1, 0, 0))}) {
+      add({{}, 4.0});
+    }
   };
 
   const RangeFactor factor;

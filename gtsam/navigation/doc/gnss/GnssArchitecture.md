@@ -293,12 +293,9 @@ A [`MeasurementFactor`](../../GnssMeasurementFactor.h) derives directly from `No
 ```cpp
 template <class Model, bool Arm, class States, class Clocks, class Policy>
 class MeasurementFactor;
-
-template <class Model, bool Arm, class Policy, class SharedArguments>
-class KeyedMeasurementBatch;
 ```
 
-`Policy` selects the row layout and epoch preparation. All GNSS factors expose the uniform `NoiseModelFactor` interface (`unwhitenedError`, `whitenedError`, `error`, `linearize`, `noiseModel`, `cloneWithNewNoiseModel`), so graph algorithms such as GNC can replace their noise models consistently. Single-observation 4.3 constructors populate a one-row batch and retain the caller-supplied `SharedNoiseModel`; `KeyedMeasurementBatch` provides that single-observation compatibility constructor and `addIndependent()` for keyed batches (`CarrierPhaseFactor`, PPP, and `DifferentialPseudorangeFactor`).
+`Policy` selects the row layout and epoch preparation. All GNSS factors expose the uniform `NoiseModelFactor` interface (`unwhitenedError`, `whitenedError`, `error`, `linearize`, `noiseModel`, `cloneWithNewNoiseModel`), so graph algorithms such as GNC can replace their noise models consistently. Under `GTSAM_ALLOW_DEPRECATED_SINCE_V43`, single-observation 4.3 constructors populate a one-row batch and retain the caller-supplied `SharedNoiseModel`; `MeasurementFactor::addIndependent()` appends rows and rebuilds the independent noise model for every non-eliminating batch.
 
 ### 4.1. Epoch batches
 

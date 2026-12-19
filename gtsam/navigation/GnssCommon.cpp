@@ -94,6 +94,7 @@ bool LeverArm::equals(const LeverArm& other, double tol) const {
   return true;
 }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //*****************************************************************************
 void extractScalarNoiseModel(const SharedNoiseModel& model, double& sigma,
                              noiseModel::mEstimator::Base::shared_ptr& robust) {
@@ -134,6 +135,7 @@ void extractScalarNoiseModel(const SharedNoiseModel& model, double& sigma,
   throw std::invalid_argument(
       "GNSS scalar constructor requires a 1-D Gaussian/Diagonal/Robust model");
 }
+#endif
 
 //*****************************************************************************
 bool robustEquals(const noiseModel::mEstimator::Base::shared_ptr& lhs,
@@ -395,6 +397,33 @@ SharedNoiseModel independentNoise(
   auto gaussian = noiseModel::Diagonal::Sigmas(sigmas, false);
   return robust ? std::make_shared<IndependentRobust>(robust, gaussian)
                 : SharedNoiseModel(gaussian);
+}
+
+bool whitenAugmented(const noiseModel::Base& noise,
+                     Eigen::Block<Matrix> augmented) {
+  if (const auto* gaussian = dynamic_cast<const noiseModel::Gaussian*>(&noise)) {
+    gaussian->WhitenInPlace(augmented);
+    return true;
+  }
+  const auto* robust = dynamic_cast<const noiseModel::Robust*>(&noise);
+  if (!robust) return false;
+  const auto* inner =
+      dynamic_cast<const noiseModel::Gaussian*>(robust->noise().get());
+  if (!inner || inner->isConstrained()) return false;
+  inner->WhitenInPlace(augmented);
+  const Vector rhs = augmented.col(augmented.cols() - 1);
+  if (const auto* independent =
+          dynamic_cast<const IndependentRobust*>(robust)) {
+    augmented.array().colwise() *= independent->rowWeights(rhs).array();
+    return true;
+  }
+  const auto& estimator = *robust->robust();
+  if (estimator.reweightScheme() == noiseModel::mEstimator::Base::Block) {
+    augmented *= estimator.sqrtWeight(rhs.norm());
+  } else {
+    augmented.array().colwise() *= estimator.sqrtWeight(rhs).array();
+  }
+  return true;
 }
 
 }  // namespace gnss

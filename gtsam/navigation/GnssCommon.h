@@ -45,10 +45,6 @@ struct GnssMeasurementBase {
 
 namespace gnss {
 
-// Expand one optional derivative per typed graph variable.
-template <class>
-using Jacobian = Matrix*;
-
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 /// @deprecated Use geometricRange(sat, rcv, H_rcv, &e) or omit unused outputs.
 inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,

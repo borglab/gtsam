@@ -49,19 +49,6 @@ CarrierPhaseFactor::CarrierPhaseFactor(const Key receiverPositionKey,
                          satellitePosition, satelliteClockBias, 1.0, model) {}
 #endif
 
-//***************************************************************************
-void CarrierPhaseFactor::print(const std::string& s,
-                               const KeyFormatter& keyFormatter) const {
-  Base::print(s, keyFormatter);
-}
-
-//***************************************************************************
-bool CarrierPhaseFactor::equals(const NonlinearFactor& expected,
-                                double tol) const {
-  const This* e = dynamic_cast<const This*>(&expected);
-  return e && Base::equals(*e, tol);
-}
-
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //***************************************************************************
 UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
@@ -79,22 +66,7 @@ UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
                 tropoWetMapping,
                 ionoCoefficient},
             measuredCarrierPhaseMeters}) {}
-#endif
 
-//***************************************************************************
-void UndifferencedCarrierPhaseFactor::print(
-    const std::string& s, const KeyFormatter& keyFormatter) const {
-  Base::print(s, keyFormatter);
-}
-
-//***************************************************************************
-bool UndifferencedCarrierPhaseFactor::equals(const NonlinearFactor& expected,
-                                          double tol) const {
-  const This* e = dynamic_cast<const This*>(&expected);
-  return e && Base::equals(*e, tol);
-}
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //***************************************************************************
 UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
@@ -138,22 +110,7 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
           ambiguityKey, measuredCarrierPhaseMeters, satellitePosition,
           gnss::LeverArm(leverArm, ecef_T_nav), tropoWetMapping,
           ionoCoefficient, lambda_, satelliteClockBias, model) {}
-#endif
 
-//***************************************************************************
-void UndifferencedCarrierPhaseFactorArm::print(
-    const std::string& s, const KeyFormatter& keyFormatter) const {
-  Base::print(s, keyFormatter);
-}
-
-//***************************************************************************
-bool UndifferencedCarrierPhaseFactorArm::equals(const NonlinearFactor& expected,
-                                             double tol) const {
-  const This* e = dynamic_cast<const This*>(&expected);
-  return e && Base::equals(*e, tol);
-}
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //***************************************************************************
 CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Key ambiguityKey,
@@ -184,22 +141,7 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
                             measuredCarrierPhaseMeters, satellitePosition,
                             gnss::LeverArm(leverArm, ecef_T_nav),
                             satelliteClockBias, 1.0, model) {}
-#endif
 
-//***************************************************************************
-void CarrierPhaseFactorArm::print(const std::string& s,
-                                  const KeyFormatter& keyFormatter) const {
-  Base::print(s, keyFormatter);
-}
-
-//***************************************************************************
-bool CarrierPhaseFactorArm::equals(const NonlinearFactor& expected,
-                                   double tol) const {
-  const This* e = dynamic_cast<const This*>(&expected);
-  return e && Base::equals(*e, tol);
-}
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //***************************************************************************
 DoubleDifferenceCarrierPhaseFactor::DoubleDifferenceCarrierPhaseFactor(
     const Key positionKey, const Key ambRefKey, const Key ambTargetKey,
@@ -208,13 +150,18 @@ DoubleDifferenceCarrierPhaseFactor::DoubleDifferenceCarrierPhaseFactor(
     const Point3& satRefRov, const Point3& satTargetRov,
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const double lam, const SharedNoiseModel& model)
-    : Base(model, positionKey, ambRefKey,
+    : Base(model, positionKey, {ambRefKey},
            {{lam, basePos, satRefBase, satRefRov},
             cpRovRefMeters - cpBaseRefMeters,
             0.0},
-           ambTargetKey,
+           {ambTargetKey},
            {{lam, basePos, satTargetBase, satTargetRov},
-            cpRovTargetMeters - cpBaseTargetMeters}) {}
+            cpRovTargetMeters - cpBaseTargetMeters}) {
+  if (ambRefKey == ambTargetKey) {
+    throw std::invalid_argument(
+        "DD phase reference ambiguity must be distinct");
+  }
+}
 #endif
 
 //***************************************************************************
@@ -223,13 +170,6 @@ void DoubleDifferenceCarrierPhaseFactor::print(
   std::cout << (s.empty() ? "" : s + " ")
             << "DoubleDifferenceCarrierPhaseFactor\n";
   Base::print("", keyFormatter);
-}
-
-//***************************************************************************
-bool DoubleDifferenceCarrierPhaseFactor::equals(
-    const NonlinearFactor& expected, double tol) const {
-  const This* e = dynamic_cast<const This*>(&expected);
-  return e && Base::equals(*e, tol);
 }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -242,14 +182,19 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const Point3& satRefBase, const Point3& satTargetBase,
     const Point3& basePos, const double lam, const gnss::LeverArm& arm,
     const SharedNoiseModel& model)
-    : Base(model, poseKey, ambRefKey,
+    : Base(model, poseKey, {ambRefKey},
            {{lam, basePos, satRefBase, satRefRov},
             cpRovRefMeters - cpBaseRefMeters,
             0.0},
-           ambTargetKey,
+           {ambTargetKey},
            {{lam, basePos, satTargetBase, satTargetRov},
             cpRovTargetMeters - cpBaseTargetMeters},
-           {arm}) {}
+           {arm}) {
+  if (ambRefKey == ambTargetKey) {
+    throw std::invalid_argument(
+        "DD phase reference ambiguity must be distinct");
+  }
+}
 
 DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const Key poseKey, const Key ambRefKey, const Key ambTargetKey,
@@ -286,13 +231,6 @@ void DoubleDifferenceCarrierPhaseFactorArm::print(
   std::cout << (s.empty() ? "" : s + " ")
             << "DoubleDifferenceCarrierPhaseFactorArm\n";
   Base::print("", keyFormatter);
-}
-
-//***************************************************************************
-bool DoubleDifferenceCarrierPhaseFactorArm::equals(
-    const NonlinearFactor& expected, double tol) const {
-  const This* e = dynamic_cast<const This*>(&expected);
-  return e && Base::equals(*e, tol);
 }
 
 }  // namespace gtsam
