@@ -19,9 +19,11 @@
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/navigation/CarrierPhaseFactor.h>
+#include <gtsam/navigation/GnssBatchNoise.h>
 #include <gtsam/navigation/GnssCommon.h>
 #include <gtsam/navigation/PseudorangeFactor.h>
 
+#include <array>
 #include <cmath>
 #include <type_traits>
 
@@ -193,6 +195,121 @@ TEST(TestGnssCommon, LegacyObservations) {
   EXPECT(data.equals(data, 1e-12));
 }
 #endif
+
+/* ************************************************************************* */
+namespace shared_reference {
+
+// Form the original triangular whitener to check its orientation as well as
+// its information matrix.
+Matrix denseWhitener(double referenceSigma, const Vector& sigmas) {
+  Matrix R = Matrix::Zero(sigmas.size(), sigmas.size());
+  for (Eigen::Index i = sigmas.size(); i-- > 0;) {
+    R(i, i) = 1.0 / std::hypot(referenceSigma, sigmas(i));
+    for (Eigen::Index j = i + 1; j < sigmas.size(); ++j) {
+      const double ratio = referenceSigma / sigmas(j);
+      R(i, j) = -R(i, i) * ratio * ratio;
+    }
+    referenceSigma = (referenceSigma * R(i, i)) * sigmas(i);
+  }
+  return R;
+}
+
+// The compact model applies the same triangular map in both directions.
+TEST(SharedReferenceGaussian, MatchesDenseTriangularWhitening) {
+  const Vector4 sigmas(0.15, 1.8, 0.4, 0.7);
+  const double referenceSigma = 0.8;
+  const Matrix R = denseWhitener(referenceSigma, sigmas);
+  const gnss::SharedReferenceGaussian noise(referenceSigma, sigmas);
+  const Vector residual = Vector4(2, -3, 0.5, 8);
+  const Matrix H{{-0.5, 2.0}, {1.3, 0.6}, {0.0, 1.9}, {-0.4, 0.2}};
+  const Matrix covariance =
+      sigmas.array().square().matrix().asDiagonal().toDenseMatrix() +
+      Matrix44::Constant(referenceSigma * referenceSigma);
+  EXPECT(assert_equal(R, noise.R(), 1e-12));
+  EXPECT(assert_equal(Vector(R * residual), noise.whiten(residual), 1e-12));
+  EXPECT(assert_equal(Matrix(R * H), noise.Whiten(H), 1e-12));
+  EXPECT(assert_equal(residual, noise.unwhiten(noise.whiten(residual)), 1e-12));
+  EXPECT(assert_equal(covariance, noise.covariance(), 1e-12));
+  EXPECT(assert_equal(Vector(covariance.diagonal().cwiseSqrt()), noise.sigmas(),
+                      1e-12));
+  EXPECT_DOUBLES_EQUAL((R * residual).squaredNorm(),
+                       noise.squaredMahalanobisDistance(residual), 1e-12);
+
+  Matrix blockTest = Matrix::Zero(6, 4);
+  blockTest.block(1, 1, 4, 2) = H;
+  noise.WhitenInPlace(blockTest.block(1, 1, 4, 2));
+  EXPECT(
+      assert_equal(Matrix(R * H), Matrix(blockTest.block(1, 1, 4, 2)), 1e-12));
+}
+
+// Check both receiver types and observables with Gaussian and robust losses.
+TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
+  const double refSigma = 0.8, wavelength = 0.19;
+  const Point3 base = kReceiverEcef + Point3(3, -5, 7);
+  const Pose3 pose(Rot3::Rx(0.3), Point3(5, 2, -1));
+  const gnss::LeverArm arm(Point3(0.1, 0.3, 0.4),
+                           Pose3(Rot3::Ry(-0.4), kReceiverEcef));
+  using Code = gnss::Observation<gnss::DifferencedPseudorange>;
+  using Phase = gnss::Observation<gnss::DifferencedCarrierPhase>;
+  const Matrix R = denseWhitener(refSigma, Vector3(0.6, 1.2, 0.3));
+  const Code reference({base, kSatelliteEcef, kSatelliteEcef}, 0.3, refSigma);
+  const Phase phaseRef({wavelength, base, kSatelliteEcef, kSatelliteEcef}, 0.3,
+                       refSigma);
+  Values values;
+  values.insert(0, kReceiverEcef);
+  values.insert(1, pose);
+  values.insert(2, 3.0);
+  values.insert(3, 1.5);
+  values.insert(4, -2.0);
+  values.insert(5, 4.0);
+  const auto gaussian = noiseModel::Gaussian::SqrtInformation(R, false);
+  using Robust = noiseModel::mEstimator::Base;
+  const std::array<Robust::shared_ptr, 3> estimators{
+      nullptr, noiseModel::mEstimator::Huber::Create(1.3),
+      noiseModel::mEstimator::AsymmetricTukey::Create(4.0, Robust::Scalar)};
+
+  for (const auto& robust : estimators) {
+    DoubleDifferencePseudorangeFactor code(
+        0, gnss::ClockElimination::DoubleDifference, robust);
+    DoubleDifferencePseudorangeFactorArm codeArm(
+        1, arm, gnss::ClockElimination::DoubleDifference, robust);
+    DoubleDifferenceCarrierPhaseFactor phase(
+        0, gnss::ClockElimination::DoubleDifference, robust);
+    DoubleDifferenceCarrierPhaseFactorArm phaseArm(
+        1, arm, gnss::ClockElimination::DoubleDifference, robust);
+    code.add(reference);
+    codeArm.add(reference);
+    phase.add(2, phaseRef);
+    phaseArm.add(2, phaseRef);
+    const Vector3 sigmas(0.6, 1.2, 0.3), measurements(0.5, -2.2, 1.3);
+    for (int i = 0; i < 3; ++i) {
+      const Point3 satellite = kSatelliteEcef + Point3(4e5 * i, 5e6, -8e6);
+      const Code target({base, satellite, satellite}, measurements(i),
+                        sigmas(i));
+      const Phase phaseTarget({wavelength, base, satellite, satellite},
+                              measurements(i), sigmas(i));
+      code.add(target);
+      codeArm.add(target);
+      phase.add(3 + i, phaseTarget);
+      phaseArm.add(3 + i, phaseTarget);
+    }
+    const SharedNoiseModel expected =
+        robust ? noiseModel::Robust::Create(robust, gaussian)
+               : SharedNoiseModel(gaussian);
+    for (const auto* factor : std::array<const NoiseModelFactor*, 4>{
+             &code, &codeArm, &phase, &phaseArm}) {
+      const auto dense = factor->cloneWithNewNoiseModel(expected);
+      EXPECT_DOUBLES_EQUAL(dense->error(values), factor->error(values), 1e-10);
+      EXPECT(assert_equal(dense->unweightedWhitenedError(values),
+                          factor->unweightedWhitenedError(values), 1e-12));
+      EXPECT(assert_equal(dense->linearize(values)->augmentedJacobian(),
+                          factor->linearize(values)->augmentedJacobian(),
+                          1e-10));
+    }
+  }
+}
+
+}  // namespace shared_reference
 
 /* ************************************************************************* */
 int main() {

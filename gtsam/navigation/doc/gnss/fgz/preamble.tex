@@ -1,0 +1,119 @@
+% Shared presentation for the GNSS factor graph family.
+\definecolor{positionFill}{HTML}{CFE8FA}
+\definecolor{clockFill}{HTML}{FCE2AB}
+\definecolor{correctionFill}{HTML}{E5D7F6}
+\definecolor{ambiguityFill}{HTML}{D8EDC5}
+\definecolor{ionosphereFill}{HTML}{C6EDEB}
+\definecolor{wetDelayFill}{HTML}{FFD5CC}
+\definecolor{velocityFill}{HTML}{F5C9E7}
+\definecolor{iconInk}{HTML}{46566B}
+\definecolor{solarFill}{HTML}{DCEAF3}
+\definecolor{satelliteBus}{HTML}{F3E1AE}
+
+\newcommand{\gnssSatellite}{\vcenter{\hbox{%
+  \begin{tikzpicture}[x=1mm,y=1mm,line width=.5pt,line cap=round,draw=iconInk]
+    \filldraw[fill=solarFill] (-6.9,-1.6) rectangle (-2.0,1.6);
+    \filldraw[fill=solarFill] (2.0,-1.6) rectangle (6.9,1.6);
+    \foreach \x in {-5.25,-3.6,3.6,5.25} {\draw (\x,-1.6) -- (\x,1.6);}
+    \draw (-6.9,0) -- (-2.0,0) (2.0,0) -- (6.9,0);
+    \draw[line width=.8pt] (-2.0,0) -- (-1.5,0) (1.5,0) -- (2.0,0);
+    \filldraw[rounded corners=.6pt,fill=satelliteBus] (-1.5,-2.0) rectangle (1.5,2.0);
+    \draw (0,2.0) -- (0,2.8);
+    \draw[line width=.6pt] (-1.4,2.8) .. controls (-.6,4.0) and (.6,4.0) .. (1.4,2.8);
+  \end{tikzpicture}%
+}}}
+
+\newcommand{\gnssRover}{\vcenter{\hbox{%
+  \begin{tikzpicture}[x=1mm,y=1mm,line width=.6pt,line cap=round,draw=iconInk]
+    \filldraw[rounded corners=.6pt,fill=solarFill] (-4.8,-.5) rectangle (4.8,2.0);
+    \filldraw[rounded corners=.6pt,fill=white] (-3.4,2.0) rectangle (2.5,3.3);
+    \filldraw[fill=iconInk] (-3.2,-.6) circle (1.35);
+    \filldraw[fill=iconInk] (3.2,-.6) circle (1.35);
+    \fill[white] (-3.2,-.6) circle (.5);
+    \fill[white] (3.2,-.6) circle (.5);
+    \draw (0,3.3) -- (0,5.0);
+    \filldraw[fill=solarFill] (-1.7,5.0) -- (1.7,5.0) -- (1.1,5.8) -- (-1.1,5.8) -- cycle;
+  \end{tikzpicture}%
+}}}
+
+\newcommand{\gnssBase}{\vcenter{\hbox{%
+  \begin{tikzpicture}[x=1mm,y=1mm,line width=.65pt,line cap=round,draw=iconInk]
+    \draw (-4,-2) -- (0,3) -- (4,-2) (0,3) -- (0,-2);
+    \draw (-2,-.6) -- (2,-.6) (0,3) -- (0,4.5);
+    \filldraw[fill=solarFill] (-2.3,4.5) -- (2.3,4.5) -- (1.5,5.7)
+        -- (-1.5,5.7) -- cycle;
+    \draw[line width=.4pt] (-4.6,-2) -- (4.6,-2);
+  \end{tikzpicture}%
+}}}
+
+\newcommand{\gnssLegend}[2]{\text{\sffamily\footnotesize\colorbox{#1}{\strut\ #2\ }}}
+
+% FGZ known satellite nodes are icons for fixed observations. Ordinary graph
+% edges retain the FGZ styling; incidences to fixed inputs are dashed.
+\definecolor{measurementLine}{HTML}{8295A9}
+\pgfdeclarelayer{gnssmeasure}
+\pgfsetlayers{gnssmeasure,fgzbg,main}
+\tikzset{gnss measurement/.style={draw=measurementLine, line width=.55pt,
+  dash pattern=on 2.5pt off 2pt}}
+
+\newcommand{\gnssSatelliteLabel}[1]{\vcenter{\hbox{\shortstack{%
+  $\gnssSatellite$\\[-1pt]$s_{#1}$}}}}
+\newcommand{\gnssInputLegend}{\vcenter{\hbox{%
+  \begin{tikzpicture}[baseline=0pt]\draw[gnss measurement] (0,0) -- (.55,0);\end{tikzpicture}%
+}}\;\text{\sffamily\footnotesize Fixed inputs}}
+
+\makeatletter
+\expandafter\def\csname gnss@satellite@fgz_s0\endcsname{}%
+\expandafter\def\csname gnss@satellite@fgz_s1\endcsname{}%
+\expandafter\def\csname gnss@satellite@fgz_s2\endcsname{}%
+\expandafter\def\csname gnss@satellite@fgz_s3\endcsname{}%
+\expandafter\def\csname gnss@input@fgz_s0\endcsname{}%
+\expandafter\def\csname gnss@input@fgz_s1\endcsname{}%
+\expandafter\def\csname gnss@input@fgz_s2\endcsname{}%
+\expandafter\def\csname gnss@input@fgz_s3\endcsname{}%
+\expandafter\def\csname gnss@input@fgz_baseInput\endcsname{}%
+
+\let\gnss@originalKnown\fgzKnown
+\renewcommand{\fgzKnown}[4]{%
+  \ifcsname gnss@satellite@#1\endcsname
+    \node[draw=none, inner sep=0pt, outer sep=2pt] (#1) at (#2,#3) {#4};
+  \else
+    \gnss@originalKnown{#1}{#2}{#3}{#4}%
+  \fi
+}
+\newcommand{\gnss@drawInput}[2]{%
+  \begin{pgfonlayer}{gnssmeasure}\draw[gnss measurement] (#1) -- (#2);\end{pgfonlayer}%
+}
+% Dense groups exit their satellite nodes below the row to keep the
+% individual factor incidences visible.
+\foreach \prefix in {ri,rn,rc}{%
+  \foreach \sat in {1,2,3}{%
+    \expandafter\gdef\csname gnss@routed@fgz_\prefix\sat\endcsname{}%
+  }%
+}
+\newcommand{\gnss@drawRouted}[2]{%
+  \begin{pgfonlayer}{fgzbg}%
+  \draw[fgz edge] (#1.south) -- ++(0,-.11) -- (#2.north);
+  \end{pgfonlayer}%
+}
+\let\gnss@originalEdgeU\fgzEdgeU
+\renewcommand{\fgzEdgeU}[2]{%
+  \ifcsname gnss@input@#1\endcsname
+    \gnss@drawInput{#1}{#2}%
+  \else
+    \ifcsname gnss@input@#2\endcsname
+      \gnss@drawInput{#1}{#2}%
+    \else
+      \ifcsname gnss@routed@#2\endcsname
+        \gnss@drawRouted{#2}{#1}%
+      \else
+        \ifcsname gnss@routed@#1\endcsname
+          \gnss@drawRouted{#1}{#2}%
+        \else
+          \gnss@originalEdgeU{#1}{#2}%
+        \fi
+      \fi
+    \fi
+  \fi
+}
+\makeatother

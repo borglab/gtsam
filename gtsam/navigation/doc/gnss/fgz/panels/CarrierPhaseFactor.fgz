@@ -1,0 +1,37 @@
+fgz 1
+style node_size=13mm factor_size=8mm label_sep=1pt
+
+# Physical layout and fixed alignment for the table panels.
+title = \text{\sffamily\bfseries CarrierPhaseFactor}
+pad = \phantom{.}
+rover = \gnssRover
+roverLabel = \text{\sffamily Rover}
+fR = \color{white}f_R
+s1 = \gnssSatelliteLabel{1}
+s2 = \gnssSatelliteLabel{2}
+s3 = \gnssSatelliteLabel{3}
+
+text pad (-1.92, 5.48)
+text pad (9.92, -2.6)
+text title (4, 5.15)
+known s1 (0, 3.98)
+known s2 (4, 3.98)
+known s3 (8, 3.98)
+
+# Satellite-indexed graph keys, or fixed measurement inputs.
+n1 = N(1)
+variable n1 (0, 2.76) color=ambiguityFill size=11.5mm font=small
+n2 = N(2)
+variable n2 (4, 2.76) color=ambiguityFill size=11.5mm font=small
+n3 = N(3)
+variable n3 (8, 2.76) color=ambiguityFill size=11.5mm font=small
+
+# Receiver state and epoch factors.
+pR = P_R(k)
+variable pR (2.9, 0) color=positionFill
+bR = B_R(k)
+variable bR (5.1, 0) color=clockFill
+factor {pR, bR, n1, n2, n3} (4, 1.4) shape=square label=fR
+
+text rover (4, -1.22)
+text roverLabel (4, -1.91)

@@ -56,7 +56,8 @@ inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,
   return geometricRange(sat, rcv, H_rcv, &e);
 }
 
-/// @deprecated Use reference and target observations of gnss::SingleDifference.
+/// @deprecated Use reference and target observations of
+/// gnss::DifferencedPseudorange.
 struct GTSAM_EXPORT DoubleDifferenceData {
   double rovRef = 0;      ///< Rover observation for ref satellite [m].
   double baseRef = 0;     ///< Base  observation for ref satellite [m].

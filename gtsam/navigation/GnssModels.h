@@ -16,7 +16,7 @@
  * Constructors take known quantities. Each call evaluates one prediction and
  * optionally its derivatives with respect to the estimated state. Positions
  * are in meters, velocities in m/s, clock biases in seconds and ambiguities
- * in cycles. Parameters lists the fixed constructor inputs in order.
+ * in cycles. Each model's constructor fixes its satellite and receiver data.
  * The geometric range includes the first-order Sagnac correction.
  */
 #pragma once
@@ -86,30 +86,17 @@ inline double checkedWavelength(double wavelength) {
   return wavelength;
 }
 
-/**
- * Pseudorange from one satellite to a receiver with unknown position and clock.
- *
- * For satellite position @f$s@f$ and receiver position @f$p@f$, the corrected
- * range is @f$\rho(s,p)=\|s-p\|+\omega_e(s_x p_y-s_y p_x)/c@f$.
- * The code prediction adds the receiver and satellite clock contribution
- * @f$c(dt_r-dt_s)@f$. Atmospheric delays are excluded.
- * @ingroup navigation
- */
-struct Pseudorange {
-  using Parameters = std::tuple<const Point3&, double>;
-  using Variables = std::tuple<double>;
-  Point3 satellitePosition = Point3::Zero();  ///< Satellite ECEF position (m).
-  double satelliteClockBias = 0.0;            ///< Satellite clock bias (s).
+namespace detail {
 
-  /// Initialize an empty model for factor deserialization.
-  Pseudorange() = default;
+/// Fixed satellite geometry and clock shared by range and phase predictions.
+struct ClockedRange {
+  Point3 satellitePosition = Point3::Zero();
+  double satelliteClockBias = 0.0;
 
-  /// Fix the satellite position in ECEF and satellite clock bias in seconds.
-  Pseudorange(const Point3& satellitePosition, double satelliteClockBias = 0.0)
-      : satellitePosition(satellitePosition),
-        satelliteClockBias(satelliteClockBias) {}
+  ClockedRange() = default;
+  ClockedRange(const Point3& position, double clockBias)
+      : satellitePosition(position), satelliteClockBias(clockBias) {}
 
-  /// Predict the pseudorange in meters at the receiver antenna.
   double operator()(const Point3& position, double clockBias,
                     OptionalJacobian<1, 3> Hposition = {},
                     OptionalJacobian<1, 1> Hclock = {}) const {
@@ -119,37 +106,108 @@ struct Pseudorange {
   }
 };
 
-/**
- * Carrier phase from one satellite, expressed as a range in meters.
- *
- * The prediction is @f$P+\lambda N@f$, where @f$P@f$ is the Pseudorange
- * prediction and @f$N@f$ is the ambiguity in cycles. One additional cycle
- * increases the prediction by one wavelength.
- * @ingroup navigation
- */
-struct CarrierPhase {
-  using Parameters = std::tuple<const Point3&, double, double>;
-  using Variables = std::tuple<double, double>;
-  Pseudorange pseudorange;  ///< Code prediction.
-  double wavelength = 1.0;  ///< Wavelength in meters per cycle.
+/// Atmospheric prediction and derivatives, with an observable-specific iono
+/// sign.
+inline double atmosphericDelay(double wet, double iono, double wetMapping,
+                               double signedIonoCoefficient,
+                               OptionalJacobian<1, 1> Hwet,
+                               OptionalJacobian<1, 1> Hiono) {
+  if (Hwet) (*Hwet)(0, 0) = wetMapping;
+  if (Hiono) (*Hiono)(0, 0) = signedIonoCoefficient;
+  return wetMapping * wet + signedIonoCoefficient * iono;
+}
 
-  /// Initialize an empty model for factor deserialization.
+}  // namespace detail
+
+/// Pseudorange from one satellite to a receiver, in meters.
+struct Pseudorange : public detail::ClockedRange {
+  using Variables = std::tuple<double>;
+
+  Pseudorange() = default;
+  Pseudorange(const Point3& satellitePosition, double satelliteClockBias = 0.0)
+      : ClockedRange(satellitePosition, satelliteClockBias) {}
+
+  using ClockedRange::operator();
+};
+
+/// Carrier phase in meters, with an ambiguity in cycles.
+struct CarrierPhase {
+  using Variables = std::tuple<double, double>;
+  detail::ClockedRange range;
+  double wavelength = 1.0;
+
   CarrierPhase() = default;
 
-  /// Fix the satellite position, clock bias and positive wavelength in m/cycle.
-  CarrierPhase(const Point3& satellitePosition, double satelliteClockBias,
-               double wavelength)
-      : pseudorange(satellitePosition, satelliteClockBias),
+  /// Fix satellite geometry, clock bias in seconds and wavelength in m/cycle.
+  CarrierPhase(double wavelength, const Point3& satellitePosition,
+               double satelliteClockBias = 0.0)
+      : range(satellitePosition, satelliteClockBias),
         wavelength(checkedWavelength(wavelength)) {}
 
-  /// Predict phase in meters with the ambiguity in cycles.
   double operator()(const Point3& position, double clockBias, double ambiguity,
                     OptionalJacobian<1, 3> Hposition = {},
                     OptionalJacobian<1, 1> Hclock = {},
                     OptionalJacobian<1, 1> Hambiguity = {}) const {
     if (Hambiguity) (*Hambiguity)(0, 0) = wavelength;
-    return pseudorange(position, clockBias, Hposition, Hclock) +
+    return range(position, clockBias, Hposition, Hclock) +
            wavelength * ambiguity;
+  }
+};
+
+/// Pseudorange with zenith wet and slant ionospheric delays in meters.
+struct AtmosphericPseudorange {
+  using Variables = std::tuple<double, double, double>;
+  Pseudorange model;
+  double tropoMapping = 1.0;
+  double ionoCoefficient = 1.0;
+
+  AtmosphericPseudorange() = default;
+  /// Extend a pseudorange model with atmospheric delays.
+  explicit AtmosphericPseudorange(const Pseudorange& model,
+                                  double tropoMapping = 1.0,
+                                  double ionoCoefficient = 1.0)
+      : model(model),
+        tropoMapping(tropoMapping),
+        ionoCoefficient(ionoCoefficient) {}
+
+  double operator()(const Point3& position, double clock, double wet,
+                    double iono, OptionalJacobian<1, 3> Hposition = {},
+                    OptionalJacobian<1, 1> Hclock = {},
+                    OptionalJacobian<1, 1> Hwet = {},
+                    OptionalJacobian<1, 1> Hiono = {}) const {
+    const double delay = detail::atmosphericDelay(wet, iono, tropoMapping,
+                                                  ionoCoefficient, Hwet, Hiono);
+    return model(position, clock, Hposition, Hclock) + delay;
+  }
+};
+
+/// Carrier phase with atmospheric delays and an ambiguity in cycles.
+struct AtmosphericCarrierPhase {
+  using Variables = std::tuple<double, double, double, double>;
+  CarrierPhase model;
+  double tropoMapping = 1.0;
+  double ionoCoefficient = 1.0;
+
+  AtmosphericCarrierPhase() = default;
+  /// Extend a carrier-phase model with atmospheric delays.
+  explicit AtmosphericCarrierPhase(const CarrierPhase& model,
+                                   double tropoMapping = 1.0,
+                                   double ionoCoefficient = 1.0)
+      : model(model),
+        tropoMapping(tropoMapping),
+        ionoCoefficient(ionoCoefficient) {}
+
+  double operator()(const Point3& position, double clock, double wet,
+                    double iono, double cycles,
+                    OptionalJacobian<1, 3> Hposition = {},
+                    OptionalJacobian<1, 1> Hclock = {},
+                    OptionalJacobian<1, 1> Hwet = {},
+                    OptionalJacobian<1, 1> Hiono = {},
+                    OptionalJacobian<1, 1> Hambiguity = {}) const {
+    const double delay = detail::atmosphericDelay(
+        wet, iono, tropoMapping, -ionoCoefficient, Hwet, Hiono);
+    return model(position, clock, cycles, Hposition, Hclock, Hambiguity) +
+           delay;
   }
 };
 
@@ -164,8 +222,6 @@ struct CarrierPhase {
  * @ingroup navigation
  */
 struct RangeRate {
-  using Parameters =
-      std::tuple<const Point3&, const Vector3&, double, const Point3&>;
   Vector3 velocityGradient{0, 0, 0};  ///< Input-frame gradient with Sagnac.
   double satelliteRate = 0.0;  ///< Satellite motion and clock term (m/s).
 
@@ -174,11 +230,11 @@ struct RangeRate {
   RangeRate() = default;
 
   /**
-   * Fix the satellite position and velocity, satellite clock drift in s/s,
-   * and receiver position. Cache the ECEF unit line of sight.
+   * Fix the satellite position and velocity, receiver position, and satellite
+   * clock drift in s/s. Cache the ECEF unit line of sight.
    */
   RangeRate(const Point3& satellitePosition, const Vector3& satelliteVelocity,
-            double satelliteClockDrift, const Point3& receiverPosition) {
+            const Point3& receiverPosition, double satelliteClockDrift = 0.0) {
     // The receiver position derivative of range is its velocity coefficient.
     Matrix13 gradient;
     geometricRange(satellitePosition, receiverPosition, gradient, &lineOfSight);
@@ -204,31 +260,80 @@ struct RangeRate {
   }
 };
 
-/**
- * Geometric rover-minus-base range for one satellite. The two satellite
- * positions correspond to the respective transmission times. Both code and
- * phase use this prediction after the common receiver clock cancels.
- * @ingroup navigation
- */
-struct SingleDifference {
-  using Parameters = std::tuple<const Point3&, const Point3&, const Point3&>;
-  Point3 satelliteAtRover{0, 0, 0};  ///< Satellite at rover epoch (ECEF, m).
-  double baseRange = 0.0;            ///< Corrected base range in meters.
+/// Range-rate difference between satellites (reference minus target).
+struct InterSatRangeRate {
+  using Variables = std::tuple<>;
+  Vector3 velocityGradient = Vector3::Zero();
+  double satelliteRate = 0.0;
 
-  /// Initialize an empty model for batch deserialization.
-  SingleDifference() = default;
+  InterSatRangeRate() = default;
 
-  /// Fix the two satellite positions and the base antenna position in ECEF.
-  SingleDifference(const Point3& satelliteAtRover,
-                   const Point3& satelliteAtBase, const Point3& basePosition)
+  /// Difference rates evaluated at the same nominal receiver position.
+  InterSatRangeRate(const RangeRate& reference, const RangeRate& target)
+      : velocityGradient(reference.velocityGradient - target.velocityGradient),
+        satelliteRate(reference.satelliteRate - target.satelliteRate) {}
+
+  double operator()(const Vector3& velocity,
+                    OptionalJacobian<1, 3> Hvelocity = {}) const {
+    if (Hvelocity) *Hvelocity = velocityGradient.transpose();
+    return satelliteRate + velocityGradient.dot(velocity);
+  }
+};
+
+namespace detail {
+
+/// Fixed rover satellite position and cached base-side geometric range.
+struct DifferencedRange {
+  Point3 satelliteAtRover = Point3::Zero();
+  double baseRange = 0.0;
+
+  DifferencedRange() = default;
+  DifferencedRange(const Point3& basePosition, const Point3& satelliteAtBase,
+                   const Point3& satelliteAtRover)
       : satelliteAtRover(satelliteAtRover),
         baseRange(geometricRange(satelliteAtBase, basePosition)) {}
 
-  /// Predict the range difference in meters at the rover antenna.
   double operator()(const Point3& roverPosition,
                     OptionalJacobian<1, 3> Hposition = {}) const {
     return geometricRange(satelliteAtRover, roverPosition, Hposition) -
            baseRange;
+  }
+};
+
+}  // namespace detail
+
+/// Rover-minus-base pseudorange with the receiver clock difference excluded.
+struct DifferencedPseudorange : public detail::DifferencedRange {
+  using Variables = std::tuple<>;
+  DifferencedPseudorange() = default;
+  /// Fix the base position and satellite positions at base and rover times.
+  DifferencedPseudorange(const Point3& basePosition,
+                         const Point3& satelliteAtBase,
+                         const Point3& satelliteAtRover)
+      : DifferencedRange(basePosition, satelliteAtBase, satelliteAtRover) {}
+
+  using DifferencedRange::operator();
+};
+
+/// Rover-minus-base phase in meters with an ambiguity in cycles.
+struct DifferencedCarrierPhase {
+  using Variables = std::tuple<double>;
+  detail::DifferencedRange range;
+  double wavelength = 1.0;
+
+  DifferencedCarrierPhase() = default;
+  /// Fix the signal wavelength, base position and satellite positions.
+  DifferencedCarrierPhase(double wavelength, const Point3& basePosition,
+                          const Point3& satelliteAtBase,
+                          const Point3& satelliteAtRover)
+      : range(basePosition, satelliteAtBase, satelliteAtRover),
+        wavelength(checkedWavelength(wavelength)) {}
+
+  double operator()(const Point3& position, double cycles,
+                    OptionalJacobian<1, 3> Hposition = {},
+                    OptionalJacobian<1, 1> Hambiguity = {}) const {
+    if (Hambiguity) (*Hambiguity)(0, 0) = wavelength;
+    return range(position, Hposition) + wavelength * cycles;
   }
 };
 
