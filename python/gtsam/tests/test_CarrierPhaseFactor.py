@@ -30,7 +30,11 @@ class TestCarrierPhaseFactor(unittest.TestCase):
         self.assertIsNone(ecef.arm().ecef_T_nav)
         self.assertTrue(local.arm().ecef_T_nav.equals(pose, 1e-12))
         for factor, state in [(phase, origin), (ecef, pose), (local, pose)]:
-            np.testing.assert_allclose(factor.evaluateError(state, 0., 3.), [0.75])
+            values = gtsam.Values()
+            values.insert(0, state)
+            values.insert(1, 0.)
+            values.insert(2, 3.)
+            np.testing.assert_allclose(factor.unwhitenedError(values), [0.75])
 
     def test_shared_arm(self):
         """Reuse the same antenna geometry across scalar and differenced rows."""
@@ -50,10 +54,18 @@ class TestCarrierPhaseFactor(unittest.TestCase):
         dd = gtsam.DoubleDifferenceCarrierPhaseFactorArm(
             0, 1, 2, 10., 10., 10., 10., sat, target, sat, target,
             origin, 0.25, arm, noise)
-        np.testing.assert_allclose(code.evaluateError(pose, 0., 0., 0.), [0.])
-        np.testing.assert_allclose(phase.evaluateError(pose, 0., 0., 0., 3.), [0.75])
-        np.testing.assert_allclose(corrected.evaluateError(pose, 0., 1.), [-1.])
-        np.testing.assert_allclose(dd.evaluateError(pose, 3., 1.), [0.5])
+        values = gtsam.Values()
+        values.insert(0, pose)
+        values.insert(1, 0.)
+        values.insert(2, 0.)
+        values.insert(3, 0.)
+        values.insert(4, 3.)
+        np.testing.assert_allclose(code.unwhitenedError(values), [0.])
+        np.testing.assert_allclose(phase.unwhitenedError(values), [0.75])
+        values.update(2, 1.)
+        np.testing.assert_allclose(corrected.unwhitenedError(values), [-1.])
+        values.update(1, 3.)
+        np.testing.assert_allclose(dd.unwhitenedError(values), [0.5])
         np.testing.assert_array_equal(dd.arm().leverVelocity, [0., 1., 0.])
 
 

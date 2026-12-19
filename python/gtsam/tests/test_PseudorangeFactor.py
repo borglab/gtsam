@@ -67,10 +67,9 @@ class TestPseudorangeFactor(GtsamTestCase):
         values.insertDouble(2, 0.)
         values.insertDouble(3, 2.)
         values.insert(4, gtsam.Pose3())
-        for f, receiver in [(factor, origin), (arm, gtsam.Pose3())]:
+        for f in (factor, arm):
             self.assertIsInstance(f, gtsam.NoiseModelFactor)
-            np.testing.assert_allclose(f.evaluateError(
-                receiver, receiverClockBias=0., differentialCorrection=2.), [2.])
+            np.testing.assert_allclose(f.unwhitenedError(values), [2.])
             np.testing.assert_allclose(f.whitenedError(values), [1.])
             self.assertAlmostEqual(f.error(values), 0.5)
 
@@ -160,9 +159,8 @@ class TestPseudorangeFactor(GtsamTestCase):
         arm = gtsam.DoubleDifferenceCarrierPhaseFactorArm(
             3, *arguments, gtsam.gnss.LeverArm(origin, pose), noise
         )
-        for factor, receiver in ((point, origin), (arm, pose)):
-            np.testing.assert_allclose(factor.evaluateError(receiver, 4., 1.),
-                                       [0.75])
+        for factor in (point, arm):
+            np.testing.assert_allclose(factor.unwhitenedError(values), [0.75])
             jacobian = factor.linearize(values).augmentedJacobian()
             np.testing.assert_allclose(jacobian[0, -3:], [0.5, -0.5, -1.5])
 
@@ -318,12 +316,13 @@ class TestPseudorangeFactor(GtsamTestCase):
         self.assertEqual(batch.keys()[0], key)
         self.assertEqual((batch.size(), batch.dim()), (1, 2))
         residual = np.array([1., -2.])
-        np.testing.assert_allclose(batch.evaluateError(origin), residual)
-        np.testing.assert_allclose(arm.evaluateError(gtsam.Pose3()), residual)
-        np.testing.assert_allclose(local.evaluateError(gtsam.Pose3()), residual)
-
         values = gtsam.Values()
         values.insert(key, origin)
+        pose_values = gtsam.Values()
+        pose_values.insert(key, gtsam.Pose3())
+        np.testing.assert_allclose(batch.unwhitenedError(values), residual)
+        np.testing.assert_allclose(arm.unwhitenedError(pose_values), residual)
+        np.testing.assert_allclose(local.unwhitenedError(pose_values), residual)
         covariance = np.diag([1., 4.]) + 0.25
         expected = 0.5 * residual @ np.linalg.solve(covariance, residual)
         self.assertAlmostEqual(batch.error(values), expected)
@@ -367,7 +366,11 @@ class TestPseudorangeFactor(GtsamTestCase):
         sat_pos = np.array([0.0, 0.0, 3.0])
         model = gtsam.noiseModel.Unit.Create(1)
         factor = gtsam.PseudorangeFactor(0, 1, 4.0, sat_pos, 0.0, model)
-        error = factor.evaluateError(np.zeros(3), 0.0)
+        self.assertIsInstance(factor, gtsam.NoiseModelFactor)
+        values = gtsam.Values()
+        values.insert(0, np.zeros(3))
+        values.insert(1, 0.0)
+        error = factor.unwhitenedError(values)
         self.assertEqual(error[0], -1.0)
 
     def test_equality(self):

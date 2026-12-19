@@ -283,25 +283,22 @@ In the graph, **only ambiguity variables $N$ and $\Delta N$ are expressed in cyc
 
 ## 4. Measurement factors
 
-A [`MeasurementFactor`](../../GnssMeasurementFactor.h) owns observations, graph keys, and raw residual and Jacobian evaluation. The first keys supply the antenna state directly or through a body pose and a fixed offset (`Arm = true`, Section 5). The remaining keys bind the other model arguments.
+A [`MeasurementFactor`](../../GnssMeasurementFactor.h) derives directly from `NoiseModelFactor` and owns observations, graph keys, and raw residual and Jacobian evaluation. The first keys supply the antenna state directly or through a body pose and a fixed offset (`Arm = true`, Section 5). The remaining keys bind the other model arguments.
 
 | Row layout | Storage and key binding | Weighting |
 | --- | --- | --- |
-| One-row compatibility | One residual with a fixed key signature (two observations for double-difference phase) | Caller-supplied noise model |
-| Epoch batch | A vector of observations with shared keys and optional per-row keys | Independent observation sigmas and optional robust weighting |
+| Epoch batch | A vector of observations with shared keys and optional per-row keys | Independent observation sigmas and optional robust weighting (`Diagonal` or `IndependentRobust`) |
 | Clock-eliminating epoch | The same raw rows, with a dedicated intermediate factor layer | Correlated double-difference covariance or weighted projection |
 
 ```cpp
-template <class Model, bool Arm, class States, class Arguments,
-          class Policy, class FactorBase>
+template <class Model, bool Arm, class States, class Clocks, class Policy>
 class MeasurementFactor;
 
-template <class Model, bool Arm, class Policy, class SharedArguments,
-          class Signature>
-class TypedMeasurementBatch;
+template <class Model, bool Arm, class Policy, class SharedArguments>
+class KeyedMeasurementBatch;
 ```
 
-`Policy` selects the row layout and epoch preparation. `TypedMeasurementBatch` forwards the public GTSAM `evaluateError` signature to the same evaluator. The fixed one-row Gaussian path writes directly into a fixed-size Jacobian. A caller-supplied noise model weights the scalar residual once, independent of the observation's stored sigma. Keyed independent batches expose a noise model that applies the per-observation loss and whitening used by the optimizer, so graph algorithms such as GNC can replace their noise consistently.
+`Policy` selects the row layout and epoch preparation. All GNSS factors expose the uniform `NoiseModelFactor` interface (`unwhitenedError`, `whitenedError`, `error`, `linearize`, `noiseModel`, `cloneWithNewNoiseModel`), so graph algorithms such as GNC can replace their noise models consistently. Single-observation 4.3 constructors populate a one-row batch and retain the caller-supplied `SharedNoiseModel`; `KeyedMeasurementBatch` provides that single-observation compatibility constructor and `addIndependent()` for keyed batches (`CarrierPhaseFactor`, PPP, and `DifferentialPseudorangeFactor`).
 
 ### 4.1. Epoch batches
 

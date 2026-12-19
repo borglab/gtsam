@@ -176,7 +176,7 @@ class Observation {
 
 #include <gtsam/navigation/PseudorangeFactor.h>
 
-virtual class PseudorangeFactor : gtsam::NonlinearFactor {
+virtual class PseudorangeFactor : gtsam::NoiseModelFactor {
   PseudorangeFactor(
       gtsam::Key receiverPositionKey, gtsam::Key receiverClockBiasKey,
       std::vector<gtsam::gnss::Observation<gtsam::gnss::Pseudorange>> measurements =
@@ -189,12 +189,6 @@ virtual class PseudorangeFactor : gtsam::NonlinearFactor {
                     const gtsam::noiseModel::Base* model);
 
   void add(const gtsam::gnss::Observation<gtsam::gnss::Pseudorange>& measurement);
-
-  // Standard Interface
-  gtsam::Vector evaluateError(
-      const gtsam::Point3& receiverPosition, const double& receiverClockBias,
-      gtsam::OptionalMatrixType HreceiverPos = nullptr,
-      gtsam::OptionalMatrixType HreceiverClockBias = nullptr) const;
 
   // enable serialization functionality
   void serialize() const;
@@ -218,10 +212,6 @@ virtual class UndifferencedPseudorangeFactor : gtsam::NoiseModelFactor {
                               const gtsam::noiseModel::Base* model);
 
 
-  gtsam::Vector evaluateError(const gtsam::Point3& receiverPosition,
-                              const double& receiverClockBias,
-                              const double& tropoZenithWet,
-                              const double& slantIono) const;
   double tropoMapping() const;
   double ionoCoefficient() const;
 
@@ -248,10 +238,6 @@ virtual class UndifferencedPseudorangeFactorArm : gtsam::NoiseModelFactor {
                                  const gtsam::noiseModel::Base* model);
 
 
-  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
-                              const double& receiverClockBias,
-                              const double& tropoZenithWet,
-                              const double& slantIono) const;
   const gtsam::gnss::LeverArm& arm() const;
   double tropoMapping() const;
   double ionoCoefficient() const;
@@ -259,7 +245,7 @@ virtual class UndifferencedPseudorangeFactorArm : gtsam::NoiseModelFactor {
   void serialize() const;
 };
 
-virtual class PseudorangeFactorArm : gtsam::NonlinearFactor {
+virtual class PseudorangeFactorArm : gtsam::NoiseModelFactor {
   PseudorangeFactorArm(
       gtsam::Key poseKey, gtsam::Key receiverClockBiasKey,
       const gtsam::gnss::LeverArm& arm,
@@ -276,11 +262,6 @@ virtual class PseudorangeFactorArm : gtsam::NonlinearFactor {
 
   void add(const gtsam::gnss::Observation<gtsam::gnss::Pseudorange>& measurement);
 
-  // Standard Interface
-  gtsam::Vector evaluateError(
-      const gtsam::Pose3& pose, const double& receiverClockBias,
-      gtsam::OptionalMatrixType H_pose = nullptr,
-      gtsam::OptionalMatrixType HreceiverClockBias = nullptr) const;
   const gtsam::gnss::LeverArm& arm() const;
 
   // enable serialization functionality
@@ -307,7 +288,6 @@ virtual class DoubleDifferencePseudorangeFactor : gtsam::NoiseModelFactor {
                       const gtsam::Point3& satRefBase, const gtsam::Point3& satTargetBase,
                       const gtsam::Point3& basePos,
                       const gtsam::noiseModel::Base* model);
-  gtsam::Vector evaluateError(const gtsam::Point3& pos) const;
   void serialize() const;
 };
 
@@ -330,7 +310,6 @@ virtual class DoubleDifferencePseudorangeFactorArm : gtsam::NoiseModelFactor {
                          const gtsam::Point3& basePos, const gtsam::gnss::LeverArm& arm,
                          const gtsam::noiseModel::Base* model);
   void add(const gtsam::gnss::Observation<gtsam::gnss::DifferencedPseudorange>& target);
-  gtsam::Vector evaluateError(const gtsam::Pose3& pose) const;
   const gtsam::gnss::LeverArm& arm() const;
   void serialize() const;
 };
@@ -349,9 +328,6 @@ virtual class DifferentialPseudorangeFactor : gtsam::NoiseModelFactor {
                                 const gtsam::Point3& satellitePosition,
                                 double satelliteClockBias = 0.0,
                                 const gtsam::noiseModel::Base* model = nullptr);
-  gtsam::Vector evaluateError(
-      const gtsam::Point3& receiver, const double& receiverClockBias,
-      const double& differentialCorrection) const;
   void serialize() const;
 };
 
@@ -369,16 +345,13 @@ virtual class DifferentialPseudorangeFactorArm : gtsam::NoiseModelFactor {
       const gtsam::Point3& satellitePosition, const gtsam::gnss::LeverArm& arm,
       double satelliteClockBias = 0.0,
       const gtsam::noiseModel::Base* model = nullptr);
-  gtsam::Vector evaluateError(
-      const gtsam::Pose3& receiver, const double& receiverClockBias,
-      const double& differentialCorrection) const;
   const gtsam::gnss::LeverArm& arm() const;
   void serialize() const;
 };
 
 #include <gtsam/navigation/DopplerFactor.h>
 
-virtual class DopplerFactor : gtsam::NonlinearFactor {
+virtual class DopplerFactor : gtsam::NoiseModelFactor {
   DopplerFactor(gtsam::Key velocityKey, gtsam::Key clockBiasPrevKey,
                 gtsam::Key clockBiasCurrKey, double dt,
                 std::vector<gtsam::gnss::Observation<gtsam::gnss::RangeRate>> measurements =
@@ -394,19 +367,13 @@ virtual class DopplerFactor : gtsam::NonlinearFactor {
 
   void add(const gtsam::gnss::Observation<gtsam::gnss::RangeRate>& measurement);
 
-  gtsam::Vector evaluateError(
-      const gtsam::Vector3& velocity, const double& clockBiasPrev,
-      const double& clockBiasCurr,
-      gtsam::OptionalMatrixType Hvelocity = nullptr,
-      gtsam::OptionalMatrixType HclockBiasPrev = nullptr,
-      gtsam::OptionalMatrixType HclockBiasCurr = nullptr) const;
   double measuredRangeRate() const;
   const gtsam::Point3& lineOfSight() const;
   double dt() const;
   void serialize() const;
 };
 
-virtual class DopplerFactorArm : gtsam::NonlinearFactor {
+virtual class DopplerFactorArm : gtsam::NoiseModelFactor {
   DopplerFactorArm(gtsam::Key poseKey, gtsam::Key velocityKey,
                    gtsam::Key clockBiasPrevKey, gtsam::Key clockBiasCurrKey,
                    const gtsam::gnss::LeverArm& arm, double dt,
@@ -425,13 +392,6 @@ virtual class DopplerFactorArm : gtsam::NonlinearFactor {
 
   void add(const gtsam::gnss::Observation<gtsam::gnss::RangeRate>& measurement);
 
-  gtsam::Vector evaluateError(
-      const gtsam::Pose3& pose, const gtsam::Vector3& velocity,
-      const double& clockBiasPrev, const double& clockBiasCurr,
-      gtsam::OptionalMatrixType Hpose = nullptr,
-      gtsam::OptionalMatrixType Hvelocity = nullptr,
-      gtsam::OptionalMatrixType HclockBiasPrev = nullptr,
-      gtsam::OptionalMatrixType HclockBiasCurr = nullptr) const;
   double measuredRangeRate() const;
   const gtsam::Point3& lineOfSight() const;
   double dt() const;
@@ -440,7 +400,7 @@ virtual class DopplerFactorArm : gtsam::NonlinearFactor {
 };
 
 
-virtual class SingleDifferenceDopplerFactor : gtsam::NonlinearFactor {
+virtual class SingleDifferenceDopplerFactor : gtsam::NoiseModelFactor {
   SingleDifferenceDopplerFactor(
       gtsam::Key velocityKey,
       std::vector<gtsam::gnss::Observation<gtsam::gnss::InterSatRangeRate>> measurements =
@@ -460,15 +420,12 @@ virtual class SingleDifferenceDopplerFactor : gtsam::NonlinearFactor {
 
   void add(const gtsam::gnss::Observation<gtsam::gnss::InterSatRangeRate>& measurement);
 
-  gtsam::Vector evaluateError(
-      const gtsam::Vector3& velocity,
-      gtsam::OptionalMatrixType Hvelocity = nullptr) const;
   double offset() const;
   const gtsam::Point3& velocityCoefficient() const;
   void serialize() const;
 };
 
-virtual class SingleDifferenceDopplerFactorArm : gtsam::NonlinearFactor {
+virtual class SingleDifferenceDopplerFactorArm : gtsam::NoiseModelFactor {
   SingleDifferenceDopplerFactorArm(
       gtsam::Key poseKey, gtsam::Key velocityKey,
       const gtsam::gnss::LeverArm& arm,
@@ -489,10 +446,6 @@ virtual class SingleDifferenceDopplerFactorArm : gtsam::NonlinearFactor {
 
   void add(const gtsam::gnss::Observation<gtsam::gnss::InterSatRangeRate>& measurement);
 
-  gtsam::Vector evaluateError(
-      const gtsam::Pose3& pose, const gtsam::Vector3& velocity,
-      gtsam::OptionalMatrixType Hpose = nullptr,
-      gtsam::OptionalMatrixType Hvelocity = nullptr) const;
   double offset() const;
   const gtsam::Point3& velocityCoefficient() const;
   const gtsam::gnss::LeverArm& arm() const;
@@ -524,13 +477,6 @@ virtual class CarrierPhaseFactor : gtsam::NoiseModelFactor {
                       const gtsam::noiseModel::Base* model);
 @GNSS_LEGACY_END@
 
-  // Testable
-
-  // Standard Interface
-  gtsam::Vector evaluateError(const gtsam::Point3& receiverPosition,
-                              const double& receiverClockBias,
-                              const double& ambiguity) const;
-
   // enable serialization functionality
   void serialize() const;
 };
@@ -553,11 +499,6 @@ virtual class UndifferencedCarrierPhaseFactor : gtsam::NoiseModelFactor {
                                const gtsam::noiseModel::Base* model);
 
 
-  gtsam::Vector evaluateError(const gtsam::Point3& receiverPosition,
-                              const double& receiverClockBias,
-                              const double& tropoZenithWet,
-                              const double& slantIono,
-                              const double& ambiguity) const;
   double tropoMapping() const;
   double ionoCoefficient() const;
   double wavelength() const;
@@ -586,11 +527,6 @@ virtual class UndifferencedCarrierPhaseFactorArm : gtsam::NoiseModelFactor {
                                   const gtsam::noiseModel::Base* model);
 
 
-  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
-                              const double& receiverClockBias,
-                              const double& tropoZenithWet,
-                              const double& slantIono,
-                              const double& ambiguity) const;
   const gtsam::gnss::LeverArm& arm() const;
   double tropoMapping() const;
   double ionoCoefficient() const;
@@ -616,12 +552,6 @@ virtual class CarrierPhaseFactorArm : gtsam::NoiseModelFactor {
                          double wavelength,
                          const gtsam::noiseModel::Base* model);
 
-  // Testable
-
-  // Standard Interface
-  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
-                              const double& receiverClockBias,
-                              const double& ambiguity) const;
   const gtsam::gnss::LeverArm& arm() const;
 
   // enable serialization functionality
@@ -648,7 +578,6 @@ virtual class DoubleDifferenceCarrierPhaseFactor : gtsam::NoiseModelFactor {
                        const gtsam::Point3& satRefBase, const gtsam::Point3& satTargetBase,
                        const gtsam::Point3& basePos, double lam,
                        const gtsam::noiseModel::Base* model);
-  gtsam::Vector evaluateError(const gtsam::Point3& pos, const double& ambRef, const double& ambTarget) const;
   void serialize() const;
 };
 
@@ -672,7 +601,6 @@ virtual class DoubleDifferenceCarrierPhaseFactorArm : gtsam::NoiseModelFactor {
                           const gtsam::Point3& basePos, double lam,
                           const gtsam::gnss::LeverArm& arm,
                           const gtsam::noiseModel::Base* model);
-  gtsam::Vector evaluateError(const gtsam::Pose3& pose, const double& ambRef, const double& ambTarget) const;
   const gtsam::gnss::LeverArm& arm() const;
   void serialize() const;
 };

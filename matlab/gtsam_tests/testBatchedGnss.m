@@ -15,9 +15,17 @@ phaseArm = gtsam.CarrierPhaseFactorArm(0, 1, 2, 10, satellite, ecefArm, 0, 0.25,
 phaseLocal = gtsam.CarrierPhaseFactorArm(0, 1, 2, 10, satellite, localArm, 0, 0.25, noise);
 assert(isempty(phaseArm.arm().ecef_T_nav));
 assert(phaseLocal.arm().ecef_T_nav.equals(pose, 1e-12));
-assert(phase.evaluateError(origin, 0, 3) == 0.75);
-assert(phaseArm.evaluateError(pose, 0, 3) == 0.75);
-assert(phaseLocal.evaluateError(pose, 0, 3) == 0.75);
+state = gtsam.Values;
+state.insertPoint3(0, origin);
+state.insertDouble(1, 0);
+state.insertDouble(2, 3);
+poseState = gtsam.Values;
+poseState.insert(0, pose);
+poseState.insertDouble(1, 0);
+poseState.insertDouble(2, 3);
+assert(phase.unwhitenedError(state) == 0.75);
+assert(phaseArm.unwhitenedError(poseState) == 0.75);
+assert(phaseLocal.unwhitenedError(poseState) == 0.75);
 
 % One antenna configuration can be reused across code and phase models.
 codeArm = gtsam.UndifferencedPseudorangeFactorArm( ...
@@ -26,16 +34,20 @@ carrierArm = gtsam.UndifferencedCarrierPhaseFactorArm( ...
     0, 1, 2, 3, 4, 10, satellite, codeArm.arm(), 2, 1, 0.25, 0, noise);
 corrected = gtsam.DifferentialPseudorangeFactorArm( ...
     0, 1, 2, 10, satellite, ecefArm, 0, noise);
-assert(codeArm.evaluateError(pose, 0, 0, 0) == 0);
-assert(carrierArm.evaluateError(pose, 0, 0, 0, 3) == 0.75);
-assert(corrected.evaluateError(pose, 0, 1) == -1);
+pppState = gtsam.Values;
+pppState.insert(0, pose);
+pppState.insertDouble(1, 0);
+pppState.insertDouble(2, 0);
+pppState.insertDouble(3, 0);
+pppState.insertDouble(4, 3);
+assert(codeArm.unwhitenedError(pppState) == 0);
+assert(carrierArm.unwhitenedError(pppState) == 0.75);
+pppState.erase(2);
+pppState.insertDouble(2, 1);
+assert(corrected.unwhitenedError(pppState) == -1);
 
-% Scalar clocks and ambiguities must stay doubles. Fixed-size linearizations
+% Scalar clocks and ambiguities must stay doubles. Linearizations
 % share the JacobianFactor interface regardless of the number of keys.
-state = gtsam.Values;
-state.insertPoint3(0, origin);
-state.insertDouble(1, 0);
-state.insertDouble(2, 3);
 assert(state.atDouble(2) == 3);
 linear = phase.linearize(state);
 assert(isa(linear, 'gtsam.JacobianFactor'));
@@ -103,10 +115,14 @@ rangeFactor = gtsam.PseudorangeFactor(key, 2, ranges, huber);
 assert(rangeFactor.keys().front() == key);
 rangeArm = gtsam.PseudorangeFactorArm(1, 2, ecefArm, ranges);
 oneRange = gtsam.PseudorangeFactorArm(1, 2, 9, satellite, rangeArm.arm(), 0, noise);
-assert(oneRange.evaluateError(pose, 0) == 1);
+rangeState = gtsam.Values;
+rangeState.insertPoint3(key, origin);
+rangeState.insert(1, pose);
+rangeState.insertDouble(2, 0);
+assert(oneRange.unwhitenedError(rangeState) == 1);
 clear ranges
-assert(isequal(rangeFactor.evaluateError(origin, 0), [1; -2]));
-assert(isequal(rangeArm.evaluateError(gtsam.Pose3(), 0), [1; -2]));
+assert(isequal(rangeFactor.unwhitenedError(rangeState), [1; -2]));
+assert(isequal(rangeArm.unwhitenedError(rangeState), [1; -2]));
 
 % Reference and targets share a base station but have distinct uncertainties.
 ddModel = gtsam.gnss.DifferencedPseudorange(origin, satellite, satellite);
@@ -124,11 +140,13 @@ clear targets ref
 assert(isempty(arm.arm().ecef_T_nav));
 assert(local.arm().ecef_T_nav.equals(pose, 1e-12));
 assert(dd.keys().front() == key && dd.dim() == 2 && dd.size() == 1);
-assert(isequal(dd.evaluateError(origin), [1; -2]));
-assert(isequal(arm.evaluateError(gtsam.Pose3()), [1; -2]));
-assert(isequal(local.evaluateError(gtsam.Pose3()), [1; -2]));
 values = gtsam.Values;
 values.insertPoint3(key, origin);
+ddPoseValues = gtsam.Values;
+ddPoseValues.insert(key, pose);
+assert(isequal(dd.unwhitenedError(values), [1; -2]));
+assert(isequal(arm.unwhitenedError(ddPoseValues), [1; -2]));
+assert(isequal(local.unwhitenedError(ddPoseValues), [1; -2]));
 residual = [1; -2];
 covariance = [1.25 0.25; 0.25 4.25];
 assert(abs(dd.error(values) - 0.5 * residual' * (covariance \ residual)) < 1e-12);
@@ -139,10 +157,15 @@ rateFactor = gtsam.DopplerFactor(1, 2, 3, 1, rates);
 rateArm = gtsam.DopplerFactorArm(0, 1, 2, 3, ecefArm, 1, rates, huber);
 oneRate = gtsam.DopplerFactorArm( ...
     0, 1, 2, 3, 2, 0.5, satellite, origin, origin, ecefArm, 1, 0, noise);
-assert(oneRate.evaluateError(pose, origin, 0, 0) == 1);
+rateState = gtsam.Values;
+rateState.insert(0, pose);
+rateState.insertPoint3(1, origin);
+rateState.insertDouble(2, 0);
+rateState.insertDouble(3, 0);
+assert(oneRate.unwhitenedError(rateState) == 1);
 assert(rateFactor.size() == 3 && rateFactor.dim() == 1);
-assert(rateFactor.evaluateError(origin, 0, 0) == 1);
-assert(rateArm.evaluateError(gtsam.Pose3(), origin, 0, 0) == 1);
+assert(rateFactor.unwhitenedError(rateState) == 1);
+assert(rateArm.unwhitenedError(rateState) == 1);
 
 % The same antenna motion in ECEF and a rotated navigation frame.
 offset = [0; 1; 0];
@@ -154,8 +177,18 @@ assert(isempty(ecefRate.arm().ecef_T_nav));
 assert(isequal(localRate.arm().b, offset));
 assert(isequal(localRate.arm().leverVelocity, cross(omega, offset)));
 v = [1; 0; 3];
-residual = ecefRate.evaluateError(nav, nav.rotation().rotate(v), 0, 0);
-assert(abs(localRate.evaluateError(pose, v, 0, 0) - residual) < 1e-12);
+ecefState = gtsam.Values;
+ecefState.insert(0, nav);
+ecefState.insertPoint3(1, nav.rotation().rotate(v));
+ecefState.insertDouble(2, 0);
+ecefState.insertDouble(3, 0);
+localState = gtsam.Values;
+localState.insert(0, pose);
+localState.insertPoint3(1, v);
+localState.insertDouble(2, 0);
+localState.insertDouble(3, 0);
+residual = ecefRate.unwhitenedError(ecefState);
+assert(abs(localRate.unwhitenedError(localState) - residual) < 1e-12);
 transform = localRate.arm().ecef_T_nav;
 clear localRate
 assert(transform.equals(nav, 1e-12));
@@ -165,15 +198,15 @@ target = [10; 0; 0];
 ddCode = gtsam.DoubleDifferencePseudorangeFactorArm( ...
     0, 10, 10, 10, 10, satellite, target, satellite, target, ...
     origin, localArm, noise);
-assert(ddCode.evaluateError(pose) == 0);
 ddPhase = gtsam.DoubleDifferenceCarrierPhaseFactorArm( ...
     0, 1, 2, 10, 10, 10, 10, satellite, target, satellite, target, ...
     origin, 0.25, localArm, noise);
-assert(ddPhase.evaluateError(pose, 3, 1) == 0.5);
 phaseState = gtsam.Values;
 phaseState.insert(0, pose);
 phaseState.insertDouble(1, 3);
 phaseState.insertDouble(2, 1);
+assert(ddCode.unwhitenedError(phaseState) == 0);
+assert(ddPhase.unwhitenedError(phaseState) == 0.5);
 phaseJacobian = ddPhase.linearize(phaseState).augmentedJacobian();
 assert(norm(phaseJacobian(end-2:end) - [0.25, -0.25, -0.5] / noise.sigma()) < 1e-10);
 
@@ -193,17 +226,20 @@ pairs.push_back(gtsam.gnss.ObservationInterSatRangeRate( ...
     pairModel, measured));
 sd = gtsam.SingleDifferenceDopplerFactor(key, pairs);
 sdArm = gtsam.SingleDifferenceDopplerFactorArm(0, key, localArm, pairs);
-assert(isequal(sdArm.evaluateError(pose, velocity), sd.evaluateError(velocity)));
-assert(isequal(sd.evaluateError(velocity), -1.75 * ones(3, 1)));
+sdState = gtsam.Values;
+sdState.insert(0, pose);
+sdState.insertPoint3(key, velocity);
+assert(isequal(sdArm.unwhitenedError(sdState), sd.unwhitenedError(sdState)));
+assert(isequal(sd.unwhitenedError(sdState), -1.75 * ones(3, 1)));
 inputs = {2, 3, 0.5, 0.25, satellite, origin, target, origin, origin};
 scalar = gtsam.SingleDifferenceDopplerFactor(key, inputs{:}, 0, 0, noise);
 arm = gtsam.SingleDifferenceDopplerFactorArm(0, key, inputs{:}, ...
     ecefArm, 0, 0, noise);
 local = gtsam.SingleDifferenceDopplerFactorArm(0, key, inputs{:}, ...
     localArm, 0, 0, noise);
-assert(scalar.evaluateError(velocity) == -1.75);
-assert(arm.evaluateError(pose, velocity) == -1.75);
-assert(local.evaluateError(pose, velocity) == -1.75);
+assert(scalar.unwhitenedError(sdState) == -1.75);
+assert(arm.unwhitenedError(sdState) == -1.75);
+assert(local.unwhitenedError(sdState) == -1.75);
 testDifferentialGnss(key, origin, satellite);
 testCarrierPhaseAndPppBatch(key, origin, satellite);
 end
@@ -276,9 +312,6 @@ single = gtsam.DifferentialPseudorangeFactor(key, 2, 3, 6, satellite, 0, model);
 arm = gtsam.gnss.LeverArm(origin, pose);
 singleArm = gtsam.DifferentialPseudorangeFactorArm(1, 2, 3, 6, satellite, arm, 0, model);
 assert(isa(single, 'gtsam.NoiseModelFactor') && isa(singleArm, 'gtsam.NoiseModelFactor'));
-assert(single.evaluateError(origin, 0, 2) == 2);
-assert(singleArm.evaluateError(pose, 0, 2) == 2);
-
 values = gtsam.Values;
 values.insertPoint3(key, origin);
 values.insert(1, pose);
@@ -286,6 +319,8 @@ values.insertDouble(2, 0);
 values.insertDouble(3, 2);
 values.insertDouble(4, 0);
 assert(values.atDouble(3) == 2);
+assert(single.unwhitenedError(values) == 2);
+assert(singleArm.unwhitenedError(values) == 2);
 assert(single.error(values) == 0.5 && singleArm.error(values) == 0.5);
 
 % The two rows have residuals 1 and -3 m before clock elimination.

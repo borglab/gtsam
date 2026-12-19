@@ -61,7 +61,7 @@ class TestDopplerFactor(GtsamTestCase):
         self.model = gtsam.noiseModel.Unit.Create(1)
 
     def test_model(self):
-        """evaluateError must match an independent range-rate reference."""
+        """unwhitenedError must match an independent range-rate reference."""
         sat_vel = np.array([-1200.0, 2400.0, 800.0])
         rcv_vel = np.array([0.3, -0.1, 0.05])
         meas_doppler = -1500.0
@@ -74,8 +74,13 @@ class TestDopplerFactor(GtsamTestCase):
         factor = gtsam.DopplerFactor(0, 1, 2, meas_doppler, LAMBDA_L1, SAT_POS,
                                      sat_vel, RCV_POS, dt, sat_clk_drift,
                                      self.model)
+        self.assertIsInstance(factor, gtsam.NoiseModelFactor)
 
-        error = factor.evaluateError(rcv_vel, bias_prev, bias_curr)
+        values = gtsam.Values()
+        values.insert(0, rcv_vel)
+        values.insert(1, bias_prev)
+        values.insert(2, bias_curr)
+        error = factor.unwhitenedError(values)
         expected = expected_error(sat_vel, rcv_vel, meas_doppler, dt, bias_prev,
                                   bias_curr, sat_clk_drift)
         self.assertAlmostEqual(error[0], expected, places=6)
@@ -98,10 +103,15 @@ class TestDopplerFactor(GtsamTestCase):
 
         factor = gtsam.DopplerFactor(0, 1, 2, -1500.0, LAMBDA_L1, SAT_POS,
                                      sat_vel, RCV_POS, dt, 1.2e-9, self.model)
-        e1 = factor.evaluateError(rcv_vel, bias_prev, bias_curr)[0]
+        values = gtsam.Values()
+        values.insert(0, rcv_vel)
+        values.insert(1, bias_prev)
+        values.insert(2, bias_curr)
+        e1 = factor.unwhitenedError(values)[0]
         offset = 3.7e-4
-        e2 = factor.evaluateError(rcv_vel, bias_prev + offset,
-                                  bias_curr + offset)[0]
+        values.update(1, bias_prev + offset)
+        values.update(2, bias_curr + offset)
+        e2 = factor.unwhitenedError(values)[0]
         self.assertAlmostEqual(e1, e2, places=6)
 
     def test_invalid_dt_throws(self):
@@ -159,9 +169,14 @@ class TestDopplerFactorArm(GtsamTestCase):
         base = gtsam.DopplerFactor(1, 2, 3, meas_doppler, LAMBDA_L1, SAT_POS,
                                    sat_vel, RCV_POS, dt, sat_clk_drift,
                                    self.model)
+        values = gtsam.Values()
+        values.insert(0, pose)
+        values.insert(1, rcv_vel)
+        values.insert(2, bias_prev)
+        values.insert(3, bias_curr)
         self.assertAlmostEqual(
-            base.evaluateError(rcv_vel, bias_prev, bias_curr)[0],
-            arm.evaluateError(pose, rcv_vel, bias_prev, bias_curr)[0],
+            base.unwhitenedError(values)[0],
+            arm.unwhitenedError(values)[0],
             places=9)
 
     def test_model(self):
@@ -187,7 +202,12 @@ class TestDopplerFactorArm(GtsamTestCase):
                       C_LIGHT * (rcv_clk_drift - sat_clk_drift) +
                       sagnac_rate(SAT_POS, sat_vel, RCV_POS, v_ant))
         expected = range_rate - (-LAMBDA_L1 * meas_doppler)
-        error = factor.evaluateError(pose, rcv_vel, bias_prev, bias_curr)
+        values = gtsam.Values()
+        values.insert(0, pose)
+        values.insert(1, rcv_vel)
+        values.insert(2, bias_prev)
+        values.insert(3, bias_curr)
+        error = factor.unwhitenedError(values)
         self.assertAlmostEqual(error[0], expected, places=6)
         np.testing.assert_allclose(factor.arm().b, lever, atol=1e-12)
         self.assertIsNone(factor.arm().ecef_T_nav)
@@ -220,7 +240,12 @@ class TestDopplerFactorArm(GtsamTestCase):
                       C_LIGHT * (rcv_clk_drift - sat_clk_drift) +
                       sagnac_rate(SAT_POS, sat_vel, RCV_POS, v_ant))
         expected = range_rate - (-LAMBDA_L1 * meas_doppler)
-        error = factor.evaluateError(nav_pose, nav_vel, bias_prev, bias_curr)
+        values = gtsam.Values()
+        values.insert(0, nav_pose)
+        values.insert(1, nav_vel)
+        values.insert(2, bias_prev)
+        values.insert(3, bias_curr)
+        error = factor.unwhitenedError(values)
         self.assertAlmostEqual(error[0], expected, places=6)
 
     def test_invalid_dt_throws(self):
@@ -429,7 +454,9 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         factor = gtsam.SingleDifferenceDopplerFactor(
             0, 2., 3., 0.5, 0.25, ref, origin, target, origin, origin, 0., 0., noise)
         # Reference prediction -3, target -1, measured difference -1 - (-0.75).
-        self.assertAlmostEqual(factor.evaluateError(velocity)[0], -1.75)
+        values = gtsam.Values()
+        values.insert(0, velocity)
+        self.assertAlmostEqual(factor.unwhitenedError(values)[0], -1.75)
 
     def test_batched_matches_multiple_scalar_factors_with_huber(self):
         """Batched SingleDifferenceDopplerFactor matches scalar factors."""
