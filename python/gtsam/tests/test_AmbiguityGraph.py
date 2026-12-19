@@ -87,25 +87,36 @@ class TestAmbiguityGraph(unittest.TestCase):
             rr0 = geometricRange(sats[0], rover)
             p_s0 = gtsam.Point3(*sats[0])
             p_base = gtsam.Point3(*base)
+            f_pr = gtsam.DoubleDifferencePseudorangeFactor(X(1))
+            f_pr.add(gtsam.gnss.DifferencedPseudorange(p_base, p_s0, p_s0), rr0 - rb0, 0.0)
+            f_cp = gtsam.DoubleDifferenceCarrierPhaseFactor(X(1))
+            f_cp.add(
+                N(0),
+                gtsam.gnss.DifferencedCarrierPhase(lam_l1, p_base, p_s0, p_s0),
+                rr0 + lam_l1 * true_n[0] - rb0,
+                0.0,
+            )
             for s in range(1, S):
                 rbs = geometricRange(sats[s], base)
                 rrs = geometricRange(sats[s], rover)
                 p_ss = gtsam.Point3(*sats[s])
                 noise_c = 0.15 * np.sin(2.1 * s + 3.1 * t)
                 noise_p = 0.0015 * np.cos(1.7 * s + 2.3 * t)
-                f_pr = gtsam.DoubleDifferencePseudorangeFactor(
-                    X(1), rr0, rb0, rrs + noise_c, rbs, p_s0, p_ss, p_s0, p_ss,
-                    p_base, gtsam.noiseModel.Isotropic.Sigma(1, 0.5),
+                f_pr.add(
+                    gtsam.gnss.DifferencedPseudorange(p_base, p_ss, p_ss),
+                    rrs + noise_c - rbs,
+                    0.5,
                 )
-                f_cp = gtsam.DoubleDifferenceCarrierPhaseFactor(
-                    X(1), N(0), N(s), rr0 + lam_l1 * true_n[0], rb0,
-                    rrs + lam_l1 * true_n[s] + noise_p, rbs, p_s0, p_ss, p_s0,
-                    p_ss, p_base, lam_l1, gtsam.noiseModel.Isotropic.Sigma(1, 0.004),
+                f_cp.add(
+                    N(s),
+                    gtsam.gnss.DifferencedCarrierPhase(lam_l1, p_base, p_ss, p_ss),
+                    rrs + lam_l1 * true_n[s] + noise_p - rbs,
+                    0.004,
                 )
-                batch_graph.add(f_pr)
-                batch_graph.add(f_cp)
-                step_graph.add(f_pr)
-                step_graph.add(f_cp)
+            batch_graph.add(f_pr)
+            batch_graph.add(f_cp)
+            step_graph.add(f_pr)
+            step_graph.add(f_cp)
             isam.update(step_graph, step_init)
 
         batch_est = gtsam.GaussNewtonOptimizer(batch_graph, init).optimize()
