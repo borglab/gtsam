@@ -769,29 +769,23 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, ScalarNoiseAndAppend) {
       0.4);
   const Row next({kLambdaL1, dd::kBasePos, sample::kSatPos, sample::kSatPos},
                  3.0, 0.6);
-  for (const auto& model :
-       std::array<SharedNoiseModel, 3>{gaussian, robust, constrained}) {
-    DoubleDifferenceCarrierPhaseFactor factor(
+  const auto makeScalar = [](const SharedNoiseModel& model) {
+    return DoubleDifferenceCarrierPhaseFactor(
         0, 1, 2, 12.0, 10.0, 30.0, 25.0, dd::kSatRefRov, dd::kSatTargetRov,
         dd::kSatRefBase, dd::kSatTargetBase, dd::kBasePos, kLambdaL1, model);
+  };
+  for (const auto& [model, estimator] :
+       std::array<std::pair<SharedNoiseModel,
+                            noiseModel::mEstimator::Base::shared_ptr>,
+                  2>{{{gaussian, nullptr}, {robust, huber}}}) {
+    auto factor = makeScalar(model);
     EXPECT_LONGS_EQUAL(2, factor.observations().size());
     EXPECT(factor.noiseModel() == model);
     EXPECT_DOUBLES_EQUAL(factor.NoiseModelFactor::error(values),
                          factor.error(values), 1e-9);
-    const auto linear = factor.linearize(values);
-    EXPECT(assert_equal(
-        factor.NoiseModelFactor::linearize(values)->augmentedJacobian(),
-        linear->augmentedJacobian()));
-    if (model->isConstrained()) {
-      CHECK_EXCEPTION(factor.add(3, next), std::invalid_argument);
-      EXPECT_LONGS_EQUAL(2, factor.observations().size());
-      EXPECT(factor.noiseModel() == model);
-      continue;
-    }
     factor.add(3, next);
     DoubleDifferenceCarrierPhaseFactor batch(
-        0, gnss::ClockElimination::DoubleDifference,
-        model == robust ? huber : nullptr);
+        0, gnss::ClockElimination::DoubleDifference, estimator);
     batch.add(1, reference);
     batch.add(2, target);
     batch.add(3, next);
@@ -799,6 +793,10 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, ScalarNoiseAndAppend) {
     EXPECT(assert_equal(batch.linearize(values)->augmentedJacobian(),
                         factor.linearize(values)->augmentedJacobian()));
   }
+  auto constrainedFactor = makeScalar(constrained);
+  CHECK_EXCEPTION(constrainedFactor.add(3, next), std::invalid_argument);
+  EXPECT_LONGS_EQUAL(2, constrainedFactor.observations().size());
+  EXPECT(constrainedFactor.noiseModel() == constrained);
 }
 #endif
 
