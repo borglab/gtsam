@@ -20,7 +20,6 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/navigation/GnssCommon.h>
 #include <gtsam/navigation/GnssMeasurementFactor.h>
-#include <gtsam/nonlinear/NoiseModelFactorN.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <optional>
@@ -59,13 +58,24 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
   using Base = gnss::CarrierPhaseBatch<false>;
 
  public:
-  using Base::evaluateError;
-
   /// Construct a batch with shared receiver keys.
   CarrierPhaseFactor(
       Key receiverPositionKey, Key receiverClockBiasKey,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({receiverPositionKey, receiverClockBiasKey}, robust) {}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
+  Vector1 evaluateError(const Point3& receiverPosition,
+                        const double& receiverClockBias,
+                        const double& ambiguity,
+                        OptionalMatrixType Hposition = nullptr,
+                        OptionalMatrixType Hclock = nullptr,
+                        OptionalMatrixType Hambiguity = nullptr) const {
+    return this->evaluateScalar(receiverPosition, receiverClockBias, ambiguity,
+                                Hposition, Hclock, Hambiguity);
+  }
+#endif
 
   /// Append one observation and its satellite-specific keys.
   void add(Key ambiguityKey, const Row& observation) {
@@ -177,14 +187,29 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   using Base = gnss::PppBatch<gnss::AtmosphericCarrierPhase, false>;
 
  public:
-  using Base::evaluateError;
-
   /// Construct a batch with shared receiver keys.
   UndifferencedCarrierPhaseFactor(
       Key receiverPositionKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey},
              robust) {}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
+  Vector1 evaluateError(const Point3& receiverPosition,
+                        const double& receiverClockBias,
+                        const double& tropoZenithWet, const double& slantIono,
+                        const double& ambiguity,
+                        OptionalMatrixType Hposition = nullptr,
+                        OptionalMatrixType Hclock = nullptr,
+                        OptionalMatrixType Htropo = nullptr,
+                        OptionalMatrixType Hiono = nullptr,
+                        OptionalMatrixType Hambiguity = nullptr) const {
+    return this->evaluateScalar(receiverPosition, receiverClockBias,
+                                tropoZenithWet, slantIono, ambiguity, Hposition,
+                                Hclock, Htropo, Hiono, Hambiguity);
+  }
+#endif
 
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, Key ambiguityKey, const Row& observation) {
@@ -279,8 +304,6 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   using Base = gnss::PppBatch<gnss::AtmosphericCarrierPhase, true>;
 
  public:
-  using Base::evaluateError;
-
   /// Construct a batch with shared receiver keys.
   UndifferencedCarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
@@ -288,6 +311,22 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, robust,
              {arm}) {}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
+  Vector1 evaluateError(const Pose3& pose, const double& receiverClockBias,
+                        const double& tropoZenithWet, const double& slantIono,
+                        const double& ambiguity,
+                        OptionalMatrixType Hpose = nullptr,
+                        OptionalMatrixType Hclock = nullptr,
+                        OptionalMatrixType Htropo = nullptr,
+                        OptionalMatrixType Hiono = nullptr,
+                        OptionalMatrixType Hambiguity = nullptr) const {
+    return this->evaluateScalar(pose, receiverClockBias, tropoZenithWet,
+                                slantIono, ambiguity, Hpose, Hclock, Htropo,
+                                Hiono, Hambiguity);
+  }
+#endif
 
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, Key ambiguityKey, const Row& observation) {
@@ -406,13 +445,23 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
   using Base = gnss::CarrierPhaseBatch<true>;
 
  public:
-  using Base::evaluateError;
-
   /// Construct a batch with shared receiver keys.
   CarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
+  Vector1 evaluateError(const Pose3& pose, const double& receiverClockBias,
+                        const double& ambiguity,
+                        OptionalMatrixType Hpose = nullptr,
+                        OptionalMatrixType Hclock = nullptr,
+                        OptionalMatrixType Hambiguity = nullptr) const {
+    return this->evaluateScalar(pose, receiverClockBias, ambiguity, Hpose,
+                                Hclock, Hambiguity);
+  }
+#endif
 
   /// Append one observation and its satellite-specific keys.
   void add(Key ambiguityKey, const Row& observation) {
@@ -538,8 +587,6 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   using Base = gnss::ClockEliminatingPhaseBatch<false>;
 
  public:
-  using Base::evaluateError;
-
   /// Construct an empty epoch. In DD mode the first observation is the
   /// reference.
   explicit DoubleDifferenceCarrierPhaseFactor(
@@ -614,8 +661,6 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   using Base = gnss::ClockEliminatingPhaseBatch<true>;
 
  public:
-  using Base::evaluateError;
-
   /// Construct an empty epoch. In DD mode the first observation is the
   /// reference.
   explicit DoubleDifferenceCarrierPhaseFactorArm(

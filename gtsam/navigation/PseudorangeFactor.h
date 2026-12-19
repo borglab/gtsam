@@ -23,7 +23,6 @@
 #include <gtsam/linear/LossFunctions.h>
 #include <gtsam/navigation/GnssCommon.h>
 #include <gtsam/navigation/GnssMeasurementFactor.h>
-#include <gtsam/nonlinear/NoiseModelFactorN.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -207,14 +206,27 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
   using Base = gnss::PppBatch<gnss::AtmosphericPseudorange, false>;
 
  public:
-  using Base::evaluateError;
-
   /// Construct a batch with shared receiver keys.
   UndifferencedPseudorangeFactor(
       Key receiverPositionKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey},
              robust) {}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
+  Vector1 evaluateError(const Point3& receiverPosition,
+                        const double& receiverClockBias,
+                        const double& tropoZenithWet, const double& slantIono,
+                        OptionalMatrixType Hposition = nullptr,
+                        OptionalMatrixType Hclock = nullptr,
+                        OptionalMatrixType Htropo = nullptr,
+                        OptionalMatrixType Hiono = nullptr) const {
+    return this->evaluateScalar(receiverPosition, receiverClockBias,
+                                tropoZenithWet, slantIono, Hposition, Hclock,
+                                Htropo, Hiono);
+  }
+#endif
 
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, const Row& observation) {
@@ -304,8 +316,6 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   using Base = gnss::PppBatch<gnss::AtmosphericPseudorange, true>;
 
  public:
-  using Base::evaluateError;
-
   /// Construct a batch with shared receiver keys.
   UndifferencedPseudorangeFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
@@ -313,6 +323,19 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, robust,
              {arm}) {}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
+  Vector1 evaluateError(const Pose3& pose, const double& receiverClockBias,
+                        const double& tropoZenithWet, const double& slantIono,
+                        OptionalMatrixType Hpose = nullptr,
+                        OptionalMatrixType Hclock = nullptr,
+                        OptionalMatrixType Htropo = nullptr,
+                        OptionalMatrixType Hiono = nullptr) const {
+    return this->evaluateScalar(pose, receiverClockBias, tropoZenithWet,
+                                slantIono, Hpose, Hclock, Htropo, Hiono);
+  }
+#endif
 
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, const Row& observation) {
@@ -509,12 +532,9 @@ namespace gnss {
 /// Code epochs with an eliminated clock and the original typed interface.
 template <bool Arm>
 class ClockEliminatingCodeBatch
-    : public ClockEliminatingMeasurementFactor<
-          DifferencedPseudorange, Arm, 0,
-          NoiseModelFactorT<Vector, PositionState<Arm>>> {
-  using Base = ClockEliminatingMeasurementFactor<
-      DifferencedPseudorange, Arm, 0,
-      NoiseModelFactorT<Vector, PositionState<Arm>>>;
+    : public ClockEliminatingMeasurementFactor<DifferencedPseudorange, Arm, 0> {
+  using Base =
+      ClockEliminatingMeasurementFactor<DifferencedPseudorange, Arm, 0>;
   using State = PositionState<Arm>;
   using typename Base::Robust;
   using typename Base::Row;
@@ -549,11 +569,17 @@ class ClockEliminatingCodeBatch
   }
 
  public:
-  using Base::evaluateError;
-
-  Vector evaluateError(const State& state, Matrix* Hstate) const override {
+  Vector evaluateError(const State& state,
+                       OptionalMatrixType Hstate = nullptr) const {
     return this->evaluateClockRows(state, Hstate);
   }
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Pass a Matrix* (e.g. &H) instead of Matrix&.
+  Vector evaluateError(const State& state, Matrix& Hstate) const {
+    return evaluateError(state, &Hstate);
+  }
+#endif
 
   ClockElimination clockElimination() const {
     return this->clockEliminationMode();
@@ -822,14 +848,9 @@ struct traits<DoubleDifferencePseudorangeFactorArm>
 /// Share the batch evaluator while retaining the typed scalar factor API.
 template <bool Arm>
 class DifferentialPseudorangeFactorBase
-    : public gnss::CorrectedMeasurementBatch<
-          gnss::Pseudorange, Arm,
-          NoiseModelFactorT<Vector1, gnss::PositionState<Arm>, double,
-                            double>> {
-  using Typed =
-      NoiseModelFactorT<Vector1, gnss::PositionState<Arm>, double, double>;
-  using Batch = gnss::CorrectedMeasurementBatch<gnss::Pseudorange, Arm, Typed>;
+    : public gnss::CorrectedMeasurementBatch<gnss::Pseudorange, Arm> {
   using State = gnss::PositionState<Arm>;
+  using Batch = gnss::CorrectedMeasurementBatch<gnss::Pseudorange, Arm>;
   using typename Batch::Robust;
 
   bool scalar_ = false;
@@ -847,6 +868,13 @@ class DifferentialPseudorangeFactorBase
           std::forward<decltype(Hclock)>(Hclock));
     };
   }
+
+  Vector1 evaluateScalar(
+      const State& receiver, const double& receiverClockBias,
+      const double& differentialCorrection,
+      OptionalMatrixType Hreceiver = nullptr,
+      OptionalMatrixType HreceiverClockBias = nullptr,
+      OptionalMatrixType HdifferentialCorrection = nullptr) const;
 
  protected:
   DifferentialPseudorangeFactorBase() = default;
@@ -873,18 +901,51 @@ class DifferentialPseudorangeFactorBase
 
  public:
   using NoiseModelFactor::unwhitenedError;
-  using Typed::evaluateError;
   using typename Batch::Row;
 
   /// Append a code observation with an explicit satellite correction key.
   void add(Key differentialCorrectionKey, const Row& observation);
 
-  /// Evaluate a single observation with the original typed interface.
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use unwhitenedError(values, H) for batched evaluation.
   Vector1 evaluateError(
       const State& receiver, const double& receiverClockBias,
-      const double& differentialCorrection, OptionalMatrixType Hreceiver,
-      OptionalMatrixType HreceiverClockBias,
-      OptionalMatrixType HdifferentialCorrection) const override;
+      const double& differentialCorrection,
+      OptionalMatrixType Hreceiver = nullptr,
+      OptionalMatrixType HreceiverClockBias = nullptr,
+      OptionalMatrixType HdifferentialCorrection = nullptr) const {
+    return evaluateScalar(receiver, receiverClockBias, differentialCorrection,
+                          Hreceiver, HreceiverClockBias,
+                          HdifferentialCorrection);
+  }
+
+  /// @deprecated Use keys()[0..2] instead.
+  Key key1() const { return this->keys_[0]; }
+  Key key2() const { return this->keys_[1]; }
+  Key key3() const { return this->keys_[2]; }
+
+  /// @deprecated Pass Matrix* (or use unwhitenedError) instead of Matrix&.
+  Vector1 evaluateError(const State& receiver, const double& receiverClockBias,
+                        const double& differentialCorrection,
+                        Matrix& Hreceiver) const {
+    return evaluateScalar(receiver, receiverClockBias, differentialCorrection,
+                          &Hreceiver);
+  }
+  Vector1 evaluateError(const State& receiver, const double& receiverClockBias,
+                        const double& differentialCorrection, Matrix& Hreceiver,
+                        Matrix& HreceiverClockBias) const {
+    return evaluateScalar(receiver, receiverClockBias, differentialCorrection,
+                          &Hreceiver, &HreceiverClockBias);
+  }
+  Vector1 evaluateError(const State& receiver, const double& receiverClockBias,
+                        const double& differentialCorrection, Matrix& Hreceiver,
+                        Matrix& HreceiverClockBias,
+                        Matrix& HdifferentialCorrection) const {
+    return evaluateScalar(receiver, receiverClockBias, differentialCorrection,
+                          &Hreceiver, &HreceiverClockBias,
+                          &HdifferentialCorrection);
+  }
+#endif
 
   /// Return unwhitened rows and one Jacobian block per distinct key.
   Vector unwhitenedError(const Values& values,

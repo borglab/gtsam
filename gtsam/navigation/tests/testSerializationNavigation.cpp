@@ -706,9 +706,12 @@ TEST(DoubleDifferenceCarrierPhaseFactor, Serialization) {
                                        kGnss);
   DoubleDifferenceCarrierPhaseFactor restored;
   roundtrip(f, restored);
-  const Point3 rover = kBase + kLever;
-  EXPECT(assert_equal(f.evaluateError(rover, 3.0, -4.0),
-                      restored.evaluateError(rover, 3.0, -4.0)));
+  Values values;
+  values.insert(0, Point3(kBase + kLever));
+  values.insert(1, 3.0);
+  values.insert(2, -4.0);
+  EXPECT(assert_equal(f.unwhitenedError(values),
+                      restored.unwhitenedError(values)));
   EXPECT(assert_equal(f, restored));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));

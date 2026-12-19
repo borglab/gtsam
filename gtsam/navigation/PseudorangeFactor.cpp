@@ -383,7 +383,7 @@ void DifferentialPseudorangeFactorBase<Arm>::add(Key differentialCorrectionKey,
 }
 
 template <bool Arm>
-Vector1 DifferentialPseudorangeFactorBase<Arm>::evaluateError(
+Vector1 DifferentialPseudorangeFactorBase<Arm>::evaluateScalar(
     const State& receiver, const double& receiverClockBias,
     const double& differentialCorrection, OptionalMatrixType Hreceiver,
     OptionalMatrixType HreceiverClockBias,
@@ -407,8 +407,13 @@ template <bool Arm>
 Vector DifferentialPseudorangeFactorBase<Arm>::unwhitenedError(
     const Values& values, OptionalMatrixVecType H) const {
   if (scalar_) {
+    if (!this->active(values)) return Vector::Zero(1);
     if (H) H->resize(3);
-    return Typed::unwhitenedError(values, H);
+    return evaluateScalar(values.at<State>(this->keys_[0]),
+                          values.at<double>(this->keys_[1]),
+                          values.at<double>(this->keys_[2]),
+                          H ? &(*H)[0] : nullptr, H ? &(*H)[1] : nullptr,
+                          H ? &(*H)[2] : nullptr);
   }
   return this->batchUnwhitened(values, H);
 }

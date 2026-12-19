@@ -41,8 +41,11 @@ TEST(TestCarrierPhaseFactor, Constructor) {
   // All zeros: error = 0 + 0 - 0 + 0 - 0 = 0
   const auto factor =
       CarrierPhaseFactor(0, 1, 2, 0.0, Point3::Zero(), 0.0, kLambdaL1);
-  const double error = factor.evaluateError(Point3::Zero(), 0.0, 0.0)[0];
-  EXPECT_DOUBLES_EQUAL(0.0, error, 1e-9);
+  Values values;
+  values.insert(0, Point3(0.0, 0.0, 0.0));
+  values.insert(1, 0.0);
+  values.insert(2, 0.0);
+  EXPECT_DOUBLES_EQUAL(0.0, factor.unwhitenedError(values)[0], 1e-9);
 }
 
 // *************************************************************************
@@ -57,15 +60,19 @@ TEST(TestCarrierPhaseFactor, AmbiguityEffect) {
   const auto factor =
       CarrierPhaseFactor(0, 1, 2, range, satPos, 0.0, kLambdaL1);
 
-  const double e0 = factor.evaluateError(recvPos, 0.0, 0.0)[0];
+  Values values;
+  values.insert(0, recvPos);
+  values.insert(1, 0.0);
+  values.insert(2, 0.0);
+  const double e0 = factor.unwhitenedError(values)[0];
   EXPECT_DOUBLES_EQUAL(0.0, e0, 1e-9);
 
   // One cycle increases the residual by the signal wavelength.
-  Matrix H;
-  const double e1 =
-      factor.evaluateError(recvPos, 0.0, 1.0, nullptr, nullptr, &H)[0];
+  values.update(2, 1.0);
+  std::vector<Matrix> H(3);
+  const double e1 = factor.unwhitenedError(values, H)[0];
   EXPECT_DOUBLES_EQUAL(kLambdaL1, e1, 1e-8);
-  EXPECT_DOUBLES_EQUAL(kLambdaL1, H(0, 0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(kLambdaL1, H[2](0, 0), 1e-12);
   CHECK_EXCEPTION(CarrierPhaseFactor(0, 1, 2, range, satPos, 0.0, 0.0),
                   std::invalid_argument);
 }
@@ -205,8 +212,11 @@ TEST(TestCarrierPhaseFactorArm, Constructor) {
   const auto factor = CarrierPhaseFactorArm(
       0, 1, 2, 0.0, Point3::Zero(), gnss::LeverArm(leverArm), 0.0, kLambdaL1);
 
-  const Pose3 pose(Rot3::Identity(), Point3::Zero());
-  const double error = factor.evaluateError(pose, 0.0, 0.0)[0];
+  Values values;
+  values.insert(0, Pose3(Rot3::Identity(), Point3::Zero()));
+  values.insert(1, 0.0);
+  values.insert(2, 0.0);
+  const double error = factor.unwhitenedError(values)[0];
   // Error should be range from lever arm to origin = ||leverArm||.
   EXPECT_DOUBLES_EQUAL(leverArm.norm(), error, 1e-9);
 }
@@ -237,10 +247,15 @@ TEST(TestCarrierPhaseFactorArm, ZeroLeverArm) {
       0, 1, 2, sample::kPseudorange, sample::kSatPos,
       gnss::LeverArm(Point3::Zero()), sample::kSatClkBias, kLambdaL1);
 
-  const double errorPt =
-      factorPt.evaluateError(sample::kReceiverPos, clock, cycles)[0];
-  const double errorArm = factorArm.evaluateError(
-      Pose3(Rot3::Identity(), sample::kReceiverPos), clock, cycles)[0];
+  Values valuesPt, valuesArm;
+  valuesPt.insert(0, sample::kReceiverPos);
+  valuesPt.insert(1, clock);
+  valuesPt.insert(2, cycles);
+  valuesArm.insert(0, Pose3(Rot3::Identity(), sample::kReceiverPos));
+  valuesArm.insert(1, clock);
+  valuesArm.insert(2, cycles);
+  const double errorPt = factorPt.unwhitenedError(valuesPt)[0];
+  const double errorArm = factorArm.unwhitenedError(valuesArm)[0];
   EXPECT_DOUBLES_EQUAL(errorPt, errorArm, 1e-9);
 }
 
@@ -256,9 +271,12 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavIdentity) {
       0, 1, 2, phi, satPos, gnss::LeverArm(leverArm, Pose3::Identity()), 0.0,
       kLambdaL1);
 
-  const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
-  const double errorEcef = factorEcef.evaluateError(pose, 1.0, 10.0)[0];
-  const double errorNav = factorNav.evaluateError(pose, 1.0, 10.0)[0];
+  Values values;
+  values.insert(0, Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0)));
+  values.insert(1, 1.0);
+  values.insert(2, 10.0);
+  const double errorEcef = factorEcef.unwhitenedError(values)[0];
+  const double errorNav = factorNav.unwhitenedError(values)[0];
   EXPECT_DOUBLES_EQUAL(errorEcef, errorNav, 1e-9);
 }
 
@@ -310,10 +328,15 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavConsistency) {
       0, 1, 2, sample::kPseudorange, sample::kSatPos,
       gnss::LeverArm(leverArm, ecef_T_nav), sample::kSatClkBias, kLambdaL1);
 
-  const double errorEcef =
-      factorEcef.evaluateError(ecef_T_body, sample::kReceiverClock, cycles)[0];
-  const double errorNav =
-      factorNav.evaluateError(nav_T_body, sample::kReceiverClock, cycles)[0];
+  Values valuesEcef, valuesNav;
+  valuesEcef.insert(0, ecef_T_body);
+  valuesEcef.insert(1, sample::kReceiverClock);
+  valuesEcef.insert(2, cycles);
+  valuesNav.insert(0, nav_T_body);
+  valuesNav.insert(1, sample::kReceiverClock);
+  valuesNav.insert(2, cycles);
+  const double errorEcef = factorEcef.unwhitenedError(valuesEcef)[0];
+  const double errorNav = factorNav.unwhitenedError(valuesNav)[0];
   EXPECT_DOUBLES_EQUAL(errorEcef, errorNav, 1e-6);
 }
 
@@ -372,8 +395,13 @@ TEST(TestUndifferencedCarrierPhaseFactor, Model) {
       sample::kSatPos, m_w, mu_f, lam, sample::kSatClkBias);
 
   const double ztd = 0.15, iono = 5.3, amb = 1234.0;  // amb in cycles
-  const double error = factor.evaluateError(
-      sample::kReceiverPos, sample::kReceiverClock, ztd, iono, amb)[0];
+  Values values;
+  values.insert(0, sample::kReceiverPos);
+  values.insert(1, sample::kReceiverClock);
+  values.insert(2, ztd);
+  values.insert(3, iono);
+  values.insert(4, amb);
+  const double error = factor.unwhitenedError(values)[0];
 
   const double range =
       gnss::geometricRange(sample::kSatPos, sample::kReceiverPos);
@@ -381,13 +409,6 @@ TEST(TestUndifferencedCarrierPhaseFactor, Model) {
       range + kCLight * (sample::kReceiverClock - sample::kSatClkBias) +
       m_w * ztd - mu_f * iono + lam * amb - sample::kPseudorange;
   EXPECT_DOUBLES_EQUAL(expected, error, 1e-6);
-
-  Values values;
-  values.insert(Key(0), sample::kReceiverPos);
-  values.insert(Key(1), sample::kReceiverClock);
-  values.insert(Key(2), ztd);
-  values.insert(Key(3), iono);
-  values.insert(Key(4), amb);
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
 }
 
@@ -428,10 +449,19 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, EcefTnavConsistency) {
       sample::kSatPos, gnss::LeverArm(leverArm, ecef_T_nav), m_w, mu_f, lam,
       sample::kSatClkBias);
 
-  const double eEcef = fEcef.evaluateError(
-      ecef_T_body, sample::kReceiverClock, 0.1, 3.0, 100.0)[0];
-  const double eNav = fNav.evaluateError(
-      nav_T_body, sample::kReceiverClock, 0.1, 3.0, 100.0)[0];
+  Values valuesEcef, valuesNav;
+  valuesEcef.insert(0, ecef_T_body);
+  valuesEcef.insert(1, sample::kReceiverClock);
+  valuesEcef.insert(2, 0.1);
+  valuesEcef.insert(3, 3.0);
+  valuesEcef.insert(4, 100.0);
+  valuesNav.insert(0, nav_T_body);
+  valuesNav.insert(1, sample::kReceiverClock);
+  valuesNav.insert(2, 0.1);
+  valuesNav.insert(3, 3.0);
+  valuesNav.insert(4, 100.0);
+  const double eEcef = fEcef.unwhitenedError(valuesEcef)[0];
+  const double eNav = fNav.unwhitenedError(valuesNav)[0];
   EXPECT_DOUBLES_EQUAL(eEcef, eNav, 1e-6);
 }
 
@@ -519,34 +549,9 @@ TEST(UndifferencedGnss, SharedAntenna) {
 
   EXPECT(code.arm().equals(phase.arm(), 1e-12));
 
-  Matrix Hcode, Hphase, Hambiguity;
   const double clock = sample::kReceiverClock, wet = 0.12, iono = 3.5;
   const double ambiguity = 42.0;
-  const double pr = code.evaluateError(pose, clock, wet, iono, nullptr, nullptr,
-                                       nullptr, &Hcode)[0];
-  const double cp =
-      phase.evaluateError(pose, clock, wet, iono, ambiguity, nullptr, nullptr,
-                          nullptr, &Hphase, &Hambiguity)[0];
-  EXPECT_DOUBLES_EQUAL(kLambdaL1 * ambiguity - 2 * mu * iono, cp - pr, 1e-7);
-  EXPECT_DOUBLES_EQUAL(mu, Hcode(0, 0), 1e-12);
-  EXPECT_DOUBLES_EQUAL(-mu, Hphase(0, 0), 1e-12);
-  EXPECT_DOUBLES_EQUAL(kLambdaL1, Hambiguity(0, 0), 1e-12);
-
-  // Express the same antenna as an ECEF point using the two frame transforms.
-  // Changing the receiver representation must leave each residual unchanged.
   const Point3 antenna = nav.transformFrom(pose.transformFrom(lever));
-  const UndifferencedPseudorangeFactor pointCode(
-      5, 1, 2, 3, sample::kPseudorange, sample::kSatPos, mapping, mu,
-      sample::kSatClkBias);
-  const UndifferencedCarrierPhaseFactor pointPhase(
-      5, 1, 2, 3, 4, sample::kPseudorange, sample::kSatPos, mapping, mu,
-      kLambdaL1, sample::kSatClkBias);
-  EXPECT_DOUBLES_EQUAL(
-      pr, pointCode.evaluateError(antenna, clock, wet, iono)[0], 1e-7);
-  EXPECT_DOUBLES_EQUAL(
-      cp, pointPhase.evaluateError(antenna, clock, wet, iono, ambiguity)[0],
-      1e-7);
-
   Values values;
   values.insert(0, pose);
   values.insert(1, clock);
@@ -554,6 +559,24 @@ TEST(UndifferencedGnss, SharedAntenna) {
   values.insert(3, iono);
   values.insert(4, ambiguity);
   values.insert(5, antenna);
+  std::vector<Matrix> Hcode(4), Hphase(5);
+  const double pr = code.unwhitenedError(values, Hcode)[0];
+  const double cp = phase.unwhitenedError(values, Hphase)[0];
+  EXPECT_DOUBLES_EQUAL(kLambdaL1 * ambiguity - 2 * mu * iono, cp - pr, 1e-7);
+  EXPECT_DOUBLES_EQUAL(mu, Hcode[3](0, 0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(-mu, Hphase[3](0, 0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(kLambdaL1, Hphase[4](0, 0), 1e-12);
+
+  // Express the same antenna as an ECEF point using the two frame transforms.
+  // Changing the receiver representation must leave each residual unchanged.
+  const UndifferencedPseudorangeFactor pointCode(
+      5, 1, 2, 3, sample::kPseudorange, sample::kSatPos, mapping, mu,
+      sample::kSatClkBias);
+  const UndifferencedCarrierPhaseFactor pointPhase(
+      5, 1, 2, 3, 4, sample::kPseudorange, sample::kSatPos, mapping, mu,
+      kLambdaL1, sample::kSatClkBias);
+  EXPECT_DOUBLES_EQUAL(pr, pointCode.unwhitenedError(values)[0], 1e-7);
+  EXPECT_DOUBLES_EQUAL(cp, pointPhase.unwhitenedError(values)[0], 1e-7);
   EXPECT_CORRECT_FACTOR_JACOBIANS(pointCode, values, 1e-3, 1e-5);
   EXPECT_CORRECT_FACTOR_JACOBIANS(pointPhase, values, 1e-3, 1e-5);
   EXPECT_CORRECT_FACTOR_JACOBIANS(code, values, 1e-3, 1e-5);
@@ -571,24 +594,26 @@ TEST(StandaloneGnss, ZeroAtmosphere) {
   const auto compare = [&](const auto& state, const auto& code,
                            const auto& phase, const auto& pppCode,
                            const auto& pppPhase) {
-    Matrix Hstate, Hclock, Hstandalone, HpppState, HpppClock, Hcycles;
-    const Vector pr = code.evaluateError(state, clock, &Hstate, &Hclock);
-    const Vector pppPr = pppCode.evaluateError(
-        state, clock, 0.0, 0.0, &HpppState, &HpppClock, nullptr, nullptr);
+    Values values;
+    values.insert(0, state);
+    values.insert(1, clock);
+    values.insert(2, 0.0);
+    values.insert(3, 0.0);
+    values.insert(4, cycles);
+    std::vector<Matrix> Hpr(2), HpppPr(4), Hcp(3), HpppCp(5);
+    const Vector pr = code.unwhitenedError(values, Hpr);
+    const Vector pppPr = pppCode.unwhitenedError(values, HpppPr);
     EXPECT(assert_equal(pr, pppPr));
-    EXPECT(assert_equal(Hstate, HpppState));
-    EXPECT(assert_equal(Hclock, HpppClock));
+    EXPECT(assert_equal(Hpr[0], HpppPr[0]));
+    EXPECT(assert_equal(Hpr[1], HpppPr[1]));
 
-    const Vector cp = phase.evaluateError(state, clock, cycles, &Hstate,
-                                          &Hclock, &Hstandalone);
-    const Vector pppCp = pppPhase.evaluateError(
-        state, clock, 0.0, 0.0, cycles, &HpppState, &HpppClock, nullptr,
-        nullptr, &Hcycles);
+    const Vector cp = phase.unwhitenedError(values, Hcp);
+    const Vector pppCp = pppPhase.unwhitenedError(values, HpppCp);
     EXPECT(assert_equal(cp, pppCp));
-    EXPECT(assert_equal(Hstate, HpppState));
-    EXPECT(assert_equal(Hclock, HpppClock));
-    EXPECT_DOUBLES_EQUAL(kLambdaL1, Hstandalone(0, 0), 1e-12);
-    EXPECT_DOUBLES_EQUAL(kLambdaL1, Hcycles(0, 0), 1e-12);
+    EXPECT(assert_equal(Hcp[0], HpppCp[0]));
+    EXPECT(assert_equal(Hcp[1], HpppCp[1]));
+    EXPECT_DOUBLES_EQUAL(kLambdaL1, Hcp[2](0, 0), 1e-12);
+    EXPECT_DOUBLES_EQUAL(kLambdaL1, HpppCp[4](0, 0), 1e-12);
   };
 
   compare(sample::kReceiverPos, PseudorangeFactor(0, 1, z, sat, bias),
@@ -656,9 +681,11 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, ZeroError) {
       dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
       dd::kBasePos, kLambdaL1);
 
-  const double error =
-      factor.evaluateError(dd::kTruePos, ambRef, ambTarget)[0];
-  EXPECT_DOUBLES_EQUAL(0.0, error, 1e-4);
+  Values values;
+  values.insert(0, dd::kTruePos);
+  values.insert(1, ambRef);
+  values.insert(2, ambTarget);
+  EXPECT_DOUBLES_EQUAL(0.0, factor.unwhitenedError(values)[0], 1e-4);
 }
 
 // *************************************************************************
@@ -807,9 +834,15 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, ZeroLeverArm) {
       dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
       dd::kBasePos, kLambdaL1, gnss::LeverArm(Point3::Zero()));
 
-  const double errorPt = factorPt.evaluateError(dd::kTruePos, 100.0, 200.0)[0];
-  const double errorArm = factorArm.evaluateError(
-      Pose3(Rot3::Identity(), dd::kTruePos), 100.0, 200.0)[0];
+  Values valuesPt, valuesArm;
+  valuesPt.insert(0, dd::kTruePos);
+  valuesPt.insert(1, 100.0);
+  valuesPt.insert(2, 200.0);
+  valuesArm.insert(0, Pose3(Rot3::Identity(), dd::kTruePos));
+  valuesArm.insert(1, 100.0);
+  valuesArm.insert(2, 200.0);
+  const double errorPt = factorPt.unwhitenedError(valuesPt)[0];
+  const double errorArm = factorArm.unwhitenedError(valuesArm)[0];
   EXPECT_DOUBLES_EQUAL(errorPt, errorArm, 1e-9);
 }
 
@@ -830,10 +863,15 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, EcefTnavConsistency) {
       dd::kSatRefRov, dd::kSatTargetRov, dd::kSatRefBase, dd::kSatTargetBase,
       dd::kBasePos, kLambdaL1, gnss::LeverArm(leverArm, ecef_T_nav));
 
-  const double errorEcef =
-      factorEcef.evaluateError(ecef_T_body, 100.0, 200.0)[0];
-  const double errorNav =
-      factorNav.evaluateError(nav_T_body, 100.0, 200.0)[0];
+  Values valuesEcef, valuesNav;
+  valuesEcef.insert(0, ecef_T_body);
+  valuesEcef.insert(1, 100.0);
+  valuesEcef.insert(2, 200.0);
+  valuesNav.insert(0, nav_T_body);
+  valuesNav.insert(1, 100.0);
+  valuesNav.insert(2, 200.0);
+  const double errorEcef = factorEcef.unwhitenedError(valuesEcef)[0];
+  const double errorNav = factorNav.unwhitenedError(valuesNav)[0];
   EXPECT_DOUBLES_EQUAL(errorEcef, errorNav, 1e-6);
 }
 
