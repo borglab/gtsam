@@ -26,6 +26,7 @@
 
 namespace gtsam {
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //***************************************************************************
 CarrierPhaseFactor::CarrierPhaseFactor(
     const Key receiverPositionKey, const Key receiverClockBiasKey,
@@ -36,7 +37,6 @@ CarrierPhaseFactor::CarrierPhaseFactor(
            {{wavelength, satellitePosition, satelliteClockBias},
             measuredCarrierPhaseMeters}) {}
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 CarrierPhaseFactor::CarrierPhaseFactor(const Key receiverPositionKey,
                                        const Key receiverClockBiasKey,
                                        const Key ambiguityKey,
@@ -62,6 +62,7 @@ bool CarrierPhaseFactor::equals(const NonlinearFactor& expected,
   return e && Base::equals(*e, tol);
 }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //***************************************************************************
 UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
     const Key receiverPositionKey, const Key receiverClockBiasKey,
@@ -78,6 +79,7 @@ UndifferencedCarrierPhaseFactor::UndifferencedCarrierPhaseFactor(
                 tropoWetMapping,
                 ionoCoefficient},
             measuredCarrierPhaseMeters}) {}
+#endif
 
 //***************************************************************************
 void UndifferencedCarrierPhaseFactor::print(
@@ -92,6 +94,7 @@ bool UndifferencedCarrierPhaseFactor::equals(const NonlinearFactor& expected,
   return e && Base::equals(*e, tol);
 }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //***************************************************************************
 UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
@@ -109,7 +112,6 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
             measuredCarrierPhaseMeters},
            {arm}) {}
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
     const Key tropoZenithWetKey, const Key slantIonoKey, const Key ambiguityKey,
@@ -151,6 +153,7 @@ bool UndifferencedCarrierPhaseFactorArm::equals(const NonlinearFactor& expected,
   return e && Base::equals(*e, tol);
 }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //***************************************************************************
 CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Key ambiguityKey,
@@ -162,7 +165,6 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
             measuredCarrierPhaseMeters},
            {arm}) {}
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Key ambiguityKey,
     const double measuredCarrierPhaseMeters, const Point3& satellitePosition,
@@ -197,6 +199,7 @@ bool CarrierPhaseFactorArm::equals(const NonlinearFactor& expected,
   return e && Base::equals(*e, tol);
 }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //***************************************************************************
 DoubleDifferenceCarrierPhaseFactor::DoubleDifferenceCarrierPhaseFactor(
     const Key positionKey, const Key ambRefKey, const Key ambTargetKey,
@@ -212,6 +215,7 @@ DoubleDifferenceCarrierPhaseFactor::DoubleDifferenceCarrierPhaseFactor(
            ambTargetKey,
            {{lam, basePos, satTargetBase, satTargetRov},
             cpRovTargetMeters - cpBaseTargetMeters}) {}
+#endif
 
 //***************************************************************************
 void DoubleDifferenceCarrierPhaseFactor::print(
@@ -228,6 +232,7 @@ bool DoubleDifferenceCarrierPhaseFactor::equals(
   return e && Base::equals(*e, tol);
 }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //***************************************************************************
 DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const Key poseKey, const Key ambRefKey, const Key ambTargetKey,
@@ -246,7 +251,6 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
             cpRovTargetMeters - cpBaseTargetMeters},
            {arm}) {}
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     const Key poseKey, const Key ambRefKey, const Key ambTargetKey,
     const double cpRovRefMeters, const double cpBaseRefMeters,

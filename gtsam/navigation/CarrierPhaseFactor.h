@@ -77,25 +77,14 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
 
   virtual ~CarrierPhaseFactor() = default;
 
-  /**
-   * Construct a CarrierPhaseFactor.
-   *
-   * @param receiverPositionKey Receiver gtsam::Point3 ECEF position node.
-   * @param receiverClockBiasKey Receiver clock bias node (seconds).
-   * @param ambiguityKey Ambiguity node in cycles.
-   * @param measuredCarrierPhaseMeters Carrier phase measurement in meters.
-   * @param satellitePosition Satellite ECEF position in meters.
-   * @param satelliteClockBias Satellite clock bias in seconds.
-   * @param wavelength Signal wavelength in meters per cycle.
-   * @param model 1-D noise model.
-   */
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use the batched constructor and add().
   CarrierPhaseFactor(
       Key receiverPositionKey, Key receiverClockBiasKey, Key ambiguityKey,
       double measuredCarrierPhaseMeters, const Point3& satellitePosition,
       double satelliteClockBias, double wavelength,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Pass a wavelength and use cycles instead of a meter ambiguity.
   CarrierPhaseFactor(
       Key receiverPositionKey, Key receiverClockBiasKey, Key ambiguityKey,
@@ -192,26 +181,15 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   UndifferencedCarrierPhaseFactor() = default;
   virtual ~UndifferencedCarrierPhaseFactor() = default;
 
-  /**
-   * @param receiverPositionKey  Receiver Point3 ECEF position node.
-   * @param receiverClockBiasKey Receiver clock bias node [s].
-   * @param tropoZenithWetKey    Tropospheric zenith wet delay node [m].
-   * @param slantIonoKey         Slant ionospheric delay node (this sat) [m].
-   * @param ambiguityKey         Ambiguity node [cycles].
-   * @param measuredCarrierPhaseMeters SSR-corrected carrier phase [m].
-   * @param satellitePosition    Satellite ECEF position [m].
-   * @param tropoWetMapping      Wet mapping function m_w at predicted elevation.
-   * @param ionoCoefficient      Ionospheric coefficient mu_f (+1 on L1).
-   * @param lambda_              Wavelength [m/cycle].
-   * @param satelliteClockBias   Satellite clock bias [s].
-   * @param model                1-D noise model.
-   */
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use the batched constructor and add().
   UndifferencedCarrierPhaseFactor(
       Key receiverPositionKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       Key slantIonoKey, Key ambiguityKey, double measuredCarrierPhaseMeters,
       const Point3& satellitePosition, double tropoWetMapping,
       double ionoCoefficient, double lambda_, double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+#endif
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -223,18 +201,20 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  /// Fixed mapping from zenith wet delay to delay along the signal path.
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Inspect observations() instead.
   inline double tropoMapping() const {
     return observation().model.tropoMapping;
   }
-  /// Frequency coefficient before the observable determines the sign.
+  /// @deprecated Inspect observations() instead.
   inline double ionoCoefficient() const {
     return observation().model.ionoCoefficient;
   }
-  /// Wavelength in meters per cycle of phase ambiguity.
+  /// @deprecated Inspect observations() instead.
   inline double wavelength() const {
     return observation().model.model.wavelength;
   }
+#endif
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -293,7 +273,8 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   UndifferencedCarrierPhaseFactorArm() = default;
   virtual ~UndifferencedCarrierPhaseFactorArm() = default;
 
-  /// Construct a single observation using the body pose and antenna offset.
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use the batched constructor and add().
   UndifferencedCarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       Key slantIonoKey, Key ambiguityKey, double measuredCarrierPhaseMeters,
@@ -302,8 +283,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
       double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
+  /// @deprecated Use the batched constructor and add().
   UndifferencedCarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       Key slantIonoKey, Key ambiguityKey, double measuredCarrierPhaseMeters,
@@ -312,7 +292,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
       double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
+  /// @deprecated Use the batched constructor and add().
   UndifferencedCarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       Key slantIonoKey, Key ambiguityKey, double measuredCarrierPhaseMeters,
@@ -340,19 +320,19 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   const Point3& leverArm() const { return arm_.b; }
   /// @deprecated Use arm().ecef_T_nav.
   const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
-#endif
-  /// Fixed mapping from zenith wet delay to delay along the signal path.
+  /// @deprecated Inspect observations() instead.
   inline double tropoMapping() const {
     return observation().model.tropoMapping;
   }
-  /// Frequency coefficient before the observable determines the sign.
+  /// @deprecated Inspect observations() instead.
   inline double ionoCoefficient() const {
     return observation().model.ionoCoefficient;
   }
-  /// Wavelength in meters per cycle of phase ambiguity.
+  /// @deprecated Inspect observations() instead.
   inline double wavelength() const {
     return observation().model.model.wavelength;
   }
+#endif
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -418,24 +398,22 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
 
   virtual ~CarrierPhaseFactorArm() = default;
 
-  /// Use a phase measurement in meters and an ambiguity in cycles.
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use the batched constructor and add().
   CarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key ambiguityKey,
       double measuredCarrierPhaseMeters, const Point3& satellitePosition,
       const gnss::LeverArm& arm, double satelliteClockBias, double wavelength,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Pass a gnss::LeverArm and a wavelength for ambiguities in
-  /// cycles.
+  /// @deprecated Use the batched constructor and add().
   CarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key ambiguityKey,
       double measuredCarrierPhaseMeters, const Point3& satellitePosition,
       const Point3& leverArm, double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /// @deprecated Pass a gnss::LeverArm and a wavelength for ambiguities in
-  /// cycles.
+  /// @deprecated Use the batched constructor and add().
   CarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key ambiguityKey,
       double measuredCarrierPhaseMeters, const Point3& satellitePosition,
@@ -537,12 +515,6 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(positionKey, mode, robust) {}
 
-  /// Construct a batch with a shared reference observation.
-  DoubleDifferenceCarrierPhaseFactor(
-      Key positionKey, Key ambRefKey, const Row& reference,
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(positionKey, ambRefKey, reference, robust) {}
-
   typedef std::shared_ptr<DoubleDifferenceCarrierPhaseFactor> shared_ptr;
   typedef DoubleDifferenceCarrierPhaseFactor This;
 
@@ -550,6 +522,8 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
 
   virtual ~DoubleDifferenceCarrierPhaseFactor() = default;
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use the batched constructor and add().
   DoubleDifferenceCarrierPhaseFactor(
       Key positionKey, Key ambRefKey, Key ambTargetKey,
       double cpRovRefMeters, double cpBaseRefMeters,
@@ -558,6 +532,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
       const Point3& satRefBase, const Point3& satTargetBase,
       const Point3& basePos, double lam,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+#endif
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -611,13 +586,6 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(poseKey, mode, robust, {arm}) {}
 
-  /// Construct a batch with a shared reference observation.
-  DoubleDifferenceCarrierPhaseFactorArm(
-      Key poseKey, Key ambRefKey, const Row& reference,
-      const gnss::LeverArm& arm,
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(poseKey, ambRefKey, reference, robust, {arm}) {}
-
   typedef std::shared_ptr<DoubleDifferenceCarrierPhaseFactorArm> shared_ptr;
   typedef DoubleDifferenceCarrierPhaseFactorArm This;
 
@@ -625,7 +593,8 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
 
   virtual ~DoubleDifferenceCarrierPhaseFactorArm() = default;
 
-  /// Construct one reference-minus-target double difference.
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use the batched constructor and add().
   DoubleDifferenceCarrierPhaseFactorArm(
       Key poseKey, Key ambRefKey, Key ambTargetKey, double cpRovRefMeters,
       double cpBaseRefMeters, double cpRovTargetMeters,
@@ -635,8 +604,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
       const gnss::LeverArm& arm,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
+  /// @deprecated Use the batched constructor and add().
   DoubleDifferenceCarrierPhaseFactorArm(
       Key poseKey, Key ambRefKey, Key ambTargetKey, double cpRovRefMeters,
       double cpBaseRefMeters, double cpRovTargetMeters,
@@ -646,7 +614,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
       const Point3& leverArm,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
+  /// @deprecated Use the batched constructor and add().
   DoubleDifferenceCarrierPhaseFactorArm(
       Key poseKey, Key ambRefKey, Key ambTargetKey, double cpRovRefMeters,
       double cpBaseRefMeters, double cpRovTargetMeters,

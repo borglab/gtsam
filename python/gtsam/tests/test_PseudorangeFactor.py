@@ -24,11 +24,11 @@ class TestPseudorangeFactor(GtsamTestCase):
         origin, sat = np.zeros(3), np.array([0., 0., 10.])
         code = gnss.Pseudorange(sat, 0.)
         phase = gnss.CarrierPhase(0.25, sat, 0.)
-        rate = gnss.RangeRate(sat, origin, 0., origin)
+        rate = gnss.RangeRate(sat, origin, origin, 0.)
         cases = {
             "Pseudorange": (sat, 0.),
             "CarrierPhase": (0.25, sat, 0.),
-            "RangeRate": (sat, origin, 0., origin),
+            "RangeRate": (sat, origin, origin, 0.),
             "DifferencedPseudorange": (origin, sat, sat),
             "AtmosphericPseudorange": (code, 2., 1.),
             "AtmosphericCarrierPhase": (phase, 2., 1.),
@@ -54,14 +54,17 @@ class TestPseudorangeFactor(GtsamTestCase):
                 with self.assertRaises(TypeError):
                     observation(*inputs, 9., 0.5)
 
-    def test_differential_scalar_compatibility(self):
-        """The 4.3 scalar constructors keep their typed errors and noise model."""
+    def test_differential_single_observation(self):
+        """A single-observation DifferentialPseudorangeFactor computes the expected error."""
         origin = np.zeros(3)
         satellite = np.array([0., 0., 10.])
-        model = gtsam.noiseModel.Isotropic.Sigma(1, 2)
-        factor = gtsam.DifferentialPseudorangeFactor(1, 2, 3, 6, satellite, 0, model)
+        obs = gtsam.gnss.ObservationPseudorange(
+            gtsam.gnss.Pseudorange(satellite, 0.), 6., 2.)
+        factor = gtsam.DifferentialPseudorangeFactor(1, 2)
+        factor.add(3, obs)
         arm = gtsam.DifferentialPseudorangeFactorArm(
-            4, 2, 3, 6, satellite, gtsam.gnss.LeverArm(origin, gtsam.Pose3()), 0, model)
+            4, 2, gtsam.gnss.LeverArm(origin, gtsam.Pose3()))
+        arm.add(3, obs)
         values = gtsam.Values()
         values.insertPoint3(1, origin)
         values.insertDouble(2, 0.)
@@ -152,13 +155,17 @@ class TestPseudorangeFactor(GtsamTestCase):
         values.insert(3, pose)
         values.insertDouble(1, 4.)
         values.insertDouble(2, 1.)
-        noise = gtsam.noiseModel.Isotropic.Sigma(1, 0.5)
-        arguments = (1, 2, 10., 10., 10., 10., reference, target,
-                     reference, target, origin, 0.25)
-        point = gtsam.DoubleDifferenceCarrierPhaseFactor(0, *arguments, noise)
+        ref_obs = gtsam.gnss.ObservationDifferencedCarrierPhase(
+            gtsam.gnss.DifferencedCarrierPhase(0.25, origin, reference, reference), 0., 0.)
+        tgt_obs = gtsam.gnss.ObservationDifferencedCarrierPhase(
+            gtsam.gnss.DifferencedCarrierPhase(0.25, origin, target, target), 0., 0.5)
+        point = gtsam.DoubleDifferenceCarrierPhaseFactor(0)
+        point.add(1, ref_obs)
+        point.add(2, tgt_obs)
         arm = gtsam.DoubleDifferenceCarrierPhaseFactorArm(
-            3, *arguments, gtsam.gnss.LeverArm(origin, pose), noise
-        )
+            3, gtsam.gnss.LeverArm(origin, pose))
+        arm.add(1, ref_obs)
+        arm.add(2, tgt_obs)
         for factor in (point, arm):
             np.testing.assert_allclose(factor.unwhitenedError(values), [0.75])
             jacobian = factor.linearize(values).augmentedJacobian()
@@ -195,19 +202,18 @@ class TestPseudorangeFactor(GtsamTestCase):
                         lam, wet, iono = 0.25 + 0.02 * i, 2. + i, 1. - 0.2 * i
                         if kind == "CarrierPhase":
                             keys = (5 + i,)
-                            params, legacy = (lam, sat, 0.), (0., lam)
+                            params = (lam, sat, 0.)
                         elif kind == "UndifferencedPseudorange":
                             keys = (4,)
                             params = (gtsam.gnss.Pseudorange(sat, 0.), wet, iono)
-                            legacy = (wet, iono, 0.)
                         else:
                             keys = (4, 5 + i)
                             params = (gtsam.gnss.CarrierPhase(lam, sat, 0.), wet, iono)
-                            legacy = (wet, iono, lam, 0.)
-                        batch.add(*keys, row(model_factory(*params), measured, sigma))
-                        noise = gtsam.noiseModel.Isotropic.Sigma(1, sigma)
-                        graph.add(factory(int(is_arm), *shared, *keys, measured,
-                                          sat, *arm_args, *legacy, noise))
+                        obs = row(model_factory(*params), measured, sigma)
+                        batch.add(*keys, obs)
+                        single = factory(int(is_arm), *shared, *arm_args)
+                        single.add(*keys, obs)
+                        graph.add(single)
                     self.assertEqual(batch.dim(), 2)
                     self.assertAlmostEqual(batch.error(values), graph.error(values))
                     linear = batch.linearize(values)
@@ -255,15 +261,18 @@ class TestPseudorangeFactor(GtsamTestCase):
         for key, value in ((2, 4.), (3, 1.), (4, 9.)):
             values.insertDouble(key, value)
         huber = gtsam.noiseModel.mEstimator.Huber.Create(1.345)
-        independent = gtsam.DoubleDifferenceCarrierPhaseFactor(0, 2, fixed)
+        independent = gtsam.DoubleDifferenceCarrierPhaseFactor(0)
+        independent.add(2, fixed)
         independent.add(3, phase(gtsam.gnss.DifferencedCarrierPhase(0.25, origin, satellite, satellite), 1., 1.))
         self.assertAlmostEqual(independent.error(values), 0.5 * 1.75**2)
         for batch, robust in (
-            (gtsam.DoubleDifferenceCarrierPhaseFactor(0, 2, ref), None),
+            (gtsam.DoubleDifferenceCarrierPhaseFactor(0), None),
             (gtsam.DoubleDifferenceCarrierPhaseFactorArm(
-                1, 2, ref, gtsam.gnss.LeverArm(origin, pose)), None),
-            (gtsam.DoubleDifferenceCarrierPhaseFactor(0, 2, ref, huber), huber),
+                1, gtsam.gnss.LeverArm(origin, pose)), None),
+            (gtsam.DoubleDifferenceCarrierPhaseFactor(
+                0, gtsam.ClockElimination.DoubleDifference, huber), huber),
         ):
+            batch.add(2, ref)
             for key, measurement, sigma in ((3, 1., 1.), (4, -2., 2.)):
                 batch.add(key, phase(gtsam.gnss.DifferencedCarrierPhase(0.25, origin, satellite, satellite),
                                      measurement, sigma))
@@ -300,19 +309,18 @@ class TestPseudorangeFactor(GtsamTestCase):
         observation = gtsam.gnss.ObservationDifferencedPseudorange
         ref = observation(gtsam.gnss.DifferencedPseudorange(origin, sat, sat), 0, sigma=0.5)
         targets = [observation(gtsam.gnss.DifferencedPseudorange(origin, sat, sat), 1), observation(gtsam.gnss.DifferencedPseudorange(origin, sat, sat), -2, 2)]
-        batch = gtsam.DoubleDifferencePseudorangeFactor(key, ref, targets)
-        built = gtsam.DoubleDifferencePseudorangeFactor(key, ref)
+        batch = gtsam.DoubleDifferencePseudorangeFactor(key)
         arm = gtsam.DoubleDifferencePseudorangeFactorArm(
-            key, gtsam.gnss.LeverArm(origin), ref, targets)
+            key, gtsam.gnss.LeverArm(origin))
         local = gtsam.DoubleDifferencePseudorangeFactorArm(
-            key, gtsam.gnss.LeverArm(origin, gtsam.Pose3()), ref)
-        for target in targets:
-            built.add(target)
-            local.add(target)
+            key, gtsam.gnss.LeverArm(origin, gtsam.Pose3()))
+        for factor in (batch, arm, local):
+            factor.add(ref)
+            for target in targets:
+                factor.add(target)
         del targets, ref
         self.assertIsNone(arm.arm().ecef_T_nav)
         self.assertTrue(local.arm().ecef_T_nav.equals(gtsam.Pose3(), 1e-12))
-        self.assertTrue(batch.equals(built, 1e-12))
         self.assertEqual(batch.keys()[0], key)
         self.assertEqual((batch.size(), batch.dim()), (1, 2))
         residual = np.array([1., -2.])
@@ -327,8 +335,8 @@ class TestPseudorangeFactor(GtsamTestCase):
         expected = 0.5 * residual @ np.linalg.solve(covariance, residual)
         self.assertAlmostEqual(batch.error(values), expected)
         with self.assertRaises(ValueError):
-            built.add(observation(gtsam.gnss.DifferencedPseudorange(origin, sat, sat), -2, 0))
-        self.assertEqual(built.dim(), 2)
+            batch.add(observation(gtsam.gnss.DifferencedPseudorange(origin, sat, sat), -2, 0))
+        self.assertEqual(batch.dim(), 2)
 
     def test_independent_double_difference(self):
         origin = np.zeros(3)
@@ -337,17 +345,20 @@ class TestPseudorangeFactor(GtsamTestCase):
         ref = observation(gtsam.gnss.DifferencedPseudorange(origin, sat, sat), 0, 0)
         estimator = gtsam.noiseModel.mEstimator
         huber = estimator.Huber.Create(1.345, estimator.Base.ReweightScheme.Scalar)
-        factor = gtsam.DoubleDifferencePseudorangeFactor(0, ref, robust=huber)
+        factor = gtsam.DoubleDifferencePseudorangeFactor(
+            0, gtsam.ClockElimination.DoubleDifference, huber)
+        factor.add(ref)
         values = gtsam.Values()
         values.insert(0, origin)
         cost = 0.0
         for value, sigma in [(11, 2), (40, 1)]:
-            factor.add(observation(gtsam.gnss.DifferencedPseudorange(origin, sat, sat), value - 10, sigma))
-            model = gtsam.noiseModel.Robust.Create(
-                huber, gtsam.noiseModel.Isotropic.Sigma(1, sigma))
-            scalar = gtsam.DoubleDifferencePseudorangeFactor(
-                0, 10, 10, value, 10, sat, sat, sat, sat, origin, model)
-            cost += scalar.error(values)
+            obs = observation(gtsam.gnss.DifferencedPseudorange(origin, sat, sat), value - 10, sigma)
+            factor.add(obs)
+            single = gtsam.DoubleDifferencePseudorangeFactor(
+                0, gtsam.ClockElimination.DoubleDifference, huber)
+            single.add(ref)
+            single.add(obs)
+            cost += single.error(values)
         self.assertAlmostEqual(factor.error(values), cost)
 
     def test_singularity(self):
@@ -356,16 +367,18 @@ class TestPseudorangeFactor(GtsamTestCase):
         values.insert(0, pos)
         values.insert(1, 0.0)
 
-        model = gtsam.noiseModel.Unit.Create(1)
-        factor = gtsam.PseudorangeFactor(0, 1, 0.0, pos, 0.0, model)
+        factor = gtsam.PseudorangeFactor(0, 1)
+        factor.add(gtsam.gnss.ObservationPseudorange(
+            gtsam.gnss.Pseudorange(pos, 0.0), 0.0))
         self.assertEqual(factor.error(values), 0)
         # test print:
         factor.print("factor")
 
     def test_errors(self):
         sat_pos = np.array([0.0, 0.0, 3.0])
-        model = gtsam.noiseModel.Unit.Create(1)
-        factor = gtsam.PseudorangeFactor(0, 1, 4.0, sat_pos, 0.0, model)
+        factor = gtsam.PseudorangeFactor(0, 1)
+        factor.add(gtsam.gnss.ObservationPseudorange(
+            gtsam.gnss.Pseudorange(sat_pos, 0.0), 4.0))
         self.assertIsInstance(factor, gtsam.NoiseModelFactor)
         values = gtsam.Values()
         values.insert(0, np.zeros(3))
@@ -375,10 +388,15 @@ class TestPseudorangeFactor(GtsamTestCase):
 
     def test_equality(self):
         sat_pos = np.array([0.0, 0.0, 3.0])
-        model = gtsam.noiseModel.Unit.Create(1)
-        factor1 = gtsam.PseudorangeFactor(0, 1, 4.0, sat_pos, 0.0, model)
-        factor2 = gtsam.PseudorangeFactor(2, 1, 4.0, sat_pos, 0.0, model)
-        factor3 = gtsam.PseudorangeFactor(0, 1, 40.0, sat_pos, 10.0, model)
+        factor1 = gtsam.PseudorangeFactor(0, 1)
+        factor1.add(gtsam.gnss.ObservationPseudorange(
+            gtsam.gnss.Pseudorange(sat_pos, 0.0), 4.0))
+        factor2 = gtsam.PseudorangeFactor(2, 1)
+        factor2.add(gtsam.gnss.ObservationPseudorange(
+            gtsam.gnss.Pseudorange(sat_pos, 0.0), 4.0))
+        factor3 = gtsam.PseudorangeFactor(0, 1)
+        factor3.add(gtsam.gnss.ObservationPseudorange(
+            gtsam.gnss.Pseudorange(sat_pos, 10.0), 40.0))
         self.assertTrue(factor1.equals(factor1, 1e-6))
         self.assertFalse(factor1.equals(factor2, 1e-6))
         self.assertTrue(factor1.equals(factor3, 1e99))
@@ -386,11 +404,12 @@ class TestPseudorangeFactor(GtsamTestCase):
     @unittest.skipUnless(hasattr(gtsam.PseudorangeFactor, "serialize"), "Serialization not enabled")
     def test_serialization(self):
         sat_pos = np.array([0.0, 0.0, 3.0])
-        model = gtsam.noiseModel.Unit.Create(1)
-        factor = gtsam.PseudorangeFactor(0, 1, 4.0, sat_pos, 0.0, model)
+        factor = gtsam.PseudorangeFactor(0, 1)
+        factor.add(gtsam.gnss.ObservationPseudorange(
+            gtsam.gnss.Pseudorange(sat_pos, 0.0), 4.0))
         factor.serialize()
 
-    def test_batched_matches_multiple_scalar_factors_with_huber(self):
+    def test_batched_matches_multiple_single_factors_with_huber(self):
         rcv_pos = np.array([-3961908.12, 3348995.59, 3698211.13])
         clk = 1.2e-5
         sats = [
@@ -401,31 +420,26 @@ class TestPseudorangeFactor(GtsamTestCase):
         ]
         huber = gtsam.noiseModel.mEstimator.Huber.Create(1.345)
 
-        batched_add = gtsam.PseudorangeFactor(0, 1, robust=huber)
-        meas_list = []
+        batched = gtsam.PseudorangeFactor(0, 1, huber)
         indiv_graph = gtsam.NonlinearFactorGraph()
         for pr, sat_pos, sat_clk, sigma in sats:
             meas = gtsam.gnss.ObservationPseudorange(
                 gtsam.gnss.Pseudorange(sat_pos, sat_clk), pr, sigma)
-            batched_add.add(meas)
-            meas_list.append(meas)
-            model = gtsam.noiseModel.Robust.Create(
-                huber, gtsam.noiseModel.Diagonal.Sigmas(np.array([sigma])))
-            indiv_graph.add(
-                gtsam.PseudorangeFactor(0, 1, pr, sat_pos, sat_clk, model))
+            batched.add(meas)
+            single = gtsam.PseudorangeFactor(0, 1, huber)
+            single.add(meas)
+            indiv_graph.add(single)
 
-        batched_vec = gtsam.PseudorangeFactor(0, 1, meas_list, huber)
-        self.assertEqual(batched_add.size(), 2)
-        self.assertEqual(batched_add.dim(), len(sats))
-        self.assertTrue(batched_add.equals(batched_vec, 1e-12))
+        self.assertEqual(batched.size(), 2)
+        self.assertEqual(batched.dim(), len(sats))
 
         values = gtsam.Values()
         values.insert(0, rcv_pos)
         values.insert(1, clk)
         self.assertAlmostEqual(
-            batched_vec.error(values), indiv_graph.error(values), places=9)
+            batched.error(values), indiv_graph.error(values), places=9)
 
-    def test_arm_batched_matches_multiple_scalar_factors(self):
+    def test_arm_batched_matches_multiple_single_factors(self):
         lever = np.array([0.25, -0.15, 0.85])
         ecef_T_nav = gtsam.Pose3(
             gtsam.Rot3.RzRyRx(0.1, 0.4, -0.7),
@@ -437,19 +451,16 @@ class TestPseudorangeFactor(GtsamTestCase):
             (2.15e7, np.array([-2.2e7, 1.2e7, 1.1e7]), 1.1e-4, 1.5),
             (2.21e7, np.array([-1.5e7, 2.1e7, 0.8e7]), -2.3e-4, 2.0),
         ]
-        meas_list = [
-            gtsam.gnss.ObservationPseudorange(
-                gtsam.gnss.Pseudorange(sat_pos, sat_clk), pr, sigma)
-            for pr, sat_pos, sat_clk, sigma in sats
-        ]
         arm = gtsam.gnss.LeverArm(lever, ecef_T_nav)
-        batched = gtsam.PseudorangeFactorArm(0, 1, arm, meas_list)
+        batched = gtsam.PseudorangeFactorArm(0, 1, arm)
         indiv_graph = gtsam.NonlinearFactorGraph()
         for pr, sat_pos, sat_clk, sigma in sats:
-            model = gtsam.noiseModel.Diagonal.Sigmas(np.array([sigma]))
-            indiv_graph.add(
-                gtsam.PseudorangeFactorArm(
-                    0, 1, pr, sat_pos, arm, sat_clk, model))
+            meas = gtsam.gnss.ObservationPseudorange(
+                gtsam.gnss.Pseudorange(sat_pos, sat_clk), pr, sigma)
+            batched.add(meas)
+            single = gtsam.PseudorangeFactorArm(0, 1, arm)
+            single.add(meas)
+            indiv_graph.add(single)
 
         values = gtsam.Values()
         values.insert(0, nav_pose)

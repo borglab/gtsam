@@ -65,9 +65,9 @@ struct CarrierPhase {
   detail::ClockedRange range;  // P(p, b_r)
   double wavelength;           // λ
 
-  CarrierPhase(double wavelength,                // λ
-               const Point3& satellitePosition,  // s
-               double satelliteClockBias);       // b_s
+  CarrierPhase(double wavelength,                    // λ
+               const Point3& satellitePosition,      // s
+               double satelliteClockBias = 0.0);     // b_s
 
   // L(p, b_r, N)
   double operator()(const Point3& position,                         // p
@@ -97,10 +97,10 @@ struct RangeRate {
   double satelliteRate;      // q
   Point3 lineOfSight;        // u (ECEF)
 
-  RangeRate(const Point3& satellitePosition,   // s
-            const Vector3& satelliteVelocity,  // v_s
-            double satelliteClockDrift,        // ḃ_s
-            const Point3& receiverPosition);   // p_0
+  RangeRate(const Point3& satellitePosition,      // s
+            const Vector3& satelliteVelocity,     // v_s
+            const Point3& receiverPosition,       // p_0
+            double satelliteClockDrift = 0.0);    // ḃ_s
 
   // Ṗ(v, ḃ_r)
   double operator()(const Vector3& velocity,                    // v

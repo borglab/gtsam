@@ -140,7 +140,7 @@ struct CarrierPhase {
 
   /// Fix satellite geometry, clock bias in seconds and wavelength in m/cycle.
   CarrierPhase(double wavelength, const Point3& satellitePosition,
-               double satelliteClockBias)
+               double satelliteClockBias = 0.0)
       : range(satellitePosition, satelliteClockBias),
         wavelength(checkedWavelength(wavelength)) {}
 
@@ -230,11 +230,11 @@ struct RangeRate {
   RangeRate() = default;
 
   /**
-   * Fix the satellite position and velocity, satellite clock drift in s/s,
-   * and receiver position. Cache the ECEF unit line of sight.
+   * Fix the satellite position and velocity, receiver position, and satellite
+   * clock drift in s/s. Cache the ECEF unit line of sight.
    */
   RangeRate(const Point3& satellitePosition, const Vector3& satelliteVelocity,
-            double satelliteClockDrift, const Point3& receiverPosition) {
+            const Point3& receiverPosition, double satelliteClockDrift = 0.0) {
     // The receiver position derivative of range is its velocity coefficient.
     Matrix13 gradient;
     geometricRange(satellitePosition, receiverPosition, gradient, &lineOfSight);

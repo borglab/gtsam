@@ -1041,14 +1041,6 @@ class ClockEliminatingPhaseBatch
     this->setClockElimination(mode);
   }
 
-  ClockEliminatingPhaseBatch(Key key, Key refKey, const Row& reference,
-                             const Robust& robust,
-                             const ArmStorage<Arm>& arm = {})
-      : ClockEliminatingPhaseBatch(key, ClockElimination::DoubleDifference,
-                                   robust, arm) {
-    add(refKey, reference);
-  }
-
   ClockEliminatingPhaseBatch(const SharedNoiseModel& noise, Key key, Key refKey,
                              const Row& reference, Key targetKey,
                              const Row& target, const ArmStorage<Arm>& arm = {})

@@ -121,7 +121,7 @@ TEST(GnssModels, CarrierPhase) {
 TEST(GnssModels, RangeRate) {
   const Vector3 velocity(4.1, -2.0, 0.5);
   const double drift = -1.1e-9;
-  const gnss::RangeRate rate(kSatellite, kSatelliteVelocity, 3.5e-9, kReceiver);
+  const gnss::RangeRate rate(kSatellite, kSatelliteVelocity, kReceiver, 3.5e-9);
   Matrix13 Hvelocity;
   Matrix1 Hdrift;
   rate(velocity, drift, Hvelocity, Hdrift);
@@ -135,8 +135,8 @@ TEST(GnssModels, RangeRate) {
 // With stationary endpoints only the difference in clock drift remains.
 TEST(GnssModels, StationaryRangeRate) {
   const double satelliteDrift = 1e-9, receiverDrift = 3e-9;
-  const gnss::RangeRate rate(kSatellite, Vector3::Zero(), satelliteDrift,
-                             kReceiver);
+  const gnss::RangeRate rate(kSatellite, Vector3::Zero(), kReceiver,
+                             satelliteDrift);
   EXPECT_DOUBLES_EQUAL(kLightSpeed * (receiverDrift - satelliteDrift),
                        rate(Vector3::Zero(), receiverDrift), 1e-12);
 }
@@ -152,8 +152,8 @@ TEST(GnssModels, RangeRateIsPseudorangeTimeDerivative) {
   };
   const double h = 0.05;
   const double expected = (range(h) - range(-h)) / (2 * h);
-  const gnss::RangeRate rate(kSatellite, kSatelliteVelocity, satelliteDrift,
-                             kReceiver);
+  const gnss::RangeRate rate(kSatellite, kSatelliteVelocity, kReceiver,
+                             satelliteDrift);
   EXPECT_DOUBLES_EQUAL(expected, rate(velocity, receiverDrift), 1e-6);
 }
 
@@ -243,8 +243,8 @@ TEST(GnssModels, UnweightedObservation) {
 // Satellite differencing cancels receiver clock drift.
 TEST(GnssModels, RateDifferences) {
   const Point3 other = kSatellite + kSatelliteVelocity;
-  const gnss::RangeRate a(kSatellite, kSatelliteVelocity, 0.0, kReceiver);
-  const gnss::RangeRate b(other, -kSatelliteVelocity, 1e-9, kReceiver);
+  const gnss::RangeRate a(kSatellite, kSatelliteVelocity, kReceiver, 0.0);
+  const gnss::RangeRate b(other, -kSatelliteVelocity, kReceiver, 1e-9);
   const gnss::InterSatRangeRate pair{a, b};
   const Vector3 velocity(1, 2, -3);
   Matrix13 H;

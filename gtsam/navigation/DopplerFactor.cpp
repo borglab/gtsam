@@ -29,11 +29,11 @@ namespace gtsam {
 DopplerFactor::DopplerFactor(
     const Key velocityKey, const Key clockBiasPrevKey,
     const Key clockBiasCurrKey, const double dt,
-    std::vector<gnss::Observation<gnss::RangeRate>> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({velocityKey, clockBiasPrevKey, clockBiasCurrKey},
-           std::move(measurements), robust, {}, {dt}) {}
+    : Base({velocityKey, clockBiasPrevKey, clockBiasCurrKey}, {}, robust, {},
+           {dt}) {}
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
                              const Key clockBiasCurrKey,
                              const double measuredDoppler,
@@ -46,8 +46,8 @@ DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
     : DopplerFactor(velocityKey, clockBiasPrevKey, clockBiasCurrKey, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({{satellitePosition, satelliteVelocity, satelliteClockDrift,
-        receiverPosition},
+  add({{satellitePosition, satelliteVelocity, receiverPosition,
+        satelliteClockDrift},
        -gnss::checkedWavelength(wavelength) * measuredDoppler,
        sigma});
 }
@@ -65,6 +65,7 @@ const Point3& DopplerFactor::lineOfSight() const {
   }
   return observations_.front().model.lineOfSight;
 }
+#endif
 
 //***************************************************************************
 // DopplerFactorArm
@@ -72,11 +73,11 @@ const Point3& DopplerFactor::lineOfSight() const {
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
     const Key clockBiasCurrKey, const gnss::LeverArm& arm, const double dt,
-    std::vector<gnss::Observation<gnss::RangeRate>> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey},
-           std::move(measurements), robust, {arm}, {dt}) {}
+    : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey}, {},
+           robust, {arm}, {dt}) {}
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
     const Key clockBiasCurrKey, const double measuredDoppler,
@@ -88,13 +89,12 @@ DopplerFactorArm::DopplerFactorArm(
                        arm, dt) {
   double sigma = 1.0;
   gnss::extractScalarNoiseModel(model, sigma, robust_);
-  add({{satellitePosition, satelliteVelocity, satelliteClockDrift,
-        receiverPosition},
+  add({{satellitePosition, satelliteVelocity, receiverPosition,
+        satelliteClockDrift},
        -gnss::checkedWavelength(wavelength) * measuredDoppler,
        sigma});
 }
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 DopplerFactorArm::DopplerFactorArm(
     const Key poseKey, const Key velocityKey, const Key clockBiasPrevKey,
     const Key clockBiasCurrKey, const double measuredDoppler,
@@ -121,7 +121,6 @@ DopplerFactorArm::DopplerFactorArm(
                        satelliteVelocity, receiverPosition,
                        gnss::LeverArm(leverArm, angularVelocity, ecef_T_nav),
                        dt, satelliteClockDrift, model) {}
-#endif
 
 double DopplerFactorArm::measuredRangeRate() const {
   if (observations_.empty()) {
@@ -136,16 +135,17 @@ const Point3& DopplerFactorArm::lineOfSight() const {
   }
   return observations_.front().model.lineOfSight;
 }
+#endif
 
 //***************************************************************************
 // SingleDifferenceDopplerFactor
 //***************************************************************************
 SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
     const Key velocityKey,
-    std::vector<gnss::Observation<gnss::InterSatRangeRate>> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({velocityKey}, std::move(measurements), robust) {}
+    : Base({velocityKey}, {}, robust) {}
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
     const Key velocityKey, const double measuredDopplerRef,
     const double measuredDopplerTarget, const double wavelengthRef,
@@ -161,10 +161,10 @@ SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
       -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
   const double target =
       -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
-  add({{{satellitePosRef, satelliteVelRef, satelliteClkDriftRef,
-         receiverPosition},
-        {satellitePosTarget, satelliteVelTarget, satelliteClkDriftTarget,
-         receiverPosition}},
+  add({{{satellitePosRef, satelliteVelRef, receiverPosition,
+         satelliteClkDriftRef},
+        {satellitePosTarget, satelliteVelTarget, receiverPosition,
+         satelliteClkDriftTarget}},
        reference - target,
        sigma});
 }
@@ -183,16 +183,17 @@ const Point3& SingleDifferenceDopplerFactor::velocityCoefficient() const {
   }
   return observations_.front().model.velocityGradient;
 }
+#endif
 
 //***************************************************************************
 // SingleDifferenceDopplerFactorArm
 //***************************************************************************
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const Key poseKey, const Key velocityKey, const gnss::LeverArm& arm,
-    std::vector<gnss::Observation<gnss::InterSatRangeRate>> measurements,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({poseKey, velocityKey}, std::move(measurements), robust, {arm}) {}
+    : Base({poseKey, velocityKey}, {}, robust, {arm}) {}
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const Key poseKey, const Key velocityKey, const double measuredDopplerRef,
     const double measuredDopplerTarget, const double wavelengthRef,
@@ -208,10 +209,10 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
       -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
   const double target =
       -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
-  add({{{satellitePosRef, satelliteVelRef, satelliteClkDriftRef,
-         receiverPosition},
-        {satellitePosTarget, satelliteVelTarget, satelliteClkDriftTarget,
-         receiverPosition}},
+  add({{{satellitePosRef, satelliteVelRef, receiverPosition,
+         satelliteClkDriftRef},
+        {satellitePosTarget, satelliteVelTarget, receiverPosition,
+         satelliteClkDriftTarget}},
        reference - target,
        sigma});
 }
@@ -232,6 +233,7 @@ const Point3& SingleDifferenceDopplerFactorArm::velocityCoefficient() const {
   }
   return observations_.front().model.velocityGradient;
 }
+#endif
 
 
 }  // namespace gtsam

@@ -269,10 +269,18 @@ TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
       noiseModel::mEstimator::AsymmetricTukey::Create(4.0, Robust::Scalar)};
 
   for (const auto& robust : estimators) {
-    DoubleDifferencePseudorangeFactor code(0, reference, {}, robust);
-    DoubleDifferencePseudorangeFactorArm codeArm(1, arm, reference, {}, robust);
-    DoubleDifferenceCarrierPhaseFactor phase(0, 2, phaseRef, robust);
-    DoubleDifferenceCarrierPhaseFactorArm phaseArm(1, 2, phaseRef, arm, robust);
+    DoubleDifferencePseudorangeFactor code(
+        0, gnss::ClockElimination::DoubleDifference, robust);
+    DoubleDifferencePseudorangeFactorArm codeArm(
+        1, arm, gnss::ClockElimination::DoubleDifference, robust);
+    DoubleDifferenceCarrierPhaseFactor phase(
+        0, gnss::ClockElimination::DoubleDifference, robust);
+    DoubleDifferenceCarrierPhaseFactorArm phaseArm(
+        1, arm, gnss::ClockElimination::DoubleDifference, robust);
+    code.add(reference);
+    codeArm.add(reference);
+    phase.add(2, phaseRef);
+    phaseArm.add(2, phaseRef);
     const Vector3 sigmas(0.6, 1.2, 0.3), measurements(0.5, -2.2, 1.3);
     for (int i = 0; i < 3; ++i) {
       const Point3 satellite = kSatelliteEcef + Point3(4e5 * i, 5e6, -8e6);
