@@ -959,10 +959,16 @@ struct Row {
 };
 
 struct Observations {
-  Row reference{{dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 1, 0.5};
-  Row first{{dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, 1};
-  Row second{
-      {dd::kBasePos, Point3(2e7, 1e7, 1e7 + 50), Point3(2e7, 1e7, 1e7)}, 10, 2};
+  Row reference;
+  Row first;
+  Row second;
+
+  Observations()
+      : reference{{dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 1, 0.5},
+        first{{dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, 1},
+        second{
+            {dd::kBasePos, Point3(2e7, 1e7, 1e7 + 50), Point3(2e7, 1e7, 1e7)},
+            10, 2} {}
 };
 
 // Compare the full correlated cost and normal equations to a dense reference.
