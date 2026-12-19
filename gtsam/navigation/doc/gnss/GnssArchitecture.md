@@ -283,12 +283,13 @@ In the graph, **only ambiguity variables $N$ and $\Delta N$ are expressed in cyc
 
 ## 4. Measurement factors
 
-A [`MeasurementFactor`](../../GnssMeasurementFactor.h) owns observations, graph keys, and weighting. The first keys supply the antenna state directly or through a body pose and a fixed offset (`Arm = true`, Section 5). The remaining keys bind the other model arguments.
+A [`MeasurementFactor`](../../GnssMeasurementFactor.h) owns observations, graph keys, and raw residual and Jacobian evaluation. The first keys supply the antenna state directly or through a body pose and a fixed offset (`Arm = true`, Section 5). The remaining keys bind the other model arguments.
 
 | Row layout | Storage and key binding | Weighting |
 | --- | --- | --- |
 | One-row compatibility | One residual with a fixed key signature (two observations for double-difference phase) | Caller-supplied noise model |
-| Epoch batch | A vector of observations with shared keys and optional per-row keys | Observation sigmas, optional robust weighting, and optional clock elimination |
+| Epoch batch | A vector of observations with shared keys and optional per-row keys | Independent observation sigmas and optional robust weighting |
+| Clock-eliminating epoch | The same raw rows, with a dedicated intermediate factor layer | Correlated double-difference covariance or weighted projection |
 
 ```cpp
 template <class Model, bool Arm, class States, class Arguments,
@@ -300,7 +301,7 @@ template <class Model, bool Arm, class Policy, class SharedArguments,
 class TypedMeasurementBatch;
 ```
 
-`Policy` selects the row layout and epoch preparation. `TypedMeasurementBatch` forwards the public GTSAM `evaluateError` signature to the same evaluator. The fixed one-row Gaussian path writes directly into a fixed-size Jacobian. A caller-supplied noise model weights the scalar residual once, independent of the observation's stored sigma.
+`Policy` selects the row layout and epoch preparation. `TypedMeasurementBatch` forwards the public GTSAM `evaluateError` signature to the same evaluator. The fixed one-row Gaussian path writes directly into a fixed-size Jacobian. A caller-supplied noise model weights the scalar residual once, independent of the observation's stored sigma. Keyed independent batches expose a noise model that applies the per-observation loss and whitening used by the optimizer, so graph algorithms such as GNC can replace their noise consistently.
 
 ### 4.1. Epoch batches
 
@@ -328,7 +329,7 @@ Base and rover factors can share correction keys and have separate position and 
 
 ### 4.2. Clock elimination
 
-The double-difference factors eliminate the common receiver clock using either mode.
+`ClockEliminatingMeasurementFactor` builds on the shared raw row evaluator and encapsulates the clock mode, reference covariance, projection weights, and residual/Jacobian transformations. The double-difference code and phase factors share this layer and eliminate the common receiver clock using either mode.
 
 ```cpp
 enum class ClockElimination { DoubleDifference, Projection };
@@ -338,7 +339,7 @@ Both modes store one observation per satellite and evaluate the same residual an
 
 For **double differences**, group observations by epoch, constellation and frequency. Even at the same frequency, biases between constellations can introduce fractional cycles. Each $z_s$ is **rover minus base** in meters, cancelling the common satellite clock term. Following [RTKLIB’s sign convention](https://github.com/tomojitakasu/RTKLIB/blob/71db0ffa0d9735697c6adfd06fdf766d0e5ce807/src/rtkpos.c#L1032-L1055), both prediction and observation use **reference $j$ minus target $i$** to cancel the receiver clock difference.
 
-`DoubleDifferencePseudorangeFactor` uses one `DifferencedPseudorange` per satellite (Section 2.1). The common evaluator computes the receiver transformation once, evaluates all observations, subtracts each target from the first row, and jointly whitens the resulting rows.
+`DoubleDifferencePseudorangeFactor` uses one `DifferencedPseudorange` per satellite (Section 2.1). The common evaluator computes the receiver transformation once and evaluates all observations. The clock-eliminating layer subtracts each target from the first row and jointly whitens the resulting rows.
 
 $$
 e_i=g_j(p_R)-g_i(p_R)-(z_j-z_i).
@@ -454,4 +455,4 @@ Section 6 omits the suffixes `Factor` and `FactorArm`. Start with the keys in th
 | [`DoubleDifferencePseudorange`](../../PseudorangeFactor.h) | Batched | `DifferencedPseudorange` | None | `Point3` | `Pose3` |
 | [`DoubleDifferenceCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `DifferencedCarrierPhase` | $\Delta N_s$ | `Point3` | `Pose3` |
 
-The [Python API overview](../../navigation.md#python-api-overview) shows construction and `add()` for every factor variant.
+The [GNSS factor tables](../../navigation.md#gnss) link to runnable Python guides for constructing and adding observations to each factor family.
