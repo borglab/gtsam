@@ -1,0 +1,54 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=2.8mm
+
+# Full single-epoch undifferenced graph (2 receivers, 3 satellites)
+# Spanning-tree gauge fix: pin c_B = 0 and tree edges (B,1),(B,2),(B,3),(A,1) = 0
+# Non-tree chords N_A^2, N_A^3 become exact integers (highlighted in green)
+xA = x_A
+cA = c_A
+xB = x_B
+cB = c_B
+u1 = \delta u^1
+u2 = \delta u^2
+u3 = \delta u^3
+nA1 = N_A^1
+nA2 = N_A^2
+nA3 = N_A^3
+nB1 = N_B^1
+nB2 = N_B^2
+nB3 = N_B^3
+lblTree = \mathrm{Tree} = 0\ (\mathrm{boxes})
+lblChords = \mathrm{Chords}\ \in \mathbb{Z}
+
+# Left column: Rover A & Base B
+variable xA (0, 4.5) color=blue!18
+variable cA (0, 3.0) color=orange!20
+known cB (0, 1.5) color=gray!18
+known xB (0, 0.0) color=gray!18
+
+# Satellite columns: s = 1, 2, 3
+known nA1 (4.0, 5.5) color=gray!18
+variable nA2 (7.5, 5.5) color=green!25
+variable nA3 (11.0, 5.5) color=green!25
+
+variable u1 (4.0, 2.25) color=teal!20
+variable u2 (7.5, 2.25) color=teal!20
+variable u3 (11.0, 2.25) color=teal!20
+
+known nB1 (4.0, -1.0) color=gray!18
+known nB2 (7.5, -1.0) color=gray!18
+known nB3 (11.0, -1.0) color=gray!18
+
+# Rover A factors
+factor {xA, cA, u1, nA1} (4.0, 3.85)
+factor {xA, cA, u2, nA2} (7.5, 3.85)
+factor {xA, cA, u3, nA3} (11.0, 3.85)
+
+# Base B factors
+factor {xB, cB, u1, nB1} (4.0, 0.65)
+factor {xB, cB, u2, nB2} (7.5, 0.65)
+factor {xB, cB, u3, nB3} (11.0, 0.65)
+
+text lblTree (0.0, 5.7) font=scriptsize
+text lblChords (9.25, 6.6) font=scriptsize color=green!50!black

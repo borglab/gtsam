@@ -1,0 +1,41 @@
+fgz 1
+theme classic
+style node_size=8.8mm factor_size=3.6mm
+
+# Cycle slip on Satellite 2 between t=1 and t=2 with clock-projected double-difference factors
+# N_2 splits into N_2 (t=1) and N_2' (t=2), spawning one exact integer 2-cycle
+x1 = x(1)
+x2 = x(2)
+n1 = N_1
+n2 = N_{2a}
+n2p = N_{2b}
+n3 = N_3
+lblOdom = f_{\mathrm{odom}}
+lblS1 = \mathrm{SmarterDGNSS}(1)
+lblS2 = \mathrm{SmarterDGNSS}(2)
+lblCut = f_{\mathrm{cut}}
+lblSlip = \mathrm{slip\ on\ sat\ 2}
+
+# Left column: Rover trajectory
+variable x1 (0.0, 4.2) color=blue!18 font=scriptsize
+variable x2 (0.0, 0.4) color=blue!18 font=scriptsize
+factor {x1, x2} (0.0, 2.3) color=blue!70
+
+# Right column: SD ambiguities (split N_2 vs N_2' highlighted in red)
+variable n1 (8.2, 4.6) color=violet!18
+variable n2 (8.2, 3.1) color=red!22
+variable n2p (8.2, 1.5) color=red!22
+variable n3 (8.2, 0.0) color=violet!18
+
+# Middle column: Epoch 1 connects to N_2; Epoch 2 connects to N_2'
+factor {x1, n1, n2, n3} (4.1, 3.6) color=teal!75!black
+factor {x2, n1, n2p, n3} (4.1, 1.0) color=teal!75!black
+
+# Symmetric cut-space ambiguity gauge prior over all 4 SD ambiguity edges
+factor {n1, n2, n2p, n3} (10.5, 2.3) color=violet!75!black
+
+text lblOdom (-1.05, 2.3) font=scriptsize color=blue!70!black
+text lblS1 (4.1, 4.65) font=scriptsize color=teal!60!black
+text lblS2 (4.1, -0.05) font=scriptsize color=teal!60!black
+text lblCut (11.35, 2.3) font=scriptsize color=violet!75!black
+text lblSlip (8.2, -1.05) font=scriptsize color=red!70!black

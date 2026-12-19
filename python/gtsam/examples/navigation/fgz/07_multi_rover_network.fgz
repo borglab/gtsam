@@ -1,0 +1,56 @@
+fgz 1
+theme classic
+style node_size=8.8mm factor_size=3.6mm
+
+# Multi-rover RTK with decoupled per-rover chains of clock-projected double-difference factors + inter-rover baseline
+xA1 = x_A(1)
+xA2 = x_A(2)
+xB1 = x_B(1)
+xB2 = x_B(2)
+nA1 = N_A^1
+nA2 = N_A^2
+nB1 = N_B^1
+nB2 = N_B^2
+lblImuA = f_{\mathrm{IMU}}
+lblImuB = f_{\mathrm{IMU}}
+lblBase = f_{\mathrm{base}}
+lblGnssA = \mathrm{SmarterDGNSS}_A
+lblGnssB = \mathrm{SmarterDGNSS}_B
+lblCut = f_{\mathrm{cut}}
+
+# Rover A IMU/odometry backbone (top)
+variable xA1 (0.0, 4.4) color=blue!18 font=scriptsize
+variable xA2 (3.4, 4.4) color=blue!18 font=scriptsize
+factor {xA1, xA2} (1.7, 4.4) color=blue!70
+
+# Rover B IMU/odometry backbone (bottom)
+variable xB1 (0.0, 0.4) color=teal!18 font=scriptsize
+variable xB2 (3.4, 0.4) color=teal!18 font=scriptsize
+factor {xB1, xB2} (1.7, 0.4) color=teal!75!black
+
+# Optional inter-rover baseline factor
+factor {xA2, xB2} (3.4, 2.4) color=orange!80!black
+
+# Per-rover SD ambiguities (independent chains per rover)
+variable nA1 (9.4, 5.0) color=violet!18
+variable nA2 (9.4, 3.6) color=violet!18
+variable nB1 (9.4, 1.2) color=violet!18
+variable nB2 (9.4, -0.2) color=violet!18
+
+# Independent per-rover clock-projected double-difference factors (relative to known basePos)
+factor {xA1, nA1, nA2} (6.2, 4.8) color=blue!75!black
+factor {xA2, nA1, nA2} (6.2, 3.8) color=blue!75!black
+factor {xB1, nB1, nB2} (6.2, 1.0) color=teal!75!black
+factor {xB2, nB1, nB2} (6.2, 0.0) color=teal!75!black
+
+# Independent cut-space gauge priors per rover
+factor {nA1, nA2} (11.6, 4.3) color=violet!75!black
+factor {nB1, nB2} (11.6, 0.5) color=violet!75!black
+
+text lblImuA (1.7, 5.1) font=scriptsize color=blue!70!black
+text lblImuB (1.7, -0.3) font=scriptsize color=teal!60!black
+text lblBase (2.4, 2.4) font=scriptsize color=orange!80!black
+text lblGnssA (6.2, 5.65) font=scriptsize color=blue!70!black
+text lblGnssB (6.2, -0.85) font=scriptsize color=teal!60!black
+text lblCut (12.45, 4.3) font=scriptsize color=violet!75!black
+text lblCut (12.45, 0.5) font=scriptsize color=violet!75!black

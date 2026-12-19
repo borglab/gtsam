@@ -1,0 +1,33 @@
+fgz 1
+theme classic
+style node_size=8.8mm factor_size=3.6mm
+
+# Part 1: RTK Double-Difference Factor Graph (static rover + base)
+x0 = x
+nRef = N_{\mathrm{ref}}
+n1 = N_1
+n2 = N_2
+lblPrior = f_{\mathrm{prior}}
+lblPr = f_{\mathrm{PR}}
+lblCp = f_{\mathrm{CP}}
+lblGauge = f_{\mathrm{gauge}}
+
+# Rover position and loose prior + DD pseudorange factor
+variable x0 (1.8, 2.2) color=blue!18
+factor {x0} (0.0, 2.2) color=blue!70
+factor {x0} (1.8, 0.4) color=teal!75!black
+
+# Between-receiver SD ambiguities (reference ambiguity gauge-pinned)
+variable nRef (7.6, 4.0) color=violet!18
+variable n1 (7.6, 2.2) color=violet!18
+variable n2 (7.6, 0.4) color=violet!18
+factor {nRef} (9.5, 4.0) color=violet!75!black
+
+# Ternary DD carrier-phase factors linking {x, N_ref, N_j}
+factor {x0, nRef, n1} (4.8, 3.0) color=orange!80!black
+factor {x0, nRef, n2} (4.8, 1.3) color=orange!80!black
+
+text lblPrior (0.0, 1.45) font=scriptsize color=blue!70!black
+text lblPr (1.8, -0.35) font=scriptsize color=teal!60!black
+text lblCp (4.8, 3.95) font=scriptsize color=orange!80!black
+text lblGauge (9.5, 3.25) font=scriptsize color=violet!75!black
