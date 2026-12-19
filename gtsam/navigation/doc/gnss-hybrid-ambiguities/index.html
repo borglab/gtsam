@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Differential GNSS &amp; Hybrid Integer Ambiguities — GTSAM</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --green: #16a34a;
+      --green-soft: #f0fdf4;
+      --red: #dc2626;
+      --amber: #d97706;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+    .nav-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0.85rem 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .brand span { color: var(--accent); }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      font-size: 0.875rem;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-weight: 500;
+    }
+    nav a:hover { color: var(--accent); }
+    main {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem 4rem;
+    }
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 2rem 2.25rem;
+      margin-bottom: 2.25rem;
+    }
+    .hero h1 {
+      margin: 0 0 0.75rem;
+      font-size: clamp(1.6rem, 3vw, 2.25rem);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 0 0 1.25rem;
+      color: var(--muted);
+      max-width: 82ch;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 0.9rem;
+      margin-top: 1.25rem;
+    }
+    .metric {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.9rem 1rem;
+    }
+    .metric .val {
+      font-size: 1.35rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+    .metric .lbl {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 0.2rem;
+    }
+    section {
+      margin-bottom: 3rem;
+      scroll-margin-top: 4.5rem;
+    }
+    h2 {
+      font-size: 1.45rem;
+      margin: 0 0 0.45rem;
+      letter-spacing: -0.015em;
+    }
+    .section-lead {
+      margin: 0 0 1.25rem;
+      color: var(--muted);
+      max-width: 86ch;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.35rem 1.5rem;
+      margin-bottom: 1.25rem;
+    }
+    .fg-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .fg-tab {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--muted);
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 0.45rem 0.8rem;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .fg-tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .fg-stage {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 290px;
+    }
+    .fg-stage img {
+      max-width: 100%;
+      max-height: 360px;
+      height: auto;
+      display: block;
+    }
+    .fg-caption {
+      margin-top: 0.9rem;
+      font-size: 0.92rem;
+      color: var(--muted);
+      text-align: center;
+      max-width: 78ch;
+    }
+    .fg-inline {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      margin-bottom: 1rem;
+      text-align: center;
+    }
+    .fg-inline img {
+      max-width: 100%;
+      max-height: 280px;
+      height: auto;
+    }
+    .fg-inline .cap {
+      font-size: 0.84rem;
+      color: var(--muted);
+      margin-top: 0.5rem;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 1.25rem;
+    }
+    .plot-box {
+      width: 100%;
+      min-height: 380px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.75rem 1rem;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 1rem;
+      font-size: 0.9rem;
+    }
+    .controls input[type="range"] {
+      flex: 1;
+      min-width: 180px;
+      accent-color: var(--accent);
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .badge-green { background: var(--green-soft); color: var(--green); border: 1px solid #bbf7d0; }
+    .badge-blue { background: var(--accent-soft); color: var(--accent); border: 1px solid #bfdbfe; }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.84rem;
+    }
+    .note {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 0.35rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <a class="brand" href="#top">GTSAM <span>GNSS Hybrid Factor Graphs</span></a>
+      <nav>
+        <a href="#factor-graphs">Factor Graphs</a>
+        <a href="#ex1">1. Single Epoch</a>
+        <a href="#ex2">2. Multi-Epoch</a>
+        <a href="#ex3">3. Cycle Slip</a>
+        <a href="#ex4">4. Multi-Rover</a>
+        <a href="#ex5">5. Urban Canyon</a>
+        <a href="#ex6">6. Real CORS GPS</a>
+        <a href="#bench">LLL vs. KZ Timing</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <div class="hero">
+      <span class="badge badge-blue">Private Branch: private/gnss-hybrid-ambiguities · Built on GTSAM PR #2983</span>
+      <h1>Differential GNSS &amp; Hybrid Integer Ambiguities</h1>
+      <p>
+        The <code>Differential*</code> factors model receiver clocks and satellite biases explicitly.
+        With a surveyed base, <code>ReceiverDifference*</code> eliminates satellite biases and keeps the
+        differential clock. The examples here use <code>DoubleDifference* (projection mode)</code> to eliminate both.
+        For independent Gaussian measurements, this gives the same float solution as correlated
+        double differencing without choosing a pivot satellite. The ambiguity solver then ranks the
+        most likely integer hypotheses.
+      </p>
+      <div class="metrics" id="hero-metrics">
+        <div class="metric"><div class="val" id="m-eq">—</div><div class="lbl">clock projection vs. classical DD float difference</div></div>
+        <div class="metric"><div class="val" id="m-lll">—</div><div class="lbl">LLL condition number reduction (Ex. 1)</div></div>
+        <div class="metric"><div class="val" id="m-multi">—</div><div class="lbl">10-epoch Hybrid MAP / BIE 3D error</div></div>
+        <div class="metric"><div class="val" id="m-canyon">—</div><div class="lbl">Dual-freq urban canyon max 3D error</div></div>
+      </div>
+      <div class="note">Interactive charts are powered by Plotly (CDN; requires an internet connection). All factor graphs are compiled natively from <code>.fgz</code> sources via <code>~/git/fgz</code>.</div>
+    </div>
+
+    <!-- FACTOR GRAPHS FIRST AND FOREMOST -->
+    <section id="factor-graphs">
+      <h2>How the Batched Differential GNSS Factors Are Derived</h2>
+      <p class="section-lead">
+        Step through the four <code>fgz</code>-rendered factor graphs below to see how GTSAM’s batched single-rover differential factors
+        (<code>ReceiverDifferencePseudorangeFactor</code> / <code>ReceiverDifferenceCarrierPhaseFactor</code> and <code>DoubleDifferencePseudorangeFactor</code> / <code>DoubleDifferenceCarrierPhaseFactor</code> in <code>PseudorangeFactor.h</code> &amp; <code>CarrierPhaseFactor.h</code>, building on the explicit-bias <code>Differential*</code> factors)
+        emerge by exact variable elimination from the full undifferenced latent-variable model—with zero pivot satellites and
+        direct compatibility with both real-time <strong>RTK</strong> and batch <strong>PPK</strong>.
+        Square boxes represent known quantities; circles represent unknown variables; filled dots represent factors.
+      </p>
+      <div class="card">
+        <div class="fg-tabs" id="fg-tabs">
+          <button class="fg-tab active" data-fg="0">1. Full Latent Model (1 Sat)</button>
+          <button class="fg-tab" data-fg="1">2. Eliminate Satellite Bias δuˢ</button>
+          <button class="fg-tab" data-fg="2">3. ReceiverDifference* (Explicit Δc)</button>
+          <button class="fg-tab" data-fg="3">4. DoubleDifference* (projection mode) (0 Nuisances)</button>
+        </div>
+        <div class="fg-stage">
+          <img id="fg-img" src="fgz/01_single_sat_anatomy.svg" alt="Factor graph diagram" />
+          <div class="fg-caption" id="fg-caption"></div>
+        </div>
+        <p style="color: var(--muted); font-size: 0.93rem; margin-top: 1rem; margin-bottom: 0;">
+          <strong>Summary:</strong> (1) <code>ReceiverDifferencePseudorangeFactor</code> / <code>ReceiverDifferenceCarrierPhaseFactor</code> (and <code>*Arm</code>) difference each rover and base observation per satellite to cancel <em>δu<sup>s</sup>(t)</em> while keeping the scalar differential clock <em>Δc(t)</em> explicit (the graph key is in seconds, with a range contribution equal to the speed of light times that bias) for optional temporal clock smoothness / Doppler / OCXO priors;
+          (2) <code>DoubleDifferencePseudorangeFactor</code> / <code>DoubleDifferenceCarrierPhaseFactor</code> (and <code>*Arm</code>) apply a closed-form <em>O(M)</em> rank-1 weighted centering
+          <em>P<sub>c</sub> = I − v v<sup>T</sup> / ‖v‖<sup>2</sup></em> (<em>v<sub>s</sub> = 1/σ<sub>s</sub></em>) to eliminate <em>Δc(t)</em> analytically as well, leaving zero nuisance variables on the rover’s IMU backbone.
+          In both cases, <code>AmbiguityCutSpaceFactor</code> (<em>f<sub>cut</sub></em>) pins the single zero-sum gauge mode <em>∑<sub>s</sub> N<sub>r,s</sub> = 0</em> per rover and frequency without a pivot satellite.
+          All examples below use the resulting smart-factor graphs directly.
+        </p>
+      </div>
+    </section>
+
+    <!-- EXAMPLE 1 -->
+    <section id="ex1">
+      <h2>Example 1: Single Epoch Cold Start (Multi-Modal Gaussian Mixture)</h2>
+      <p class="section-lead">
+        With a single L1 epoch (7 satellites, code noise 0.75 m, phase noise 4 mm), eliminating continuous variables yields one
+        ill-conditioned cycle-space covariance <em>Q<sub>DD</sub></em>. Unimodular LLL decorrelation (<em>M = Z D</em>) collapses the
+        condition number by four orders of magnitude, and K-best Schnorr–Euchner sphere decoding reveals the genuinely multi-modal
+        2D East–North position posterior across competing integer modes.
+      </p>
+      <div class="card">
+        <div class="fg-inline">
+          <img src="fgz/06_hybrid_eliminated.svg" alt="Eliminated hybrid factor graph" />
+          <div class="cap">Shared-precision continuous elimination produces one linear-Gaussian conditional <em>p(x | z<sup>(h)</sup>)</em> and a single <em>K</em>-valued discrete mode variable <em>h</em>.</div>
+        </div>
+        <div class="grid-2">
+          <div id="plot-ex1-lll" class="plot-box"></div>
+          <div id="plot-ex1-weights" class="plot-box"></div>
+        </div>
+        <div id="plot-ex1-mix" class="plot-box" style="min-height: 440px; margin-top: 1rem;"></div>
+      </div>
+    </section>
+
+    <!-- EXAMPLE 2 -->
+    <section id="ex2">
+      <h2>Example 2: Multi-Epoch Continuous Lock (Interactive Mixture Collapse)</h2>
+      <p class="section-lead">
+        Across 10 successive epochs, ambiguities <em>Ñ<sub>r</sub><sup>s</sup></em> stay shared while satellites move along their MEO orbits
+        and odometry links consecutive rover poses. The ambiguity gauge dimension stays fixed at <em>R + S − 1</em> regardless of <em>T</em>.
+        Drag the epoch slider to watch the multi-modal mixture collapse onto the true cm-level mode.
+      </p>
+      <div class="card">
+        <div class="fg-inline">
+          <img src="fgz/04_multi_epoch_graph.svg" alt="Multi-epoch factor graph" />
+          <div class="cap">Per-epoch latents eliminate with zero cross-epoch fill-in; epochs couple solely through the shared ambiguity block and odometry.</div>
+        </div>
+        <div class="controls">
+          <label for="ex2-slider"><strong>Accumulated Epochs T:</strong> <span id="ex2-t-label">1</span></label>
+          <input id="ex2-slider" type="range" min="1" max="10" value="1" step="1" />
+          <span class="badge badge-green" id="ex2-status">w₀ = —</span>
+        </div>
+        <div class="grid-2">
+          <div id="plot-ex2-mix" class="plot-box"></div>
+          <div id="plot-ex2-conv" class="plot-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- EXAMPLE 3 -->
+    <section id="ex3">
+      <h2>Example 3: Multi-Epoch with a +7 Cycle Slip</h2>
+      <p class="section-lead">
+        Injecting a +7-cycle slip on Rover A, Satellite 2 at epoch 4 splits <em>Ñ<sub>A</sub><sup>2</sup></em> into two nodes—adding
+        one parallel edge to the bipartite multigraph <em>K<sub>2,7</sub></em> and creating one extra integer 2-cycle
+        (<em>Ñ<sub>A</sub><sup>2'</sup> − Ñ<sub>A</sub><sup>2</sup> = +7 ∈ ℤ</em>). Fractional hardware biases cancel automatically,
+        and the hybrid graph recovers the exact +7 jump while an unmodeled-slip graph fails catastrophically.
+      </p>
+      <div class="card">
+        <div class="fg-inline">
+          <img src="fgz/05_cycle_slip_graph.svg" alt="Cycle slip factor graph" />
+          <div class="cap">Splitting the slipped ambiguity node adds one parallel edge and one exact integer 2-cycle—no pivot handoff required.</div>
+        </div>
+        <div class="grid-2">
+          <div id="plot-ex3-err" class="plot-box"></div>
+          <div id="plot-ex3-mix" class="plot-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- AMBITIOUS EXAMPLE 4 -->
+    <section id="ex4">
+      <h2>Ambitious Example 4: Cooperative Multi-Rover Network (R = 3, S = 8)</h2>
+      <p class="section-lead">
+        In a multi-rover fleet (Base B + Rovers A₁, A₂ sharing 8 satellites with a weak 8 cm cooperative baseline factor <em>f<sub>base</sub></em>),
+        each rover keeps its own <strong>decoupled IMU / odometry backbone</strong> with independent per-rover <code>DoubleDifference* (projection mode)</code>
+        factors against known <em>x<sub>B</sub></em> and its own zero-sum <code>AmbiguityCutSpaceFactor</code> gauge prior.
+        <code>AmbiguityGraph</code> resolves all <em>(3 − 1)(8 − 1) = 14</em> integer cycles jointly to ~1 cm accuracy for both rovers.
+      </p>
+      <div class="card">
+        <div class="fg-inline">
+          <img src="fgz/07_multi_rover_network.svg" alt="Multi-rover factor graph" />
+          <div class="cap">Decoupled multi-rover factor graph: each rover runs its own IMU backbone + <code>DoubleDifference* (projection mode)</code> chain against known <em>x<sub>B</sub></em>, coupled only via cooperative baseline factors <em>f<sub>base</sub></em>.</div>
+        </div>
+        <div class="grid-2">
+          <div id="plot-ex4-traj" class="plot-box"></div>
+          <div id="plot-ex4-err" class="plot-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- AMBITIOUS EXAMPLE 5 -->
+    <section id="ex5">
+      <h2>Ambitious Example 5: Dual-Frequency (L1 + L2) Urban Canyon Dropout &amp; Re-Acquisition</h2>
+      <p class="section-lead">
+        A 16-epoch dual-frequency (L1 + L2) kinematic trajectory enters an urban canyon during epochs 5–10: three of eight satellites
+        are completely blocked (triggering fresh integer ambiguities upon re-acquisition) while two tracked satellites suffer simultaneous
+        cycle slips (+11 and −5 cycles). The ambiguity graph absorbs every dropout and slip cleanly, keeping 3D MAP error under 3 cm
+        across the entire run.
+      </p>
+      <div class="card">
+        <div class="grid-2">
+          <div id="plot-ex5-traj" class="plot-box"></div>
+          <div id="plot-ex5-err" class="plot-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- REAL-WORLD EXAMPLE 6 -->
+    <section id="ex6">
+      <h2>Real-World Example 6: NOAA CORS ZOA1 → P222 (5.96 km Baseline, Real GPS L1 + L2)</h2>
+      <p class="section-lead">
+        Solved directly on real 2026-01-18 NOAA CORS RINEX 2.11 observations between FAA WAAS station <strong>ZOA1</strong> (Fremont, CA)
+        and monument <strong>P222</strong> (Coyote Hills, CA; 5.96 km baseline, 8 GPS satellites, dual-frequency L1 + L2) using GTSAM’s new
+        native C++ <code>DoubleDifferencePseudorangeFactor</code> / <code>DoubleDifferenceCarrierPhaseFactor</code> (in <code>PseudorangeFactor.h</code> and <code>CarrierPhaseFactor.h</code>, alongside <code>Differential*</code> and <code>ReceiverDifference*</code>) and <code>AmbiguityCutSpaceFactor</code>.
+        With zero pivot satellites and zero DD measurement factors, horizontal error drops from 65.8 cm (float) to <strong>0.85 cm in a single epoch</strong>
+        and <strong>0.69 cm</strong> across 12 epochs (6 min). <em>(A ~39 cm constant vertical offset reflects the uncalibrated antenna phase-center height difference between the two RINEX headers.)</em>
+      </p>
+      <div class="card">
+        <div class="grid-2">
+          <div id="plot-ex6-mix" class="plot-box"></div>
+          <div id="plot-ex6-conv" class="plot-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LLL VS KZ BENCHMARK -->
+    <section id="bench">
+      <h2>C++ <code>gtsam::Lattice</code> End-to-End Timing: LLL vs. Korkine–Zolotareff (KZ)</h2>
+      <p class="section-lead">
+        All six examples above run on our new C++ <code>gtsam::Lattice</code> (<code>gtsam/base/Lattice.h</code>, implementing Agrell et al., 2002
+        Schnorr–Euchner <code>DECODE</code>, LLL, and exact KZ reduction). Because GNSS float covariances change every epoch,
+        <strong>end-to-end time = reduction + K=25 search</strong> determines runtime: LLL wins end-to-end across every GNSS scenario
+        (and is therefore the default), while KZ yields slightly faster search-only times when amortizing a fixed lattice over many queries.
+      </p>
+      <div class="card">
+        <div id="plot-lattice-bench" class="plot-box" style="min-height: 400px;"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    GTSAM · Private branch <code>private/gnss-hybrid-ambiguities</code> (based on PR #2983) · Factor graphs compiled with <code>~/git/fgz</code> · Charts rendered with Plotly 2.35.2.
+  </footer>
+
+  <script>
+    const FG_ITEMS = [
+      {
+        src: "fgz/01_single_sat_anatomy.svg",
+        caption: "1. Full single-satellite latent model: known coarse/ephemeris/surveyed quantities (square boxes: x_B, p^s, dt_hat^s, I_hat^s/T_hat^s) vs. unknown continuous variables (circles: x_A, c_A, c_B, delta_u^s, N_tilde_A^s, N_tilde_B^s)."
+      },
+      {
+        src: "fgz/02_pure_elimination_sd.svg",
+        caption: "2. Pure variable elimination of satellite common-mode bias delta_u^s: coarse satellite clock and atmosphere boxes cancel identically, leaving one between-receiver single-difference constraint per satellite."
+      },
+      {
+        src: "fgz/08_smart_differential_gnss_factor.svg",
+        caption: "3. ReceiverDifferencePseudorangeFactor / ReceiverDifferenceCarrierPhaseFactor: batch all satellites at epoch t against known basePosition x_B, eliminating satellite biases while keeping the scalar differential clock in seconds explicit (with optional temporal smoothness f_clk) alongside AmbiguityCutSpaceFactor (f_cut)."
+      },
+      {
+        src: "fgz/09_smarter_differential_gnss_factor.svg",
+        caption: "4. DoubleDifferencePseudorangeFactor / DoubleDifferenceCarrierPhaseFactor: apply closed-form rank-1 centering I - v v^T/||v||^2 to eliminate Δc(t) too, leaving zero nuisance variables on the rover's IMU backbone with exact equivalence to correlated DD."
+      }
+    ];
+
+    const fgTabs = document.querySelectorAll(".fg-tab");
+    const fgImg = document.getElementById("fg-img");
+    const fgCap = document.getElementById("fg-caption");
+    function setFg(idx) {
+      fgTabs.forEach((b, i) => b.classList.toggle("active", i === idx));
+      fgImg.src = FG_ITEMS[idx].src;
+      fgCap.textContent = FG_ITEMS[idx].caption;
+    }
+    fgTabs.forEach(btn => btn.addEventListener("click", () => setFg(Number(btn.dataset.fg))));
+    setFg(0);
+
+    const PLOT_CFG = { responsive: true, displaylogo: false };
+
+    function renderMixturePlot(divId, mix, title) {
+      const kShow = mix.weights.length;
+      const traces = [
+        {
+          type: "contour",
+          x: mix.e_cm, y: mix.n_cm, z: mix.density,
+          colorscale: "Viridis",
+          contours: { coloring: "heatmap", showlines: true },
+          colorbar: { title: "p(E, N)" },
+          name: "Mixture"
+        },
+        {
+          type: "scatter",
+          x: mix.modes_e_cm, y: mix.modes_n_cm,
+          mode: "markers",
+          marker: {
+            size: mix.weights.map(w => 6 + 18 * Math.sqrt(w)),
+            color: "rgba(255,255,255,0.88)",
+            line: { color: "#0f172a", width: 1.2 }
+          },
+          text: mix.weights.map((w, i) => `Mode h=${i}: w=${w.toFixed(4)}`),
+          hoverinfo: "text+x+y",
+          name: "Integer modes"
+        },
+        {
+          type: "scatter",
+          x: [0], y: [0], mode: "markers",
+          marker: { symbol: "star", size: 14, color: "#ef4444", line: { color: "white", width: 1 } },
+          name: "Ground truth"
+        },
+        {
+          type: "scatter",
+          x: [mix.float_en_cm[0]], y: [mix.float_en_cm[1]], mode: "markers",
+          marker: { symbol: "diamond", size: 10, color: "#f59e0b", line: { color: "black", width: 1 } },
+          name: "Float"
+        },
+        {
+          type: "scatter",
+          x: [mix.bie_en_cm[0]], y: [mix.bie_en_cm[1]], mode: "markers",
+          marker: { symbol: "x", size: 11, color: "#22c55e", line: { width: 2.5 } },
+          name: "BIE mixture mean"
+        }
+      ];
+      Plotly.react(divId, traces, {
+        title,
+        xaxis: { title: "East error [cm]" },
+        yaxis: { title: "North error [cm]", scaleanchor: "x", scaleratio: 1 },
+        margin: { l: 55, r: 20, t: 48, b: 50 },
+        legend: { orientation: "h", y: -0.2 },
+        template: "plotly_white"
+      }, PLOT_CFG);
+    }
+
+    fetch("data/examples_data.json")
+      .then(r => r.json())
+      .then(data => {
+        // Hero metrics
+        document.getElementById("m-eq").textContent = (data.equivalence.err_cut_dd_m * 1e9).toFixed(1) + " nm";
+        document.getElementById("m-lll").textContent =
+          `${Math.round(data.ex1.cond_before).toLocaleString()} → ${data.ex1.cond_after}`;
+        const last2 = data.ex2.steps[data.ex2.steps.length - 1];
+        document.getElementById("m-multi").textContent = `${last2.err_map_cm.toFixed(2)} cm`;
+        document.getElementById("m-canyon").textContent = `${Math.max(...data.ex5.err_map_cm).toFixed(2)} cm`;
+
+        // Example 1: LLL correlation heatmaps (side-by-side in 1 figure)
+        const n1 = data.ex1.corr_before.length;
+        const lblN = Array.from({ length: n1 }, (_, i) => `c${i + 1}`);
+        const lblZ = Array.from({ length: n1 }, (_, i) => `z${i + 1}`);
+        Plotly.newPlot("plot-ex1-lll", [
+          {
+            type: "heatmap", z: data.ex1.corr_before, x: lblN, y: lblN,
+            zmin: -1, zmax: 1, colorscale: "RdBu", reversescale: true,
+            xaxis: "x", yaxis: "y", showscale: false, name: "Before LLL"
+          },
+          {
+            type: "heatmap", z: data.ex1.corr_after, x: lblZ, y: lblZ,
+            zmin: -1, zmax: 1, colorscale: "RdBu", reversescale: true,
+            xaxis: "x2", yaxis: "y2", colorbar: { title: "Corr" }, name: "After LLL"
+          }
+        ], {
+          title: `LLL Decorrelation (cond: ${data.ex1.cond_before.toLocaleString()} → ${data.ex1.cond_after})`,
+          grid: { rows: 1, columns: 2, pattern: "independent" },
+          annotations: [
+            { text: "Before LLL (Q_DD)", x: 0.2, y: 1.08, xref: "paper", yref: "paper", showarrow: false, font: { size: 12 } },
+            { text: "After LLL (Q_z)", x: 0.8, y: 1.08, xref: "paper", yref: "paper", showarrow: false, font: { size: 12 } }
+          ],
+          margin: { l: 40, r: 20, t: 62, b: 40 },
+          template: "plotly_white"
+        }, PLOT_CFG);
+
+        // Example 1: Mode weights
+        const w1 = data.ex1.mixture.weights;
+        Plotly.newPlot("plot-ex1-weights", [{
+          type: "bar",
+          x: w1.map((_, i) => `h=${i}`),
+          y: w1,
+          marker: { color: w1.map((_, i) => i === 0 ? "#16a34a" : "#4f46e5") }
+        }], {
+          title: "Top-15 Discrete Integer Mode Weights w_h",
+          xaxis: { title: "Discrete mode h" },
+          yaxis: { title: "Posterior weight w_h", range: [0, 0.35] },
+          margin: { l: 55, r: 20, t: 48, b: 45 },
+          template: "plotly_white"
+        }, PLOT_CFG);
+
+        // Example 1: 2D Mixture
+        renderMixturePlot("plot-ex1-mix", data.ex1.mixture, "Example 1 (Single Epoch L1): 2D East–North Hybrid Gaussian Mixture Posterior");
+
+        // Example 2: Interactive slider + convergence
+        const slider = document.getElementById("ex2-slider");
+        const tLabel = document.getElementById("ex2-t-label");
+        const statusBadge = document.getElementById("ex2-status");
+        function updateEx2(tVal) {
+          const st = data.ex2.steps[tVal - 1];
+          tLabel.textContent = String(tVal);
+          statusBadge.textContent = `w₀ = ${st.w0.toFixed(4)} · MAP err = ${st.err_map_cm.toFixed(2)} cm · ${st.map_matches_truth ? "Exact integers" : "Multi-modal"}`;
+          renderMixturePlot("plot-ex2-mix", st.mixture, `Multi-Epoch Mixture Posterior at T = ${tVal} (w₀ = ${st.w0.toFixed(3)})`);
+        }
+        slider.addEventListener("input", () => updateEx2(Number(slider.value)));
+        updateEx2(1);
+
+        const ts2 = data.ex2.steps.map(s => s.T);
+        Plotly.newPlot("plot-ex2-conv", [
+          { x: ts2, y: data.ex2.steps.map(s => s.err_spp_cm), mode: "lines+markers", name: "Coarse SPP (PR #2983)" },
+          { x: ts2, y: data.ex2.steps.map(s => s.err_float_cm), mode: "lines+markers", name: "clock projection Float" },
+          { x: ts2, y: data.ex2.steps.map(s => s.err_bie_cm), mode: "lines+markers", name: "Hybrid BIE Mixture" },
+          { x: ts2, y: data.ex2.steps.map(s => s.err_map_cm), mode: "lines+markers", name: "Hybrid MAP", line: { width: 3 } }
+        ], {
+          title: "3D Rover Position Error Across Epochs (Log Scale)",
+          xaxis: { title: "Accumulated epochs T" },
+          yaxis: { title: "3D error [cm]", type: "log" },
+          margin: { l: 55, r: 20, t: 48, b: 45 },
+          legend: { orientation: "h", y: -0.22 },
+          template: "plotly_white"
+        }, PLOT_CFG);
+
+        // Example 3: Cycle Slip
+        Plotly.newPlot("plot-ex3-err", [
+          { x: data.ex3.epochs, y: data.ex3.naive_err_cm, mode: "lines+markers", name: "Naive (unmodeled slip)", line: { color: "#dc2626", dash: "dash" } },
+          { x: data.ex3.epochs, y: data.ex3.aware_float_cm, mode: "lines+markers", name: "Slip-aware Float", line: { color: "#d97706" } },
+          { x: data.ex3.epochs, y: data.ex3.aware_map_cm, mode: "lines+markers", name: "Slip-aware Hybrid MAP", line: { color: "#16a34a", width: 3 } }
+        ], {
+          title: `Per-Epoch 3D Error (Float slip = ${data.ex3.float_slip > 0 ? "+" : ""}${data.ex3.float_slip} → Fixed = +${data.ex3.recovered_slip} cyc)`,
+          xaxis: { title: "Epoch t" },
+          yaxis: { title: "3D error [cm]", type: "log" },
+          shapes: [{ type: "line", x0: data.ex3.slip_epoch, x1: data.ex3.slip_epoch, y0: 0, y1: 1, yref: "paper", line: { color: "#dc2626", dash: "dot", width: 2 } }],
+          margin: { l: 55, r: 20, t: 48, b: 45 },
+          legend: { orientation: "h", y: -0.22 },
+          template: "plotly_white"
+        }, PLOT_CFG);
+        renderMixturePlot("plot-ex3-mix", data.ex3.mixture, "Slip-Aware Final-Epoch Hybrid Mixture Posterior");
+
+        // Ambitious Example 4: Multi-Rover Network (3D ENU + per-epoch error)
+        const r1t = data.ex4.r1_true_enu, r2t = data.ex4.r2_true_enu;
+        const r1m = data.ex4.r1_map_enu, r2m = data.ex4.r2_map_enu;
+        Plotly.newPlot("plot-ex4-traj", [
+          { type: "scatter3d", x: [0], y: [0], z: [0], mode: "markers+text", text: ["Base B"], marker: { size: 7, color: "#0f172a", symbol: "square" }, name: "Surveyed Base B" },
+          { type: "scatter3d", x: r1t.map(p => p[0]), y: r1t.map(p => p[1]), z: r1t.map(p => p[2]), mode: "lines", line: { color: "#93c5fd", width: 5 }, name: "Rover A1 Truth" },
+          { type: "scatter3d", x: r1m.map(p => p[0]), y: r1m.map(p => p[1]), z: r1m.map(p => p[2]), mode: "markers", marker: { size: 4, color: "#2563eb" }, name: "Rover A1 Hybrid MAP" },
+          { type: "scatter3d", x: r2t.map(p => p[0]), y: r2t.map(p => p[1]), z: r2t.map(p => p[2]), mode: "lines", line: { color: "#86efac", width: 5 }, name: "Rover A2 Truth" },
+          { type: "scatter3d", x: r2m.map(p => p[0]), y: r2m.map(p => p[1]), z: r2m.map(p => p[2]), mode: "markers", marker: { size: 4, color: "#16a34a" }, name: "Rover A2 Hybrid MAP" }
+        ], {
+          title: `Multi-Rover 3D ENU Trajectories (${data.ex4.n_cycles} Integer Cycles, cond: ${data.ex4.cond_before} → ${data.ex4.cond_after})`,
+          scene: { xaxis: { title: "East [m]" }, yaxis: { title: "North [m]" }, zaxis: { title: "Up [m]" } },
+          margin: { l: 0, r: 0, t: 48, b: 0 },
+          template: "plotly_white"
+        }, PLOT_CFG);
+
+        const ep4 = data.ex4.r1_err_map_cm.map((_, i) => i);
+        Plotly.newPlot("plot-ex4-err", [
+          { x: ep4, y: data.ex4.r1_err_float_cm, mode: "lines+markers", name: "Rover A1 Float", line: { color: "#60a5fa", dash: "dash" } },
+          { x: ep4, y: data.ex4.r1_err_map_cm, mode: "lines+markers", name: "Rover A1 Hybrid MAP", line: { color: "#2563eb", width: 3 } },
+          { x: ep4, y: data.ex4.r2_err_float_cm, mode: "lines+markers", name: "Rover A2 Float", line: { color: "#4ade80", dash: "dash" } },
+          { x: ep4, y: data.ex4.r2_err_map_cm, mode: "lines+markers", name: "Rover A2 Hybrid MAP", line: { color: "#16a34a", width: 3 } }
+        ], {
+          title: "Cooperative Multi-Rover 3D Position Error [cm]",
+          xaxis: { title: "Epoch t" },
+          yaxis: { title: "3D error [cm]", type: "log" },
+          margin: { l: 55, r: 20, t: 48, b: 45 },
+          legend: { orientation: "h", y: -0.22 },
+          template: "plotly_white"
+        }, PLOT_CFG);
+
+        // Ambitious Example 5: Dual-Frequency Urban Canyon
+        const t5t = data.ex5.true_enu, t5m = data.ex5.map_enu;
+        Plotly.newPlot("plot-ex5-traj", [
+          { type: "scatter3d", x: t5t.map(p => p[0]), y: t5t.map(p => p[1]), z: t5t.map(p => p[2]), mode: "lines", line: { color: "#cbd5e1", width: 6 }, name: "Ground truth" },
+          {
+            type: "scatter3d", x: t5m.map(p => p[0]), y: t5m.map(p => p[1]), z: t5m.map(p => p[2]),
+            mode: "markers+lines",
+            marker: { size: 5, color: data.ex5.visible_sats, colorscale: "Plasma", showscale: true, colorbar: { title: "Vis. Sats" } },
+            line: { color: "#2563eb", width: 2 },
+            name: "Dual-freq Hybrid MAP"
+          }
+        ], {
+          title: `Dual-Freq L1+L2 Canyon Trajectory (${data.ex5.n_cycles} Integer Cycles, w₀ = ${data.ex5.w0})`,
+          scene: { xaxis: { title: "East [m]" }, yaxis: { title: "North [m]" }, zaxis: { title: "Up [m]" } },
+          margin: { l: 0, r: 0, t: 48, b: 0 },
+          template: "plotly_white"
+        }, PLOT_CFG);
+
+        Plotly.newPlot("plot-ex5-err", [
+          { x: data.ex5.epochs, y: data.ex5.err_spp_cm, mode: "lines+markers", name: "Coarse SPP", line: { color: "#94a3b8", dash: "dot" } },
+          { x: data.ex5.epochs, y: data.ex5.err_float_cm, mode: "lines+markers", name: "clock projection Float", line: { color: "#d97706" } },
+          { x: data.ex5.epochs, y: data.ex5.err_map_cm, mode: "lines+markers", name: "Dual-Freq Hybrid MAP", line: { color: "#16a34a", width: 3 } }
+        ], {
+          title: "Urban Canyon 3D Error (3 Sats Dropped Epochs 5–10 + 2 Cycle Slips)",
+          xaxis: { title: "Epoch t" },
+          yaxis: { title: "3D error [cm]", type: "log" },
+          shapes: [{ type: "rect", x0: 5, x1: 10, y0: 0, y1: 1, yref: "paper", fillcolor: "rgba(239,68,68,0.10)", line: { width: 0 } }],
+          annotations: [{ x: 7.5, y: 0.96, yref: "paper", text: "Urban Canyon (3 sats dropped + 2 slips)", showarrow: false, font: { size: 11, color: "#dc2626" } }],
+          margin: { l: 55, r: 20, t: 48, b: 45 },
+          legend: { orientation: "h", y: -0.22 },
+          template: "plotly_white"
+        }, PLOT_CFG);
+
+        // Real-World Example 6: NOAA CORS ZOA1 -> P222
+        if (data.ex6_real) {
+          const ex6 = data.ex6_real;
+          renderMixturePlot(
+            "plot-ex6-mix",
+            ex6.mixture_t1,
+            `Real GPS T=1 Single-Epoch Mixture (ZOA1 → P222, ${ex6.baseline_km} km, ${ex6.n_sats} Sats, L1+L2)`
+          );
+          const ts6 = ex6.steps.map(s => s.T);
+          Plotly.newPlot("plot-ex6-conv", [
+            { x: ts6, y: ex6.steps.map(s => s.horiz_spp_cm), mode: "lines+markers", name: "Coarse SPP (PR #2983)", line: { color: "#94a3b8", dash: "dot" } },
+            { x: ts6, y: ex6.steps.map(s => s.horiz_float_cm), mode: "lines+markers", name: "Batched Float (DoubleDifference* (projection mode))", line: { color: "#d97706" } },
+            { x: ts6, y: ex6.steps.map(s => s.horiz_bie_cm), mode: "lines+markers", name: "Hybrid BIE Mixture", line: { color: "#2563eb" } },
+            { x: ts6, y: ex6.steps.map(s => s.horiz_map_cm), mode: "lines+markers", name: "Hybrid MAP (0.69 cm @ T=12)", line: { color: "#16a34a", width: 3 } }
+          ], {
+            title: `Real CORS Horizontal Error vs. Surveyed Monument (${ex6.n_cycles} Integer Cycles, cond: ${ex6.cond_before.toLocaleString()} → ${ex6.cond_after})`,
+            xaxis: { title: "Accumulated 30 s RINEX epochs T" },
+            yaxis: { title: "Horizontal 2D error [cm]", type: "log" },
+            margin: { l: 55, r: 20, t: 48, b: 45 },
+            legend: { orientation: "h", y: -0.22 },
+            template: "plotly_white"
+          }, PLOT_CFG);
+        }
+
+        // LLL vs KZ End-to-End Timing Chart
+        if (data.lattice_bench) {
+          const b = data.lattice_bench;
+          const names = b.map(r => r.name);
+          Plotly.newPlot("plot-lattice-bench", [
+            { type: "bar", name: "LLL Reduce", x: names, y: b.map(r => r.lll_reduce_us), offsetgroup: "lll", marker: { color: "#2563eb" } },
+            { type: "bar", name: "LLL K=25 Search", x: names, y: b.map(r => r.lll_search_us), base: b.map(r => r.lll_reduce_us), offsetgroup: "lll", marker: { color: "#93c5fd" } },
+            { type: "bar", name: "KZ Reduce", x: names, y: b.map(r => r.kz_reduce_us), offsetgroup: "kz", marker: { color: "#16a34a" } },
+            { type: "bar", name: "KZ K=25 Search", x: names, y: b.map(r => r.kz_search_us), base: b.map(r => r.kz_reduce_us), offsetgroup: "kz", marker: { color: "#86efac" } }
+          ], {
+            title: "C++ gtsam::Lattice End-to-End Time (Reduction + K=25 Schnorr–Euchner Search) [μs]",
+            barmode: "group",
+            yaxis: { title: "Median time [μs] (log scale)", type: "log" },
+            margin: { l: 60, r: 20, t: 52, b: 80 },
+            legend: { orientation: "h", y: -0.25 },
+            template: "plotly_white"
+          }, PLOT_CFG);
+        }
+      });
+  </script>
+</body>
+</html>

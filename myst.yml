@@ -7,6 +7,7 @@ project:
   github: https://github.com/borglab/gtsam
   static_files:
     - gtsam/constrained/doc/qp-plots
+    - gtsam/navigation/doc/gnss-hybrid-ambiguities
   toc:
     - file: README.md
     - file: INSTALL.md
@@ -121,6 +122,8 @@ project:
       - title: Navigation
         children:
         - pattern: ./python/gtsam/examples/navigation/*.ipynb
+        - title: GNSS Hybrid Ambiguities (Interactive Showcase)
+          url: https://borglab.github.io/gtsam/gnss-hybrid-ambiguities/index.html
       - title: Planning
         file: ./gtsam_unstable/examples/mppi/README.md
         children:
