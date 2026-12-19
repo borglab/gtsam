@@ -309,7 +309,7 @@ The key components are:
 
 [GNSS factor architecture](doc/gnss/GnssArchitecture.md) explains how the three tables map to C++ measurement models, antenna coordinates and noise handling.
 
-Use [GPSFactor](doc/GPSFactor.ipynb) when the receiver supplies a position fix. GTSAM provides 9 factor families for raw GNSS observations, or 18 factors including the `Arm` variants. Choose a **table** by the state you want to estimate and the data you pass to each factor. Choose a **row** by how the model handles shared errors and a **column** by the observable. Append `Arm` to the class name when the antenna is offset from the body origin.
+Use [GPSFactor](doc/GPSFactor.ipynb) when the receiver supplies a position fix. GTSAM provides 14 factor families for raw GNSS observations, or 28 factors including the `Arm` variants. Choose a **table** by the state you want to estimate and the data you pass to each factor. Choose a **row** by how the model handles shared errors and a **column** by the observable. Append `Arm` to the class name when the antenna is offset from the body origin.
 
 For position measurements, the first key holds the antenna phase-center position (`Point3`) in Earth-centered, Earth-fixed (ECEF) coordinates. An `Arm` factor replaces it with a body pose (`Pose3`). The fixed body-frame offset $b$ from the body origin to the antenna gives $p=t+Rb$. Supply `ecef_T_nav` when the pose is in a local navigation frame.
 
@@ -358,19 +358,22 @@ The `Arm` variants take the body pose key first, then the body velocity key, fol
 
 ### 3. Differential positioning
 
-Three factor families (six factors including `Arm` variants) support differential positioning. `DifferentialPseudorangeFactor` estimates satellite corrections $\delta_s$ and receiver clock biases explicitly. Double Difference factors take observations from both receivers and a known base position, subtracting base from rover for each satellite to cancel the shared satellite correction and eliminating the receiver clock difference internally.
+Eight factor families (16 factors including `Arm` variants) support differential positioning across the four combinations of estimating or eliminating satellite corrections and receiver clocks. Differential and Satellite Difference factors keep per-satellite corrections $\delta_s$ explicit as shared graph keys across receivers. Receiver Difference and Double Difference factors take observations from both receivers and a known base position, subtracting base from rover for each satellite to cancel the shared satellite correction. The resulting receiver clock difference $\Delta b=b_r-b_B$ is in seconds, contributing $c\,\Delta b$ in meters when estimated explicitly.
 
-![Factor graphs for differential pseudorange and double-difference pseudorange and carrier phase.](doc/gnss/fgz/table-3-differential-positioning.svg)
+![Factor graphs for Double Difference, Receiver Difference, Satellite Difference and Differential positioning.](doc/gnss/fgz/table-3-differential-positioning.svg)
+
 
 | Model | Pseudorange | Carrier phase | Satellite correction | Receiver clock |
 | --- | --- | --- | --- | --- |
-| [Differential](doc/gnss/DifferentialPseudorangeFactor.ipynb) | `DifferentialPseudorangeFactor` | — | Estimated | Estimated |
 | [Double difference](doc/gnss/DoubleDifferenceGnssFactors.ipynb) | `DoubleDifferencePseudorangeFactor` | `DoubleDifferenceCarrierPhaseFactor` | Eliminated | Differenced out or projected out |
+| [Receiver difference](doc/gnss/ReceiverDifferenceGnssFactors.ipynb) | `ReceiverDifferencePseudorangeFactor` | `ReceiverDifferenceCarrierPhaseFactor` | Eliminated | Estimated |
+| [Satellite difference](doc/gnss/SatelliteDifferenceGnssFactors.ipynb) | `SatelliteDifferencePseudorangeFactor` | `SatelliteDifferenceCarrierPhaseFactor` | Estimated | Projected out or differenced out |
+| [Differential](doc/gnss/DifferentialGnssFactors.ipynb) | `DifferentialPseudorangeFactor` | `DifferentialCarrierPhaseFactor` | Estimated | Estimated |
 
-`DifferentialPseudorangeFactor` batches raw pseudorange observations per receiver and epoch, subtracting $\delta_s$ in meters so a base and rover can share each satellite correction key while using their own position and clock keys. The [differential code example](../../python/gtsam/examples/navigation/DifferentialPseudorangeExample.ipynb) shows how to share satellite correction keys.
+Both Differential and Satellite Difference batch raw observations per receiver and epoch, subtracting $\delta_s$ in meters so a base and rover can share each satellite correction key and connect corrections across epochs. `Differential` estimates each receiver clock explicitly, whereas `SatelliteDifference` eliminates the receiver clock internally for each observable (defaulting to weighted clock projection, with reference differencing also available via `ClockElimination`). The [differential code example](../../python/gtsam/examples/navigation/DifferentialPseudorangeExample.ipynb) shows how to share satellite correction keys.
 
-`DoubleDifference` eliminates its own clock. Its default mode subtracts each target from the first observation and accounts for the induced covariance. Alternatively, select [weighted clock projection](doc/gnss/ClockProjectionGnssFactors.ipynb), which requires no reference satellite. The two modes give the same information with Gaussian noise or block robust weighting. Scalar robust weighting can give different results.
+The known-base rows batch single differences. Use `ReceiverDifference` to connect clock differences across epochs or share a clock difference between pseudorange and phase. `DoubleDifference` eliminates its own clock. Its default mode subtracts each target from the first observation and accounts for the induced covariance. Alternatively, select [weighted clock projection](doc/gnss/ClockProjectionGnssFactors.ipynb), which requires no reference satellite. The two modes give the same information with Gaussian noise or block robust weighting. Scalar robust weighting can give different results.
 
-Phase estimates one ambiguity in cycles per signal or tracking arc. For `DoubleDifferenceCarrierPhaseFactor`, the ambiguities are between-receiver differences, contributing $\lambda(N_{ref}-N_{target})$ for each target.
+Phase estimates one ambiguity in cycles per signal or tracking arc. For the known-base factors, the ambiguities are between-receiver differences. Double Difference contributes $\lambda(N_{ref}-N_{target})$ for each target.
 
-See [AmbiguityGraph](doc/gnss/AmbiguityGraph.ipynb) for integer ambiguity resolution and the [RTK and PPP example](../../python/gtsam/examples/navigation/RtkAndPppExample.ipynb) for complete graphs.
+See [AmbiguityGraph](doc/gnss/AmbiguityGraph.ipynb) for integer ambiguity resolution and the [RTK and PPP example](../../python/gtsam/examples/navigation/RtkAndPppExample.ipynb) for complete graphs. The [multi-epoch ambiguity tracking example](../../python/gtsam/examples/navigation/GnssAmbiguityTrackingExample.ipynb) compares all four differential formulations with temporal constraints and a cycle slip. The [GNSS hybrid ambiguity example](../../python/gtsam/examples/navigation/GnssHybridAmbiguityExample.ipynb) explores MAP and hybrid inference.

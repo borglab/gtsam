@@ -308,19 +308,22 @@ The factor computes the antenna state and any clock drift once per batch. Weight
 
 `CarrierPhaseFactor` shares the receiver and clock keys. Each `add(ambiguityKey, model, measured, sigma)` binds one phase observation in meters to an ambiguity in cycles. The PPP factors also share the zenith wet delay key. Code appends `add(slantIonoKey, model, measured, sigma)` and phase appends `add(slantIonoKey, ambiguityKey, model, measured, sigma)`. Several signals from the same satellite can use the same slant ionosphere key. Each observation supplies its own wet mapping and ionosphere coefficient.
 
-Differential and Double Difference use the same batch layout. The constructor supplies the receiver and any shared clock key. Each `add()` supplies the correction or ambiguity keys used by that observation, followed by `model`, `measured` and optional `sigma`. Repeated keys reuse a column. The factor lists the receiver, the clock if present, then corrections and ambiguities in first-seen order within each group. Known-base observations cache the base-side range when constructed.
+Double Difference, Receiver Difference, Satellite Difference and Differential use the same batch layout. The constructor supplies the receiver and any shared clock key. Each `add()` supplies the correction or ambiguity keys used by that observation, followed by `model`, `measured` and optional `sigma`. Repeated keys reuse a column. The factor lists the receiver, the clock if present, then corrections and ambiguities in first-seen order within each group. Known-base observations cache the base-side range when constructed.
 
-`DifferentialPseudorangeFactor` uses ordinary `Pseudorange` models passed to `add(differentialCorrectionKey, model, measured, sigma)`. `CorrectionPolicy<Model>` subtracts the satellite correction $\delta_s$ (meters) from each residual and supplies its constant derivative $-1$.
+Differential and Satellite Difference factors use ordinary `Pseudorange` and `CarrierPhase` models passed to `add(...)`. `CorrectionPolicy<Model>` subtracts the satellite correction $\delta_s$ (meters) from each residual and supplies its constant derivative $-1$.
 
 $$
-r_P=P(p,b_r)-z_P-\delta_s.
+r_P=P(p,b_r)-z_P-\delta_s,\qquad
+r_L=L(p,b_r,N_s)-z_L-\delta_s.
 $$
 
-Base and rover factors can share correction keys and have separate position and clock keys. The base position can carry a survey prior. A common clock shift can be absorbed by all $\delta_s$, so anchor one clock or constrain the corrections.
+Base and rover factors can share correction keys and have separate position and clock keys. The base position can carry a survey prior. For `Differential*`, a common clock shift can be absorbed by all $\delta_s$, so anchor one clock or constrain the corrections. For `SatelliteDifference*`, the residual is evaluated at zero receiver clock and the receiver clock is eliminated internally via `ClockElimination` (defaulting to `ClockElimination::Projection`, with `ClockElimination::DoubleDifference` also supported).
+
+The Receiver Difference epoch adds $c\Delta b$ to each single-difference model prediction, with $\Delta b=b_r-b_B$ in seconds.
 
 ### 4.2. Clock elimination
 
-`ClockEliminatingMeasurementFactor` builds on the shared raw row evaluator and encapsulates the clock mode, reference covariance, projection weights, and residual/Jacobian transformations. The double-difference code and phase factors share this layer and eliminate the common receiver clock using either mode.
+`ClockEliminatingMeasurementFactor` builds on the shared raw row evaluator and encapsulates the clock mode, reference covariance, projection weights, and residual/Jacobian transformations. Both the double-difference (`DoubleDifference*`, defaulting to `ClockElimination::DoubleDifference`) and satellite-difference (`SatelliteDifference*`, defaulting to `ClockElimination::Projection`) code and phase factors share this layer and eliminate the common receiver clock using either mode.
 
 ```cpp
 enum class ClockElimination { DoubleDifference, Projection };
@@ -442,8 +445,13 @@ Section 6 omits the suffixes `Factor` and `FactorArm`. Start with the keys in th
 | [`UndifferencedCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `AtmosphericCarrierPhase` | $b_r,Z,I,N$ | `Point3` | `Pose3` |
 | [`Doppler`](../../DopplerFactor.h) | Batched | `RangeRate` | $b_{k-1},b_k$ | `Vector3` | `Pose3`, `Vector3` |
 | [`SingleDifferenceDoppler`](../../DopplerFactor.h) | Batched | `InterSatRangeRate` | None | `Vector3` | `Pose3`, `Vector3` |
-| [`DifferentialPseudorange`](../../PseudorangeFactor.h) | Batched | `Pseudorange` | $b_r,\delta_s$ | `Point3` | `Pose3` |
 | [`DoubleDifferencePseudorange`](../../PseudorangeFactor.h) | Batched | `DifferencedPseudorange` | None | `Point3` | `Pose3` |
 | [`DoubleDifferenceCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `DifferencedCarrierPhase` | $\Delta N_s$ | `Point3` | `Pose3` |
+| [`ReceiverDifferencePseudorange`](../../PseudorangeFactor.h) | Batched | `DifferencedPseudorange` | $\Delta b$ | `Point3` | `Pose3` |
+| [`ReceiverDifferenceCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `DifferencedCarrierPhase` | $\Delta b,\Delta N_s$ | `Point3` | `Pose3` |
+| [`SatelliteDifferencePseudorange`](../../PseudorangeFactor.h) | Batched | `Pseudorange` | $\delta_s$ | `Point3` | `Pose3` |
+| [`SatelliteDifferenceCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `CarrierPhase` | $\delta_s,N_s$ | `Point3` | `Pose3` |
+| [`DifferentialPseudorange`](../../PseudorangeFactor.h) | Batched | `Pseudorange` | $b_r,\delta_s$ | `Point3` | `Pose3` |
+| [`DifferentialCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `CarrierPhase` | $b_r,\delta_s,N_s$ | `Point3` | `Pose3` |
 
 The [GNSS factor tables](../../navigation.md#gnss) link to runnable Python guides for constructing and adding observations to each factor family.
