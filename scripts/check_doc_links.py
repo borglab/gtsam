@@ -13,7 +13,10 @@ a case-insensitive file system (``iSAM2.ipynb`` for ``ISAM2.ipynb``) is reported
 External links, anchors and links inside code are ignored.
 
 It also reports an "Open in Colab" badge that opens a different notebook than the
-one it is in, which is usually a copy-and-paste slip.
+one it is in, which is usually a copy-and-paste slip. Both the HTML form and the
+Markdown form of the badge are checked.
+
+The script can be run from any directory inside the repository.
 """
 
 import argparse
@@ -22,6 +25,9 @@ import posixpath
 import re
 import subprocess
 import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
 
 # Third-party code carries its own documentation.
 SKIPPED_PREFIXES = ("gtsam/3rdparty/",)
@@ -36,7 +42,15 @@ COLAB_BADGE_LINK = re.compile(
     r"colab\.research\.google\.com/github/borglab/gtsam/blob/[^/]+/([^\s)\"'#>\]\\]+)"
     r"[^>]*>\s*<img[^>]*colab-badge"
 )
-FENCED_CODE = re.compile(r"^(```|~~~).*?^\1[ \t]*$", re.MULTILINE | re.DOTALL)
+# The Markdown form is [![Open in Colab](.../colab-badge.svg)](<colab url>).
+MARKDOWN_COLAB_BADGE = re.compile(
+    r"\[!\[[^\]]*\]\([^)]*colab-badge\.svg\)\]\(\s*"
+    r"https://colab\.research\.google\.com/github/borglab/gtsam/"
+    r"blob/[^/]+/([^\s)#?]+)"
+)
+FENCED_CODE = re.compile(
+    r"^[ \t]*(```|~~~)[^\n]*\n.*?^[ \t]*\1[ \t]*$", re.MULTILINE | re.DOTALL
+)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 EXTERNAL = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|#|\{|\$)")
 
@@ -67,16 +81,19 @@ def broken_links(source, text, files, directories):
         if path not in files and path not in directories:
             yield text.count("\n", 0, match.start()) + 1, match.group(1)
     for match in GITHUB_LINK.finditer(text):
-        path = match.group(1).rstrip(".,;:").rstrip("/")
+        path = match.group(1).partition("?")[0].rstrip(".,;:").rstrip("/")
         if path not in files and path not in directories:
             yield text.count("\n", 0, match.start()) + 1, match.group(0)
 
 
 def foreign_colab_badges(notebook, text):
     """Yield the target of each Colab badge in text that is not this notebook."""
-    for match in COLAB_BADGE_LINK.finditer(text):
-        if match.group(1) != notebook:
-            yield match.group(1)
+    text = blank_code(text)
+    for pattern in (COLAB_BADGE_LINK, MARKDOWN_COLAB_BADGE):
+        for match in pattern.finditer(text):
+            target = match.group(1).partition("?")[0]
+            if target != notebook:
+                yield target
 
 
 def markdown_texts(path, content):
@@ -96,7 +113,7 @@ def markdown_texts(path, content):
 
 def tracked_files():
     output = subprocess.run(
-        ["git", "ls-files", "-z"], check=True, stdout=subprocess.PIPE
+        ["git", "ls-files", "-z"], cwd=ROOT, check=True, stdout=subprocess.PIPE
     ).stdout.decode("utf-8")
     return [name for name in output.split("\0") if name]
 
@@ -118,7 +135,7 @@ def main(argv=None):
     for name in names:
         if not name.endswith((".md", ".ipynb")) or name.startswith(SKIPPED_PREFIXES):
             continue
-        with open(name, encoding="utf-8", errors="replace") as handle:
+        with open(ROOT / name, encoding="utf-8", errors="replace") as handle:
             content = handle.read()
         for label, text in markdown_texts(name, content):
             if text is None:

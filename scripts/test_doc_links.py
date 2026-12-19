@@ -52,6 +52,16 @@ class DocLinksTest(unittest.TestCase):
         self.assertEqual(check("doc/a.md", text), [(5, "missing.md")])
         self.assertEqual(blank_code(text).count("\n"), text.count("\n"))
 
+    def test_indented_code_fences_are_ignored(self):
+        text = "  ```\n  [a](missing.md)\n  ```\n~~~\n[b](missing.md)\n~~~\n[c](missing.md)"
+        self.assertEqual(check("doc/a.md", text), [(7, "missing.md")])
+        self.assertEqual(blank_code(text).count("\n"), text.count("\n"))
+
+    def test_query_strings_are_ignored(self):
+        url = "https://github.com/borglab/gtsam/blob/develop/"
+        self.assertEqual(check("a.md", "[a](%sdoc/math.pdf?raw=true)" % url), [])
+        self.assertEqual(len(check("a.md", "[a](%sdoc/missing.pdf?raw=true)" % url)), 1)
+
     def test_colab_badge_must_open_its_own_notebook(self):
         def badge(path):
             return ('<a href="https://colab.research.google.com/github/borglab/gtsam/'
@@ -66,6 +76,33 @@ class DocLinksTest(unittest.TestCase):
         # An ordinary link to another notebook on Colab is not a badge.
         text = "[Gnc](https://colab.research.google.com/github/borglab/gtsam/blob/develop/a.ipynb)"
         self.assertEqual(list(foreign_colab_badges(notebook, text)), [])
+        # A query string does not change which notebook opens.
+        self.assertEqual(list(foreign_colab_badges(notebook, badge(notebook + "?authuser=0"))), [])
+        self.assertEqual(
+            list(foreign_colab_badges(notebook, badge("a.ipynb?authuser=0"))), ["a.ipynb"])
+        # An example inside a code fence is not a badge.
+        self.assertEqual(
+            list(foreign_colab_badges(notebook, "```html\n%s\n```" % badge("a.ipynb"))), [])
+        self.assertEqual(
+            list(foreign_colab_badges(notebook, "  ```\n  %s\n  ```" % badge("a.ipynb"))), [])
+
+    def test_markdown_colab_badge(self):
+        def badge(path):
+            return ("[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)]"
+                    "(https://colab.research.google.com/github/borglab/gtsam/blob/develop/%s)"
+                    % path)
+
+        notebook = "gtsam/planning/doc/MPPI.ipynb"
+        self.assertEqual(list(foreign_colab_badges(notebook, badge(notebook))), [])
+        self.assertEqual(list(foreign_colab_badges(notebook, badge(notebook + "?authuser=0"))), [])
+        other = "gtsam/planning/doc/SamplingPlanner.ipynb"
+        self.assertEqual(list(foreign_colab_badges(notebook, badge(other))), [other])
+        # An ordinary text link to the other notebook still passes.
+        text = "[Sampling planner](https://colab.research.google.com/github/borglab/gtsam/blob/develop/%s)" % other
+        self.assertEqual(list(foreign_colab_badges(notebook, text)), [])
+        # Text around the badge does not matter, and the badge in a fence is ignored.
+        self.assertEqual(list(foreign_colab_badges(notebook, "See " + badge(other) + " now")), [other])
+        self.assertEqual(list(foreign_colab_badges(notebook, "```\n%s\n```" % badge(other))), [])
 
     def test_notebook_markdown_cells(self):
         notebook = {"cells": [
