@@ -54,6 +54,9 @@
 // Whether to enable timing in hybrid factor graph machinery
 #cmakedefine01 GTSAM_HYBRID_TIMING
 
+// Whether floating-point std::to_chars is usable (checked by CMake)
+#cmakedefine GTSAM_HAVE_FLOAT_TO_CHARS
+
 // Whether we are using TBB (if TBB was found and GTSAM_WITH_TBB is enabled in CMake)
 #cmakedefine GTSAM_USE_TBB
 

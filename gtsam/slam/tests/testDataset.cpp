@@ -17,6 +17,9 @@
  */
 
 
+#include <utility>
+#include <iterator>
+#include <clocale>
 #include <gtsam/slam/dataset.h>
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/geometry/Pose2.h>
@@ -26,8 +29,13 @@
 
 #include <CppUnitLite/TestHarness.h>
 
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <vector>
 
 using namespace gtsam::symbol_shorthand;
 using namespace std;
@@ -548,6 +556,410 @@ TEST( dataSet, writeG2o3DNonDiagonalNoise)
   const auto [actualGraph, actualValues] = readG2o(filenameToWrite, is3D);
   EXPECT(assert_equal(*expectedValues,*actualValues,1e-4));
   EXPECT(assert_equal(*expectedGraph,*actualGraph,1e-4));
+}
+
+/* ************************************************************************* */
+// Helpers for the writer precision tests: they inspect the written text
+// itself, because reading a file back loses information (for example, noise
+// models are rebuilt from information matrices).
+namespace {
+
+// Returns the whitespace-separated tokens of the first line that starts with
+// `tag`, without the tag itself.
+vector<string> tokensOfLine(const string& filename, const string& tag) {
+  ifstream stream(filename);
+  string line;
+  while (getline(stream, line)) {
+    istringstream words(line);
+    string first;
+    words >> first;
+    if (first != tag) continue;
+    vector<string> tokens;
+    for (string token; words >> token;) tokens.push_back(token);
+    return tokens;
+  }
+  return {};
+}
+
+// Parses tokens[first, first + count) as doubles.
+vector<double> numbers(const vector<string>& tokens, size_t first,
+                       size_t count) {
+  vector<double> values;
+  for (size_t i = first; i < first + count && i < tokens.size(); ++i) {
+    values.push_back(stod(tokens[i]));
+  }
+  return values;
+}
+
+// True if every parsed value equals the expected one.
+bool exactlyEqual(const vector<double>& actual, const vector<double>& expected) {
+  return actual == expected;
+}
+
+// Values with no short decimal representation, far from the origin.
+const Pose2 kPose0(1234.56789, -987.654321, 0.123456789);
+const Pose2 kPose1(1236.0123456, -985.4321098, 0.987654321);
+
+Matrix3 someInformation() {
+  Matrix3 covariance;
+  covariance << 0.0123457, 0.0011111, 0.0002222,  //
+      0.0011111, 0.0345679, 0.0003333,            //
+      0.0002222, 0.0003333, 0.0056789;
+  return covariance.inverse();
+}
+
+NonlinearFactorGraph graph2D() {
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BetweenFactor<Pose2>>(
+      0, 1, kPose0.between(kPose1),
+      noiseModel::Gaussian::Information(someInformation()));
+  return graph;
+}
+
+Values values2D() {
+  Values values;
+  values.insert(0, kPose0);
+  values.insert(1, kPose1);
+  return values;
+}
+
+vector<double> vertexNumbers2D(const Pose2& pose) {
+  return {pose.x(), pose.y(), pose.theta()};
+}
+
+// Expected EDGE_SE2 payload: measurement then upper-triangular information.
+vector<double> edgeNumbers2D() {
+  const Pose2 measured = kPose0.between(kPose1);
+  const Matrix3 information = someInformation();
+  const auto model = noiseModel::Gaussian::Information(information);
+  const Matrix3 info = model->R().transpose() * model->R();
+  vector<double> expected = vertexNumbers2D(measured);
+  for (size_t i = 0; i < 3; i++)
+    for (size_t j = i; j < 3; j++) expected.push_back(info(i, j));
+  return expected;
+}
+
+// Scratch file in the temporary directory, so no test output lands in the
+// source tree.
+string outputFile(const string& name) {
+  return (std::filesystem::temp_directory_path() / ("testDataset" + name))
+      .string();
+}
+
+}  // namespace
+
+/* ************************************************************************* */
+// With default options the writers keep their historical six significant
+// digits, so committed datasets stay reproducible.
+TEST(dataSet, writeG2oDefaultPrecisionIsUnchanged) {
+  const string filename = outputFile(".default.g2o");
+  writeG2o(graph2D(), values2D(), filename);
+  const auto vertex = tokensOfLine(filename, "VERTEX_SE2");
+  CHECK(vertex.size() == 4);
+  EXPECT(vertex[1] == "1234.57");
+  EXPECT(vertex[2] == "-987.654");
+  EXPECT(vertex[3] == "0.123457");
+  const auto edge = tokensOfLine(filename, "EDGE_SE2");
+  CHECK(edge.size() == 11);
+  // Six significant digits, as the stream default would print them.
+  ostringstream expected;
+  expected << kPose0.between(kPose1).x();
+  EXPECT(edge[2] == expected.str());
+  EXPECT(edge[2] != to_string(kPose0.between(kPose1).x()));
+}
+
+/* ************************************************************************* */
+// Both MaxDigits10 and ShortestRoundTrip reproduce every vertex and measurement
+// value (including information matrix entries) exactly.
+TEST(dataSet, writeG2oExactPrecisionModes) {
+  for (const auto mode :
+       {DatasetPrecision::MaxDigits10, DatasetPrecision::ShortestRoundTrip}) {
+    DatasetWriteOptions options;
+    options.vertexPrecision = mode;
+    options.measurementPrecision = mode;
+    const string filename = outputFile(".exact.g2o");
+    writeG2o(graph2D(), values2D(), filename, options);
+
+    const auto vertices = tokensOfLine(filename, "VERTEX_SE2");
+    EXPECT(exactlyEqual(numbers(vertices, 1, 3), vertexNumbers2D(kPose0)));
+    const auto edge = tokensOfLine(filename, "EDGE_SE2");
+    EXPECT(exactlyEqual(numbers(edge, 2, 9), edgeNumbers2D()));
+  }
+}
+
+/* ************************************************************************* */
+// Vertices and measurements are controlled independently.
+TEST(dataSet, writeG2oPrecisionIsIndependent) {
+  const string filename = outputFile(".independent.g2o");
+
+  DatasetWriteOptions exactVertices;
+  exactVertices.vertexPrecision = DatasetPrecision::ShortestRoundTrip;
+  writeG2o(graph2D(), values2D(), filename, exactVertices);
+  EXPECT(exactlyEqual(numbers(tokensOfLine(filename, "VERTEX_SE2"), 1, 3),
+                      vertexNumbers2D(kPose0)));
+  EXPECT(!exactlyEqual(numbers(tokensOfLine(filename, "EDGE_SE2"), 2, 9),
+                       edgeNumbers2D()));
+
+  DatasetWriteOptions exactMeasurements;
+  exactMeasurements.measurementPrecision = DatasetPrecision::MaxDigits10;
+  writeG2o(graph2D(), values2D(), filename, exactMeasurements);
+  EXPECT(!exactlyEqual(numbers(tokensOfLine(filename, "VERTEX_SE2"), 1, 3),
+                       vertexNumbers2D(kPose0)));
+  EXPECT(exactlyEqual(numbers(tokensOfLine(filename, "EDGE_SE2"), 2, 9),
+                      edgeNumbers2D()));
+}
+
+/* ************************************************************************* */
+// The shortest mode is compact where max_digits10 is not.
+TEST(dataSet, writeG2oShortestRoundTripIsCompact) {
+  Values values;
+  values.insert(0, Pose2(0.1, 0.25, 0.5));
+  const string filename = outputFile(".compact.g2o");
+
+  DatasetWriteOptions options;
+  options.vertexPrecision = DatasetPrecision::ShortestRoundTrip;
+  writeG2o(NonlinearFactorGraph(), values, filename, options);
+  const auto shortest = tokensOfLine(filename, "VERTEX_SE2");
+  EXPECT((shortest == vector<string>{"0", "0.1", "0.25", "0.5"}));
+
+  options.vertexPrecision = DatasetPrecision::MaxDigits10;
+  writeG2o(NonlinearFactorGraph(), values, filename, options);
+  EXPECT(tokensOfLine(filename, "VERTEX_SE2")[1] == "0.10000000000000001");
+}
+
+/* ************************************************************************* */
+// 3D poses and edges honor the options too.
+TEST(dataSet, writeG2o3DExactPrecisionModes) {
+  const Pose3 pose0(Rot3::RzRyRx(0.1, -0.2, 0.3),
+                    Point3(1234.56789, -987.654321, 42.4242424));
+  const Pose3 pose1(Rot3::RzRyRx(-0.4, 0.5, 0.6),
+                    Point3(1236.0123456, -985.4321098, 43.2109876));
+  Values values;
+  values.insert(0, pose0);
+  values.insert(1, pose1);
+  Matrix6 covariance = I_6x6 * 0.0123457;
+  covariance(0, 5) = covariance(5, 0) = 0.0011111;
+  const auto model = noiseModel::Gaussian::Covariance(covariance);
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BetweenFactor<Pose3>>(0, 1, pose0.between(pose1), model);
+
+  const Pose3 measured = pose0.between(pose1);
+  const Matrix6 info = model->R().transpose() * model->R();
+  Matrix6 infoG2o = I_6x6;
+  infoG2o.block<3, 3>(0, 0) = info.block<3, 3>(3, 3);
+  infoG2o.block<3, 3>(3, 3) = info.block<3, 3>(0, 0);
+  infoG2o.block<3, 3>(0, 3) = info.block<3, 3>(3, 0);
+  infoG2o.block<3, 3>(3, 0) = info.block<3, 3>(0, 3);
+  const auto quaternion = [](const Pose3& pose) {
+    const auto q = pose.rotation().toQuaternion();
+    return vector<double>{pose.x(), pose.y(), pose.z(),
+                          q.x(),    q.y(),    q.z(),  q.w()};
+  };
+  vector<double> expectedEdge = quaternion(measured);
+  for (size_t i = 0; i < 6; i++)
+    for (size_t j = i; j < 6; j++) expectedEdge.push_back(infoG2o(i, j));
+
+  for (const auto mode :
+       {DatasetPrecision::MaxDigits10, DatasetPrecision::ShortestRoundTrip}) {
+    DatasetWriteOptions options;
+    options.vertexPrecision = mode;
+    options.measurementPrecision = mode;
+    const string filename = outputFile(".3d.g2o");
+    writeG2o(graph, values, filename, options);
+    EXPECT(exactlyEqual(numbers(tokensOfLine(filename, "VERTEX_SE3:QUAT"), 1, 7),
+                        quaternion(pose0)));
+    EXPECT(exactlyEqual(numbers(tokensOfLine(filename, "EDGE_SE3:QUAT"), 2, 28),
+                        expectedEdge));
+    // The exact output also reads back.
+    const bool is3D = true;
+    const auto [readGraph, readValues] = readG2o(filename, is3D);
+    EXPECT(assert_equal(values, *readValues, 1e-12));
+  }
+}
+
+/* ************************************************************************* */
+// save2D accepts the same options and keeps its default output.
+TEST(dataSet, save2DPrecision) {
+  const auto model = noiseModel::Diagonal::Sigmas(Vector3(0.123457, 0.234568, 0.345679));
+  const string filename = outputFile(".save2d.txt");
+
+  save2D(graph2D(), values2D(), model, filename);
+  EXPECT(tokensOfLine(filename, "VERTEX2")[1] == "1234.57");
+
+  const Pose2 inverse = kPose0.between(kPose1).inverse();
+  const Matrix3 R = model->R();
+  const Matrix3 RR = R.transpose() * R;
+  const vector<double> expectedEdge{
+      inverse.x(), inverse.y(), inverse.theta(), RR(0, 0), RR(0, 1),
+      RR(1, 1),    RR(2, 2),    RR(0, 2),        RR(1, 2)};
+  const vector<double> expectedVertex = vertexNumbers2D(kPose0);
+
+  for (const auto mode :
+       {DatasetPrecision::MaxDigits10, DatasetPrecision::ShortestRoundTrip}) {
+    DatasetWriteOptions options;
+    options.vertexPrecision = mode;
+    options.measurementPrecision = mode;
+    save2D(graph2D(), values2D(), model, filename, options);
+    EXPECT(exactlyEqual(numbers(tokensOfLine(filename, "VERTEX2"), 1, 3),
+                        expectedVertex));
+    EXPECT(exactlyEqual(numbers(tokensOfLine(filename, "EDGE2"), 2, 9),
+                        expectedEdge));
+  }
+
+  // Independent control: exact vertices, default measurements.
+  DatasetWriteOptions options;
+  options.vertexPrecision = DatasetPrecision::ShortestRoundTrip;
+  save2D(graph2D(), values2D(), model, filename, options);
+  EXPECT(exactlyEqual(numbers(tokensOfLine(filename, "VERTEX2"), 1, 3),
+                      expectedVertex));
+  EXPECT(!exactlyEqual(numbers(tokensOfLine(filename, "EDGE2"), 2, 9),
+                       expectedEdge));
+}
+
+/* ************************************************************************* */
+// EDGE_SE3_TRACKXYZ edges keep their twelve digits by default and follow the
+// measurement option otherwise; vertices keep six digits by default.
+TEST(dataSet, writeG2oTrackXYZPrecision) {
+  const auto [graph, values] =
+      load3D(findExampleDataFile("edge_se3_trackxyz_example"));
+  const string filename = outputFile(".trackxyz.g2o");
+
+  // Exact reference values from the shortest round-trip output.
+  DatasetWriteOptions exact;
+  exact.vertexPrecision = DatasetPrecision::ShortestRoundTrip;
+  exact.measurementPrecision = DatasetPrecision::ShortestRoundTrip;
+  writeG2o(*graph, *values, filename, exact);
+  const auto exactEdge =
+      numbers(tokensOfLine(filename, "EDGE_SE3_TRACKXYZ"), 3, 9);
+  const auto exactVertex =
+      numbers(tokensOfLine(filename, "VERTEX_SE3:QUAT"), 1, 7);
+  CHECK(exactEdge.size() == 9);
+  CHECK(exactVertex.size() == 7);
+
+  // Formats `value` as an ostream with `digits` significant digits would.
+  const auto formatted = [](double value, int digits) {
+    ostringstream stream;
+    stream << setprecision(digits) << value;
+    return stream.str();
+  };
+  const auto matches = [&](const vector<string>& tokens, size_t first,
+                           const vector<double>& expected, int digits) {
+    for (size_t i = 0; i < expected.size(); ++i) {
+      if (tokens[first + i] != formatted(expected[i], digits)) return false;
+    }
+    return true;
+  };
+
+  writeG2o(*graph, *values, filename);
+  const auto edge = tokensOfLine(filename, "EDGE_SE3_TRACKXYZ");
+  CHECK(edge.size() == 12);
+  EXPECT(matches(edge, 3, exactEdge, 12));
+  const auto vertex = tokensOfLine(filename, "VERTEX_SE3:QUAT");
+  CHECK(vertex.size() == 8);
+  EXPECT(matches(vertex, 1, exactVertex, 6));
+
+  DatasetWriteOptions measurements;
+  measurements.measurementPrecision = DatasetPrecision::MaxDigits10;
+  writeG2o(*graph, *values, filename, measurements);
+  EXPECT(matches(tokensOfLine(filename, "EDGE_SE3_TRACKXYZ"), 3, exactEdge,
+                 17));
+  EXPECT(matches(tokensOfLine(filename, "VERTEX_SE3:QUAT"), 1, exactVertex,
+                 6));
+}
+
+/* ************************************************************************* */
+namespace {
+// Switches the C numeric locale to one with a decimal comma for the lifetime of
+// the object and restores the previous one afterwards. `active()` is false when
+// the machine has no such locale installed.
+class ScopedCommaLocale {
+ public:
+  ScopedCommaLocale() {
+    const char* previous = std::setlocale(LC_NUMERIC, nullptr);
+    previous_ = previous ? previous : "C";
+    for (const char* name : {"fr_FR.UTF-8", "de_DE.UTF-8", "fr_FR.utf8",
+                             "de_DE.utf8", "fr_FR", "de_DE"}) {
+      if (std::setlocale(LC_NUMERIC, name) &&
+          string(std::localeconv()->decimal_point) == ",") {
+        active_ = true;
+        return;
+      }
+    }
+    std::setlocale(LC_NUMERIC, previous_.c_str());
+  }
+  ~ScopedCommaLocale() { std::setlocale(LC_NUMERIC, previous_.c_str()); }
+  bool active() const { return active_; }
+
+ private:
+  string previous_;
+  bool active_ = false;
+};
+}  // namespace
+
+/* ************************************************************************* */
+// The fallback must write a decimal point whatever the C locale is, and must
+// still choose the shortest digits that read back exactly.
+TEST(dataSet, shortestRoundTripFallbackIgnoresLocale) {
+  const std::vector<std::pair<double, string>> cases{
+      {1.25, "1.25"},   {0.5, "0.5"},          {-0.1, "-0.1"},
+      {1234.56789, "1234.56789"},              {1e-300, "1e-300"},
+      {100.0, "1e+02"},   {0.0, "0"}};
+  {
+    ScopedCommaLocale locale;
+    if (!locale.active()) {
+      std::cout << "no decimal-comma locale installed; checking the C locale only"
+                << std::endl;
+    }
+    for (const auto& [value, text] : cases) {
+      EXPECT(internal::shortestRoundTripFallback(value) == text);
+    }
+  }
+  EXPECT(string(std::setlocale(LC_NUMERIC, nullptr)) == "C");
+}
+
+/* ************************************************************************* */
+// Files written under a decimal-comma C locale must still reload, for both
+// writers and whichever of vertices and measurements use the shortest mode.
+TEST(dataSet, shortestRoundTripWritesReloadableFilesInCommaLocale) {
+  const auto model = noiseModel::Diagonal::Sigmas(Vector3(0.1, 0.2, 0.3));
+  const string filename = outputFile(".locale.g2o");
+
+  for (const bool vertices : {true, false}) {
+    for (const bool measurements : {true, false}) {
+      if (!vertices && !measurements) continue;
+      DatasetWriteOptions options;
+      if (vertices) options.vertexPrecision = DatasetPrecision::ShortestRoundTrip;
+      if (measurements)
+        options.measurementPrecision = DatasetPrecision::ShortestRoundTrip;
+
+      for (const bool useSave2D : {false, true}) {
+        ScopedCommaLocale locale;
+        if (!locale.active()) return;  // nothing to check on this machine
+        if (useSave2D) {
+          save2D(graph2D(), values2D(), model, filename, options);
+        } else {
+          writeG2o(graph2D(), values2D(), filename, options);
+        }
+        // The text must not contain a decimal comma.
+        ifstream file(filename);
+        const string text((std::istreambuf_iterator<char>(file)),
+                          std::istreambuf_iterator<char>());
+        EXPECT(text.find(',') == string::npos);
+
+        // save2D writes information in the GRAPH noise order, not g2o's.
+        const GraphAndValues loaded =
+            useSave2D ? load2D(filename, SharedNoiseModel(), 0, false, true,
+                               NoiseFormatGRAPH)
+                      : readG2o(filename, false);
+        EXPECT_LONGS_EQUAL(1, loaded.first->size());
+        EXPECT_LONGS_EQUAL(2, loaded.second->size());
+        if (vertices && loaded.second->size() == 2) {
+          EXPECT(loaded.second->at<Pose2>(0).equals(kPose0, 0));
+          EXPECT(loaded.second->at<Pose2>(1).equals(kPose1, 0));
+        }
+      }
+    }
+  }
 }
 
 /* ************************************************************************* */
