@@ -345,13 +345,13 @@ $$
 
 Base and rover factors can share correction keys while keeping separate position and clock keys, with a survey prior optionally anchoring the base position.
 For `Differential*`, shifting every $\delta_s$ by a constant cancels a uniform receiver-clock shift, so anchor one clock or constrain the corrections.
-For `SatelliteDifference*`, each residual is evaluated at zero receiver clock and the clock is eliminated internally via `ClockElimination` (defaulting to `Projection`, with `DoubleDifference` also supported).
+For `SatelliteDifference*`, each residual is evaluated at zero receiver clock and the clock is eliminated internally via `ClockElimination` (defaulting to `DoubleDifference`, with `Projection` also supported).
 By contrast, the `ReceiverDifference` epoch adds $c\Delta b$ directly to each single-difference prediction, where $\Delta b=b_r-b_B$ is in seconds.
 
 ### 4.2. Clock elimination
 
 `ClockEliminatingMeasurementFactor` extends the shared raw row evaluator with the clock-elimination mode, reference covariance, projection weights, and residual/Jacobian transforms.
-Both `DoubleDifference*` (default `ClockElimination::DoubleDifference`) and `SatelliteDifference*` (default `ClockElimination::Projection`) reuse this layer for code and phase.
+Both `DoubleDifference*` and `SatelliteDifference*` reuse this layer for code and phase, defaulting to `ClockElimination::DoubleDifference` with `ClockElimination::Projection` also supported.
 
 ```cpp
 enum class ClockElimination { DoubleDifference, Projection };

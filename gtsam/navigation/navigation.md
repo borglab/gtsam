@@ -396,13 +396,13 @@ When the receiver clock difference $\Delta b = b_r - b_B$ is estimated explicitl
 | --- | --- | --- | --- | --- |
 | [Double difference](doc/gnss/DoubleDifferenceGnssFactors.ipynb) | `DoubleDifferencePseudorangeFactor` | `DoubleDifferenceCarrierPhaseFactor` | Eliminated | Differenced out or projected out |
 | [Receiver difference](doc/gnss/ReceiverDifferenceGnssFactors.ipynb) | `ReceiverDifferencePseudorangeFactor` | `ReceiverDifferenceCarrierPhaseFactor` | Eliminated | Estimated |
-| [Satellite difference](doc/gnss/SatelliteDifferenceGnssFactors.ipynb) | `SatelliteDifferencePseudorangeFactor` | `SatelliteDifferenceCarrierPhaseFactor` | Estimated | Projected out or differenced out |
+| [Satellite difference](doc/gnss/SatelliteDifferenceGnssFactors.ipynb) | `SatelliteDifferencePseudorangeFactor` | `SatelliteDifferenceCarrierPhaseFactor` | Estimated | Differenced out or projected out |
 | [Differential](doc/gnss/DifferentialGnssFactors.ipynb) | `DifferentialPseudorangeFactor` | `DifferentialCarrierPhaseFactor` | Estimated | Estimated |
 
 `Differential` and `SatelliteDifference` batch raw observations per receiver and epoch and subtract $\delta_s$ in meters.
 This means base and rover factors share each satellite correction key and can link those corrections across epochs, as demonstrated in the [differential code example](../../python/gtsam/examples/navigation/gnss/DifferentialPseudorangeExample.ipynb).
 `Differential` keeps each receiver clock explicit, whereas `SatelliteDifference` eliminates the receiver clock internally per observable.
-It defaults to weighted clock projection, and reference differencing is selectable via `ClockElimination`.
+Like `DoubleDifference`, it defaults to reference differencing (row 0 as reference), with weighted clock projection selectable via `ClockElimination`.
 
 The known-base rows batch single differences instead of raw observations.
 Use `ReceiverDifference` when connecting clock differences across epochs or sharing a clock difference between code and phase, and use `DoubleDifference` when each observable should eliminate its own clock.

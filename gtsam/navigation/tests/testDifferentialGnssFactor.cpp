@@ -345,15 +345,15 @@ TEST(DifferentialGnssFactor, AnalyticalGradientsMatchFiniteDifferences) {
   SatelliteDifferencePseudorangeFactor satDiffCode(X(1));
   SatelliteDifferencePseudorangeFactor satDiffCodeHuber(
       X(1), gnss::ClockElimination::Projection, huber);
-  SatelliteDifferencePseudorangeFactor satDiffCodeDd(
-      X(1), gnss::ClockElimination::DoubleDifference);
+  SatelliteDifferencePseudorangeFactor satDiffCodeProj(
+      X(1), gnss::ClockElimination::Projection);
   SatelliteDifferencePseudorangeFactorArm satDiffCodeEcef(X(1), ecefArm);
   SatelliteDifferencePseudorangeFactorArm satDiffCodeNav(X(1), navArm);
   SatelliteDifferenceCarrierPhaseFactor satDiffPhase(X(1));
   SatelliteDifferenceCarrierPhaseFactor satDiffPhaseHuber(
       X(1), gnss::ClockElimination::Projection, huber);
-  SatelliteDifferenceCarrierPhaseFactor satDiffPhaseDd(
-      X(1), gnss::ClockElimination::DoubleDifference);
+  SatelliteDifferenceCarrierPhaseFactor satDiffPhaseProj(
+      X(1), gnss::ClockElimination::Projection);
   SatelliteDifferenceCarrierPhaseFactorArm satDiffPhaseEcef(X(1), ecefArm);
   SatelliteDifferenceCarrierPhaseFactorArm satDiffPhaseNav(X(1), navArm);
   Values valsDiff;
@@ -392,14 +392,14 @@ TEST(DifferentialGnssFactor, AnalyticalGradientsMatchFiniteDifferences) {
     diffPhase.add(bk, nk, {kLambdaL1, sats[s], 0.0}, rngP3 + 0.1, 0.5);
     const double sigmaSat = 0.35 + 0.12 * static_cast<double>(s);
     satDiffCode.add(bk, {sats[s], 0.0}, rngP3 + 0.2, sigmaSat);
-    satDiffCodeDd.add(bk, {sats[s], 0.0}, rngP3 + 0.2, sigmaSat);
+    satDiffCodeProj.add(bk, {sats[s], 0.0}, rngP3 + 0.2, sigmaSat);
     satDiffCodeEcef.add(bk, {sats[s], 0.0}, rngEcef + 0.2, sigmaSat);
     satDiffCodeNav.add(bk, {sats[s], 0.0}, rngNav + 0.2, sigmaSat);
     satDiffPhase.add(bk, nk, {kLambdaL1, sats[s], 0.0}, rngP3 + 0.1, sigmaSat);
     satDiffPhaseHuber.add(bk, nk, {kLambdaL1, sats[s], 0.0},
                           rngP3 + (s == 2 ? 2.5 : 0.1), 0.2);
-    satDiffPhaseDd.add(bk, nk, {kLambdaL1, sats[s], 0.0}, rngP3 + 0.1,
-                       sigmaSat);
+    satDiffPhaseProj.add(bk, nk, {kLambdaL1, sats[s], 0.0}, rngP3 + 0.1,
+                         sigmaSat);
     satDiffPhaseEcef.add(bk, nk, {kLambdaL1, sats[s], 0.0}, rngEcef + 0.1,
                          sigmaSat);
     satDiffPhaseNav.add(bk, nk, {kLambdaL1, sats[s], 0.0}, rngNav + 0.1,
@@ -458,12 +458,12 @@ TEST(DifferentialGnssFactor, AnalyticalGradientsMatchFiniteDifferences) {
   checkGradient(smarterCodeArm, valsPoseEcef);
   checkGradient(satDiffCode, valsP3);
   checkGradient(satDiffCodeHuber, valsP3);
-  checkGradient(satDiffCodeDd, valsP3);
+  checkGradient(satDiffCodeProj, valsP3);
   checkGradient(satDiffCodeEcef, valsPoseEcef);
   checkGradient(satDiffCodeNav, valsPoseNav);
   checkGradient(satDiffPhase, valsP3);
   checkGradient(satDiffPhaseHuber, valsP3);
-  checkGradient(satDiffPhaseDd, valsP3);
+  checkGradient(satDiffPhaseProj, valsP3);
   checkGradient(satDiffPhaseEcef, valsPoseEcef);
   checkGradient(satDiffPhaseNav, valsPoseNav);
 }
@@ -885,9 +885,11 @@ TEST(DifferentialGnssFactor, SatelliteDifferenceEquivalenceAndModes) {
   // Compare SatelliteDifference (Projection) against Differential with its
   // explicit clock eliminated by Schur complement.
   DifferentialPseudorangeFactor diffCode(X(0), C(0));
-  SatelliteDifferencePseudorangeFactor satCode(X(0));
+  SatelliteDifferencePseudorangeFactor satCode(
+      X(0), gnss::ClockElimination::Projection);
   DifferentialCarrierPhaseFactor diffPhase(X(0), C(0));
-  SatelliteDifferenceCarrierPhaseFactor satPhase(X(0));
+  SatelliteDifferenceCarrierPhaseFactor satPhase(
+      X(0), gnss::ClockElimination::Projection);
   for (size_t i = 0; i < sats.size(); ++i) {
     const double rng = gnss::geometricRange(sats[i], rover);
     const double sigmaC = 0.3 + 0.2 * static_cast<double>(i);

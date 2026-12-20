@@ -129,8 +129,8 @@ class TestPseudorangeFactor(GtsamTestCase):
                 dd = cls(*args)
                 projected = cls(*args, mode.Projection)
                 sat_cls = getattr(gtsam, "SatelliteDifference" + kind + "Factor" + suffix)
-                sat_proj = sat_cls(*args)
-                sat_dd = sat_cls(*args, mode.DoubleDifference)
+                sat_dd = sat_cls(*args)
+                sat_proj = sat_cls(*args, mode.Projection)
                 for i in range(2):
                     if kind == "Pseudorange":
                         obs = (gtsam.gnss.DifferencedPseudorange(origin, sat, sat), i + 1., i + 1.)

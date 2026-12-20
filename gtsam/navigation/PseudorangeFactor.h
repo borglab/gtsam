@@ -890,7 +890,7 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
   /// Construct an empty batch that eliminates the receiver clock internally.
   explicit SatelliteDifferencePseudorangeFactor(
       Key receiverPositionKey,
-      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
+      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(receiverPositionKey, mode, robust) {}
 
@@ -933,7 +933,7 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
   /// Construct an empty batch that eliminates the receiver clock internally.
   SatelliteDifferencePseudorangeFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
-      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
+      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(poseKey, mode, robust, {arm}) {}
 

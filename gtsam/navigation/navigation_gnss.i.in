@@ -357,7 +357,7 @@ virtual class ReceiverDifferencePseudorangeFactorArm : gtsam::NoiseModelFactor {
 virtual class SatelliteDifferencePseudorangeFactor : gtsam::NoiseModelFactor {
   SatelliteDifferencePseudorangeFactor(
       gtsam::Key receiverPositionKey,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::Projection,
+      gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   gtsam::ClockElimination clockElimination() const;
   void add(gtsam::Key differentialCorrectionKey,
@@ -371,7 +371,7 @@ virtual class SatelliteDifferencePseudorangeFactorArm : gtsam::NoiseModelFactor 
   SatelliteDifferencePseudorangeFactorArm(
       gtsam::Key poseKey,
       const gtsam::gnss::LeverArm& arm,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::Projection,
+      gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   gtsam::ClockElimination clockElimination() const;
   void add(gtsam::Key differentialCorrectionKey,
@@ -689,7 +689,7 @@ virtual class ReceiverDifferenceCarrierPhaseFactorArm : gtsam::NoiseModelFactor 
 virtual class SatelliteDifferenceCarrierPhaseFactor : gtsam::NoiseModelFactor {
   SatelliteDifferenceCarrierPhaseFactor(
       gtsam::Key receiverPositionKey,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::Projection,
+      gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   gtsam::ClockElimination clockElimination() const;
   void add(gtsam::Key differentialCorrectionKey,
@@ -704,7 +704,7 @@ virtual class SatelliteDifferenceCarrierPhaseFactorArm : gtsam::NoiseModelFactor
   SatelliteDifferenceCarrierPhaseFactorArm(
       gtsam::Key poseKey,
       const gtsam::gnss::LeverArm& arm,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::Projection,
+      gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   gtsam::ClockElimination clockElimination() const;
   void add(gtsam::Key differentialCorrectionKey,
