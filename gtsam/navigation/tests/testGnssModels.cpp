@@ -40,6 +40,8 @@ constexpr double kWavelength = 0.190293672798365;
 constexpr double kSatelliteClock = -2.1e-5;
 constexpr double kClock = 1.4e-6;
 constexpr double kAmbiguity = -12.25;
+// A few ULPs at orbital distances, where a nanometer is below resolution.
+constexpr double kRangeRelativeTolerance = 1e-15;
 
 const Point3 kReceiver(-3961900.0, 3349000.0, 3698215.0);
 const Point3 kSatellite(15525000.0, 12000000.0, 19050000.0);
@@ -51,13 +53,14 @@ TEST(GnssModels, GeometricRange) {
   Point3 direction, e;
   Matrix13 H, HwithDirection;
   const double range = gnss::geometricRange(kSatellite, kReceiver);
+  const double tol = kRangeRelativeTolerance * range;
   EXPECT_DOUBLES_EQUAL(range, gnss::geometricRange(kSatellite, kReceiver, H),
-                       1e-9);
+                       tol);
   EXPECT_DOUBLES_EQUAL(
-      range, gnss::geometricRange(kSatellite, kReceiver, {}, &direction), 1e-9);
+      range, gnss::geometricRange(kSatellite, kReceiver, {}, &direction), tol);
   EXPECT_DOUBLES_EQUAL(
       range, gnss::geometricRange(kSatellite, kReceiver, HwithDirection, &e),
-      1e-9);
+      tol);
   EXPECT(assert_equal(Point3((kSatellite - kReceiver).normalized()), direction,
                       1e-12));
   EXPECT(assert_equal(direction, e, 1e-12));
@@ -76,7 +79,7 @@ TEST(GnssModels, Pseudorange) {
   Matrix13 Hposition;
   Matrix1 Hclock;
   EXPECT_DOUBLES_EQUAL(expected, code(kReceiver, kClock, Hposition, Hclock),
-                       1e-8);
+                       kRangeRelativeTolerance * expected);
   EXPECT_DOUBLES_EQUAL(kLightSpeed, Hclock(0, 0), 1e-7);
   // Meter-sized steps resolve small range changes at orbital distances.
   EXPECT(assert_equal(numericalDerivative21(code, kReceiver, kClock, 1.0),
@@ -101,10 +104,11 @@ TEST(GnssModels, CarrierPhase) {
   Matrix1 Hclock, Hambiguity;
   const double predicted =
       phase(kReceiver, kClock, kAmbiguity, Hposition, Hclock, Hambiguity);
-  EXPECT_DOUBLES_EQUAL(code(kReceiver, kClock), phase(kReceiver, kClock, 0.0),
-                       1e-9);
-  EXPECT_DOUBLES_EQUAL(code(kReceiver, kClock) + kWavelength * kAmbiguity,
-                       predicted, 1e-8);
+  const double codePrediction = code(kReceiver, kClock);
+  const double tol = kRangeRelativeTolerance * codePrediction;
+  EXPECT_DOUBLES_EQUAL(codePrediction, phase(kReceiver, kClock, 0.0), tol);
+  EXPECT_DOUBLES_EQUAL(codePrediction + kWavelength * kAmbiguity, predicted,
+                       tol);
   EXPECT_DOUBLES_EQUAL(kWavelength, Hambiguity(0, 0), 1e-15);
   EXPECT(assert_equal(
       numericalDerivative31(phase, kReceiver, kClock, kAmbiguity, 1.0),
@@ -165,8 +169,10 @@ TEST(GnssModels, SingleDifference) {
   const gnss::Pseudorange rover(kSatellite, kSatelliteClock);
   const gnss::Pseudorange base(satelliteAtBase, kSatelliteClock);
   Matrix13 Hposition;
-  EXPECT_DOUBLES_EQUAL(rover(kReceiver, kClock) - base(kBase, kClock),
-                       difference(kReceiver, Hposition), 1e-8);
+  const double roverRange = rover(kReceiver, kClock);
+  const double baseRange = base(kBase, kClock);
+  EXPECT_DOUBLES_EQUAL(roverRange - baseRange, difference(kReceiver, Hposition),
+                       kRangeRelativeTolerance * (roverRange + baseRange));
   EXPECT(assert_equal(numericalDerivative11(difference, kReceiver, 1.0),
                       Hposition, 1e-8));
 }
@@ -184,15 +190,17 @@ TEST(GnssModels, AtmosphericDelays) {
   const gnss::AtmosphericPseudorange p{code, 2.0, 1.5};
   const gnss::AtmosphericCarrierPhase l{phase, 2.0, 1.5};
   Matrix1 Hwet, Hiono, Hcycles;
-  EXPECT_DOUBLES_EQUAL(code(kReceiver, kClock) + 7.0,
+  const double codePrediction = code(kReceiver, kClock);
+  const double tol = kRangeRelativeTolerance * codePrediction;
+  EXPECT_DOUBLES_EQUAL(codePrediction + 7.0,
                        p(kReceiver, kClock, 0.5, 4.0, {}, {}, Hwet, Hiono),
-                       1e-8);
+                       tol);
   EXPECT_DOUBLES_EQUAL(2.0, Hwet(0, 0), 1e-12);
   EXPECT_DOUBLES_EQUAL(1.5, Hiono(0, 0), 1e-12);
   EXPECT_DOUBLES_EQUAL(
       phase(kReceiver, kClock, kAmbiguity) - 5.0,
       l(kReceiver, kClock, 0.5, 4.0, kAmbiguity, {}, {}, Hwet, Hiono, Hcycles),
-      1e-8);
+      tol);
   EXPECT_DOUBLES_EQUAL(-1.5, Hiono(0, 0), 1e-12);
   EXPECT_DOUBLES_EQUAL(kWavelength, Hcycles(0, 0), 1e-12);
 }
@@ -241,7 +249,7 @@ TEST(GnssModels, UnweightedResidual) {
   const double measured = code(kReceiver, kClock) - 3.0;
   Matrix1 H;
   EXPECT_DOUBLES_EQUAL(3.0, code(kReceiver, kClock, nullptr, H) - measured,
-                       1e-10);
+                       kRangeRelativeTolerance * measured);
   EXPECT_DOUBLES_EQUAL(gnss::C_LIGHT, H(0, 0), 1e-12);
 }
 
@@ -267,9 +275,12 @@ TEST(GnssModels, PhaseDifference) {
   const gnss::CarrierPhase base(kWavelength, satelliteAtBase, kSatelliteClock);
   Matrix13 Hposition;
   Matrix1 Hambiguity;
+  const double roverRange = rover(kReceiver, kClock, kAmbiguity);
+  const double baseRange = base(kBase, kClock, 8.5);
   EXPECT_DOUBLES_EQUAL(
-      rover(kReceiver, kClock, kAmbiguity) - base(kBase, kClock, 8.5),
-      phase(kReceiver, kAmbiguity - 8.5, Hposition, Hambiguity), 1e-8);
+      roverRange - baseRange,
+      phase(kReceiver, kAmbiguity - 8.5, Hposition, Hambiguity),
+      kRangeRelativeTolerance * (roverRange + baseRange));
   EXPECT(assert_equal(numericalDerivative21(phase, kReceiver, kAmbiguity, 1.0),
                       Hposition, 1e-8));
   EXPECT(assert_equal(numericalDerivative22(phase, kReceiver, kAmbiguity, 1.0),

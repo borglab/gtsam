@@ -439,8 +439,9 @@ class TestPseudorangeFactor(GtsamTestCase):
         values = gtsam.Values()
         values.insert(0, rcv_pos)
         values.insert(1, clk)
-        self.assertAlmostEqual(
-            batched.error(values), indiv_graph.error(values), places=9)
+        np.testing.assert_allclose(
+            batched.error(values), indiv_graph.error(values),
+            rtol=1e-13, atol=1e-9, equal_nan=False)
 
     def test_arm_batched_matches_multiple_single_factors(self):
         lever = np.array([0.25, -0.15, 0.85])
@@ -469,8 +470,9 @@ class TestPseudorangeFactor(GtsamTestCase):
         values.insert(1, clk)
         self.assertEqual(batched.size(), 2)
         self.assertEqual(batched.dim(), len(sats))
-        self.assertAlmostEqual(
-            batched.error(values), indiv_graph.error(values), places=9)
+        np.testing.assert_allclose(
+            batched.error(values), indiv_graph.error(values),
+            rtol=1e-13, atol=1e-9, equal_nan=False)
         np.testing.assert_allclose(batched.arm().b, lever, atol=1e-12)
         self.assertTrue(batched.arm().ecef_T_nav.equals(ecef_T_nav, 1e-12))
 

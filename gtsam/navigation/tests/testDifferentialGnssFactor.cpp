@@ -916,7 +916,7 @@ TEST(DifferentialGnssFactor, SatelliteDifferenceEquivalenceAndModes) {
     const Matrix schurJ = withoutClock - u * (u.transpose() * withoutClock);
     EXPECT(assert_equal(schurJ, Jp, 1e-10));
     const double schurCost = 0.5 * schurJ.rightCols(1).squaredNorm();
-    DOUBLES_EQUAL(schurCost, projected.error(vals), 1e-10);
+    DOUBLES_EQUAL(schurCost, projected.error(vals), 1e-10 + 1e-13 * schurCost);
     EXPECT(assert_equal(Matrix(schurJ.transpose() * schurJ),
                         Matrix(Jp.transpose() * Jp), 1e-9));
   };
