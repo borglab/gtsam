@@ -8,9 +8,16 @@ import os
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path("/Users/dellaert/git/gtsam")
-sys.path.insert(0, str(REPO_ROOT / "build" / "python"))
-sys.path.insert(0, str(REPO_ROOT / "python" / "gtsam" / "examples" / "navigation"))
+REPO_ROOT = Path(__file__).resolve().parents[4]
+_NAV_EXAMPLES_DIR = str(REPO_ROOT / "python" / "gtsam" / "examples" / "navigation" / "gnss")
+if _NAV_EXAMPLES_DIR not in sys.path:
+    sys.path.insert(0, _NAV_EXAMPLES_DIR)
+
+try:
+    import gtsam
+except ImportError:
+    sys.path.insert(0, str(REPO_ROOT / "build" / "python"))
+    import gtsam
 
 import numpy as np
 import gnss_hybrid_ambiguity as gha

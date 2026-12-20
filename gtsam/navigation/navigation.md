@@ -2,6 +2,24 @@
 
 The `navigation` module in GTSAM provides specialized tools for inertial navigation, GPS integration, and sensor fusion. Here's an overview of key components organized by category:
 
+## Contents
+
+- [Classes](#classes)
+  - [Core Navigation Types](#core-navigation-types)
+  - [Invariant Kalman Filtering](#invariant-kalman-filtering)
+  - [Attitude Estimation](#attitude-estimation)
+  - [IMU Preintegration](#imu-preintegration-see-also-below)
+  - [GNSS Integration](#gnss-integration)
+  - [Magnetic Field Integration](#magnetic-field-integration)
+  - [Simulation Tools](#simulation-tools)
+- [AHRSFactor and Preintegration](#ahrsfactor-and-preintegration)
+- [IMU Factor and Preintegration](#imu-factor-and-preintegration)
+  - [Important notes](#important-notes)
+- [GNSS](#gnss)
+  - [1. Standalone positioning](#gnss-standalone)
+  - [2. Velocity from Doppler](#gnss-doppler)
+  - [3. Differential positioning](#gnss-differential)
+
 ## Classes
 ### Core Navigation Types
 
@@ -57,6 +75,7 @@ The constraints nest for a single direction: the heading is the azimuth part of 
 ### GNSS Integration
 
 - [GNSS factor architecture](doc/gnss/GnssArchitecture.md) connects the [raw observation tables](#gnss) to the C++ factors.
+- [GNSS examples walkthrough](../../python/gtsam/examples/navigation/gnss/GnssExamples.md) maps all eight GNSS Python notebooks onto the three tables below.
 - **[GPSFactor](doc/GPSFactor.ipynb)**: Factor for incorporating GPS position measurements.
 - **[BarometricFactor](doc/BarometricFactor.ipynb)**: Incorporates barometric altitude measurements.
 
@@ -307,26 +326,30 @@ The key components are:
 (gnss)=
 ## GNSS
 
-[GNSS factor architecture](doc/gnss/GnssArchitecture.md) explains how the three tables map to C++ measurement models, antenna coordinates and noise handling.
+Use [GPSFactor](doc/GPSFactor.ipynb) when a receiver supplies a position fix directly.
+For raw GNSS observations, GTSAM provides 14 factor families (28 classes including `Arm` variants), and the [GNSS factor architecture](doc/gnss/GnssArchitecture.md) documents their underlying measurement models, antenna coordinates, and noise handling.
+Select a table based on the estimated state and available data.
+Select a row by which shared nuisance terms are eliminated, and select a column by the observable.
 
-Use [GPSFactor](doc/GPSFactor.ipynb) when the receiver supplies a position fix. GTSAM provides 14 factor families for raw GNSS observations, or 28 factors including the `Arm` variants. Choose a **table** by the state you want to estimate and the data you pass to each factor. Choose a **row** by how the model handles shared errors and a **column** by the observable. Append `Arm` to the class name when the antenna is offset from the body origin.
-
-For position measurements, the first key holds the antenna phase-center position (`Point3`) in Earth-centered, Earth-fixed (ECEF) coordinates. An `Arm` factor replaces it with a body pose (`Pose3`). The fixed body-frame offset $b$ from the body origin to the antenna gives $p=t+Rb$. Supply `ecef_T_nav` when the pose is in a local navigation frame.
-
-Pass one `gnss::LeverArm` in C++ or `gtsam.gnss.LeverArm` in Python and MATLAB. The factor's `arm()` accessor returns the stored configuration. In Python and MATLAB, replace separate offset, frame and angular velocity arguments with this single object.
+For position measurements, the first key represents the antenna phase-center position (`Point3`) in Earth-centered, Earth-fixed (ECEF) coordinates.
+An `Arm` variant replaces that position key with a body pose (`Pose3`) using a fixed body-frame offset $b$ from the body origin to the antenna, so $p = t + Rb$.
+Supply `ecef_T_nav` when the pose is expressed in a local navigation frame; otherwise, the factor assumes ECEF coordinates.
+In C++, Python, and MATLAB, pass one `gnss::LeverArm` (or `gtsam.gnss.LeverArm`) object rather than separate offset, frame, and angular-velocity arguments, and inspect it later with `arm()`.
 
 | Body state frame | Position measurements | Doppler with body rate |
 | --- | --- | --- |
 | ECEF | `LeverArm(b)` | `LeverArm(b, omega)` |
 | Local navigation | `LeverArm(b, ecef_T_nav)` | `LeverArm(b, omega, ecef_T_nav)` |
 
-Express `b` in meters and `omega` in rad/s, both in body coordinates. `ecef_T_nav` maps local coordinates into ECEF. Reuse one arm across the [code and phase factors](doc/gnss/UndifferencedGnssFactors.ipynb) and [Doppler observations](doc/gnss/DopplerFactors.ipynb) at an epoch. Construct a new arm when the angular velocity changes.
+Both `b` (meters) and `omega` (rad/s) are expressed in body coordinates, while `ecef_T_nav` maps local coordinates into ECEF.
+Note that a single `LeverArm` instance can be shared across [code and phase factors](doc/gnss/UndifferencedGnssFactors.ipynb) and [Doppler observations](doc/gnss/DopplerFactors.ipynb) at an epoch; construct a new instance whenever the angular velocity changes.
 
+(gnss-standalone)=
 ### 1. Standalone positioning
 
-Four factor families (eight factors including `Arm` variants) take observations from one receiver for independent positioning, including precise point positioning (PPP).
-
-All factors in this table estimate receiver position in meters and receiver clock bias in **seconds**. For each satellite, supply its ECEF position, its clock bias in seconds and a measurement in **meters**. The common prediction is $P(p,b_r)=\rho(s,p)+c(b_r-b_s)$, where $\rho$ includes the Sagnac correction. Each residual is the prediction minus the measurement.
+Four factor families (eight classes including `Arm` variants) process observations from a single receiver for independent positioning and precise point positioning (PPP).
+Every factor in this table estimates receiver position in meters and receiver clock bias in **seconds**, given each satellite's ECEF position, clock bias in seconds, and observation in **meters**.
+Their common geometric prediction is $P(p, b_r) = \rho(s, p) + c(b_r - b_s)$, where $\rho$ includes the first-order Sagnac correction, and each residual equals the prediction minus the measurement.
 
 ![Factor graphs for standalone pseudorange and carrier phase, with and without atmospheric delays.](doc/gnss/fgz/table-1-standalone-positioning.svg)
 
@@ -335,17 +358,19 @@ All factors in this table estimate receiver position in meters and receiver cloc
 | [Standalone](doc/gnss/GnssFactors.ipynb) | `PseudorangeFactor` batches satellites at one epoch. | `CarrierPhaseFactor` batches phase rows with one ambiguity $N$ in **cycles** per signal. |
 | [Undifferenced (PPP)](doc/gnss/UndifferencedGnssFactors.ipynb) | `UndifferencedPseudorangeFactor` batches rows with a shared zenith wet delay $Z$ and per-satellite ionosphere $I$. | `UndifferencedCarrierPhaseFactor` uses the same batch layout with $m_w Z-\mu I+\lambda N$. |
 
-In precise point positioning (PPP), code and phase share a zenith wet delay $Z$ and a satellite-specific slant ionospheric delay $I$, both in meters. The wet mapping $m_w$, ionospheric coefficient $\mu$ and wavelength $\lambda$ are known. The phase ambiguity $N$ is in **cycles**. A code and phase pair can share the same clock and delay keys.
+In PPP, code and phase share a zenith wet delay $Z$ and a satellite-specific slant ionospheric delay $I$ (both in meters), parameterized by a known wet mapping $m_w$, ionospheric coefficient $\mu$, and wavelength $\lambda$.
+When $Z = I = 0$, the standalone and PPP factors produce identical residuals and Jacobians on their shared variables.
+Both phase factors take measurements in meters and carry ambiguity derivative $\lambda$ (meters per cycle).
+Migrating from the deprecated meter-valued standalone constructor therefore requires passing $\lambda$ after the satellite clock bias and dividing the old ambiguity estimate and standard deviation by $\lambda$.
+For a real-data comparison of five single-receiver trajectory estimators on GPS measurements, see the [GNSS carrier-phase odometry example](../../python/gtsam/examples/navigation/gnss/GnssOdometryExample.ipynb).
 
-With $Z=I=0$, standalone and PPP factors predict the same residuals and Jacobians for their shared variables. Both phase factors take observations in meters and have ambiguity derivative $\lambda$. When migrating a standalone factor from the deprecated meter-valued constructor, pass the wavelength after the satellite clock bias and divide the old ambiguity estimate and its standard deviation by $\lambda$.
-
-The [GNSS carrier-phase odometry example](../../python/gtsam/examples/navigation/GnssOdometryExample.ipynb) compares four single-receiver trajectory estimators on real GPS measurements.
-
+(gnss-doppler)=
 ### 2. Velocity from Doppler
 
-Two factor families (four factors including `Arm` variants) estimate receiver velocity in m/s and batch observations by epoch. Construct a `RangeRate` model from the satellite position, velocity and clock drift and the nominal receiver position, then pass it with the measured range rate $-\lambda D$ in m/s (and optional `sigma`) to `DopplerFactor.add(...)`. Here $D$ is the Doppler shift in Hz and $\lambda$ is the wavelength in meters per cycle.
-
-Construct an `InterSatRangeRate` from the reference and target `RangeRate` models, then pass it with the reference minus target measurement (and optional `sigma`) to `SingleDifferenceDopplerFactor.add(...)`. Construct both models at the same nominal receiver position and reuse the reference across pairs. See the [velocity example](../../python/gtsam/examples/navigation/SingleDifferenceDopplerExample.ipynb) for a complete batch.
+Two factor families (four classes including `Arm` variants) batch epoch observations to estimate receiver velocity in m/s.
+For `DopplerFactor`, construct a `RangeRate` model from the satellite position, velocity, and clock drift together with the nominal receiver position, then pass it with the measured range rate $-\lambda D$ (m/s) and optional `sigma` to `DopplerFactor.add(...)`, where $D$ is the Doppler shift in Hz.
+For `SingleDifferenceDopplerFactor`, construct an `InterSatRangeRate` from the reference and target `RangeRate` models at the same nominal receiver position and pass the reference-minus-target measurement to `add(...)`.
+The reference model can be reused across pairs, as shown in the [single-difference velocity example](../../python/gtsam/examples/navigation/gnss/SingleDifferenceDopplerExample.ipynb).
 
 ![Factor graphs for standalone and single-difference Doppler.](doc/gnss/fgz/table-2-velocity-from-doppler.svg)
 
@@ -354,14 +379,18 @@ Construct an `InterSatRangeRate` from the reference and target `RangeRate` model
 | [Standalone](doc/gnss/DopplerFactors.ipynb) | `DopplerFactor` | Supply the clock keys in chronological order. The range-rate term is $c(b_k-b_{k-1})/\Delta t$. |
 | [Single difference](doc/gnss/SingleDifferenceDopplerFactors.ipynb) | `SingleDifferenceDopplerFactor` | Difference two satellites observed by one receiver to cancel its clock drift. |
 
-The `Arm` variants take the body pose key first, then the body velocity key, followed by any clock keys. Express the pose and velocity in the same frame. The antenna velocity is $v_o+R(\omega\times b)$, where $v_o$ is the velocity of the body origin. Omitting $\omega$ assumes zero rotational velocity. With `ecef_T_nav`, only its rotation affects the range rate.
+The `Arm` variants order keys as body pose, body velocity, and any clock keys, with pose and velocity expressed in the same frame.
+The predicted antenna velocity is $v_o + R(\omega \times b)$ for body-origin velocity $v_o$, whereas omitting $\omega$ assumes zero rotational velocity.
+Under `ecef_T_nav`, only the rotation affects the range rate.
 
+(gnss-differential)=
 ### 3. Differential positioning
 
-Eight factor families (16 factors including `Arm` variants) support differential positioning across the four combinations of estimating or eliminating satellite corrections and receiver clocks. Differential and Satellite Difference factors keep per-satellite corrections $\delta_s$ explicit as shared graph keys across receivers. Receiver Difference and Double Difference factors take observations from both receivers and a known base position, subtracting base from rover for each satellite to cancel the shared satellite correction. The resulting receiver clock difference $\Delta b=b_r-b_B$ is in seconds, contributing $c\,\Delta b$ in meters when estimated explicitly.
+Eight factor families (16 classes including `Arm` variants) cover all four combinations of estimating or eliminating satellite corrections and receiver clocks.
+`Differential` and `SatelliteDifference` keep per-satellite corrections $\delta_s$ as explicit shared keys across receivers, while `ReceiverDifference` and `DoubleDifference` consume rover-minus-base single differences against a known base position to cancel those corrections directly.
+When the receiver clock difference $\Delta b = b_r - b_B$ is estimated explicitly, it is stored in seconds and contributes $c\,\Delta b$ meters to the range prediction.
 
 ![Factor graphs for Double Difference, Receiver Difference, Satellite Difference and Differential positioning.](doc/gnss/fgz/table-3-differential-positioning.svg)
-
 
 | Model | Pseudorange | Carrier phase | Satellite correction | Receiver clock |
 | --- | --- | --- | --- | --- |
@@ -370,10 +399,16 @@ Eight factor families (16 factors including `Arm` variants) support differential
 | [Satellite difference](doc/gnss/SatelliteDifferenceGnssFactors.ipynb) | `SatelliteDifferencePseudorangeFactor` | `SatelliteDifferenceCarrierPhaseFactor` | Estimated | Projected out or differenced out |
 | [Differential](doc/gnss/DifferentialGnssFactors.ipynb) | `DifferentialPseudorangeFactor` | `DifferentialCarrierPhaseFactor` | Estimated | Estimated |
 
-Both Differential and Satellite Difference batch raw observations per receiver and epoch, subtracting $\delta_s$ in meters so a base and rover can share each satellite correction key and connect corrections across epochs. `Differential` estimates each receiver clock explicitly, whereas `SatelliteDifference` eliminates the receiver clock internally for each observable (defaulting to weighted clock projection, with reference differencing also available via `ClockElimination`). The [differential code example](../../python/gtsam/examples/navigation/DifferentialPseudorangeExample.ipynb) shows how to share satellite correction keys.
+`Differential` and `SatelliteDifference` batch raw observations per receiver and epoch and subtract $\delta_s$ in meters.
+This means base and rover factors share each satellite correction key and can link those corrections across epochs, as demonstrated in the [differential code example](../../python/gtsam/examples/navigation/gnss/DifferentialPseudorangeExample.ipynb).
+`Differential` keeps each receiver clock explicit, whereas `SatelliteDifference` eliminates the receiver clock internally per observable.
+It defaults to weighted clock projection, and reference differencing is selectable via `ClockElimination`.
 
-The known-base rows batch single differences. Use `ReceiverDifference` to connect clock differences across epochs or share a clock difference between pseudorange and phase. `DoubleDifference` eliminates its own clock. Its default mode subtracts each target from the first observation and accounts for the induced covariance. Alternatively, select [weighted clock projection](doc/gnss/ClockProjectionGnssFactors.ipynb), which requires no reference satellite. The two modes give the same information with Gaussian noise or block robust weighting. Scalar robust weighting can give different results.
+The known-base rows batch single differences instead of raw observations.
+Use `ReceiverDifference` when connecting clock differences across epochs or sharing a clock difference between code and phase, and use `DoubleDifference` when each observable should eliminate its own clock.
+By default, `DoubleDifference` subtracts each target from the first observation and models the induced covariance; alternatively, [weighted clock projection](doc/gnss/ClockProjectionGnssFactors.ipynb) requires no reference satellite.
+Under Gaussian noise or `Block` robust weighting, both elimination modes yield the same information matrix, whereas `Scalar` robust weighting can produce different results.
 
-Phase estimates one ambiguity in cycles per signal or tracking arc. For the known-base factors, the ambiguities are between-receiver differences. Double Difference contributes $\lambda(N_{ref}-N_{target})$ for each target.
-
-See [AmbiguityGraph](doc/gnss/AmbiguityGraph.ipynb) for integer ambiguity resolution and the [RTK and PPP example](../../python/gtsam/examples/navigation/RtkAndPppExample.ipynb) for complete graphs. The [multi-epoch ambiguity tracking example](../../python/gtsam/examples/navigation/GnssAmbiguityTrackingExample.ipynb) compares all four differential formulations with temporal constraints and a cycle slip. The [GNSS hybrid ambiguity example](../../python/gtsam/examples/navigation/GnssHybridAmbiguityExample.ipynb) explores MAP and hybrid inference.
+Every carrier-phase family estimates one ambiguity in cycles per signal or tracking arc.
+For known-base factors, those ambiguities represent between-receiver differences, and `DoubleDifference` contributes $\lambda(N_{\mathrm{ref}} - N_{\mathrm{target}})$ per target row.
+For integer ambiguity resolution and complete multi-epoch graphs, see [AmbiguityGraph](doc/gnss/AmbiguityGraph.ipynb), the [RTK and PPP example](../../python/gtsam/examples/navigation/gnss/RtkAndPppExample.ipynb), the [multi-epoch ambiguity tracking example](../../python/gtsam/examples/navigation/gnss/GnssAmbiguityTrackingExample.ipynb) (comparing all four Table 3 families with temporal links and a cycle slip), and the [GNSS hybrid ambiguity example](../../python/gtsam/examples/navigation/gnss/GnssHybridAmbiguityExample.ipynb).

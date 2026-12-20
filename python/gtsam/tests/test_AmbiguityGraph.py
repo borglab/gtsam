@@ -223,7 +223,7 @@ class TestAmbiguityGraph(unittest.TestCase):
 
     def test_frontend_map_default_vs_opt_in_ratio_and_par(self):
         """Distinguishes MAP default from opt-in ratio validation, PAR singularity recovery, and ties."""
-        from gtsam.examples.navigation.gnss_frontend import _resolve_grouped_sd_lattice
+        from gtsam.examples.navigation.gnss.gnss_frontend import _resolve_grouped_sd_lattice
 
         x_float = np.zeros(3)
         p_xn = np.array([[1.0, 0.0, 0.0, 0.0],

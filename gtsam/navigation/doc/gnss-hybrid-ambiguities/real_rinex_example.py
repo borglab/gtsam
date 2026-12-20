@@ -17,12 +17,17 @@ import time
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-REPO_ROOT = Path("/Users/dellaert/git/gtsam")
-sys.path.insert(0, str(REPO_ROOT / "build" / "python"))
-sys.path.insert(0, str(REPO_ROOT / "python" / "gtsam" / "examples" / "navigation"))
+REPO_ROOT = Path(__file__).resolve().parents[4]
+_NAV_EXAMPLES_DIR = str(REPO_ROOT / "python" / "gtsam" / "examples" / "navigation" / "gnss")
+if _NAV_EXAMPLES_DIR not in sys.path:
+    sys.path.insert(0, _NAV_EXAMPLES_DIR)
 
 import numpy as np
-import gtsam
+try:
+    import gtsam
+except ImportError:
+    sys.path.insert(0, str(REPO_ROOT / "build" / "python"))
+    import gtsam
 from gtsam.symbol_shorthand import B, C, N, U, X
 
 import gnss_hybrid_ambiguity as gha
@@ -105,8 +110,24 @@ def parse_rinex_nav(path: str) -> Dict[int, List[dict]]:
     return ephs
 
 
+def sd_measurement_from_raw(raw_rover: float, raw_base: float,
+                            sclk_rover: float, sclk_base: float) -> float:
+    """Convert raw rover-minus-base measurement to geometry+rx-clock SD measurement.
+
+    GTSAM raw models follow z = g(p_sat, p_rx) + c*(b_rx - b_sat) [+ lam*N], so
+    raw_rover - raw_base contains -c*(b_sat,R - b_sat,B). Adding
+    c*(b_sat,R - b_sat,B) removes the differential satellite clock term.
+    """
+    return (raw_rover - raw_base) + C_LIGHT * (sclk_rover - sclk_base)
+
+
 def sat_pos_clk(ephs: Dict[int, List[dict]], prn: int, t_rx: float, pr_approx: float) -> Tuple[np.ndarray, float]:
-    """Compute GPS satellite ECEF position (Sagnac-corrected) and clock bias [s] at emission time."""
+    """Compute GPS satellite transmission-time ECEF position and clock bias [s].
+
+    Returns the unrotated transmit-frame ECEF position because
+    gtsam.gnss.geometricRange applies the first-order Sagnac Earth-rotation
+    correction internally.
+    """
     t_tx = t_rx - pr_approx / C_LIGHT
     eph = min(ephs[prn], key=lambda e: abs(t_tx - e["toe"]))
 
@@ -143,18 +164,9 @@ def sat_pos_clk(ephs: Dict[int, List[dict]], prn: int, t_rx: float, pr_approx: f
         x_orb * so + y_orb * ci * co,
         y_orb * si,
     ])
-    # Sagnac Earth rotation during signal flight time tau = pr_approx / c
-    tau = pr_approx / C_LIGHT
-    theta = OMGE_GPS * tau
-    ct, st = math.cos(theta), math.sin(theta)
-    pos_rx = np.array([
-        ct * pos_tx[0] + st * pos_tx[1],
-        -st * pos_tx[0] + ct * pos_tx[1],
-        pos_tx[2],
-    ])
     dt_rel = -4.442807633e-10 * eph["e"] * eph["sqrtA"] * sinE
     clk = eph["af0"] + eph["af1"] * dt_c + eph["af2"] * dt_c * dt_c + dt_rel - eph["tgd"]
-    return pos_rx, clk
+    return pos_tx, clk
 
 
 def parse_rinex_obs(path: str, max_epochs: int = 25) -> Tuple[np.ndarray, Dict[float, Dict[int, Dict[str, float]]]]:
@@ -331,17 +343,15 @@ def run_real_cors_example(rinex_dir: str = "/tmp/cors_rinex", n_epochs: int = 12
                 cp_r = obs_r[phase_keys[f_idx]] * lams[f_idx]
                 sp_b, sclk_b = sat_pos_clk(ephs, prn, tow, obs_b["C1"])
                 sp_r, sclk_r = sat_pos_clk(ephs, prn, tow, obs_r["C1"])
-                # Differential satellite clock correction (tiny due to light-time diff)
-                corr_m = gha.SPEED_OF_LIGHT * (sclk_r - sclk_b)
                 sat_rover, sat_base = gtsam.Point3(*sp_r), gtsam.Point3(*sp_b)
                 code_factor.add(
                     gtsam.gnss.DifferencedPseudorange(base_pos, sat_base, sat_rover),
-                    pr_r - corr_m - pr_b, sigma_code_sd,
+                    sd_measurement_from_raw(pr_r, pr_b, sclk_r, sclk_b), sigma_code_sd,
                 )
                 phase_factor.add(
                     edge_key_lookup[(s_idx, f_idx)],
                     gtsam.gnss.DifferencedCarrierPhase(lams[f_idx], base_pos, sat_base, sat_rover),
-                    (cp_r - cp_b) - corr_m, sigma_phase_sd,
+                    sd_measurement_from_raw(cp_r, cp_b, sclk_r, sclk_b), sigma_phase_sd,
                 )
             graph.add(code_factor)
             graph.add(phase_factor)

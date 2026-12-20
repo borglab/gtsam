@@ -14,6 +14,9 @@ on:
       - 'gtsam/constrained/doc/_static/qp-benchmark/**'
       - 'python/gtsam/examples/linear/KalmanFilteringAndSmoothing.html'
       - 'gtsam_unstable/planning/doc/KurtzResults.html'
+      - 'gtsam/navigation/doc/gnss-hybrid-ambiguities/**'
+      - 'gtsam/navigation/doc/gnss/fgz/panels/*.svg'
+      - 'python/gtsam/examples/navigation/gnss/gnss-walkthrough/**'
       - 'myst.yml'
 env:
   # `BASE_URL` determines the website is served from, including CSS & JS assets

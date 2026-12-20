@@ -59,3 +59,4 @@ mpc_benchmark_local/
 
 # Downloaded GNSS example datasets
 python/gtsam/examples/navigation/gnss_data/
+python/gtsam/examples/navigation/gnss/gnss_data/

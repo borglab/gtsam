@@ -9,9 +9,12 @@ import unittest
 import numpy as np
 import gtsam
 
-# Ensure local python examples are importable
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "examples", "navigation")))
+# Ensure local python examples and showcase helper are importable
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+sys.path.insert(0, os.path.join(_REPO_ROOT, "python", "gtsam", "examples", "navigation", "gnss"))
+sys.path.insert(0, os.path.join(_REPO_ROOT, "gtsam", "navigation", "doc", "gnss-hybrid-ambiguities"))
 import gnss_hybrid_ambiguity as gha
+import real_rinex_example as rre
 
 
 class TestGnssHybridAmbiguity(unittest.TestCase):
@@ -128,6 +131,106 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
         for r in (1, 2):
             err = np.linalg.norm(res.map_positions[r, -1] - scen.true_positions[r, -1])
             self.assertLess(err, 0.02)
+
+    def test_real_rinex_sagnac_and_satellite_clock_conventions(self):
+        """real_rinex_example returns transmit-frame positions and removes -c*(b_s,R - b_s,B)."""
+        # Synthetic broadcast ephemeris at realistic GPS orbital radius with nonzero inclination and af1
+        eph_base = dict(
+            prn=1, toc=0.0, af0=1.2e-4, af1=2.0e-8, af2=0.0,
+            crs=0.0, deln=0.0, M0=0.4,
+            cuc=0.0, e=0.01, cus=0.0, sqrtA=np.sqrt(26560e3),
+            toe=0.0, cic=0.0, OMG0=0.8, cis=0.0,
+            i0=0.96, crc=0.0, omg=0.3, OMGd=-8.0e-9,
+            idot=0.0, svh=0.0, tgd=0.0,
+        )
+        eph_sat2 = dict(eph_base, prn=2, M0=1.9, OMG0=2.3, af0=-0.7e-4, af1=-1.5e-8)
+        ephs = {1: [eph_base], 2: [eph_sat2]}
+
+        base_rx = np.array([-2694210.0, -4295090.0, 3860510.0])
+        rover_rx = base_rx + np.array([4200.0, -3500.0, 2100.0])  # ~5.86 km baseline
+        base_pt = gtsam.Point3(*base_rx)
+        rover_pt = gtsam.Point3(*rover_rx)
+        t_rx = 100.0
+
+        def rotated_range(pos_tx, rx):
+            tau = np.linalg.norm(pos_tx - rx) / rre.C_LIGHT
+            theta = rre.OMGE_GPS * tau
+            ct, st = np.cos(theta), np.sin(theta)
+            pos_rx = np.array([
+                ct * pos_tx[0] + st * pos_tx[1],
+                -st * pos_tx[0] + ct * pos_tx[1],
+                pos_tx[2],
+            ])
+            return float(np.linalg.norm(pos_rx - rx))
+
+        # 1. Verify sat_pos_clk returns unrotated transmit-frame position so GTSAM's internal
+        # first-order Sagnac matches an explicitly rotated receive-frame geometric range.
+        pos_b1, sclk_b1 = rre.sat_pos_clk(ephs, 1, t_rx, 2.2e7)
+        pos_r1, sclk_r1 = rre.sat_pos_clk(ephs, 1, t_rx, 2.2e7 + 4000.0)
+        self.assertNotAlmostEqual(sclk_r1, sclk_b1, places=15)
+
+        vals_spp = gtsam.Values()
+        vals_spp.insert(0, base_pt)
+        vals_spp.insert(1, 0.0)
+        pf = gtsam.PseudorangeFactor(0, 1)
+        pf.add(gtsam.gnss.Pseudorange(gtsam.Point3(*pos_b1), 0.0), rotated_range(pos_b1, base_rx), 1.0)
+        self.assertLess(abs(float(pf.unwhitenedError(vals_spp)[0])), 1e-4)
+
+        vals_dd = gtsam.Values()
+        vals_dd.insert(0, rover_pt)
+        dd_geo = gtsam.DoubleDifferencePseudorangeFactor(0, gtsam.ClockElimination.Projection)
+        pos_b2, _ = rre.sat_pos_clk(ephs, 2, t_rx, 2.1e7)
+        pos_r2, _ = rre.sat_pos_clk(ephs, 2, t_rx, 2.1e7 - 3000.0)
+        dd_geo.add(
+            gtsam.gnss.DifferencedPseudorange(base_pt, gtsam.Point3(*pos_b1), gtsam.Point3(*pos_r1)),
+            rotated_range(pos_r1, rover_rx) - rotated_range(pos_b1, base_rx), 1.0,
+        )
+        dd_geo.add(
+            gtsam.gnss.DifferencedPseudorange(base_pt, gtsam.Point3(*pos_b2), gtsam.Point3(*pos_r2)),
+            rotated_range(pos_r2, rover_rx) - rotated_range(pos_b2, base_rx), 1.0,
+        )
+        self.assertLess(float(np.linalg.norm(dd_geo.unwhitenedError(vals_dd))), 1e-5)
+
+        # 2. Verify differential satellite clock sign (+c*(sclk_r - sclk_b)) gives zero residual
+        # on noise-free raw observations synthesized using z = g + c*(b_rx - b_sat) [+ lam*N].
+        b_rx_base = 1.2e-6
+        b_rx_rover = -3.4e-6
+        sclk_pairs = [
+            (pos_b1, pos_r1, 5.0e-5, 5.0e-5 + 0.01 / rre.C_LIGHT, 12.0, 17.0),
+            (pos_b2, pos_r2, -2.0e-5, -2.0e-5 - 0.02 / rre.C_LIGHT, -4.0, 9.0),
+        ]
+        code_ok = gtsam.DoubleDifferencePseudorangeFactor(0, gtsam.ClockElimination.Projection)
+        code_bad = gtsam.DoubleDifferencePseudorangeFactor(0, gtsam.ClockElimination.Projection)
+        phase_ok = gtsam.DoubleDifferenceCarrierPhaseFactor(0, gtsam.ClockElimination.Projection)
+        vals_dd.insert(10, 0.0)
+        vals_dd.insert(11, 0.0)
+
+        for idx, (sp_b, sp_r, sb, sr, nb, nr) in enumerate(sclk_pairs):
+            def raw_range(sp, rx):
+                pf_tmp = gtsam.PseudorangeFactor(0, 1)
+                pf_tmp.add(gtsam.gnss.Pseudorange(gtsam.Point3(*sp), 0.0), 0.0, 1.0)
+                v_tmp = gtsam.Values()
+                v_tmp.insert(0, gtsam.Point3(*rx))
+                v_tmp.insert(1, 0.0)
+                return float(pf_tmp.unwhitenedError(v_tmp)[0])
+
+            pr_b = raw_range(sp_b, base_rx) + rre.C_LIGHT * (b_rx_base - sb)
+            pr_r = raw_range(sp_r, rover_rx) + rre.C_LIGHT * (b_rx_rover - sr)
+            cp_b = raw_range(sp_b, base_rx) + rre.C_LIGHT * (b_rx_base - sb) + rre.LAM_L1 * nb
+            cp_r = raw_range(sp_r, rover_rx) + rre.C_LIGHT * (b_rx_rover - sr) + rre.LAM_L1 * nr
+
+            dp_model = gtsam.gnss.DifferencedPseudorange(base_pt, gtsam.Point3(*sp_b), gtsam.Point3(*sp_r))
+            cp_model = gtsam.gnss.DifferencedCarrierPhase(rre.LAM_L1, base_pt, gtsam.Point3(*sp_b), gtsam.Point3(*sp_r))
+            code_ok.add(dp_model, rre.sd_measurement_from_raw(pr_r, pr_b, sr, sb), 1.0)
+            code_bad.add(dp_model, (pr_r - pr_b) - rre.C_LIGHT * (sr - sb), 1.0)
+            phase_ok.add(10 + idx, cp_model, rre.sd_measurement_from_raw(cp_r, cp_b, sr, sb), 0.01)
+            vals_dd.update(10 + idx, nr - nb)
+
+        self.assertLess(float(np.linalg.norm(code_ok.unwhitenedError(vals_dd))), 1e-8)
+        self.assertLess(float(code_ok.error(vals_dd)), 1e-15)
+        self.assertLess(float(np.linalg.norm(phase_ok.unwhitenedError(vals_dd))), 1e-6)
+        self.assertLess(float(phase_ok.error(vals_dd)), 1e-12)
+        self.assertGreater(float(np.linalg.norm(code_bad.unwhitenedError(vals_dd))), 0.01)
 
 
 if __name__ == "__main__":

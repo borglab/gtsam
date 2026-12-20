@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GTSAM GNSS Factor-Graph Roadmap</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --dot: rgba(100, 116, 139, 0.22);
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --guide-bg: #eef2f8;
+      --guide-head: #e2e8f2;
+      --guide-border: #7c8da6;
+      --border: #dbe3ee;
+      --border-strong: #c4d0e0;
+      --text: #0f172a;
+      --muted: #475569;
+      --subtle: #64748b;
+      --shadow-ex: 0 3px 10px rgba(15, 23, 42, 0.08), 0 12px 26px rgba(15, 23, 42, 0.06);
+      --shadow-guide: 0 1px 3px rgba(15, 23, 42, 0.05);
+      --shadow-hover: 0 10px 30px rgba(15, 23, 42, 0.16);
+
+      --t1: #2563eb;
+      --t1-halo: rgba(37, 99, 235, 0.05);
+      --t1-line: rgba(37, 99, 235, 0.26);
+
+      --t2: #0d9488;
+      --t2-halo: rgba(13, 148, 136, 0.055);
+      --t2-line: rgba(13, 148, 136, 0.28);
+
+      --t3: #7c3aed;
+      --t3-halo: rgba(124, 58, 237, 0.05);
+      --t3-line: rgba(124, 58, 237, 0.26);
+
+      --app-green: #16a34a;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    }
+
+    html[data-theme="dark"] {
+      --bg: #070d18;
+      --dot: rgba(148, 163, 184, 0.16);
+      --surface: #0f172a;
+      --surface-alt: #172235;
+      --guide-bg: #131b2e;
+      --guide-head: #1c2842;
+      --guide-border: #64748b;
+      --border: #243247;
+      --border-strong: #374a66;
+      --text: #f1f5f9;
+      --muted: #cbd5e1;
+      --subtle: #94a3b8;
+      --shadow-ex: 0 4px 16px rgba(0, 0, 0, 0.45);
+      --shadow-guide: 0 1px 4px rgba(0, 0, 0, 0.28);
+      --shadow-hover: 0 12px 34px rgba(0, 0, 0, 0.65);
+
+      --t1: #60a5fa;
+      --t1-halo: rgba(59, 130, 246, 0.09);
+      --t1-line: rgba(96, 165, 250, 0.34);
+
+      --t2: #2dd4bf;
+      --t2-halo: rgba(20, 184, 166, 0.09);
+      --t2-line: rgba(45, 212, 191, 0.34);
+
+      --t3: #a78bfa;
+      --t3-halo: rgba(139, 92, 246, 0.10);
+      --t3-line: rgba(167, 139, 250, 0.36);
+
+      --app-green: #4ade80;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.35;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 10px 10px 16px;
+    }
+
+    /* Compact top bar: filters + node-type legend + variable color chips */
+    .topbar {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-bottom: 10px;
+      padding: 9px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow-ex);
+    }
+
+    .topbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 10px;
+    }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+    }
+
+    .pill-btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.72rem;
+      font-weight: 650;
+      padding: 3.5px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .pill-btn:hover { border-color: var(--text); color: var(--text); }
+    .pill-btn.active {
+      background: var(--text);
+      border-color: var(--text);
+      color: var(--bg);
+    }
+
+    .type-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .type-swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .sw-box {
+      display: inline-block;
+      width: 18px;
+      height: 12px;
+      border-radius: 3px;
+    }
+    .sw-ex {
+      background: var(--surface);
+      border: 2px solid var(--t1);
+      border-top-width: 4px;
+    }
+    .sw-guide {
+      background: var(--guide-bg);
+      border: 2px dashed var(--guide-border);
+    }
+    .sw-app {
+      background: #0f172a;
+      border: 2px solid var(--app-green);
+    }
+
+    .key-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      align-items: center;
+    }
+    .key-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 1.5px 6px;
+      border-radius: 999px;
+      color: #1e293b;
+      font-weight: 800;
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      border: 1px solid rgba(15, 23, 42, 0.14);
+    }
+
+    /* Logical 2D Graph Stage: 1140 x 1560 fills wide MyST right-margin layout */
+    .stage-shell {
+      width: 100%;
+      overflow: hidden;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background-color: var(--bg);
+      background-image: radial-gradient(var(--dot) 1.25px, transparent 1.25px);
+      background-size: 22px 22px;
+      box-shadow: var(--shadow-ex);
+      position: relative;
+    }
+
+    .stage {
+      position: relative;
+      width: 1140px;
+      height: 1560px;
+      transform-origin: top left;
+    }
+
+    /* Cluster halos for the 3 tables */
+    .halo {
+      position: absolute;
+      border-radius: 22px;
+      border: 1.5px dashed transparent;
+      transition: opacity 0.2s ease;
+    }
+    .halo.t1 { background: var(--t1-halo); border-color: var(--t1-line); }
+    .halo.t2 { background: var(--t2-halo); border-color: var(--t2-line); }
+    .halo.t3 { background: var(--t3-halo); border-color: var(--t3-line); }
+    .halo.dimmed { opacity: 0.25; }
+
+    .halo-label {
+      position: absolute;
+      top: 10px;
+      left: 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+    .halo.t1 .halo-label { color: var(--t1); }
+    .halo.t2 .halo-label { color: var(--t2); }
+    .halo.t3 .halo-label { color: var(--t3); }
+    .halo-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+    /* Guide reference pills inside halo headers */
+    .halo-guides {
+      position: absolute;
+      top: 7px;
+      right: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      z-index: 4;
+    }
+    .guide-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      text-decoration: none;
+      background: var(--guide-bg);
+      color: var(--muted);
+      border: 1.5px dashed var(--guide-border);
+      transition: all 0.14s ease;
+    }
+    .guide-pill:hover {
+      color: var(--text);
+      border-color: var(--text);
+      background: var(--guide-head);
+    }
+
+    /* SVG connector layer */
+    svg.edges {
+      position: absolute;
+      inset: 0;
+      width: 1140px;
+      height: 1560px;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .edge-path {
+      fill: none;
+      stroke-linecap: round;
+      transition: opacity 0.18s ease, stroke-width 0.18s ease;
+    }
+    .edge-path.flow {
+      stroke-dasharray: 8 6;
+      animation: dashFlow 0.9s linear infinite;
+    }
+    @keyframes dashFlow { to { stroke-dashoffset: -28; } }
+    .edge-pill-bg {
+      fill: var(--surface);
+      stroke: var(--border-strong);
+      stroke-width: 1;
+      transition: opacity 0.18s ease;
+    }
+    .edge-pill-text {
+      fill: var(--muted);
+      font-family: var(--sans);
+      font-size: 10px;
+      font-weight: 700;
+      transition: opacity 0.18s ease;
+    }
+
+    /* Entry pill (GPSFactorExample) */
+    .entry-node {
+      position: absolute;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 2px solid var(--t1);
+      color: var(--text);
+      text-decoration: none;
+      box-shadow: var(--shadow-ex);
+      transition: transform 0.14s, box-shadow 0.14s, opacity 0.18s;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+    .entry-node:hover, .entry-node.hi {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-hover);
+      z-index: 10;
+    }
+    .entry-node code {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      font-weight: 800;
+      color: var(--t1);
+    }
+
+    /* Base card styles */
+    .card {
+      position: absolute;
+      z-index: 3;
+      display: flex;
+      flex-direction: column;
+      border-radius: 13px;
+      text-decoration: none;
+      color: var(--text);
+      overflow: hidden;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, opacity 0.18s ease;
+    }
+    .card:hover, .card.hi {
+      transform: translateY(-3px);
+      box-shadow: var(--shadow-hover);
+      z-index: 10;
+    }
+    .card.dimmed, .entry-node.dimmed, .guide-pill.dimmed { opacity: 0.2; }
+
+    /* EXAMPLE cards: crisp elevated white/dark, SOLID border + bold 4px colored top stripe */
+    .card.kind-example {
+      background: var(--surface);
+      border: 2px solid var(--border-strong);
+      border-top-width: 5px;
+      box-shadow: var(--shadow-ex);
+    }
+    .card.kind-example.t1 { border-color: rgba(37, 99, 235, 0.38); border-top-color: var(--t1); }
+    .card.kind-example.t2 { border-color: rgba(13, 148, 136, 0.42); border-top-color: var(--t2); }
+    .card.kind-example.t3 { border-color: rgba(124, 58, 237, 0.42); border-top-color: var(--t3); }
+    .card.kind-example.t1:hover, .card.kind-example.t1.hi { border-color: var(--t1); }
+    .card.kind-example.t2:hover, .card.kind-example.t2.hi { border-color: var(--t2); }
+    .card.kind-example.t3:hover, .card.kind-example.t3.hi { border-color: var(--t3); }
+
+    /* USER GUIDE cards: blueprint/reference tint, 2px DASHED border, flat shadow, tinted header bar */
+    .card.kind-guide {
+      background: var(--guide-bg);
+      border: 2px dashed var(--guide-border);
+      box-shadow: var(--shadow-guide);
+    }
+    .card.kind-guide:hover, .card.kind-guide.hi {
+      border-color: var(--t3);
+      border-style: dashed;
+    }
+
+    /* LIVE APP card: distinct dark-hero green accent */
+    .card.kind-app {
+      background: var(--surface);
+      border: 2.5px solid rgba(22, 163, 74, 0.55);
+      border-top: 5px solid var(--app-green);
+      box-shadow: var(--shadow-ex);
+    }
+    .card.kind-app:hover, .card.kind-app.hi { border-color: var(--app-green); }
+
+    /* Card header strip unmistakably labeling EXAMPLE / USER GUIDE / LIVE APP */
+    .card-ribbon {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 9px;
+      font-size: 0.61rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      border-bottom: 1px solid var(--border);
+    }
+    .card.kind-example .card-ribbon { background: var(--surface-alt); color: var(--subtle); }
+    .card.kind-example.t1 .card-ribbon .kind-tag { color: var(--t1); }
+    .card.kind-example.t2 .card-ribbon .kind-tag { color: var(--t2); }
+    .card.kind-example.t3 .card-ribbon .kind-tag { color: var(--t3); }
+    .card.kind-guide .card-ribbon { background: var(--guide-head); color: var(--muted); border-bottom-style: dashed; border-bottom-color: var(--guide-border); }
+    .card.kind-app .card-ribbon { background: rgba(22, 163, 74, 0.12); color: var(--app-green); }
+
+    .live-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--app-green);
+      margin-right: 4px;
+      animation: pulseDot 1.8s ease-in-out infinite;
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.8); }
+    }
+
+    .card-body {
+      padding: 6px 9px 8px;
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 0;
+      min-height: 0;
+    }
+
+    /* Big, crisp paper-white factor graph windows */
+    .sketch-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 2px 3px;
+      flex: 1 1 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .sketch-box img {
+      max-width: 100%;
+      max-height: 100%;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      object-fit: contain;
+      display: block;
+    }
+    .sketch-box.two img {
+      width: calc(50% - 3px);
+      height: 100%;
+      min-height: 0;
+      object-fit: contain;
+    }
+
+    .zoom-btn {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 1px solid rgba(15, 23, 42, 0.18);
+      background: rgba(255, 255, 255, 0.94);
+      color: #334155;
+      font-size: 13px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 0.14s ease, background 0.14s ease;
+      padding: 0;
+    }
+    .card:hover .zoom-btn, .zoom-btn:focus { opacity: 1; }
+    .zoom-btn:hover { background: #0f172a; color: #ffffff; }
+
+    .card-title {
+      flex-shrink: 0;
+      margin: 0 0 5px;
+      font-size: 0.88rem;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      line-height: 1.18;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .chips {
+      flex-shrink: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 5px;
+    }
+    .chip {
+      font-family: var(--mono);
+      font-size: 0.64rem;
+      font-weight: 700;
+      padding: 1.5px 5.5px;
+      border-radius: 5px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .card.kind-guide .chip { background: var(--surface); }
+    .chip.ok { background: rgba(22, 163, 74, 0.13); color: #15803d; border-color: rgba(22, 163, 74, 0.25); }
+    .chip.est { background: rgba(217, 119, 6, 0.13); color: #b45309; border-color: rgba(217, 119, 6, 0.25); }
+    html[data-theme="dark"] .chip.ok { color: #86efac; }
+    html[data-theme="dark"] .chip.est { color: #fcd34d; }
+
+    /* Showcase baseline mini-viz */
+    .baseline-viz {
+      height: 68px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Culminating 4-way accuracy ladder */
+    .ladder {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .step-bar {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+    }
+    .step-bar .lbl { font-size: 0.7rem; font-weight: 700; color: var(--muted); }
+    .step-bar .val { font-family: var(--mono); font-size: 0.88rem; font-weight: 800; color: var(--t3); margin-top: 1px; }
+    .bar-track { height: 6px; border-radius: 999px; background: var(--border); margin-top: 5px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--t1), var(--t3)); }
+
+    /* Sticky bottom Inspector HUD */
+    .hud {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 13px;
+      box-shadow: var(--shadow-ex);
+      min-height: 52px;
+    }
+    .hud-info { display: flex; flex-direction: column; gap: 2px; max-width: 780px; }
+    .hud-title { font-size: 0.85rem; font-weight: 800; color: var(--text); }
+    .hud-desc { font-size: 0.75rem; color: var(--muted); }
+    .hud-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .hud-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.73rem;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 8px;
+      text-decoration: none;
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      background: var(--surface-alt);
+      transition: all 0.14s ease;
+    }
+    .hud-link:hover { border-color: var(--t1); color: var(--t1); }
+    .hud-link.primary { background: var(--t3); border-color: var(--t3); color: #fff; }
+    .hud-link.primary:hover { filter: brightness(1.08); color: #fff; }
+
+    /* Lightbox modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.74);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 18px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      max-width: 860px;
+      width: 100%;
+      padding: 16px 18px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    .modal-head h3 { margin: 0; font-size: 1rem; }
+    .modal-close {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-alt);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .modal-svgs {
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid #cbd5e1;
+      flex-wrap: wrap;
+    }
+    .modal-svgs img { max-width: 100%; max-height: 460px; object-fit: contain; }
+    .modal-svgs.two img { width: calc(50% - 8px); min-width: 240px; }
+    .modal-foot {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <div class="topbar-row">
+        <div class="filters" role="group" aria-label="Filter graph nodes">
+          <button class="pill-btn active" data-filter="all" type="button">All</button>
+          <button class="pill-btn" data-filter="example" type="button">Examples</button>
+          <button class="pill-btn" data-filter="guide" type="button">User Guides</button>
+          <button class="pill-btn" data-filter="t1" type="button">Table 1</button>
+          <button class="pill-btn" data-filter="t2" type="button">Table 2</button>
+          <button class="pill-btn" data-filter="t3" type="button">Table 3</button>
+          <button class="pill-btn" data-filter="real" type="button">Real Data</button>
+          <button class="pill-btn" data-filter="phase" type="button">Carrier Phase</button>
+        </div>
+        <button class="pill-btn" id="themeToggle" type="button">Dark</button>
+      </div>
+      <div class="topbar-row">
+        <div class="type-legend">
+          <span class="type-swatch"><span class="sw-box sw-ex"></span>Runnable Example (solid)</span>
+          <span class="type-swatch"><span class="sw-box sw-guide"></span>User Guide (dashed)</span>
+          <span class="type-swatch"><span class="sw-box sw-app"></span>Live App</span>
+        </div>
+        <div class="key-legend" title="Official fgz variable node colors">
+          <span class="key-chip" style="background:#CFE8FA;">P</span>
+          <span class="key-chip" style="background:#FCE2AB;">B</span>
+          <span class="key-chip" style="background:#D8EDC5;">N</span>
+          <span class="key-chip" style="background:#E5D7F6;">C</span>
+          <span class="key-chip" style="background:#FFD5CC;">Z</span>
+          <span class="key-chip" style="background:#C6EDEB;">I</span>
+          <span class="key-chip" style="background:#F5C9E7;">V</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="stage-shell" id="stageShell">
+      <div class="stage" id="stage">
+        <!-- Halo 1: Table 1 Standalone -->
+        <div class="halo t1" data-halo="t1" style="left:14px;top:14px;width:730px;height:540px;">
+          <span class="halo-label"><span class="halo-dot"></span>Table 1 · Standalone</span>
+          <div class="halo-guides">
+            <a class="guide-pill" data-tags="t1 guide" data-slug="gnssfactors" data-fallback="../../../../../../gtsam/navigation/doc/gnss/GnssFactors.ipynb" href="../../../../../../gtsam/navigation/doc/gnss/GnssFactors.ipynb" target="_top">&#x1F4D6; Standalone Guide</a>
+            <a class="guide-pill" data-tags="t1 guide" data-slug="undifferencedgnssfactors" data-fallback="../../../../../../gtsam/navigation/doc/gnss/UndifferencedGnssFactors.ipynb" href="../../../../../../gtsam/navigation/doc/gnss/UndifferencedGnssFactors.ipynb" target="_top">&#x1F4D6; PPP Guide</a>
+          </div>
+        </div>
+
+        <!-- Halo 2: Table 2 Doppler -->
+        <div class="halo t2" data-halo="t2" style="left:760px;top:14px;width:366px;height:540px;">
+          <span class="halo-label"><span class="halo-dot"></span>Table 2 · Doppler</span>
+          <div class="halo-guides">
+            <a class="guide-pill" data-tags="t2 guide" data-slug="dopplerfactors" data-fallback="../../../../../../gtsam/navigation/doc/gnss/DopplerFactors.ipynb" href="../../../../../../gtsam/navigation/doc/gnss/DopplerFactors.ipynb" target="_top">&#x1F4D6; UD</a>
+            <a class="guide-pill" data-tags="t2 guide" data-slug="singledifferencedopplerfactors" data-fallback="../../../../../../gtsam/navigation/doc/gnss/SingleDifferenceDopplerFactors.ipynb" href="../../../../../../gtsam/navigation/doc/gnss/SingleDifferenceDopplerFactors.ipynb" target="_top">&#x1F4D6; SD</a>
+          </div>
+        </div>
+
+        <!-- Halo 3: Table 3 Differential -->
+        <div class="halo t3" data-halo="t3" style="left:14px;top:574px;width:1112px;height:972px;">
+          <span class="halo-label"><span class="halo-dot"></span>Table 3 · Differential Positioning</span>
+          <div class="halo-guides">
+            <a class="guide-pill" data-tags="t3 guide" data-slug="clockprojectiongnssfactors" data-fallback="../../../../../../gtsam/navigation/doc/gnss/ClockProjectionGnssFactors.ipynb" href="../../../../../../gtsam/navigation/doc/gnss/ClockProjectionGnssFactors.ipynb" target="_top">&#x1F4D6; Clock Projection</a>
+            <a class="guide-pill" data-tags="t3 guide" data-slug="ambiguitygraph" data-fallback="../../../../../../gtsam/navigation/doc/gnss/AmbiguityGraph.ipynb" href="../../../../../../gtsam/navigation/doc/gnss/AmbiguityGraph.ipynb" target="_top">&#x1F4D6; AmbiguityGraph</a>
+            <a class="guide-pill" data-tags="t3 guide" data-slug="gnssarchitecture" data-fallback="../../../../../../gtsam/navigation/doc/gnss/GnssArchitecture.md" href="../../../../../../gtsam/navigation/doc/gnss/GnssArchitecture.md" target="_top">&#x1F4D6; Architecture</a>
+          </div>
+        </div>
+
+        <!-- Dynamic curved cubic Bezier SVG layer -->
+        <svg class="edges" id="edgesSvg" viewBox="0 0 1140 1560" aria-hidden="true"></svg>
+
+        <!-- Entry Example pill: GPSFactor -->
+        <a class="entry-node" id="n-gps" data-tags="t1 example" data-slug="gpsfactorexample"
+           data-fallback="../../GPSFactorExample.ipynb"
+           data-title="GPSFactor Example (Position Fixes)"
+           data-desc="Already have receiver position fixes? Skip raw GNSS observations and use GPSFactor directly."
+           data-guide-slug="gpsfactor" data-guide-label="GPSFactor Guide"
+           href="../../GPSFactorExample.ipynb" target="_top"
+           style="left:28px;top:48px;width:174px;height:38px;">
+          <span>&#9654; Fixes only?</span><code>GPSFactor</code>
+        </a>
+
+        <!-- ==================== TABLE 1: EXAMPLES ==================== -->
+        <a class="card kind-example t1" id="n-spp" data-tags="t1 example real"
+           data-slug="singlepointpositioningexample"
+           data-fallback="../SinglePointPositioningExample.ipynb"
+           data-title="Example · Single-Point Positioning"
+           data-desc="Row 1.1 · Fits 4 NOAA CORS pseudoranges with one PseudorangeFactor to estimate 3D position and receiver clock bias."
+           data-guide-slug="gnssfactors" data-guide-label="Standalone Guide"
+           data-modal-svgs="PseudorangeFactor.svg"
+           href="../SinglePointPositioningExample.ipynb" target="_top"
+           style="left:28px;top:114px;width:332px;height:222px;">
+          <div class="card-ribbon"><span class="kind-tag">&#9654; Example</span><span>Row 1.1</span></div>
+          <div class="card-body">
+            <div class="card-title">Single-Point Positioning</div>
+            <div class="sketch-box">
+              <img data-fgz="PseudorangeFactor.svg" alt="PseudorangeFactor graph" />
+              <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip">Real CORS</span><span class="chip">4 sats</span></div>
+          </div>
+        </a>
+
+        <a class="card kind-example t1" id="n-odom" data-tags="t1 example real phase"
+           data-slug="gnssodometryexample"
+           data-fallback="../GnssOdometryExample.ipynb"
+           data-title="Example · Carrier-Phase Odometry"
+           data-desc="Row 1.1 offshoot · Compares 5 single-receiver ambiguity and cycle-slip formulations on 120 s of real MatRTKLIB GPS L1 phase."
+           data-guide-slug="gnssfactors" data-guide-label="Standalone Guide"
+           data-modal-svgs="CarrierPhaseFactor.svg"
+           href="../GnssOdometryExample.ipynb" target="_top"
+           style="left:398px;top:114px;width:332px;height:222px;">
+          <div class="card-ribbon"><span class="kind-tag">&#9654; Example</span><span>Offshoot</span></div>
+          <div class="card-body">
+            <div class="card-title">Carrier-Phase Odometry</div>
+            <div class="sketch-box">
+              <img data-fgz="CarrierPhaseFactor.svg" alt="CarrierPhaseFactor graph" />
+              <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip ok">20.7 cm rel.</span><span class="chip">5 models</span></div>
+          </div>
+        </a>
+
+        <a class="card kind-example t1" id="n-rtk" data-tags="t1 t3 example real phase"
+           data-slug="rtkandpppexample"
+           data-fallback="../RtkAndPppExample.ipynb"
+           data-title="Example · RTK & PPP-RTK (Bridge)"
+           data-desc="Shared bridge (Row 1.2 & Row 3.1) · Incremental iSAM2 with QZSS-CLAS atmospheric delays (Z, I) and open-sky double-difference RTK."
+           data-guide-slug="undifferencedgnssfactors" data-guide-label="PPP Guide"
+           data-guide2-slug="doubledifferencegnssfactors" data-guide2-label="DD Guide"
+           data-modal-svgs="UndifferencedCarrierPhaseFactor.svg,DoubleDifferenceCarrierPhaseFactor.svg"
+           href="../RtkAndPppExample.ipynb" target="_top"
+           style="left:28px;top:366px;width:702px;height:176px;">
+          <div class="card-ribbon"><span class="kind-tag">&#9654; Example · Bridge</span><span>Table 1.2 &harr; Table 3.1</span></div>
+          <div class="card-body">
+            <div class="card-title">
+              <span>Carrier-Phase GNSS: RTK &amp; PPP-RTK</span>
+              <span class="chips" style="margin:0;"><span class="chip">Real QZSS-CLAS</span><span class="chip">iSAM2</span></span>
+            </div>
+            <div class="sketch-box two">
+              <img data-fgz="UndifferencedCarrierPhaseFactor.svg" alt="UndifferencedCarrierPhaseFactor graph" />
+              <img data-fgz="DoubleDifferenceCarrierPhaseFactor.svg" alt="DoubleDifferenceCarrierPhaseFactor graph" />
+              <button class="zoom-btn" type="button" title="Zoom factor graphs">&#x2922;</button>
+            </div>
+          </div>
+        </a>
+
+        <!-- ==================== TABLE 2: EXAMPLES ==================== -->
+        <a class="card kind-example t2" id="n-doppler" data-tags="t2 example real"
+           data-slug="dopplervelocityexample"
+           data-fallback="../DopplerVelocityExample.ipynb"
+           data-title="Example · Doppler Velocity"
+           data-desc="Row 2.1 · Joint 3D velocity and receiver clock-drift chain over 300 s of real 1 Hz Septentrio mosaic-X5 Doppler data."
+           data-guide-slug="dopplerfactors" data-guide-label="Doppler Guide"
+           data-modal-svgs="DopplerFactor.svg"
+           href="../DopplerVelocityExample.ipynb" target="_top"
+           style="left:778px;top:58px;width:330px;height:220px;">
+          <div class="card-ribbon"><span class="kind-tag">&#9654; Example</span><span>Row 2.1</span></div>
+          <div class="card-body">
+            <div class="card-title">Doppler Velocity</div>
+            <div class="sketch-box">
+              <img data-fgz="DopplerFactor.svg" alt="DopplerFactor graph" />
+              <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip ok">3.6 cm/s</span><span class="chip">&ge; 4 sats</span></div>
+          </div>
+        </a>
+
+        <a class="card kind-example t2" id="n-sd-doppler" data-tags="t2 example real"
+           data-slug="singledifferencedopplerexample"
+           data-fallback="../SingleDifferenceDopplerExample.ipynb"
+           data-title="Example · Single-Difference Doppler"
+           data-desc="Row 2.2 · Differences satellite pairs at one epoch to cancel clock drift algebraically, working down to 2 satellites."
+           data-guide-slug="singledifferencedopplerfactors" data-guide-label="SD Doppler Guide"
+           data-modal-svgs="SingleDifferenceDopplerFactor.svg"
+           href="../SingleDifferenceDopplerExample.ipynb" target="_top"
+           style="left:778px;top:318px;width:330px;height:220px;">
+          <div class="card-ribbon"><span class="kind-tag">&#9654; Example</span><span>Row 2.2</span></div>
+          <div class="card-body">
+            <div class="card-title">Single-Diff Doppler</div>
+            <div class="sketch-box">
+              <img data-fgz="SingleDifferenceDopplerFactor.svg" alt="SingleDifferenceDopplerFactor graph" />
+              <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip ok">clock-free</span><span class="chip">&ge; 2 sats</span></div>
+          </div>
+        </a>
+
+        <!-- ==================== TABLE 3: 2x2 USER GUIDE DIAMOND ==================== -->
+        <a class="card kind-guide t3" id="n-d-dd" data-tags="t3 guide phase"
+           data-slug="doubledifferencegnssfactors"
+           data-fallback="../../../../../../gtsam/navigation/doc/gnss/DoubleDifferenceGnssFactors.ipynb"
+           data-title="User Guide · 3.1 Double Difference"
+           data-desc="Eliminates both satellite corrections and receiver clocks (reference differencing or weighted projection). Default RTK choice."
+           data-guide-slug="clockprojectiongnssfactors" data-guide-label="Clock Projection"
+           data-modal-svgs="DoubleDifferenceCarrierPhaseFactor.svg"
+           href="../../../../../../gtsam/navigation/doc/gnss/DoubleDifferenceGnssFactors.ipynb" target="_top"
+           style="left:214px;top:616px;width:330px;height:210px;">
+          <div class="card-ribbon"><span>&#x1F4D6; User Guide</span><span>Row 3.1</span></div>
+          <div class="card-body">
+            <div class="card-title">Double Difference</div>
+            <div class="sketch-box">
+              <img data-fgz="DoubleDifferenceCarrierPhaseFactor.svg" alt="DoubleDifferenceCarrierPhaseFactor graph" />
+              <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip ok">Sat &#x2715;</span><span class="chip ok">Clk &#x2715;</span><span class="chip">1.90 cm</span></div>
+          </div>
+        </a>
+
+        <a class="card kind-guide t3" id="n-d-rd" data-tags="t3 guide phase"
+           data-slug="receiverdifferencegnssfactors"
+           data-fallback="../../../../../../gtsam/navigation/doc/gnss/ReceiverDifferenceGnssFactors.ipynb"
+           data-title="User Guide · 3.2 Receiver Difference"
+           data-desc="Eliminates satellite corrections against a known base while keeping the differential receiver clock explicit for temporal links."
+           data-modal-svgs="ReceiverDifferenceCarrierPhaseFactor.svg"
+           href="../../../../../../gtsam/navigation/doc/gnss/ReceiverDifferenceGnssFactors.ipynb" target="_top"
+           style="left:28px;top:866px;width:330px;height:210px;">
+          <div class="card-ribbon"><span>&#x1F4D6; User Guide</span><span>Row 3.2</span></div>
+          <div class="card-body">
+            <div class="card-title">Receiver Difference</div>
+            <div class="sketch-box">
+              <img data-fgz="ReceiverDifferenceCarrierPhaseFactor.svg" alt="ReceiverDifferenceCarrierPhaseFactor graph" />
+              <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip ok">Sat &#x2715;</span><span class="chip est">Clk &#x2713;</span><span class="chip">1.89 cm</span></div>
+          </div>
+        </a>
+
+        <a class="card kind-guide t3" id="n-d-sd" data-tags="t3 guide phase"
+           data-slug="satellitedifferencegnssfactors"
+           data-fallback="../../../../../../gtsam/navigation/doc/gnss/SatelliteDifferenceGnssFactors.ipynb"
+           data-title="User Guide · 3.3 Satellite Difference"
+           data-desc="Keeps per-satellite corrections explicit (temporal smoothness without base position stored) and projects out each receiver clock."
+           data-modal-svgs="SatelliteDifferenceCarrierPhaseFactor.svg"
+           href="../../../../../../gtsam/navigation/doc/gnss/SatelliteDifferenceGnssFactors.ipynb" target="_top"
+           style="left:400px;top:866px;width:330px;height:210px;">
+          <div class="card-ribbon"><span>&#x1F4D6; User Guide</span><span>Row 3.3</span></div>
+          <div class="card-body">
+            <div class="card-title">Satellite Difference</div>
+            <div class="sketch-box">
+              <img data-fgz="SatelliteDifferenceCarrierPhaseFactor.svg" alt="SatelliteDifferenceCarrierPhaseFactor graph" />
+              <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip est">Sat &#x2713;</span><span class="chip ok">Clk &#x2715;</span><span class="chip">1.33 cm</span></div>
+          </div>
+        </a>
+
+        <a class="card kind-guide t3" id="n-d-diff" data-tags="t3 guide phase"
+           data-slug="differentialgnssfactors"
+           data-fallback="../../../../../../gtsam/navigation/doc/gnss/DifferentialGnssFactors.ipynb"
+           data-title="User Guide · 3.4 Differential"
+           data-desc="Keeps both satellite corrections and individual receiver clocks explicit. Supports moving bases and multi-receiver networks."
+           data-modal-svgs="DifferentialCarrierPhaseFactor.svg"
+           href="../../../../../../gtsam/navigation/doc/gnss/DifferentialGnssFactors.ipynb" target="_top"
+           style="left:214px;top:1116px;width:330px;height:210px;">
+          <div class="card-ribbon"><span>&#x1F4D6; User Guide</span><span>Row 3.4</span></div>
+          <div class="card-body">
+            <div class="card-title">Differential</div>
+            <div class="sketch-box">
+              <img data-fgz="DifferentialCarrierPhaseFactor.svg" alt="DifferentialCarrierPhaseFactor graph" />
+              <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip est">Sat &#x2713;</span><span class="chip est">Clk &#x2713;</span><span class="chip">1.32 cm</span></div>
+          </div>
+        </a>
+
+        <!-- ==================== TABLE 3: RIGHT EXAMPLE / APP COLUMN ==================== -->
+        <a class="card kind-example t3" id="n-hybrid" data-tags="t3 example phase"
+           data-slug="gnsshybridambiguityexample"
+           data-fallback="../GnssHybridAmbiguityExample.ipynb"
+           data-title="Example · Hybrid Integer Ambiguities"
+           data-desc="Derives ReceiverDifference and clock-projected DoubleDifference, AmbiguityGraph gauges, LLL/KZ reduction, and K-best MAP vs. BIE."
+           data-guide-slug="ambiguitygraph" data-guide-label="AmbiguityGraph"
+           data-guide2-slug="clockprojectiongnssfactors" data-guide2-label="Clock Projection"
+           data-modal-svgs="ReceiverDifferenceCarrierPhaseFactor.svg,DoubleDifferenceCarrierPhaseFactor.svg"
+           href="../GnssHybridAmbiguityExample.ipynb" target="_top"
+           style="left:774px;top:616px;width:334px;height:216px;">
+          <div class="card-ribbon"><span class="kind-tag">&#9654; Example</span><span>Offshoot</span></div>
+          <div class="card-body">
+            <div class="card-title">Hybrid Integer Ambiguities</div>
+            <div class="sketch-box">
+              <img data-fgz="DoubleDifferenceCarrierPhaseFactor.svg" alt="Clock-projected double difference factor graph" />
+              <button class="zoom-btn" type="button" title="Zoom both RD & DD factor graphs">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip">Projection</span><span class="chip">LLL / KZ</span><span class="chip">MAP + BIE</span></div>
+          </div>
+        </a>
+
+        <a class="card kind-app t3" id="n-showcase" data-tags="t3 example real phase"
+           data-static="gnss-hybrid-ambiguities/index.html"
+           data-fallback="../../../../../../gtsam/navigation/doc/gnss-hybrid-ambiguities/index.html"
+           data-title="Live App · GNSS Hybrid Ambiguities Showcase"
+           data-desc="Interactive Plotly web report featuring 5 scenarios plus a real 5.96 km NOAA CORS baseline (ZOA1 to P222) at 0.69 cm horizontal error."
+           href="../../../../../../gtsam/navigation/doc/gnss-hybrid-ambiguities/index.html" target="_top"
+           style="left:774px;top:882px;width:334px;height:176px;">
+          <div class="card-ribbon"><span><span class="live-dot"></span>Live App</span><span>Interactive</span></div>
+          <div class="card-body">
+            <div class="card-title">Hybrid Ambiguities Showcase</div>
+            <div class="baseline-viz" aria-hidden="true">
+              <svg width="286" height="54" viewBox="0 0 286 54">
+                <defs>
+                  <linearGradient id="blGrad" x1="0" x2="1" y1="0" y2="0">
+                    <stop offset="0%" stop-color="#60a5fa"/>
+                    <stop offset="100%" stop-color="#4ade80"/>
+                  </linearGradient>
+                </defs>
+                <circle cx="30" cy="28" r="6.5" fill="#60a5fa"/>
+                <circle cx="30" cy="28" r="11" fill="none" stroke="#60a5fa" stroke-opacity="0.35" stroke-width="1.5"/>
+                <circle cx="256" cy="24" r="6.5" fill="#4ade80"/>
+                <circle cx="256" cy="24" r="11" fill="none" stroke="#4ade80" stroke-opacity="0.35" stroke-width="1.5"/>
+                <path d="M 39 27 Q 143 4 247 23" fill="none" stroke="url(#blGrad)" stroke-width="2.5" stroke-dasharray="5 4"/>
+                <text x="30" y="48" fill="#cbd5e1" font-size="9.5" font-weight="700" text-anchor="middle" font-family="ui-monospace, monospace">ZOA1</text>
+                <text x="256" y="48" fill="#cbd5e1" font-size="9.5" font-weight="700" text-anchor="middle" font-family="ui-monospace, monospace">P222</text>
+                <text x="143" y="15" fill="#f8fafc" font-size="10.5" font-weight="800" text-anchor="middle" font-family="ui-monospace, monospace">5.96 km &rarr; 0.69 cm</text>
+              </svg>
+            </div>
+            <div class="chips"><span class="chip ok">Real CORS</span><span class="chip">Plotly Web</span></div>
+          </div>
+        </a>
+
+        <a class="card kind-example t3" id="n-diff-pr" data-tags="t3 example real"
+           data-slug="differentialpseudorangeexample"
+           data-fallback="../DifferentialPseudorangeExample.ipynb"
+           data-title="Example · Differential Positioning (Code)"
+           data-desc="Code-only entry to shared satellite correction keys C(s) on dual NOAA CORS stations, without carrier-phase ambiguities."
+           data-guide-slug="differentialgnssfactors" data-guide-label="Differential Guide"
+           data-modal-svgs="DifferentialPseudorangeFactor.svg"
+           href="../DifferentialPseudorangeExample.ipynb" target="_top"
+           style="left:774px;top:1116px;width:334px;height:210px;">
+          <div class="card-ribbon"><span class="kind-tag">&#9654; Example</span><span>Offshoot</span></div>
+          <div class="card-body">
+            <div class="card-title">Differential Positioning</div>
+            <div class="sketch-box">
+              <img data-fgz="DifferentialPseudorangeFactor.svg" alt="DifferentialPseudorangeFactor graph" />
+              <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip">Real CORS</span><span class="chip">code only</span></div>
+          </div>
+        </a>
+
+        <!-- ==================== CULMINATING EXAMPLE ==================== -->
+        <a class="card kind-example t3" id="n-track" data-tags="t3 example phase"
+           data-slug="gnssambiguitytrackingexample"
+           data-fallback="../GnssAmbiguityTrackingExample.ipynb"
+           data-title="Example · Multi-Epoch Ambiguity Tracking & Cycle Slip"
+           data-desc="Head-to-head 30-epoch comparison of all four Table 3 families on identical data with a 7-cycle slip and gauge-invariant cycle recovery."
+           data-guide-slug="ambiguitygraph" data-guide-label="AmbiguityGraph"
+           href="../GnssAmbiguityTrackingExample.ipynb" target="_top"
+           style="left:28px;top:1384px;width:1080px;height:146px;">
+          <div class="card-ribbon"><span class="kind-tag">&#9654; Example · 4-Way Synthesis</span><span>30 epochs &middot; 7-cycle slip</span></div>
+          <div class="card-body">
+            <div class="card-title" style="margin-top:0;">
+              <span>Multi-Epoch Ambiguity Tracking &amp; Cycle Slip</span>
+              <span class="chip ok">All 4 Table 3 families</span>
+            </div>
+            <div class="ladder">
+              <div class="step-bar"><div class="lbl">1. Double Diff</div><div class="val">1.90 cm</div><div class="bar-track"><div class="bar-fill" style="width:100%;"></div></div></div>
+              <div class="step-bar"><div class="lbl">2. Receiver Diff</div><div class="val">1.89 cm</div><div class="bar-track"><div class="bar-fill" style="width:99%;"></div></div></div>
+              <div class="step-bar"><div class="lbl">3. Satellite Diff</div><div class="val">1.33 cm</div><div class="bar-track"><div class="bar-fill" style="width:70%;"></div></div></div>
+              <div class="step-bar"><div class="lbl">4. Differential</div><div class="val">1.32 cm</div><div class="bar-track"><div class="bar-fill" style="width:69%;"></div></div></div>
+            </div>
+          </div>
+        </a>
+      </div>
+    </div>
+
+    <!-- Sticky bottom Inspector HUD -->
+    <div class="hud" id="hud">
+      <div class="hud-info">
+        <div class="hud-title" id="hudTitle">Explore the GNSS factor-graph roadmap</div>
+        <div class="hud-desc" id="hudDesc">Solid cards open runnable examples; dashed blueprint cards open factor user guides. Hover any node to trace paths, or click &#x2922; to zoom its fgz graph.</div>
+      </div>
+      <div class="hud-actions" id="hudActions">
+        <a class="hud-link" data-slug="gnssarchitecture" data-fallback="../../../../../../gtsam/navigation/doc/gnss/GnssArchitecture.md" href="../../../../../../gtsam/navigation/doc/gnss/GnssArchitecture.md" target="_top">Architecture</a>
+        <a class="hud-link" data-slug="ambiguitygraph" data-fallback="../../../../../../gtsam/navigation/doc/gnss/AmbiguityGraph.ipynb" href="../../../../../../gtsam/navigation/doc/gnss/AmbiguityGraph.ipynb" target="_top">AmbiguityGraph</a>
+        <a class="hud-link" data-slug="navigation#gnss" data-fallback="../../../../../../gtsam/navigation/navigation.md#gnss" href="../../../../../../gtsam/navigation/navigation.md#gnss" target="_top">GNSS Tables</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lightbox Modal -->
+  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="modalTitle">Factor Graph</h3>
+        <button class="modal-close" id="modalClose" type="button">Close</button>
+      </div>
+      <div class="modal-svgs" id="modalSvgs"></div>
+      <div class="modal-foot">
+        <span id="modalDesc"></span>
+        <div class="hud-actions" id="modalActions"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const STAGE_W = 1140;
+      const STAGE_H = 1560;
+
+      // 1. Base URL resolver (localhost MyST, GitHub Pages, file://)
+      const { protocol, hostname, port, pathname } = window.location;
+      const isFile = protocol === "file:";
+      let siteBase = null;
+      let staticBase = null;
+      if (!isFile) {
+        if (hostname === "localhost" || hostname === "127.0.0.1") {
+          let refOrigin = null;
+          try { if (document.referrer) refOrigin = new URL(document.referrer).origin; } catch (_) {}
+          if (refOrigin && refOrigin !== window.location.origin) siteBase = refOrigin;
+          else if (port === "3100") siteBase = `${protocol}//${hostname}:3000`;
+          else siteBase = window.location.origin;
+          staticBase = window.location.origin;
+        } else {
+          const marker = "/gnss-walkthrough/";
+          const idx = pathname.indexOf(marker);
+          const prefix = idx >= 0 ? pathname.slice(0, idx) : "";
+          siteBase = `${window.location.origin}${prefix}`;
+          staticBase = siteBase;
+        }
+      }
+      const slugHref = (s, fb) => (isFile ? fb : `${siteBase}/${s}`);
+      const staticHref = (r, fb) => (isFile ? fb : `${staticBase}/${r}`);
+      const fgzSrc = (f) => (isFile ? `../../../../../../gtsam/navigation/doc/gnss/fgz/panels/${f}` : `${staticBase}/fgz/panels/${f}`);
+
+      document.querySelectorAll("a[data-slug], a[data-static]").forEach((a) => {
+        if (a.dataset.slug) a.setAttribute("href", slugHref(a.dataset.slug, a.dataset.fallback));
+        else if (a.dataset.static) a.setAttribute("href", staticHref(a.dataset.static, a.dataset.fallback));
+        if (!isFile) a.setAttribute("target", "_top");
+        else a.removeAttribute("target");
+      });
+      document.querySelectorAll("img[data-fgz]").forEach((img) => { img.src = fgzSrc(img.dataset.fgz); });
+
+      // 2. Theme toggle
+      const themeBtn = document.getElementById("themeToggle");
+      function applyTheme(t) {
+        document.documentElement.setAttribute("data-theme", t);
+        themeBtn.textContent = t === "dark" ? "Light" : "Dark";
+      }
+      const saved = (() => { try { return localStorage.getItem("gnss-roadmap-theme"); } catch (_) { return null; } })();
+      const initTheme = saved || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      applyTheme(initTheme);
+      themeBtn.addEventListener("click", () => {
+        const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        applyTheme(next);
+        try { localStorage.setItem("gnss-roadmap-theme", next); } catch (_) {}
+        drawEdges();
+      });
+
+      // 3. Auto-scale stage cleanly to fill full container width and height
+      const appEl = document.querySelector(".app");
+      const shell = document.getElementById("stageShell");
+      const stage = document.getElementById("stage");
+      function syncFrameHeight() {
+        try {
+          if (window.frameElement && window.frameElement.style) {
+            window.frameElement.style.setProperty("height", `${Math.ceil(appEl.scrollHeight) + 8}px`, "important");
+          }
+        } catch (_) {}
+      }
+      function fitStage() {
+        const avail = shell.clientWidth || STAGE_W;
+        const scale = avail / STAGE_W;
+        stage.style.transform = `scale(${scale})`;
+        shell.style.height = `${Math.ceil(STAGE_H * scale)}px`;
+        syncFrameHeight();
+      }
+
+      // 4. Curved cubic Bezier connectors (zero card crossings)
+      function getRect(id) {
+        const el = document.getElementById(id);
+        return {
+          left: parseFloat(el.style.left), top: parseFloat(el.style.top),
+          w: parseFloat(el.style.width), h: parseFloat(el.style.height),
+          get right() { return this.left + this.w; },
+          get bottom() { return this.top + this.h; },
+          get cx() { return this.left + this.w / 2; },
+          get cy() { return this.top + this.h / 2; },
+        };
+      }
+      function anchor(r, side, t = 0.5) {
+        if (side === "l") return { x: r.left, y: r.top + r.h * t };
+        if (side === "r") return { x: r.right, y: r.top + r.h * t };
+        if (side === "t") return { x: r.left + r.w * t, y: r.top };
+        return { x: r.left + r.w * t, y: r.bottom };
+      }
+
+      const EDGES = [
+        { from: "n-gps", to: "n-spp", fs: "b", ft: 0.48, ts: "t", tt: 0.30, color: "--t1", kind: "entry", label: "" },
+        { from: "n-spp", to: "n-odom", fs: "r", ft: 0.5, ts: "l", tt: 0.5, color: "--t1", kind: "off", label: "+ phase" },
+        { from: "n-spp", to: "n-rtk", fs: "b", ft: 0.5, ts: "t", tt: 0.24, color: "--t1", kind: "spine", label: "+ Z, I (PPP)" },
+        // High clean arc above n-odom from SPP -> Doppler Velocity
+        { from: "n-spp", to: "n-doppler", color: "--t2", kind: "off", label: "+ range-rate", custom: "M 310 114 C 310 46, 710 46, 774 134", lx: 555, ly: 64 },
+        { from: "n-doppler", to: "n-sd-doppler", fs: "b", ft: 0.5, ts: "t", tt: 0.5, color: "--t2", kind: "spine", label: "cancel clock drift" },
+        // Gutter curve from SD Doppler -> Double Difference
+        { from: "n-sd-doppler", to: "n-d-dd", color: "--t2", kind: "dotted", label: "clock-free velocity", custom: "M 943 538 C 943 598, 608 564, 548 634", lx: 740, ly: 566 },
+        // Table 1 <-> 3 bridge into Double Difference
+        { from: "n-rtk", to: "n-d-dd", fs: "b", ft: 0.48, ts: "t", tt: 0.5, color: "--t3", kind: "spine", label: "DD RTK" },
+        // 2x2 Differential Diamond
+        { from: "n-d-dd", to: "n-d-rd", fs: "l", ft: 0.72, ts: "t", tt: 0.5, color: "--t3", kind: "spine", label: "+ \u0394b" },
+        { from: "n-d-dd", to: "n-d-sd", fs: "r", ft: 0.72, ts: "t", tt: 0.5, color: "--t3", kind: "spine", label: "+ \u03b4s" },
+        { from: "n-d-rd", to: "n-d-diff", fs: "b", ft: 0.5, ts: "l", tt: 0.28, color: "--t3", kind: "spine", label: "+ \u03b4s" },
+        { from: "n-d-sd", to: "n-d-diff", fs: "b", ft: 0.5, ts: "r", tt: 0.28, color: "--t3", kind: "spine", label: "+ b_r" },
+        // Offshoots to right column
+        { from: "n-d-dd", to: "n-hybrid", fs: "r", ft: 0.5, ts: "l", tt: 0.5, color: "--t3", kind: "off", label: "projection & BIE" },
+        { from: "n-hybrid", to: "n-showcase", fs: "b", ft: 0.5, ts: "t", tt: 0.5, color: "--t3", kind: "off", label: "real 5.96 km CORS" },
+        { from: "n-d-diff", to: "n-diff-pr", fs: "r", ft: 0.5, ts: "l", tt: 0.5, color: "--t3", kind: "off", label: "code-only CORS" },
+        // Convergence into culminating 4-way tracking example
+        { from: "n-d-diff", to: "n-track", fs: "b", ft: 0.5, ts: "t", tt: 0.30, color: "--t3", kind: "spine", label: "compare all 4" },
+        { from: "n-d-rd", to: "n-track", color: "--t3", kind: "dotted", label: "", custom: "M 170 1076 C 144 1250, 144 1320, 160 1380" },
+        { from: "n-d-sd", to: "n-track", color: "--t3", kind: "dotted", label: "", custom: "M 588 1076 C 614 1250, 614 1320, 598 1380" },
+      ];
+
+      let hoveredId = null;
+      const svg = document.getElementById("edgesSvg");
+      const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+      function svgEl(tag, attrs) {
+        const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+        return el;
+      }
+      function bezierPath(p1, s1, p2, s2) {
+        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const k = Math.max(24, Math.min(82, dist * 0.36));
+        const off = (s) => (s === "l" ? [-k, 0] : s === "r" ? [k, 0] : s === "t" ? [0, -k] : [0, k]);
+        const [dx1, dy1] = off(s1), [dx2, dy2] = off(s2);
+        return {
+          d: `M ${p1.x} ${p1.y} C ${p1.x + dx1} ${p1.y + dy1}, ${p2.x + dx2} ${p2.y + dy2}, ${p2.x} ${p2.y}`,
+          lx: (p1.x + p2.x) / 2 + (dx1 + dx2) * 0.1,
+          ly: (p1.y + p2.y) / 2 + (dy1 + dy2) * 0.1,
+        };
+      }
+
+      function drawEdges() {
+        while (svg.firstChild) svg.removeChild(svg.firstChild);
+        const defs = svgEl("defs", {});
+        ["--t1", "--t2", "--t3"].forEach((c) => {
+          const marker = svgEl("marker", {
+            id: `m-${c.slice(2)}`, viewBox: "0 0 10 10", refX: "8.2", refY: "5",
+            markerWidth: "6.5", markerHeight: "6.5", orient: "auto-start-reverse",
+          });
+          marker.appendChild(svgEl("path", { d: "M 0 1.2 L 9 5 L 0 8.8 z", fill: cssVar(c) }));
+          defs.appendChild(marker);
+        });
+        svg.appendChild(defs);
+
+        EDGES.forEach((e) => {
+          const aEl = document.getElementById(e.from);
+          const bEl = document.getElementById(e.to);
+          const dimByFilter = aEl.classList.contains("dimmed") || bEl.classList.contains("dimmed");
+          const connected = hoveredId ? (e.from === hoveredId || e.to === hoveredId) : false;
+          const dimByHover = hoveredId && !connected;
+
+          let d, lx, ly;
+          if (e.custom) { d = e.custom; lx = e.lx; ly = e.ly; }
+          else {
+            const p1 = anchor(getRect(e.from), e.fs, e.ft ?? 0.5);
+            const p2 = anchor(getRect(e.to), e.ts, e.tt ?? 0.5);
+            ({ d, lx, ly } = bezierPath(p1, e.fs, p2, e.ts));
+          }
+
+          const opacity = dimByFilter ? 0.1 : (dimByHover ? 0.14 : (connected ? 1.0 : (e.kind === "dotted" ? 0.52 : 0.86)));
+          const sw = connected ? 3.1 : (e.kind === "spine" ? 2.5 : 1.9);
+          svg.appendChild(svgEl("path", {
+            d,
+            class: `edge-path${connected ? " flow" : ""}`,
+            stroke: cssVar(e.color),
+            "stroke-width": sw,
+            "stroke-dasharray": connected ? "8 6" : (e.kind === "off" ? "6 4" : (e.kind === "dotted" ? "3 5" : "none")),
+            opacity,
+            "marker-end": `url(#m-${e.color.slice(2)})`,
+          }));
+
+          if (e.label) {
+            const txt = svgEl("text", { x: lx, y: ly + 3.5, "text-anchor": "middle", class: "edge-pill-text", opacity });
+            txt.textContent = e.label;
+            svg.appendChild(txt);
+            const bb = txt.getBBox();
+            svg.insertBefore(svgEl("rect", {
+              x: bb.x - 6, y: bb.y - 2.5, width: bb.width + 12, height: bb.height + 5,
+              rx: 999, class: "edge-pill-bg", opacity,
+            }), txt);
+          }
+        });
+      }
+
+      // 5. Inspector HUD & neighborhood highlighting
+      const hudTitle = document.getElementById("hudTitle");
+      const hudDesc = document.getElementById("hudDesc");
+      const hudActions = document.getElementById("hudActions");
+      const defaultHudHTML = hudActions.innerHTML;
+
+      function setDefaultHud() {
+        hudTitle.textContent = "Explore the GNSS factor-graph roadmap";
+        hudDesc.textContent = "Solid cards open runnable examples; dashed blueprint cards open factor user guides. Hover any node to trace paths, or click \u2922 to zoom its fgz graph.";
+        hudActions.innerHTML = defaultHudHTML;
+      }
+
+      function buildActionButtons(el) {
+        const frag = document.createDocumentFragment();
+        const openA = document.createElement("a");
+        openA.className = "hud-link primary";
+        openA.textContent = el.dataset.static ? "Open Live App \u2197" : (el.classList.contains("kind-guide") ? "Open Guide \u2192" : "Open Example \u2192");
+        openA.href = el.getAttribute("href");
+        if (!isFile) openA.target = "_top";
+        frag.appendChild(openA);
+
+        [[el.dataset.guideSlug, el.dataset.guideLabel], [el.dataset.guide2Slug, el.dataset.guide2Label]].forEach(([s, l]) => {
+          if (!s) return;
+          const a = document.createElement("a");
+          a.className = "hud-link";
+          a.textContent = l;
+          a.href = slugHref(s, "#");
+          if (!isFile) a.target = "_top";
+          frag.appendChild(a);
+        });
+        return frag;
+      }
+
+      const allNodes = Array.from(document.querySelectorAll(".card, .entry-node"));
+      const guidePills = Array.from(document.querySelectorAll(".guide-pill"));
+      allNodes.forEach((el) => {
+        el.addEventListener("mouseenter", () => {
+          hoveredId = el.id;
+          const neighbors = new Set([el.id]);
+          EDGES.forEach((e) => {
+            if (e.from === el.id) neighbors.add(e.to);
+            if (e.to === el.id) neighbors.add(e.from);
+          });
+          allNodes.forEach((n) => {
+            n.classList.toggle("hi", neighbors.has(n.id));
+            if (!n.dataset.filterHidden) n.classList.toggle("dimmed", !neighbors.has(n.id));
+          });
+          hudTitle.textContent = el.dataset.title || "";
+          hudDesc.textContent = el.dataset.desc || "";
+          hudActions.innerHTML = "";
+          hudActions.appendChild(buildActionButtons(el));
+          drawEdges();
+        });
+        el.addEventListener("mouseleave", () => {
+          hoveredId = null;
+          allNodes.forEach((n) => {
+            n.classList.remove("hi");
+            n.classList.toggle("dimmed", Boolean(n.dataset.filterHidden));
+          });
+          setDefaultHud();
+          drawEdges();
+        });
+      });
+
+      // 6. Filters (including Examples and User Guides!)
+      const filterBtns = Array.from(document.querySelectorAll(".pill-btn[data-filter]"));
+      const halos = Array.from(document.querySelectorAll(".halo[data-halo]"));
+      filterBtns.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const f = btn.dataset.filter;
+          filterBtns.forEach((b) => b.classList.toggle("active", b === btn));
+          allNodes.forEach((n) => {
+            const tags = (n.dataset.tags || "").split(/\s+/);
+            const hide = !(f === "all" || tags.includes(f));
+            n.dataset.filterHidden = hide ? "1" : "";
+            n.classList.toggle("dimmed", hide);
+          });
+          guidePills.forEach((gp) => {
+            const tags = (gp.dataset.tags || "").split(/\s+/);
+            gp.classList.toggle("dimmed", !(f === "all" || tags.includes(f)));
+          });
+          halos.forEach((h) => {
+            const active = f === "all" || f === h.dataset.halo || f === "example" || f === "guide" || f === "real" || f === "phase";
+            h.classList.toggle("dimmed", !active);
+          });
+          drawEdges();
+        });
+      });
+
+      // 7. Lightbox modal
+      const backdrop = document.getElementById("modalBackdrop");
+      const modalTitle = document.getElementById("modalTitle");
+      const modalSvgs = document.getElementById("modalSvgs");
+      const modalDesc = document.getElementById("modalDesc");
+      const modalActions = document.getElementById("modalActions");
+      const closeModal = () => backdrop.classList.remove("open");
+      document.getElementById("modalClose").addEventListener("click", closeModal);
+      backdrop.addEventListener("click", (ev) => { if (ev.target === backdrop) closeModal(); });
+      window.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeModal(); });
+
+      document.querySelectorAll(".zoom-btn").forEach((btn) => {
+        btn.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const card = btn.closest(".card");
+          const files = (card.dataset.modalSvgs || "").split(",").filter(Boolean);
+          if (!files.length) return;
+          modalTitle.textContent = card.dataset.title;
+          modalDesc.textContent = card.dataset.desc;
+          modalSvgs.className = `modal-svgs${files.length > 1 ? " two" : ""}`;
+          modalSvgs.innerHTML = "";
+          files.forEach((f) => {
+            const img = document.createElement("img");
+            img.src = fgzSrc(f);
+            img.alt = f;
+            modalSvgs.appendChild(img);
+          });
+          modalActions.innerHTML = "";
+          modalActions.appendChild(buildActionButtons(card));
+          backdrop.classList.add("open");
+        });
+      });
+
+      fitStage();
+      requestAnimationFrame(() => { drawEdges(); syncFrameHeight(); });
+      window.addEventListener("resize", () => { fitStage(); drawEdges(); });
+      if (window.ResizeObserver) {
+        new ResizeObserver(syncFrameHeight).observe(appEl);
+      }
+    })();
+  </script>
+</body>
+</html>
