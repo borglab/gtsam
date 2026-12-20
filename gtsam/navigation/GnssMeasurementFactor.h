@@ -233,11 +233,11 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
       ar& BOOST_SERIALIZATION_NVP(bindings);
       if constexpr (Archive::is_loading::value) {
         const auto keys = this->keys_;
+        static_cast<Slots&>(*this) = Slots{};
         if (keys.empty() && bindings.empty() && epoch_.empty()) return;
         if (bindings.size() != epoch_.size() || keys.size() < widths.size())
           throw std::invalid_argument("Invalid GNSS batch bindings");
         this->keys_.resize(widths.size());
-        static_cast<Slots&>(*this) = Slots{};
         for (const auto& rowKeys : bindings)
           Slots::append(this->keys_, widths.size(), rowKeys);
         if (keys != this->keys_)
@@ -280,6 +280,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     if (this->keys_.empty()) {
       throw std::logic_error("Use an epoch constructor to add observations");
     }
+    Epoch<Model>::checkedSigma(sigma);
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
     if (epoch_.size() == 1) {
       double firstSigma;
@@ -288,15 +289,18 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
       if (!(firstSigma > 0.0) || !std::isfinite(firstSigma))
         throw std::invalid_argument(
             "Cannot batch a constrained GNSS observation");
+      SharedNoiseModel noise =
+          independentNoise(Vector2(firstSigma, sigma), robust);
       appendObservation(keys, model, measured, sigma);
       epoch_.setSigma(0, firstSigma);
       epoch_.setRobust(std::move(robust));
-      this->noiseModel_ = epoch_.independentNoiseModel();
+      this->noiseModel_ = std::move(noise);
       return;
     }
 #endif
+    SharedNoiseModel noise = epoch_.independentNoiseWith(sigma);
     appendObservation(keys, model, measured, sigma);
-    this->noiseModel_ = epoch_.independentNoiseModel();
+    this->noiseModel_ = std::move(noise);
   }
 
   Vector batchUnwhitened(const Values& values, OptionalMatrixVecType H) const {
@@ -705,6 +709,20 @@ class ClockEliminatingMeasurementFactor
 
   Vector unwhitenedError(const Values& values,
                          OptionalMatrixVecType H = nullptr) const override {
+    if (!dim()) {
+      if (H) {
+        if (this->epoch_.empty()) {
+          H->clear();
+        } else {
+          H->resize(this->keys_.size());
+          for (size_t j = 0; j < this->keys_.size(); ++j) {
+            H->at(j) =
+                Matrix::Zero(0, j < Base::widths.size() ? Base::widths[j] : 1);
+          }
+        }
+      }
+      return Vector(0);
+    }
     Vector errors = Base::batchUnwhitened(values, H);
     if (H)
       for (auto& jacobian : *H) eliminateJacobian(jacobian);

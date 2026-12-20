@@ -25,6 +25,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <type_traits>
 
 using namespace gtsam;
@@ -308,6 +309,83 @@ TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
 }
 
 }  // namespace shared_reference
+
+/* ************************************************************************* */
+TEST(GnssEpoch, SharedReferenceNoiseValidation) {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  CHECK_EXCEPTION(gnss::sharedReferenceNoise(-0.1, Vector(0), nullptr),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(gnss::sharedReferenceNoise(nan, Vector(0), nullptr),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(gnss::sharedReferenceNoise(inf, Vector(0), nullptr),
+                  std::invalid_argument);
+  for (double bad : {0.0, -0.1, nan, inf}) {
+    CHECK_EXCEPTION(gnss::sharedReferenceNoise(0.0, Vector1(bad), nullptr),
+                    std::invalid_argument);
+    CHECK_EXCEPTION(
+        gnss::sharedReferenceNoise(0.0, Vector2(0.5, bad), nullptr),
+        std::invalid_argument);
+  }
+  EXPECT(gnss::sharedReferenceNoise(0.0, Vector(0), nullptr) != nullptr);
+  EXPECT(gnss::sharedReferenceNoise(0.5, Vector(0), nullptr) != nullptr);
+  EXPECT(gnss::sharedReferenceNoise(0.0, Vector2(0.5, 0.8), nullptr) !=
+         nullptr);
+}
+
+/* ************************************************************************* */
+TEST(GnssEpoch, SingleObservationDoubleDifferenceUnwhitenedError) {
+  const Point3 base = kReceiverEcef + Point3(10.0, 0.0, 0.0);
+  const gnss::DifferencedPseudorange codeModel(
+      base, kSatelliteEcef, kSatelliteEcef);
+  const gnss::DifferencedCarrierPhase phaseModel(
+      0.19029367, base, kSatelliteEcef, kSatelliteEcef);
+
+  DoubleDifferencePseudorangeFactor code(0);
+  code.add(codeModel, 0.3, 0.5);
+  DoubleDifferenceCarrierPhaseFactor phase(0);
+  phase.add(2, phaseModel, 0.3, 0.01);
+
+  for (const NoiseModelFactor* factor :
+       std::array<const NoiseModelFactor*, 2>{&code, &phase}) {
+    EXPECT_LONGS_EQUAL(0, factor->dim());
+    std::vector<Matrix> H(factor->size(), Matrix::Ones(1, 1));
+    EXPECT_LONGS_EQUAL(0, factor->unwhitenedError(Values{}, &H).size());
+    EXPECT_LONGS_EQUAL(factor->size(), H.size());
+    EXPECT(H[0].rows() == 0 && H[0].cols() == 3);
+    if (factor == &phase) {
+      EXPECT(H[1].rows() == 0 && H[1].cols() == 1);
+    }
+    EXPECT_LONGS_EQUAL(0, factor->unwhitenedError(Values{}).size());
+    EXPECT_DOUBLES_EQUAL(0.0, factor->error(Values{}), 0.0);
+    EXPECT(factor->linearize(Values{})->empty());
+  }
+}
+
+/* ************************************************************************* */
+TEST(GnssEpoch, AddIndependentExceptionSafety) {
+  const gnss::Pseudorange model(kSatelliteEcef, 0.0);
+  DifferentialPseudorangeFactor factor(0, 1);
+  factor.add(2, model, 1.0, 0.5);
+  const size_t sizeBefore = factor.epoch().size();
+  const size_t keysBefore = factor.size();
+  const size_t dimBefore = factor.dim();
+  const size_t noiseDimBefore = factor.noiseModel()->dim();
+
+  // Invalid sigma must not mutate epoch_, keys_, or noiseModel_.
+  CHECK_EXCEPTION(factor.add(3, model, 2.0, 0.0), std::invalid_argument);
+  EXPECT_LONGS_EQUAL(sizeBefore, factor.epoch().size());
+  EXPECT_LONGS_EQUAL(keysBefore, factor.size());
+  EXPECT_LONGS_EQUAL(dimBefore, factor.dim());
+  EXPECT_LONGS_EQUAL(noiseDimBefore, factor.noiseModel()->dim());
+
+  // Duplicate/conflicting row key must also leave factor unchanged.
+  CHECK_EXCEPTION(factor.add(0, model, 2.0, 0.7), std::invalid_argument);
+  EXPECT_LONGS_EQUAL(sizeBefore, factor.epoch().size());
+  EXPECT_LONGS_EQUAL(keysBefore, factor.size());
+  EXPECT_LONGS_EQUAL(dimBefore, factor.dim());
+  EXPECT_LONGS_EQUAL(noiseDimBefore, factor.noiseModel()->dim());
+}
 
 /* ************************************************************************* */
 int main() {

@@ -995,6 +995,23 @@ TEST(SingleDifferenceDopplerFactor, BatchedSerialization) {
 }
 
 /* ************************************************************************* */
+TEST(DifferentialPseudorangeFactor, DeserializeEmptyIntoNonEmpty) {
+  DifferentialPseudorangeFactor empty(0, 1);
+  DifferentialPseudorangeFactor loaded(0, 1);
+  const gnss::Pseudorange model(Point3(-1.5e7, 2.0e7, 1.0e7), 0.0);
+  loaded.add(2, model, 2.5e7, 0.5);
+  loaded.add(3, model, 2.6e7, 0.8);
+
+  roundtrip(empty, loaded);
+  EXPECT(assert_equal(empty, loaded));
+
+  // Verify subsequent add() works cleanly with no stale slot state.
+  loaded.add(2, model, 2.5e7, 0.5);
+  EXPECT_LONGS_EQUAL(1, loaded.epoch().size());
+  EXPECT_LONGS_EQUAL(3, loaded.size());
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

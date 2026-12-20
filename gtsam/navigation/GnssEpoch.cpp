@@ -246,6 +246,10 @@ double SharedReferenceGaussian::logDetR() const {
 SharedNoiseModel sharedReferenceNoise(
     double refSigma, const Vector& sigmas,
     const noiseModel::mEstimator::Base::shared_ptr& robust) {
+  if (!std::isfinite(refSigma) || refSigma < 0.0 ||
+      !sigmas.allFinite() || (sigmas.array() <= 0.0).any()) {
+    throw std::invalid_argument("Invalid shared reference or target sigma");
+  }
   SharedNoiseModel noise;
   if (refSigma == 0.0 || sigmas.size() == 0) {
     noise = noiseModel::Diagonal::Sigmas(sigmas, false);

@@ -253,6 +253,15 @@ class Epoch {
     return independentNoise(map, robust_);
   }
 
+  /// Build the independent noise model after appending one more sigma.
+  SharedNoiseModel independentNoiseWith(double nextSigma) const {
+    checkedSigma(nextSigma);
+    Vector allSigmas(sigmas_.size() + 1);
+    for (size_t i = 0; i < sigmas_.size(); ++i) allSigmas(i) = sigmas_[i];
+    allSigmas(sigmas_.size()) = nextSigma;
+    return independentNoise(allSigmas, robust_);
+  }
+
   /// Build the clock-eliminated noise model after appending one more sigma.
   SharedNoiseModel clockEliminatedNoiseWith(double nextSigma,
                                             bool ddMode) const {
