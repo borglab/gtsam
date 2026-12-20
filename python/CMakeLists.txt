@@ -10,10 +10,6 @@ file(READ "${PROJECT_SOURCE_DIR}/README.md" README_CONTENTS)
 configure_file(${PROJECT_PYTHON_SOURCE_DIR}/setup.py.in
                ${GTSAM_PYTHON_BUILD_DIRECTORY}/setup.py)
 
-# Supply MANIFEST.in for older versions of Python
-file(COPY ${PROJECT_PYTHON_SOURCE_DIR}/MANIFEST.in
-     DESTINATION ${GTSAM_PYTHON_BUILD_DIRECTORY})
-
 set(WRAP_BUILD_TYPE_POSTFIXES ${GTSAM_BUILD_TYPE_POSTFIXES})
 
 include(PybindWrap)
@@ -267,9 +263,23 @@ foreach(specialization_file ${GTSAM_PYTHON_SPECIALIZATION_FILES})
                 "${GTSAM_MODULE_PATH}/specializations/${specialization_file_name}" COPYONLY)
 endforeach()
 
-# Common directory for data/datasets stored with the package.
-# This will store the data in the Python site package directly.
-file(COPY "${GTSAM_SOURCE_DIR}/examples/Data" DESTINATION "${GTSAM_MODULE_PATH}")
+option(GTSAM_PYTHON_BUNDLE_DATA
+       "Bundle examples/Data inside the Python package and wheel"
+       ON)
+if(GTSAM_PYTHON_BUNDLE_DATA)
+    file(WRITE ${GTSAM_PYTHON_BUILD_DIRECTORY}/MANIFEST.in "recursive-include gtsam/Data *\n")
+    file(COPY "${GTSAM_SOURCE_DIR}/examples/Data" DESTINATION "${GTSAM_MODULE_PATH}")
+else()
+    file(WRITE ${GTSAM_PYTHON_BUILD_DIRECTORY}/MANIFEST.in "include gtsam/data_manifest.json\n")
+    file(REMOVE_RECURSE "${GTSAM_MODULE_PATH}/Data")
+    execute_process(
+        COMMAND "${PYTHON_EXECUTABLE}" "${PROJECT_PYTHON_SOURCE_DIR}/generate_data_manifest.py"
+                "${GTSAM_SOURCE_DIR}/examples/Data" "${GTSAM_MODULE_PATH}/data_manifest.json" "${GTSAM_SOURCE_DIR}"
+        RESULT_VARIABLE _gtsam_data_manifest_result)
+    if(NOT _gtsam_data_manifest_result EQUAL 0)
+        message(FATAL_ERROR "Failed to generate GTSAM Python example data manifest")
+    endif()
+endif()
 
 # Add gtsam as a dependency to the install target
 set(GTSAM_PYTHON_DEPENDENCIES ${GTSAM_PYTHON_TARGET})

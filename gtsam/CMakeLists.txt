@@ -159,6 +159,23 @@ if(QNX)
 # for more info, check PR#1968 https://github.com/borglab/gtsam/pull/1968
 set(QNX_TARGET_DATASET_DIR "/data/home/root/qnxuser/test" CACHE STRING "Path to your on-target testing folder.")
 endif()
+# Whether floating-point std::to_chars compiles and links with the configured
+# toolchain and deployment target. __cpp_lib_to_chars is not reliable: Apple's
+# libc++ omits it even where the call works.
+include(CheckCXXSourceCompiles)
+include(CMakePushCheckState)
+cmake_push_check_state(RESET)
+set(CMAKE_REQUIRED_FEATURES ${GTSAM_COMPILE_FEATURES_PUBLIC})
+check_cxx_source_compiles([[
+  #include <charconv>
+  int main() {
+    char buffer[64];
+    double value = 0.1;
+    auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    return result.ec == std::errc() ? 0 : 1;
+  }
+]] GTSAM_HAVE_FLOAT_TO_CHARS)
+cmake_pop_check_state()
 configure_file(config.h.in config.h)
 set(library_name GTSAM) # For substitution in dllexport.h.in
 configure_file("${GTSAM_SOURCE_DIR}/cmake/dllexport.h.in" "dllexport.h")
