@@ -995,6 +995,7 @@ TEST(SingleDifferenceDopplerFactor, BatchedSerialization) {
 }
 
 /* ************************************************************************* */
+// Clears stale slot state when deserializing an empty archive into a factor.
 TEST(DifferentialPseudorangeFactor, DeserializeEmptyIntoNonEmpty) {
   DifferentialPseudorangeFactor empty(0, 1);
   DifferentialPseudorangeFactor loaded(0, 1);

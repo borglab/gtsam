@@ -311,6 +311,7 @@ TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
 }  // namespace shared_reference
 
 /* ************************************************************************* */
+// Rejects invalid reference or target sigmas even when the fast path applies.
 TEST(GnssEpoch, SharedReferenceNoiseValidation) {
   const double nan = std::numeric_limits<double>::quiet_NaN();
   const double inf = std::numeric_limits<double>::infinity();
@@ -334,6 +335,7 @@ TEST(GnssEpoch, SharedReferenceNoiseValidation) {
 }
 
 /* ************************************************************************* */
+// Keeps zero-dim DD unwhitenedError consistent without looking up Values.
 TEST(GnssEpoch, SingleObservationDoubleDifferenceUnwhitenedError) {
   const Point3 base = kReceiverEcef + Point3(10.0, 0.0, 0.0);
   const gnss::DifferencedPseudorange codeModel(
@@ -363,6 +365,7 @@ TEST(GnssEpoch, SingleObservationDoubleDifferenceUnwhitenedError) {
 }
 
 /* ************************************************************************* */
+// Leaves epoch_, keys_, and noiseModel_ unchanged when add() throws.
 TEST(GnssEpoch, AddIndependentExceptionSafety) {
   const gnss::Pseudorange model(kSatelliteEcef, 0.0);
   DifferentialPseudorangeFactor factor(0, 1);
