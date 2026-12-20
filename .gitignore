@@ -56,3 +56,6 @@ build-tbb/
 
 # benchmark
 mpc_benchmark_local/
+
+# Downloaded GNSS example datasets
+python/gtsam/examples/navigation/gnss_data/

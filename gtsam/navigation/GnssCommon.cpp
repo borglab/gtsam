@@ -20,7 +20,6 @@
 #include <gtsam/base/Testable.h>
 
 #include <cmath>
-#include <stdexcept>
 
 namespace gtsam {
 namespace gnss {
@@ -29,8 +28,8 @@ namespace gnss {
 //*****************************************************************************
 double DoubleDifferenceData::model(const Point3& rcv,
                                    OptionalJacobian<1, 3> H_rcv) const {
-  const SingleDifference reference(satRefRov, satRefBase, basePos);
-  const SingleDifference target(satTargetRov, satTargetBase, basePos);
+  const DifferencedPseudorange reference{basePos, satRefBase, satRefRov};
+  const DifferencedPseudorange target{basePos, satTargetBase, satTargetRov};
   Matrix13 Href, Htarget;
   const double refRange = reference(rcv, H_rcv ? &Href : nullptr);
   const double targetRange = target(rcv, H_rcv ? &Htarget : nullptr);
@@ -90,57 +89,6 @@ bool LeverArm::equals(const LeverArm& other, double tol) const {
   if (ecef_T_nav.has_value() != other.ecef_T_nav.has_value()) return false;
   if (ecef_T_nav && !ecef_T_nav->equals(*other.ecef_T_nav, tol)) return false;
   return true;
-}
-
-//*****************************************************************************
-void extractScalarNoiseModel(const SharedNoiseModel& model, double& sigma,
-                             noiseModel::mEstimator::Base::shared_ptr& robust) {
-  robust.reset();
-  if (!model) {
-    sigma = 1.0;
-    return;
-  }
-  SharedNoiseModel inner = model;
-  if (const auto robustModel =
-          std::dynamic_pointer_cast<const noiseModel::Robust>(model)) {
-    robust = robustModel->robust();
-    inner = robustModel->noise();
-  }
-  if (const auto diag =
-          std::dynamic_pointer_cast<const noiseModel::Diagonal>(inner)) {
-    if (diag->dim() != 1) {
-      throw std::invalid_argument(
-          "GNSS scalar constructor requires a 1-D noise model");
-    }
-    sigma = diag->sigma(0);
-    return;
-  }
-  if (const auto gauss =
-          std::dynamic_pointer_cast<const noiseModel::Gaussian>(inner)) {
-    if (gauss->dim() != 1) {
-      throw std::invalid_argument(
-          "GNSS scalar constructor requires a 1-D noise model");
-    }
-    const double r = std::abs(gauss->R()(0, 0));
-    if (!(r > 0.0)) {
-      throw std::invalid_argument(
-          "GNSS scalar constructor requires a positive noise model precision");
-    }
-    sigma = 1.0 / r;
-    return;
-  }
-  throw std::invalid_argument(
-      "GNSS scalar constructor requires a 1-D Gaussian/Diagonal/Robust model");
-}
-
-//*****************************************************************************
-bool robustEquals(const noiseModel::mEstimator::Base::shared_ptr& lhs,
-                  const noiseModel::mEstimator::Base::shared_ptr& rhs,
-                  double tol) {
-  if (!lhs && !rhs) return true;
-  if (!lhs || !rhs) return false;
-  return lhs->reweightScheme() == rhs->reweightScheme() &&
-         lhs->equals(*rhs, tol);
 }
 
 }  // namespace gnss

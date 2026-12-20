@@ -19,41 +19,63 @@ class TestCarrierPhaseFactor(unittest.TestCase):
         origin = np.zeros(3)
         satellite = np.array([0., 0., 10.])
         pose = gtsam.Pose3()
-        noise = gtsam.noiseModel.Isotropic.Sigma(1, 0.1)
-        args = (0, 1, 2, 10., satellite)
-        phase = gtsam.CarrierPhaseFactor(
-            *args, satelliteClockBias=0., wavelength=0.25, model=noise)
-        ecef = gtsam.CarrierPhaseFactorArm(
-            *args, gtsam.gnss.LeverArm(origin), 0., 0.25, noise)
+        obs = (gtsam.gnss.CarrierPhase(0.25, satellite, 0.), 10., 0.1)
+        phase = gtsam.CarrierPhaseFactor(0, 1)
+        ecef = gtsam.CarrierPhaseFactorArm(0, 1, gtsam.gnss.LeverArm(origin))
         local = gtsam.CarrierPhaseFactorArm(
-            *args, gtsam.gnss.LeverArm(origin, pose), 0., 0.25, noise)
+            0, 1, gtsam.gnss.LeverArm(origin, pose))
+        for factor in (phase, ecef, local):
+            factor.add(2, *obs)
         self.assertIsNone(ecef.arm().ecef_T_nav)
         self.assertTrue(local.arm().ecef_T_nav.equals(pose, 1e-12))
         for factor, state in [(phase, origin), (ecef, pose), (local, pose)]:
-            np.testing.assert_allclose(factor.evaluateError(state, 0., 3.), [0.75])
+            values = gtsam.Values()
+            values.insert(0, state)
+            values.insert(1, 0.)
+            values.insert(2, 3.)
+            np.testing.assert_allclose(factor.unwhitenedError(values), [0.75])
 
     def test_shared_arm(self):
-        """Reuse the same antenna geometry across scalar and differenced rows."""
+        """Reuse the same antenna geometry across code, phase and differenced rows."""
         origin = np.zeros(3)
         sat = np.array([0., 0., 10.])
         target = np.array([10., 0., 0.])
         offset = np.array([1., 0., 0.])
         pose = gtsam.Pose3(gtsam.Rot3(), -offset)
-        noise = gtsam.noiseModel.Unit.Create(1)
         arm = gtsam.gnss.LeverArm(offset, np.array([0., 0., 1.]))
-        code = gtsam.UndifferencedPseudorangeFactorArm(
-            0, 1, 2, 3, 10., sat, arm, 2., 1., 0., noise)
-        phase = gtsam.UndifferencedCarrierPhaseFactorArm(
-            0, 1, 2, 3, 4, 10., sat, code.arm(), 2., 1., 0.25, 0., noise)
-        corrected = gtsam.DifferentialPseudorangeFactorArm(
-            0, 1, 2, 10., sat, arm, 0., noise)
-        dd = gtsam.DoubleDifferenceCarrierPhaseFactorArm(
-            0, 1, 2, 10., 10., 10., 10., sat, target, sat, target,
-            origin, 0.25, arm, noise)
-        np.testing.assert_allclose(code.evaluateError(pose, 0., 0., 0.), [0.])
-        np.testing.assert_allclose(phase.evaluateError(pose, 0., 0., 0., 3.), [0.75])
-        np.testing.assert_allclose(corrected.evaluateError(pose, 0., 1.), [-1.])
-        np.testing.assert_allclose(dd.evaluateError(pose, 3., 1.), [0.5])
+        code = gtsam.UndifferencedPseudorangeFactorArm(0, 1, 2, arm)
+        code.add(
+            3,
+            gtsam.gnss.AtmosphericPseudorange(gtsam.gnss.Pseudorange(sat), 2., 1.),
+            10.,
+            1.)
+        phase = gtsam.UndifferencedCarrierPhaseFactorArm(0, 1, 2, code.arm())
+        phase.add(
+            3, 4,
+            gtsam.gnss.AtmosphericCarrierPhase(
+                gtsam.gnss.CarrierPhase(0.25, sat), 2., 1.),
+            10., 1.)
+        corrected = gtsam.DifferentialPseudorangeFactorArm(0, 1, arm)
+        corrected.add(2, gtsam.gnss.Pseudorange(sat), 10., 1.)
+        dd = gtsam.DoubleDifferenceCarrierPhaseFactorArm(0, arm)
+        dd.add(
+            1, gtsam.gnss.DifferencedCarrierPhase(0.25, origin, sat, sat),
+            0., 0.)
+        dd.add(
+            2, gtsam.gnss.DifferencedCarrierPhase(0.25, origin, target, target),
+            0., 1.)
+        values = gtsam.Values()
+        values.insert(0, pose)
+        values.insert(1, 0.)
+        values.insert(2, 0.)
+        values.insert(3, 0.)
+        values.insert(4, 3.)
+        np.testing.assert_allclose(code.unwhitenedError(values), [0.])
+        np.testing.assert_allclose(phase.unwhitenedError(values), [0.75])
+        values.update(2, 1.)
+        np.testing.assert_allclose(corrected.unwhitenedError(values), [-1.])
+        values.update(1, 3.)
+        np.testing.assert_allclose(dd.unwhitenedError(values), [0.5])
         np.testing.assert_array_equal(dd.arm().leverVelocity, [0., 1., 0.])
 
 

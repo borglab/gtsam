@@ -21,12 +21,13 @@
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/linear/LossFunctions.h>
-#include <gtsam/navigation/GnssBatchedMeasurementFactor.h>
 #include <gtsam/navigation/GnssCommon.h>
-#include <gtsam/navigation/GnssDifferencedMeasurementFactor.h>
 #include <gtsam/navigation/GnssMeasurementFactor.h>
-#include <gtsam/nonlinear/NoiseModelFactorN.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+#include <boost/serialization/version.hpp>
+#endif
 
 #include <algorithm>
 #include <optional>
@@ -36,7 +37,7 @@
 namespace gtsam {
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-/// @deprecated Use gnss::Observation<gnss::Pseudorange>.
+/// @deprecated Use gnss::Pseudorange with add().
 using PseudorangeBase = GnssMeasurementBase;
 #endif
 
@@ -44,21 +45,9 @@ namespace gnss {
 
 /// Code observations share a single clock bias in seconds.
 template <>
-struct Epoch<Pseudorange> {
-  using Input = Observation<Pseudorange>;
+struct EpochPolicy<Pseudorange> : RangePolicy<Pseudorange, 0, true> {
   using ArmStates = std::tuple<Pose3>;
   using Clocks = std::tuple<double>;
-
-  /// Code uses the ECEF antenna position directly.
-  static void prepare(Input&, const LeverArm&) {}
-
-  /// Code observations already carry the complete prediction.
-  static Input observation(const Input& row) { return row; }
-
-  /// The clock derivative is constant across satellites.
-  static auto clock(double bias) {
-    return std::make_pair(bias, std::array{C_LIGHT});
-  }
 };
 
 }  // namespace gnss
@@ -91,9 +80,9 @@ struct Epoch<Pseudorange> {
  * Performance", Second Edition, 2012.
  */
 class GTSAM_EXPORT PseudorangeFactor
-    : public gnss::BatchedMeasurementFactor<gnss::Pseudorange> {
+    : public gnss::MeasurementFactor<gnss::Pseudorange> {
  private:
-  using Base = BatchedMeasurementFactor;
+  using Base = MeasurementFactor;
 
  public:
   /// shorthand for a smart pointer to a factor
@@ -108,22 +97,19 @@ class GTSAM_EXPORT PseudorangeFactor
   ~PseudorangeFactor() override = default;
 
   /**
-   * Construct a batched PseudorangeFactor from a vector of measurements.
+   * Construct a batched PseudorangeFactor.
    *
    * @param receiverPositionKey Receiver gtsam::Point3 ECEF position node.
    * @param receiverClockBiasKey Receiver clock bias node [s].
-   * @param measurements Satellite pseudorange measurements at this epoch.
    * @param robust Optional per-satellite robust M-estimator (nullptr = L2).
    */
   PseudorangeFactor(
       Key receiverPositionKey, Key receiverClockBiasKey,
-      std::vector<gnss::Observation<gnss::Pseudorange>> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /**
-   * Construct a single-satellite PseudorangeFactor (scalar convenience
-   * constructor; prefer the batched constructor or add() for multi-satellite
-   * epochs).
+   * @deprecated Use the batched constructor and add().
    *
    * @param receiverPositionKey Receiver gtsam::Point3 ECEF position node.
    * @param receiverClockBiasKey Receiver clock bias node [s].
@@ -137,18 +123,13 @@ class GTSAM_EXPORT PseudorangeFactor
       double measuredPseudorange, const Point3& satellitePosition,
       double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+#endif
 
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         std::make_shared<This>(*this));
   }
-
-  /// Unwhitened residual vector of size observations().size().
-  Vector evaluateError(const Point3& receiverPosition,
-                       const double& receiverClockBias,
-                       OptionalMatrixType HreceiverPos = nullptr,
-                       OptionalMatrixType HreceiverClockBias = nullptr) const;
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION  ///
@@ -200,29 +181,33 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactor
-    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::Pseudorange>> {
+    : public gnss::PppBatch<gnss::AtmosphericPseudorange, false> {
  private:
-  using Base = MeasurementFactor;
+  using Base = gnss::PppBatch<gnss::AtmosphericPseudorange, false>;
 
  public:
-  using Base::evaluateError;
+  /// Construct a batch with shared receiver keys.
+  UndifferencedPseudorangeFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey},
+             robust) {}
+
+  /// Append one observation and its satellite-specific keys.
+  void add(Key slantIonoKey, const gnss::AtmosphericPseudorange& model,
+           double measured, double sigma = 1.0) {
+    this->addIndependent({slantIonoKey}, model, measured, sigma);
+  }
+
   typedef std::shared_ptr<UndifferencedPseudorangeFactor> shared_ptr;
   typedef UndifferencedPseudorangeFactor This;
 
   UndifferencedPseudorangeFactor() = default;
   virtual ~UndifferencedPseudorangeFactor() = default;
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /**
-   * @param receiverPositionKey  Receiver Point3 ECEF position node.
-   * @param receiverClockBiasKey Receiver clock bias node [s].
-   * @param tropoZenithWetKey    Tropospheric zenith wet delay node [m].
-   * @param slantIonoKey         Slant ionospheric delay node (this sat) [m].
-   * @param measuredPseudorange  SSR-corrected pseudorange [m].
-   * @param satellitePosition    Satellite ECEF position [m].
-   * @param tropoWetMapping      Wet mapping function m_w at predicted elevation.
-   * @param ionoCoefficient      Ionospheric coefficient mu_f (+1 on L1).
-   * @param satelliteClockBias   Satellite clock bias [s].
-   * @param model                1-D pseudorange noise model.
+   * @deprecated Use the batched constructor and add().
    */
   UndifferencedPseudorangeFactor(
       Key receiverPositionKey, Key receiverClockBiasKey,
@@ -231,31 +216,32 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
       double tropoWetMapping, double ionoCoefficient,
       double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+#endif
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         gtsam::NonlinearFactor::shared_ptr(new This(*this)));
   }
 
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
-  /// Fixed mapping from zenith wet delay to delay along the signal path.
-  inline double tropoMapping() const { return observation_.model.tropoMapping; }
-  /// Frequency coefficient before the observable determines the sign.
-  inline double ionoCoefficient() const {
-    return observation_.model.ionoCoefficient;
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Inspect epoch() instead.
+  inline double tropoMapping() const {
+    return this->epoch_.model(0).tropoMapping;
   }
+  /// @deprecated Inspect epoch() instead.
+  inline double ionoCoefficient() const {
+    return this->epoch_.model(0).ionoCoefficient;
+  }
+#endif
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    Base::serializeBase(ar, *this);
-    gnss::serializePpp(ar, observation_);
+  void serialize(ARCHIVE& ar, const unsigned int version) {
+    if (version != 2)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -281,20 +267,33 @@ struct traits<UndifferencedPseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
-    : public gnss::MeasurementFactor<gnss::Undifferenced<gnss::Pseudorange>,
-                                     true> {
+    : public gnss::PppBatch<gnss::AtmosphericPseudorange, true> {
  private:
-  using Base = MeasurementFactor;
+  using Base = gnss::PppBatch<gnss::AtmosphericPseudorange, true>;
 
  public:
-  using Base::evaluateError;
+  /// Construct a batch with shared receiver keys.
+  UndifferencedPseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
+      const gnss::LeverArm& arm,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, robust,
+             {arm}) {}
+
+  /// Append one observation and its satellite-specific keys.
+  void add(Key slantIonoKey, const gnss::AtmosphericPseudorange& model,
+           double measured, double sigma = 1.0) {
+    this->addIndependent({slantIonoKey}, model, measured, sigma);
+  }
+
   typedef std::shared_ptr<UndifferencedPseudorangeFactorArm> shared_ptr;
   typedef UndifferencedPseudorangeFactorArm This;
 
   UndifferencedPseudorangeFactorArm() = default;
   virtual ~UndifferencedPseudorangeFactorArm() = default;
 
-  /// Construct a single observation using the body pose and antenna offset.
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use the batched constructor and add().
   UndifferencedPseudorangeFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       Key slantIonoKey, double measuredPseudorange,
@@ -303,8 +302,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
       double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
+  /// @deprecated Use the batched constructor and add().
   UndifferencedPseudorangeFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       Key slantIonoKey, double measuredPseudorange,
@@ -313,7 +311,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
       double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
+  /// @deprecated Use the batched constructor and add().
   UndifferencedPseudorangeFactorArm(
       Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       Key slantIonoKey, double measuredPseudorange,
@@ -328,11 +326,6 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
         gtsam::NonlinearFactor::shared_ptr(new This(*this)));
   }
 
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
   /// Antenna configuration shared by all observations in this factor.
   const gnss::LeverArm& arm() const { return arm_; }
 
@@ -341,21 +334,24 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   const Point3& leverArm() const { return arm_.b; }
   /// @deprecated Use arm().ecef_T_nav.
   const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
-#endif
-  /// Fixed mapping from zenith wet delay to delay along the signal path.
-  inline double tropoMapping() const { return observation_.model.tropoMapping; }
-  /// Frequency coefficient before the observable determines the sign.
-  inline double ionoCoefficient() const {
-    return observation_.model.ionoCoefficient;
+  /// @deprecated Inspect epoch() instead.
+  inline double tropoMapping() const {
+    return this->epoch_.model(0).tropoMapping;
   }
+  /// @deprecated Inspect epoch() instead.
+  inline double ionoCoefficient() const {
+    return this->epoch_.model(0).ionoCoefficient;
+  }
+#endif
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    Base::serializeBase(ar, *this);
-    gnss::serializePpp(ar, observation_, &arm_, version);
+    if (version != 3)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -364,88 +360,6 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
 template <>
 struct traits<UndifferencedPseudorangeFactorArm>
     : public Testable<UndifferencedPseudorangeFactorArm> {};
-
-/**
- * Simple differentially-corrected pseudorange factor for precise positioning.
- *
- * This factor implements the model prescribed by chapter 5.8.2 from [1],
- * where a reference GNSS receiver with known position provides differential
- * pseudorange corrections for a "user" receiver to eliminate common-mode
- * atmospheric errors. The idea being that spatially local receivers experience
- * the same atmospheric errors since their signal paths pass through the same
- * regions of Earth's atmosphere. Therefore, this factor accepts an additional
- * "differential correction" variable from a reference receiver to cancel-out
- * local-area biases from the user's pseudoranges.
- *
- * Note that this factor is designed for code-phase measurements.
- *
- * Please see the `DifferentialPseudorangeExample.ipynb` notebook
- * for a demonstration of this factor on CORS datasets.
- *
- * The keys are ECEF antenna position @f$p@f$ (Point3, meters), receiver
- * clock bias @f$dt_r@f$ (seconds) and correction @f$d_s@f$ (meters).
- * With Sagnac-corrected range @f$\rho_s@f$ and measured pseudorange
- * @f$P_s@f$, the residual is
- * @f[
- *   e_s = \rho_s(p) + c(dt_r-dt_s) - P_s - d_s.
- * @f]
- *
- * Base and rover factors can share the correction key for a satellite
- * while keeping separate position and clock keys. This lets the graph
- * constrain the base position independently. DoubleDifferencePseudorangeFactor
- * takes a fixed base position and forms differences within the factor.
- *
- * @ingroup navigation
- *
- * REFERENCES:
- * [1] P. Misra et. al., "Global Positioning Systems: Signals, Measurements, and
- * Performance", Second Edition, 2012.
- */
-class GTSAM_EXPORT DifferentialPseudorangeFactor
-    : public gnss::MeasurementFactor<gnss::Differential<gnss::Pseudorange>,
-                                     false, Vector1> {
- private:
-  using Base = MeasurementFactor;
-
- public:
-  using Base::evaluateError;
-  typedef std::shared_ptr<DifferentialPseudorangeFactor> shared_ptr;
-  typedef DifferentialPseudorangeFactor This;
-
-  DifferentialPseudorangeFactor() = default;
-  virtual ~DifferentialPseudorangeFactor() = default;
-
-  DifferentialPseudorangeFactor(
-      Key receiverPositionKey, Key receiverClockBiasKey,
-      Key differentialCorrectionKey, double measuredPseudorange,
-      const Point3& satellitePosition, double satelliteClockBias = 0.0,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
-  }
-
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
- private:
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-  friend class boost::serialization::access;
-  template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    Base::serializeBase(ar, *this);
-    gnss::serializeRange(ar, observation_.measured,
-                         observation_.model.pseudorange);
-  }
-#endif
-};
-
-/// traits
-template <>
-struct traits<DifferentialPseudorangeFactor>
-    : public Testable<DifferentialPseudorangeFactor> {};
 
 /**
  * Batched GNSS pseudorange factor with lever arm correction.
@@ -468,9 +382,9 @@ struct traits<DifferentialPseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT PseudorangeFactorArm
-    : public gnss::BatchedMeasurementFactor<gnss::Pseudorange, true> {
+    : public gnss::MeasurementFactor<gnss::Pseudorange, true> {
  private:
-  using Base = BatchedMeasurementFactor;
+  using Base = MeasurementFactor;
 
  public:
   /// shorthand for a smart pointer to a factor
@@ -487,25 +401,24 @@ class GTSAM_EXPORT PseudorangeFactorArm
   /// Construct a batch using the antenna configuration for this epoch.
   PseudorangeFactorArm(
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
-      std::vector<gnss::Observation<gnss::Pseudorange>> measurements = {},
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
-  /// Construct a single observation using the body pose and antenna offset.
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use the batched constructor and add().
   PseudorangeFactorArm(
       Key poseKey, Key receiverClockBiasKey, double measuredPseudorange,
       const Point3& satellitePosition, const gnss::LeverArm& arm,
       double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
+  /// @deprecated Use the batched constructor and add().
   PseudorangeFactorArm(
       Key poseKey, Key receiverClockBiasKey, double measuredPseudorange,
       const Point3& satellitePosition, const Point3& leverArm,
       double satelliteClockBias = 0.0,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
+  /// @deprecated Use the batched constructor and add().
   PseudorangeFactorArm(
       Key poseKey, Key receiverClockBiasKey, double measuredPseudorange,
       const Point3& satellitePosition, const Point3& leverArm,
@@ -518,11 +431,6 @@ class GTSAM_EXPORT PseudorangeFactorArm
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         std::make_shared<This>(*this));
   }
-
-  /// Unwhitened residual vector of size observations().size().
-  Vector evaluateError(const Pose3& pose, const double& receiverClockBias,
-                       OptionalMatrixType H_pose = nullptr,
-                       OptionalMatrixType HreceiverClockBias = nullptr) const;
 
   /// Antenna configuration shared by all observations in this factor.
   const gnss::LeverArm& arm() const { return arm_; }
@@ -551,207 +459,6 @@ class GTSAM_EXPORT PseudorangeFactorArm
 template <>
 struct traits<PseudorangeFactorArm>
     : public Testable<PseudorangeFactorArm> {};
-
-/**
- * Differentially-corrected pseudorange factor with lever arm correction.
- *
- * Combines the differential correction model of DifferentialPseudorangeFactor
- * with the lever arm compensation of PseudorangeFactorArm. Uses a Pose3
- * (position + attitude) as the receiver state variable.
- *
- * The error model is:
- *   error = geometricRange(satPos, antenna_pos) + c*(dt_u - dt_s)
- *         - pseudorange - correction
- *
- * When the optional ecef_T_nav transform is provided, the pose key is
- * interpreted as a local navigation frame pose (e.g., ENU), and the factor
- * internally converts it to ECEF via ecef_T_body = ecef_T_nav * nav_T_body.
- *
- * Only the pose derivative depends on this mapping. The correction key
- * can be shared with a base receiver's DifferentialPseudorangeFactor.
- *
- * @ingroup navigation
- */
-class GTSAM_EXPORT DifferentialPseudorangeFactorArm
-    : public gnss::MeasurementFactor<gnss::Differential<gnss::Pseudorange>,
-                                     true, Vector1> {
- private:
-  using Base = MeasurementFactor;
-
- public:
-  using Base::evaluateError;
-  typedef std::shared_ptr<DifferentialPseudorangeFactorArm> shared_ptr;
-  typedef DifferentialPseudorangeFactorArm This;
-
-  DifferentialPseudorangeFactorArm() = default;
-  virtual ~DifferentialPseudorangeFactorArm() = default;
-
-  /// Construct a single observation using the body pose and antenna offset.
-  DifferentialPseudorangeFactorArm(
-      Key poseKey, Key receiverClockBiasKey, Key differentialCorrectionKey,
-      double measuredPseudorange, const Point3& satellitePosition,
-      const gnss::LeverArm& arm, double satelliteClockBias = 0.0,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
-  DifferentialPseudorangeFactorArm(
-      Key poseKey, Key receiverClockBiasKey, Key differentialCorrectionKey,
-      double measuredPseudorange, const Point3& satellitePosition,
-      const Point3& leverArm, double satelliteClockBias = 0.0,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-
-  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
-  DifferentialPseudorangeFactorArm(
-      Key poseKey, Key receiverClockBiasKey, Key differentialCorrectionKey,
-      double measuredPseudorange, const Point3& satellitePosition,
-      const Point3& leverArm, const Pose3& ecef_T_nav,
-      double satelliteClockBias = 0.0,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-#endif
-
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
-  }
-
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-  /// Antenna configuration shared by all observations in this factor.
-  const gnss::LeverArm& arm() const { return arm_; }
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Use arm().b.
-  const Point3& leverArm() const { return arm_.b; }
-  /// @deprecated Use arm().ecef_T_nav.
-  const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
-#endif
-
- private:
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-  friend class boost::serialization::access;
-  template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int version) {
-    Base::serializeBase(ar, *this);
-    gnss::serializeRange(ar, observation_.measured,
-                         observation_.model.pseudorange);
-    gnss::serializeArm(ar, arm_, version);
-  }
-#endif
-};
-
-/// traits
-template <>
-struct traits<DifferentialPseudorangeFactorArm>
-    : public Testable<DifferentialPseudorangeFactorArm> {};
-
-namespace gnss {
-
-/// Build the joint noise model for code rows with a shared reference.
-GTSAM_EXPORT SharedNoiseModel sharedReferenceNoise(
-    double refSigma, const std::vector<Observation<SingleDifference>>& targets,
-    const noiseModel::mEstimator::Base::shared_ptr& robust);
-
-/// Code observations share a fixed base and one receiver key.
-template <bool Arm>
-class DifferencedMeasurementFactor<SingleDifference, Arm>
-    : public DifferencedRows<SingleDifference, Arm,
-                             NoiseModelFactorN<PositionState<Arm>>> {
-  using Base = DifferencedRows<SingleDifference, Arm,
-                               NoiseModelFactorN<PositionState<Arm>>>;
-  using typename Base::Row;
-  using typename Base::State;
-  using Robust = noiseModel::mEstimator::Base::shared_ptr;
-
-  static void validate(const Row& row, bool reference) {
-    if (!std::isfinite(row.sigma) || row.sigma < 0 ||
-        (!reference && row.sigma == 0)) {
-      throw std::invalid_argument(
-          "DD sigmas must be finite and positive except for a fixed reference");
-    }
-  }
-
- protected:
-  DifferencedMeasurementFactor() = default;
-
-  DifferencedMeasurementFactor(const SharedNoiseModel& noise, Key key,
-                               const Row& reference, std::vector<Row> targets,
-                               const ArmStorage<Arm>& storage = {})
-      : Base(noise, {key}, storage) {
-    validate(reference, true);
-    for (const auto& target : targets) validate(target, false);
-    this->reference_ = reference;
-    this->targets_ = std::move(targets);
-  }
-
-  DifferencedMeasurementFactor(Key key, const Row& reference,
-                               std::vector<Row> targets, const Robust& robust,
-                               const ArmStorage<Arm>& storage = {})
-      : DifferencedMeasurementFactor(nullptr, key, reference,
-                                     std::move(targets), storage) {
-    this->noiseModel_ =
-        sharedReferenceNoise(this->reference_.sigma, this->targets_, robust);
-  }
-
-  bool sameCode(const DifferencedMeasurementFactor& other, double tol) const {
-    return traits<double>::Equals(this->reference_.sigma,
-                                  other.reference_.sigma, tol) &&
-           this->sameRows(other, tol);
-  }
-
- public:
-  using Base::evaluateError;
-
-  /// Append a target only after its extended covariance has been validated.
-  void add(const Row& target) {
-    if (!this->noiseModel_)
-      throw std::logic_error("A DD target requires a reference satellite");
-    const double sigma = this->reference_.sigma;
-    auto targets = this->targets_;
-    Robust robust;
-    if (targets.size() == 1 && sigma == 0.0) {
-      // Recover the original noise of a one-target scalar constructor.
-      double first = 1.0;
-      extractScalarNoiseModel(this->noiseModel_, first, robust);
-      if (!(first > 0.0) || !std::isfinite(first)) {
-        throw std::invalid_argument(
-            "Cannot extend a constrained DD observation");
-      }
-      targets.front().sigma = first;
-    } else if (const auto wrapper =
-                   std::dynamic_pointer_cast<noiseModel::Robust>(
-                       this->noiseModel_)) {
-      robust = wrapper->robust();
-    }
-    validate(target, false);
-    targets.push_back(target);
-    this->noiseModel_ = sharedReferenceNoise(sigma, targets, robust);
-    this->targets_.swap(targets);
-  }
-
-  /// Subtract each unweighted target residual from the common reference.
-  Vector evaluateError(const State& state, Matrix* Hstate) const override {
-    return this->template errors<Vector>(state, Hstate, code);
-  }
-
-  /// Whiten the receiver columns and signed residuals together.
-  GaussianFactor::shared_ptr linearize(const Values& values) const override {
-    return linearizeGaussian<JacobianFactor, Base>(
-        *this, values, this->targets_.size(),
-        [&](const State& state, Matrix& Ab) {
-          this->fillRows(state, Ab, code);
-        });
-  }
-
- private:
-  static double code(const Row& row, const Point3& antenna, bool, Matrix13* H) {
-    return row.residual(antenna, H);
-  }
-};
-
-}  // namespace gnss
 
 /**
  * Double-difference pseudorange factor for one reference and multiple targets.
@@ -796,12 +503,28 @@ class DifferencedMeasurementFactor<SingleDifference, Arm>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
-    : public gnss::DifferencedMeasurementFactor<gnss::SingleDifference> {
+    : public gnss::ClockEliminatingMeasurementFactor<
+          gnss::DifferencedPseudorange, false, 0> {
  private:
-  using Base = DifferencedMeasurementFactor;
+  using Base =
+      gnss::ClockEliminatingMeasurementFactor<gnss::DifferencedPseudorange,
+                                              false, 0>;
 
  public:
-  using Base::evaluateError;
+  /// Construct an empty epoch. In DD mode the first observation is the
+  /// reference.
+  explicit DoubleDifferencePseudorangeFactor(
+      Key positionKey,
+      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base(positionKey, mode, robust) {}
+
+  /// Append a satellite observation. The first row is the DD reference.
+  void add(const gnss::DifferencedPseudorange& model, double measured,
+           double sigma = 1.0) {
+    this->addClockEliminated({}, model, measured, sigma);
+  }
+
   typedef std::shared_ptr<DoubleDifferencePseudorangeFactor> shared_ptr;
   typedef DoubleDifferencePseudorangeFactor This;
 
@@ -809,25 +532,9 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
 
   virtual ~DoubleDifferencePseudorangeFactor() = default;
 
-  /// Construct a batch sharing the same reference satellite.
-  DoubleDifferencePseudorangeFactor(
-      Key positionKey,
-      const gnss::Observation<gnss::SingleDifference>& reference,
-      std::vector<gnss::Observation<gnss::SingleDifference>> targets = {},
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /**
-   * @param positionKey   Rover Point3 ECEF position.
-   * @param prRovRef      Rover pseudorange for ref satellite [m].
-   * @param prBaseRef     Base pseudorange for ref satellite [m].
-   * @param prRovTarget   Rover pseudorange for target satellite [m].
-   * @param prBaseTarget  Base pseudorange for target satellite [m].
-   * @param satRefRov     Ref satellite ECEF at rover observation time [m].
-   * @param satTargetRov  Target satellite ECEF at rover observation time [m].
-   * @param satRefBase    Ref satellite ECEF at base observation time [m].
-   * @param satTargetBase Target satellite ECEF at base observation time [m].
-   * @param basePos       Base station ECEF position [m].
-   * @param model         1-D noise model.
+   * @deprecated Use the batched constructor and add().
    */
   DoubleDifferencePseudorangeFactor(
       Key positionKey,
@@ -837,6 +544,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
       const Point3& satRefBase, const Point3& satTargetBase,
       const Point3& basePos,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+#endif
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -846,16 +554,14 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
   void print(const std::string& s = "", const KeyFormatter& keyFormatter =
                                             DefaultKeyFormatter) const override;
 
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    Base::serializeBase(ar, *this);
-    Base::serializeRows(ar);
+  void serialize(ARCHIVE& ar, const unsigned int version) {
+    if (version != 3)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    Base::serializeClockBatch(ar, *this);
   }
 #endif
 };
@@ -877,12 +583,28 @@ struct traits<DoubleDifferencePseudorangeFactor>
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
-    : public gnss::DifferencedMeasurementFactor<gnss::SingleDifference, true> {
+    : public gnss::ClockEliminatingMeasurementFactor<
+          gnss::DifferencedPseudorange, true, 0> {
  private:
-  using Base = DifferencedMeasurementFactor;
+  using Base =
+      gnss::ClockEliminatingMeasurementFactor<gnss::DifferencedPseudorange,
+                                              true, 0>;
 
  public:
-  using Base::evaluateError;
+  /// Construct an empty epoch. In DD mode the first observation is the
+  /// reference.
+  explicit DoubleDifferencePseudorangeFactorArm(
+      Key poseKey, const gnss::LeverArm& arm,
+      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base(poseKey, mode, robust, {arm}) {}
+
+  /// Append a satellite observation. The first row is the DD reference.
+  void add(const gnss::DifferencedPseudorange& model, double measured,
+           double sigma = 1.0) {
+    this->addClockEliminated({}, model, measured, sigma);
+  }
+
   typedef std::shared_ptr<DoubleDifferencePseudorangeFactorArm> shared_ptr;
   typedef DoubleDifferencePseudorangeFactorArm This;
 
@@ -890,14 +612,8 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
 
   virtual ~DoubleDifferencePseudorangeFactorArm() = default;
 
-  /// Construct a batch with a shared reference satellite.
-  DoubleDifferencePseudorangeFactorArm(
-      Key poseKey, const gnss::LeverArm& arm,
-      const gnss::Observation<gnss::SingleDifference>& reference,
-      std::vector<gnss::Observation<gnss::SingleDifference>> targets = {},
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
-  /// Construct one reference-minus-target double difference.
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use the batched constructor and add().
   DoubleDifferencePseudorangeFactorArm(
       Key poseKey, double prRovRef, double prBaseRef, double prRovTarget,
       double prBaseTarget, const Point3& satRefRov, const Point3& satTargetRov,
@@ -905,8 +621,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
       const Point3& basePos, const gnss::LeverArm& arm,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
+  /// @deprecated Use the batched constructor and add().
   DoubleDifferencePseudorangeFactorArm(
       Key poseKey, double prRovRef, double prBaseRef, double prRovTarget,
       double prBaseTarget, const Point3& satRefRov, const Point3& satTargetRov,
@@ -914,7 +629,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
       const Point3& basePos, const Point3& leverArm,
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 
-  /// @deprecated Pass a gnss::LeverArm with the offset and optional frame.
+  /// @deprecated Use the batched constructor and add().
   DoubleDifferencePseudorangeFactorArm(
       Key poseKey, double prRovRef, double prBaseRef, double prRovTarget,
       double prBaseTarget, const Point3& satRefRov, const Point3& satTargetRov,
@@ -931,9 +646,6 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
   void print(const std::string& s = "", const KeyFormatter& keyFormatter =
                                             DefaultKeyFormatter) const override;
 
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
   /// Antenna configuration shared by all observations in this factor.
   const gnss::LeverArm& arm() const { return arm_; }
 
@@ -948,10 +660,10 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    Base::serializeBase(ar, *this);
-    Base::serializeRows(ar);
-    ar& boost::serialization::make_nvp("arm_", arm_);
+  void serialize(ARCHIVE& ar, const unsigned int version) {
+    if (version != 3)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    Base::serializeClockBatch(ar, *this);
   }
 #endif
 };
@@ -960,9 +672,140 @@ template <>
 struct traits<DoubleDifferencePseudorangeFactorArm>
     : public Testable<DoubleDifferencePseudorangeFactorArm> {};
 
+/// Differential code factor with explicit receiver clock and correction keys.
+class GTSAM_EXPORT DifferentialPseudorangeFactor
+    : public gnss::CorrectedMeasurementBatch<gnss::Pseudorange, false> {
+  using Base = gnss::CorrectedMeasurementBatch<gnss::Pseudorange, false>;
+
+ public:
+  using This = DifferentialPseudorangeFactor;
+  using shared_ptr = std::shared_ptr<This>;
+
+  DifferentialPseudorangeFactor() = default;
+
+  /// Construct an empty batch with the shared receiver keys.
+  DifferentialPseudorangeFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use the batched constructor and add().
+  DifferentialPseudorangeFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      Key differentialCorrectionKey, double measuredPseudorange,
+      const Point3& satellitePosition, double satelliteClockBias = 0.0,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+#endif
+
+  /// Append a code observation with an explicit satellite correction key.
+  void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
+           double measured, double sigma = 1.0) {
+    this->addIndependent({differentialCorrectionKey}, model, measured, sigma);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int version) {
+    if (version != 4)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<DifferentialPseudorangeFactor>
+    : public Testable<DifferentialPseudorangeFactor> {};
+
+/// Differential code measured at an antenna driven by a body pose.
+class GTSAM_EXPORT DifferentialPseudorangeFactorArm
+    : public gnss::CorrectedMeasurementBatch<gnss::Pseudorange, true> {
+  using Base = gnss::CorrectedMeasurementBatch<gnss::Pseudorange, true>;
+
+ public:
+  using This = DifferentialPseudorangeFactorArm;
+  using shared_ptr = std::shared_ptr<This>;
+
+  DifferentialPseudorangeFactorArm() = default;
+
+  /// Construct an empty batch with a fixed antenna configuration.
+  DifferentialPseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use the batched constructor and add().
+  DifferentialPseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, Key differentialCorrectionKey,
+      double measuredPseudorange, const Point3& satellitePosition,
+      const gnss::LeverArm& arm, double satelliteClockBias = 0.0,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+
+  /// @deprecated Use the batched constructor and add().
+  DifferentialPseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, Key differentialCorrectionKey,
+      double measuredPseudorange, const Point3& satellitePosition,
+      const Point3& leverArm, double satelliteClockBias = 0.0,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+
+  /// @deprecated Use the batched constructor and add().
+  DifferentialPseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, Key differentialCorrectionKey,
+      double measuredPseudorange, const Point3& satellitePosition,
+      const Point3& leverArm, const Pose3& ecef_T_nav,
+      double satelliteClockBias = 0.0,
+      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
+#endif
+
+  /// Append a code observation with an explicit satellite correction key.
+  void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
+           double measured, double sigma = 1.0) {
+    this->addIndependent({differentialCorrectionKey}, model, measured, sigma);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+  /// Antenna configuration shared by all observations.
+  const gnss::LeverArm& arm() const { return this->arm_; }
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Use arm().b.
+  const Point3& leverArm() const { return arm().b; }
+  /// @deprecated Use arm().ecef_T_nav.
+  const std::optional<Pose3>& ecefTnav() const { return arm().ecef_T_nav; }
+#endif
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int version) {
+    if (version != 5)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<DifferentialPseudorangeFactorArm>
+    : public Testable<DifferentialPseudorangeFactorArm> {};
+
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactorArm, 1)
-BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactor, 2)
+BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactorArm, 3)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 3)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 3)
+BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactor, 4)
+BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactorArm, 5)
 #endif

@@ -51,7 +51,9 @@ project:
         - file: ./gtsam/navigation/doc/gnss/UndifferencedGnssFactors.ipynb
         - file: ./gtsam/navigation/doc/gnss/DopplerFactors.ipynb
         - file: ./gtsam/navigation/doc/gnss/SingleDifferenceDopplerFactors.ipynb
+        - file: ./gtsam/navigation/doc/gnss/DifferentialPseudorangeFactor.ipynb
         - file: ./gtsam/navigation/doc/gnss/DoubleDifferenceGnssFactors.ipynb
+        - file: ./gtsam/navigation/doc/gnss/ClockProjectionGnssFactors.ipynb
         - file: ./gtsam/navigation/doc/gnss/AmbiguityGraph.ipynb
       - file: ./gtsam/planning/doc/PlanningOverview.md
         title: Planning

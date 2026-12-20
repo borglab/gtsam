@@ -99,11 +99,13 @@ def dd_observations(frame, data):
 
     For batched pseudoranges, group by (ref, f). Each pr_ref or pr_target
     tuple gives rover and base readings followed by satellite positions.
-    Supply the satellite positions, base position, rover minus base reading
-    and sigma to ObservationSingleDifference. The scalar factors accept
-    the complete observation tuples:
-      ``DoubleDifferencePseudorangeFactor(pos, *pr_args, noise)``
-      ``DoubleDifferenceCarrierPhaseFactor(pos, ambRef, ambTgt, *cp_args, lam, noise)``
+    Construct DifferencedPseudorange with the base position and satellite
+    positions at base and rover times, then pass that model, the rover minus
+    base reading and sigma to an empty DoubleDifferencePseudorangeFactor via
+    ``add(model, measured, sigma)``.
+    Carrier-phase observations follow the same pattern with
+    ``DifferencedCarrierPhase`` and
+    ``DoubleDifferenceCarrierPhaseFactor.add(ambKey, model, measured, sigma)``.
     """
     obs, obsb, dd = frame
     by_sys = {}
@@ -222,9 +224,11 @@ def load_ppp(datadir, n_epochs=120, min_epoch=20):
 def undiff_observations(frame, data):
     """Yield ready-to-use undifferenced observations for one PPP epoch.
 
-    Each item carries the satellite/clock/iono bookkeeping plus argument tuples:
-      ``UndifferencedPseudorangeFactor(pos, clk, ztd, iono, *pr_args, noise)``
-      ``UndifferencedCarrierPhaseFactor(pos, clk, ztd, iono, amb, *cp_args, noise)``
+    Each item carries the satellite/clock/iono bookkeeping plus ``pr_args``
+    ``(measured, sat_pos, wet_map, iono_coeff, sat_clock)`` and ``cp_args``
+    ``(measured, sat_pos, wet_map, iono_coeff, wavelength, sat_clock)`` for
+    populating ``UndifferencedPseudorangeFactor`` and
+    ``UndifferencedCarrierPhaseFactor`` via ``add(...)``.
     Only satellites with both frequencies present (so the slant iono is
     observable) are returned.
     """
@@ -335,15 +339,14 @@ def doppler_observations(previous, current, data):
 
     Only satellites seen at both epochs are returned, because the receiver
     clock drift is modelled as the difference of the two clock-bias states and
-    the satellite clock drift is differenced from the same pair. Both factors
-    accept the same measurement list::
+    the satellite clock drift is differenced from the same pair::
 
-        measurements = []
+        factor = DopplerFactor(vel, biasPrev, biasCurr, dt)
         for o in doppler_observations(previous, current, data):
             hz, wavelength, position, velocity, receiver = o.meas_args
-            measurements.append(gtsam.gnss.ObservationRangeRate(
-                position, velocity, o.sat_drift, receiver, -wavelength * hz, sigma * o.w))
-        factor = DopplerFactor(vel, biasPrev, biasCurr, dt, measurements)
+            factor.add(
+                gtsam.gnss.RangeRate(position, velocity, receiver, o.sat_drift),
+                -wavelength * hz, sigma * o.w)
     """
     from cssrlib.gnss import timediff
 
@@ -357,7 +360,7 @@ def doppler_observations(previous, current, data):
             sat_drift=sat_drift,
             w=1.0 / max(np.sin(o.el), 0.1),
             meas_args=(o.doppler, o.lam, o.sat_pos, o.sat_vel, data.xyz_ref),
-            epoch_args=(dt, sat_drift))  # For callers using the scalar constructor.
+            epoch_args=(dt, sat_drift))
 
 
 def save_doppler_data(data, path):
