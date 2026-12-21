@@ -34,6 +34,10 @@
       --t3-halo: rgba(124, 58, 237, 0.05);
       --t3-line: rgba(124, 58, 237, 0.26);
 
+      --sim: #b45309;
+      --sim-halo: rgba(180, 83, 9, 0.05);
+      --sim-line: rgba(180, 83, 9, 0.30);
+
       --app-green: #16a34a;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
@@ -67,6 +71,10 @@
       --t3: #a78bfa;
       --t3-halo: rgba(139, 92, 246, 0.10);
       --t3-line: rgba(167, 139, 250, 0.36);
+
+      --sim: #fbbf24;
+      --sim-halo: rgba(251, 191, 36, 0.08);
+      --sim-line: rgba(251, 191, 36, 0.32);
 
       --app-green: #4ade80;
     }
@@ -189,7 +197,7 @@
       border: 1px solid rgba(15, 23, 42, 0.14);
     }
 
-    /* Logical 2D Graph Stage: 1140 x 1560 fills wide MyST right-margin layout */
+    /* Logical 2D Graph Stage fills the wide MyST right-margin layout */
     .stage-shell {
       width: 100%;
       overflow: hidden;
@@ -205,11 +213,11 @@
     .stage {
       position: relative;
       width: 1140px;
-      height: 1560px;
+      height: 1908px;
       transform-origin: top left;
     }
 
-    /* Cluster halos for the 3 tables */
+    /* Cluster halos for the three tables and simulation */
     .halo {
       position: absolute;
       border-radius: 22px;
@@ -219,6 +227,7 @@
     .halo.t1 { background: var(--t1-halo); border-color: var(--t1-line); }
     .halo.t2 { background: var(--t2-halo); border-color: var(--t2-line); }
     .halo.t3 { background: var(--t3-halo); border-color: var(--t3-line); }
+    .halo.sim { background: var(--sim-halo); border-color: var(--sim-line); }
     .halo.dimmed { opacity: 0.25; }
 
     .halo-label {
@@ -237,6 +246,7 @@
     .halo.t1 .halo-label { color: var(--t1); }
     .halo.t2 .halo-label { color: var(--t2); }
     .halo.t3 .halo-label { color: var(--t3); }
+    .halo.sim .halo-label { color: var(--sim); }
     .halo-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 
     /* Guide reference pills inside halo headers */
@@ -274,7 +284,7 @@
       position: absolute;
       inset: 0;
       width: 1140px;
-      height: 1560px;
+      height: 1908px;
       pointer-events: none;
       z-index: 2;
     }
@@ -376,6 +386,7 @@
       border-color: var(--t3);
       border-style: dashed;
     }
+    .card.kind-guide.sim:hover, .card.kind-guide.sim.hi { border-color: var(--sim); }
 
     /* LIVE APP card: distinct dark-hero green accent */
     .card.kind-app {
@@ -656,6 +667,7 @@
           <button class="pill-btn" data-filter="t3" type="button">Table 3</button>
           <button class="pill-btn" data-filter="real" type="button">Real Data</button>
           <button class="pill-btn" data-filter="phase" type="button">Carrier Phase</button>
+          <button class="pill-btn" data-filter="sim" type="button">Simulation</button>
         </div>
         <button class="pill-btn" id="themeToggle" type="button">Dark</button>
       </div>
@@ -707,8 +719,13 @@
           </div>
         </div>
 
+        <!-- Synthetic measurements -->
+        <div class="halo sim" data-halo="sim" style="left:372px;top:1570px;width:386px;height:324px;">
+          <span class="halo-label"><span class="halo-dot"></span>GNSS Simulation</span>
+        </div>
+
         <!-- Dynamic curved cubic Bezier SVG layer -->
-        <svg class="edges" id="edgesSvg" viewBox="0 0 1140 1560" aria-hidden="true"></svg>
+        <svg class="edges" id="edgesSvg" viewBox="0 0 1140 1908" aria-hidden="true"></svg>
 
         <!-- Entry Example pill: GPSFactor -->
         <a class="entry-node" id="n-gps" data-tags="t1 example" data-slug="gpsfactorexample"
@@ -844,7 +861,7 @@
               <img data-fgz="DoubleDifferenceCarrierPhaseFactor.svg" alt="DoubleDifferenceCarrierPhaseFactor graph" />
               <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
             </div>
-            <div class="chips"><span class="chip ok">Sat &#x2715;</span><span class="chip ok">Clk &#x2715;</span><span class="chip">1.90 cm</span></div>
+            <div class="chips"><span class="chip ok">Sat &#x2715;</span><span class="chip ok">Clk &#x2715;</span><span class="chip">1.57 cm</span></div>
           </div>
         </a>
 
@@ -863,7 +880,7 @@
               <img data-fgz="ReceiverDifferenceCarrierPhaseFactor.svg" alt="ReceiverDifferenceCarrierPhaseFactor graph" />
               <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
             </div>
-            <div class="chips"><span class="chip ok">Sat &#x2715;</span><span class="chip est">Clk &#x2713;</span><span class="chip">1.89 cm</span></div>
+            <div class="chips"><span class="chip ok">Sat &#x2715;</span><span class="chip est">Clk &#x2713;</span><span class="chip">1.53 cm</span></div>
           </div>
         </a>
 
@@ -882,7 +899,7 @@
               <img data-fgz="SatelliteDifferenceCarrierPhaseFactor.svg" alt="SatelliteDifferenceCarrierPhaseFactor graph" />
               <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
             </div>
-            <div class="chips"><span class="chip est">Sat &#x2713;</span><span class="chip ok">Clk &#x2715;</span><span class="chip">1.33 cm</span></div>
+            <div class="chips"><span class="chip est">Sat &#x2713;</span><span class="chip ok">Clk &#x2715;</span><span class="chip">1.12 cm</span></div>
           </div>
         </a>
 
@@ -901,12 +918,12 @@
               <img data-fgz="DifferentialCarrierPhaseFactor.svg" alt="DifferentialCarrierPhaseFactor graph" />
               <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
             </div>
-            <div class="chips"><span class="chip est">Sat &#x2713;</span><span class="chip est">Clk &#x2713;</span><span class="chip">1.32 cm</span></div>
+            <div class="chips"><span class="chip est">Sat &#x2713;</span><span class="chip est">Clk &#x2713;</span><span class="chip">1.11 cm</span></div>
           </div>
         </a>
 
         <!-- ==================== TABLE 3: RIGHT EXAMPLE / APP COLUMN ==================== -->
-        <a class="card kind-example t3" id="n-hybrid" data-tags="t3 example phase"
+        <a class="card kind-example t3" id="n-hybrid" data-tags="t3 example phase sim"
            data-slug="gnsshybridambiguityexample"
            data-fallback="../GnssHybridAmbiguityExample.ipynb"
            data-title="Example · Hybrid Integer Ambiguities"
@@ -980,7 +997,7 @@
         </a>
 
         <!-- ==================== CULMINATING EXAMPLE ==================== -->
-        <a class="card kind-example t3" id="n-track" data-tags="t3 example phase"
+        <a class="card kind-example t3" id="n-track" data-tags="t3 example phase sim"
            data-slug="gnssambiguitytrackingexample"
            data-fallback="../GnssAmbiguityTrackingExample.ipynb"
            data-title="Example · Multi-Epoch Ambiguity Tracking & Cycle Slip"
@@ -995,11 +1012,33 @@
               <span class="chip ok">All 4 Table 3 families</span>
             </div>
             <div class="ladder">
-              <div class="step-bar"><div class="lbl">1. Double Diff</div><div class="val">1.90 cm</div><div class="bar-track"><div class="bar-fill" style="width:100%;"></div></div></div>
-              <div class="step-bar"><div class="lbl">2. Receiver Diff</div><div class="val">1.89 cm</div><div class="bar-track"><div class="bar-fill" style="width:99%;"></div></div></div>
-              <div class="step-bar"><div class="lbl">3. Satellite Diff</div><div class="val">1.33 cm</div><div class="bar-track"><div class="bar-fill" style="width:70%;"></div></div></div>
-              <div class="step-bar"><div class="lbl">4. Differential</div><div class="val">1.32 cm</div><div class="bar-track"><div class="bar-fill" style="width:69%;"></div></div></div>
+              <div class="step-bar"><div class="lbl">1. Double Diff</div><div class="val">1.57 cm</div><div class="bar-track"><div class="bar-fill" style="width:100%;"></div></div></div>
+              <div class="step-bar"><div class="lbl">2. Receiver Diff</div><div class="val">1.53 cm</div><div class="bar-track"><div class="bar-fill" style="width:97%;"></div></div></div>
+              <div class="step-bar"><div class="lbl">3. Satellite Diff</div><div class="val">1.12 cm</div><div class="bar-track"><div class="bar-fill" style="width:71%;"></div></div></div>
+              <div class="step-bar"><div class="lbl">4. Differential</div><div class="val">1.11 cm</div><div class="bar-track"><div class="bar-fill" style="width:71%;"></div></div></div>
             </div>
+          </div>
+        </a>
+
+        <!-- ==================== SIMULATION ==================== -->
+        <a class="card kind-guide sim" id="n-simulator" data-tags="sim guide phase"
+           data-slug="gnssscenariorunner"
+           data-fallback="../../../../../../gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb"
+           data-title="User Guide · GnssScenarioRunner"
+           data-desc="GnssConstellation propagates nominal GPS and Galileo constellations. GnssScenarioRunner generates multifrequency code, carrier phase and Doppler along antenna trajectories, with shared errors, lever arms, cycle slips and dropouts."
+           data-guide-slug="scenariorunner" data-guide-label="IMU ScenarioRunner"
+           data-guide-fallback="../../../../../../gtsam/navigation/doc/ScenarioRunner.ipynb"
+           data-navipedia="GNSS_Basic_Observables" data-navipedia-label="GNSS Observables"
+           href="../../../../../../gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb" target="_top"
+           style="left:400px;top:1640px;width:330px;height:236px;">
+          <div class="card-ribbon"><span>&#x1F4D6; User Guide</span><span>Synthetic data</span></div>
+          <div class="card-body">
+            <div class="card-title">GNSS Scenario Runner</div>
+            <div class="sketch-box">
+              <img src="scenario-runner.png" data-preview alt="Turning antenna trajectories and simulated carrier-phase lock interruptions" />
+              <button class="zoom-btn" type="button" title="Zoom simulation plot" aria-label="Zoom GNSS simulation plot">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip">GPS + Galileo</span><span class="chip">8 bands</span><span class="chip">Slips / outages</span></div>
           </div>
         </a>
       </div>
@@ -1009,11 +1048,12 @@
     <div class="hud" id="hud">
       <div class="hud-info">
         <div class="hud-title" id="hudTitle">Explore the GNSS factor-graph roadmap</div>
-        <div class="hud-desc" id="hudDesc">Solid cards open runnable examples; dashed blueprint cards open factor user guides. Hover any node to trace paths, or click &#x2922; to zoom its fgz graph.</div>
+        <div class="hud-desc" id="hudDesc">Solid cards open runnable examples. Dashed cards open user guides. Hover a node to trace paths, or click &#x2922; to enlarge its graph or plot.</div>
       </div>
       <div class="hud-actions" id="hudActions">
         <a class="hud-link" data-slug="gnssarchitecture" data-fallback="../../../../../../gtsam/navigation/doc/gnss/GnssArchitecture.md" href="../../../../../../gtsam/navigation/doc/gnss/GnssArchitecture.md" target="_top">Architecture</a>
         <a class="hud-link" data-slug="ambiguitygraph" data-fallback="../../../../../../gtsam/navigation/doc/gnss/AmbiguityGraph.ipynb" href="../../../../../../gtsam/navigation/doc/gnss/AmbiguityGraph.ipynb" target="_top">AmbiguityGraph</a>
+        <a class="hud-link" data-slug="gnssscenariorunner" data-fallback="../../../../../../gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb" href="../../../../../../gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb" target="_top">GNSS Simulator</a>
         <a class="hud-link" data-slug="navigation#gnss" data-fallback="../../../../../../gtsam/navigation/navigation.md#gnss" href="../../../../../../gtsam/navigation/navigation.md#gnss" target="_top">GNSS Tables</a>
       </div>
     </div>
@@ -1037,7 +1077,7 @@
   <script>
     (function () {
       const STAGE_W = 1140;
-      const STAGE_H = 1560;
+      const STAGE_H = 1908;
 
       // 1. Base URL resolver (localhost MyST, GitHub Pages, file://)
       const { protocol, hostname, port, pathname } = window.location;
@@ -1049,7 +1089,11 @@
           let refOrigin = null;
           try { if (document.referrer) refOrigin = new URL(document.referrer).origin; } catch (_) {}
           if (refOrigin && refOrigin !== window.location.origin) siteBase = refOrigin;
-          else if (port === "3100") siteBase = `${protocol}//${hostname}:3000`;
+          // MyST allocates the default content port 100 above the app port.
+          // Both may advance to the next available port on a local preview.
+          else if (Number(port) >= 3100 && Number(port) < 3200) {
+            siteBase = `${protocol}//${hostname}:${Number(port) - 100}`;
+          }
           else siteBase = window.location.origin;
           staticBase = window.location.origin;
         } else {
@@ -1150,6 +1194,8 @@
         { from: "n-d-diff", to: "n-track", fs: "b", ft: 0.5, ts: "t", tt: 0.30, color: "--t3", kind: "spine", label: "compare all 4" },
         { from: "n-d-rd", to: "n-track", color: "--t3", kind: "dotted", label: "", custom: "M 170 1076 C 144 1250, 144 1320, 160 1380" },
         { from: "n-d-sd", to: "n-track", color: "--t3", kind: "dotted", label: "", custom: "M 588 1076 C 614 1250, 614 1320, 598 1380" },
+        // The tracking example uses synthetic observations from the simulator.
+        { from: "n-simulator", to: "n-track", fs: "t", ts: "b", color: "--sim", kind: "off", label: "synthetic observations" },
       ];
 
       let hoveredId = null;
@@ -1175,7 +1221,7 @@
       function drawEdges() {
         while (svg.firstChild) svg.removeChild(svg.firstChild);
         const defs = svgEl("defs", {});
-        ["--t1", "--t2", "--t3"].forEach((c) => {
+        ["--t1", "--t2", "--t3", "--sim"].forEach((c) => {
           const marker = svgEl("marker", {
             id: `m-${c.slice(2)}`, viewBox: "0 0 10 10", refX: "8.2", refY: "5",
             markerWidth: "6.5", markerHeight: "6.5", orient: "auto-start-reverse",
@@ -1233,7 +1279,7 @@
 
       function setDefaultHud() {
         hudTitle.textContent = "Explore the GNSS factor-graph roadmap";
-        hudDesc.textContent = "Solid cards open runnable examples; dashed blueprint cards open factor user guides. Hover any node to trace paths, or click \u2922 to zoom its fgz graph.";
+        hudDesc.textContent = "Solid cards open runnable examples. Dashed cards open user guides. Hover a node to trace paths, or click \u2922 to enlarge its graph or plot.";
         hudActions.innerHTML = defaultHudHTML;
       }
 
@@ -1246,15 +1292,24 @@
         if (!isFile) openA.target = "_top";
         frag.appendChild(openA);
 
-        [[el.dataset.guideSlug, el.dataset.guideLabel], [el.dataset.guide2Slug, el.dataset.guide2Label]].forEach(([s, l]) => {
+        [[el.dataset.guideSlug, el.dataset.guideLabel, el.dataset.guideFallback], [el.dataset.guide2Slug, el.dataset.guide2Label, el.dataset.guide2Fallback]].forEach(([s, l, fallback]) => {
           if (!s) return;
           const a = document.createElement("a");
           a.className = "hud-link";
           a.textContent = l;
-          a.href = slugHref(s, "#");
+          a.href = slugHref(s, fallback || "#");
           if (!isFile) a.target = "_top";
           frag.appendChild(a);
         });
+        if (el.dataset.navipedia) {
+          const a = document.createElement("a");
+          a.className = "hud-link";
+          a.textContent = `Navipedia · ${el.dataset.navipediaLabel}`;
+          a.href = `https://gssc.esa.int/navipedia/index.php/${el.dataset.navipedia}`;
+          a.target = "_blank";
+          a.rel = "noopener";
+          frag.appendChild(a);
+        }
         return frag;
       }
 
@@ -1330,16 +1385,19 @@
           ev.preventDefault();
           ev.stopPropagation();
           const card = btn.closest(".card");
-          const files = (card.dataset.modalSvgs || "").split(",").filter(Boolean);
-          if (!files.length) return;
+          const figures = (card.dataset.modalSvgs || "").split(",").filter(Boolean)
+            .map((f) => ({ src: fgzSrc(f), alt: f }));
+          const preview = card.querySelector("img[data-preview]");
+          if (preview) figures.push({ src: preview.src, alt: preview.alt });
+          if (!figures.length) return;
           modalTitle.textContent = card.dataset.title;
           modalDesc.textContent = card.dataset.desc;
-          modalSvgs.className = `modal-svgs${files.length > 1 ? " two" : ""}`;
+          modalSvgs.className = `modal-svgs${figures.length > 1 ? " two" : ""}`;
           modalSvgs.innerHTML = "";
-          files.forEach((f) => {
+          figures.forEach((figure) => {
             const img = document.createElement("img");
-            img.src = fgzSrc(f);
-            img.alt = f;
+            img.src = figure.src;
+            img.alt = figure.alt;
             modalSvgs.appendChild(img);
           });
           modalActions.innerHTML = "";

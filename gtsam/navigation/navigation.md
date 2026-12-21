@@ -91,6 +91,7 @@ The constraints nest for a single direction: the heading is the azimuth part of 
 - **[AcceleratingScenario](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/Scenario.h)**: Implements constantly accelerating motion.
 - **[ChebyshevScenario](doc/ChebyshevScenario.ipynb)** fits a continuous trajectory to timestamped navigation states. In the [figure-eight example](../../doc/images/chebyshev-scenario.png), a rover passes the same point twice with opposite yaw rates.
 - **[ScenarioRunner](doc/ScenarioRunner.ipynb)**: Executes scenarios and generates IMU measurements.
+- **[GnssScenarioRunner](doc/gnss/GnssScenarioRunner.ipynb)**: Simulates multifrequency code, carrier phase, and Doppler from moving [GPS](https://gssc.esa.int/navipedia/index.php/GPS_Space_Segment) and [Galileo](https://gssc.esa.int/navipedia/index.php/Galileo_Space_Segment) satellites and one or more antenna trajectories.
 
 ## AHRSFactor and Preintegration
 

@@ -1,7 +1,7 @@
 # GNSS factor architecture
 
 Use [`GPSFactor`](../GPSFactor.ipynb) when a receiver provides a position fix directly.
-With raw Global Navigation Satellite System (GNSS) observations, the factor graph can estimate receiver clocks and atmospheric delays alongside robot motion; the [navigation tables](../../navigation.md#gnss) map each data configuration to the matching factor family.
+With raw [Global Navigation Satellite System (GNSS)](https://gssc.esa.int/navipedia/index.php/GNSS) observations, the factor graph can estimate receiver clocks and atmospheric delays alongside robot motion; the [navigation tables](../../navigation.md#gnss) map each data configuration to the matching factor family.
 This guide assumes familiarity with GNSS observables and factor-graph Jacobians, while the [pseudorange notebook](GnssFactors.ipynb) and [Doppler notebook](DopplerFactors.ipynb) serve as runnable introductions.
 The C++ excerpts belong to `gtsam::gnss` (public factors belong to `gtsam`), and eight concrete models distinguish pseudorange, carrier-phase, and range-rate observables by type.
 Section 6 summarizes how those models compose into the 14 public factor families.
@@ -9,10 +9,10 @@ Section 6 summarizes how those models compose into the 14 public factor families
 ## 1. Single-receiver models
 
 A [model](../../GnssModels.h) stores fixed per-observation inputs, and its `operator()` evaluates the scalar prediction $h(x)$ and optional Jacobians for the unknown state $x$.
-Satellite ephemerides supply positions and velocities, clock products supply satellite biases and drifts, and the receiver supplies code, carrier-phase, and Doppler measurements at each observation time (or **epoch**).
+[Satellite ephemerides](https://gssc.esa.int/navipedia/index.php/GPS_Navigation_Message) supply positions and velocities, [clock products](https://gssc.esa.int/navipedia/index.php/Clock_Modelling) supply satellite biases and drifts, and the receiver supplies [code, carrier-phase, and Doppler measurements](https://gssc.esa.int/navipedia/index.php/GNSS_Basic_Observables) at each observation time (or **epoch**).
 Constructors generally place shared inputs before observation-specific data, while composed models take their constituent models directly; the abbreviated declarations below list the data constructors and all optional Jacobian arguments.
 
-`geometricRange` takes the satellite position $s$ at transmission and the antenna position $p$ at reception, both in Earth-centered, Earth-fixed (ECEF) coordinates, and adds the first-order **Sagnac correction** for Earth rotation at rate $\Omega$ during signal travel at speed $c$.
+`geometricRange` takes the satellite position $s$ at transmission and the antenna position $p$ at reception, both in [Earth-centered, Earth-fixed (ECEF) coordinates](https://gssc.esa.int/navipedia/index.php/Transformations_between_ECEF_and_ENU_coordinates), and adds the first-order **[Sagnac correction](https://gssc.esa.int/navipedia/index.php/Satellite_Coordinates_Computation)** for Earth rotation at rate $\Omega$ during signal travel at speed $c$.
 
 $$
 \rho(s,p)=\lVert s-p\rVert+\frac{\Omega}{c}(s_xp_y-s_yp_x).
@@ -30,7 +30,7 @@ The unit vector $u=(s-p)/\lVert s-p\rVert$ points from the antenna toward the sa
 
 ### 1.1. `Pseudorange`
 
-The receiver aligns a local replica of the satellite's pseudorandom **ranging code** with the incoming sequence, and multiplying the time shift by $c$ yields an apparent distance called the **pseudorange**.
+The receiver aligns a local replica of the satellite's pseudorandom **ranging code** with the incoming sequence, and multiplying the time shift by $c$ yields an apparent distance called the **[pseudorange](https://gssc.esa.int/navipedia/index.php/GNSS_Basic_Observables)**.
 Both receiver and satellite clock biases, $b_r$ and $b_s$, are stored in seconds.
 
 $$
@@ -58,7 +58,7 @@ In other words, apply known signal and atmospheric corrections before constructi
 
 ### 1.2. `CarrierPhase`
 
-The unknown integer number of whole carrier cycles is the **ambiguity** $N$, which the continuous graph estimates as a `double` in cycles.
+The unknown integer number of whole carrier cycles is the **[ambiguity](https://gssc.esa.int/navipedia/index.php/Carrier_Phase_Ambiguity_Fixing)** $N$, which the continuous graph estimates as a `double` in cycles.
 Multiplying by the wavelength $\lambda$ converts cycles to meters, so $\partial L/\partial N=\lambda$.
 
 $$
@@ -84,8 +84,8 @@ struct CarrierPhase {
 };
 ```
 
-Because `CarrierPhase` stores $\lambda$ per observation, it supports multi-frequency batches directly.
-Reuse an ambiguity key while a receiver maintains continuous lock on the same satellite and signal; a cycle slip starts a new tracking arc with a fresh key, and [integer ambiguity resolution](AmbiguityGraph.ipynb) runs as a separate step.
+Because `CarrierPhase` stores $\lambda$ per observation, it supports [multi-frequency batches](https://gssc.esa.int/navipedia/index.php/GPS_Signal_Plan) directly.
+Reuse an ambiguity key while a receiver maintains continuous lock on the same satellite and signal; a [cycle slip](https://gssc.esa.int/navipedia/index.php/Carrier_Phase_Cycle-Slip_Detection) starts a new tracking arc with a fresh key, and [integer ambiguity resolution](AmbiguityGraph.ipynb) runs as a separate step.
 
 ### 1.3. `RangeRate`
 
@@ -122,9 +122,9 @@ The constructor precomputes both coefficients at $(s,p_0)$, so the fixed nominal
 
 ### 1.4. Atmospheric models
 
-Both standalone and [precise point positioning (PPP)](UndifferencedGnssFactors.ipynb) factors operate on undifferenced observations, with `AtmosphericPseudorange` and `AtmosphericCarrierPhase` adding the atmospheric delays estimated by PPP.
-Apply satellite code and phase bias corrections before constructing these models.
-The wet mapping $m_w$ projects the zenith wet delay $Z$ onto the line of sight, while the ionosphere delays code measurements and advances carrier phase.
+Both standalone and [precise point positioning (PPP)](https://gssc.esa.int/navipedia/index.php/Precise_Point_Positioning) factors operate on undifferenced observations, with `AtmosphericPseudorange` and `AtmosphericCarrierPhase` adding the atmospheric delays estimated by PPP.
+Apply satellite code and phase bias corrections before constructing these models. See the [undifferenced GNSS factor guide](UndifferencedGnssFactors.ipynb) for usage.
+The wet mapping $m_w$ projects the [zenith wet delay](https://gssc.esa.int/navipedia/index.php/Tropospheric_Delay) $Z$ onto the line of sight, while the [ionosphere](https://gssc.esa.int/navipedia/index.php/Ionospheric_Delay) delays code measurements and advances carrier phase.
 
 $$
 \begin{aligned}
@@ -188,7 +188,7 @@ All measurements, predictions, and Jacobians follow the same sign convention, na
 
 ### 2.1. `DifferencedPseudorange`
 
-`DifferencedPseudorange` predicts the **rover-minus-base** range for one satellite given an unknown rover antenna position $p_R$ and a fixed base position $p_B$.
+`DifferencedPseudorange` predicts the **[rover-minus-base](https://gssc.esa.int/navipedia/index.php/RTK_Fundamentals)** range for one satellite given an unknown rover antenna position $p_R$ and a fixed base position $p_B$.
 Even for simultaneous reception, unequal signal travel times mean the satellite transmitted the two signals from distinct positions $s_R$ and $s_B$.
 
 $$
@@ -415,7 +415,7 @@ For per-satellite robust weights, keep the clock explicit. Use `ReceiverDifferen
 
 `MeasurementFactor` inherits [`ArmStorage<Arm>`](../../GnssCommon.h).
 When `Arm = false`, the empty base adds no storage, the first key represents the ECEF antenna position (`Point3`) or velocity (`Vector3`), and the factor writes the model gradient directly into the first Jacobian block.
-When `Arm = true`, the first key holds the body pose (`Pose3`), Doppler factors add the body origin's velocity as the second key, and every `FactorArm` constructor stores one `gnss::LeverArm` (exposed via `arm()`) whose body-frame offset $b$ points from the body origin to the antenna phase center in meters.
+When `Arm = true`, the first key holds the body pose (`Pose3`), Doppler factors add the body origin's velocity as the second key, and every `FactorArm` constructor stores one `gnss::LeverArm` (exposed via `arm()`) whose body-frame offset $b$ points from the body origin to the [antenna phase center](https://gssc.esa.int/navipedia/index.php/Receiver_Antenna_Phase_Centre) in meters.
 
 ```cpp
 template <bool Arm>
@@ -503,3 +503,9 @@ In Section 6, the table omits the `Factor` and `FactorArm` suffixes; start with 
 | [`DifferentialCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `CarrierPhase` | $b_r,\delta_s,N_s$ | `Point3` | `Pose3` |
 
 The [GNSS factor tables](../../navigation.md#gnss) link to runnable Python guides for constructing and adding observations to each factor family.
+
+## 7. Simulate measurements along a trajectory
+
+`GnssScenarioRunner` generates code, phase, and range-rate observations using the measurement models described above. A simulation combines nominal circular [GPS](https://gssc.esa.int/navipedia/index.php/GPS_Space_Segment) and [Galileo](https://gssc.esa.int/navipedia/index.php/Galileo_Space_Segment) orbits, a local ENU frame, and one or more antenna trajectories derived from `Scenario` objects. Each supported carrier band has its own ambiguity and frequency-dependent ionospheric delay. The same trajectory can supply IMU measurements through `ScenarioRunner`.
+
+The [GNSS scenario runner guide](GnssScenarioRunner.ipynb) demonstrates the measurement, truth, and tracking-arc APIs in a runnable notebook.

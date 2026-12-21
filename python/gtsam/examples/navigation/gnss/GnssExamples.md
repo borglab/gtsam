@@ -4,7 +4,9 @@ title: GNSS Examples
 
 # GNSS Examples
 
-This interactive roadmap connects GTSAM's eight GNSS Python notebooks, four differential factor guides, and the live CORS showcase using the official `fgz` factor-graph sketches from the [Navigation GNSS tables](../../../../../gtsam/navigation/navigation.md#gnss). Hover any node to trace connected paths, click &#x2922; on a card to zoom into its factor graph, or open the <a href="/gnss-walkthrough/index.html">roadmap full screen</a>.
+The [GNSS scenario runner](../../../../../gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb) generates observations from moving [GPS](https://gssc.esa.int/navipedia/index.php/GPS_Space_Segment) and [Galileo](https://gssc.esa.int/navipedia/index.php/Galileo_Space_Segment) satellites. The [hybrid ambiguity](GnssHybridAmbiguityExample.ipynb) and [ambiguity tracking](GnssAmbiguityTrackingExample.ipynb) examples use it to simulate measurements along known trajectories.
+
+The roadmap connects eight raw-GNSS examples, the GPSFactor example, the factor and simulation guides, and the live CORS showcase. The factor-graph sketches come from the [Navigation GNSS tables](../../../../../gtsam/navigation/navigation.md#gnss), and the simulator card shows a plot from the user guide. Select Simulation to highlight the synthetic experiments, hover any node to trace connected paths, or click &#x2922; to enlarge its graph or plot. You can also open the <a href="/gnss-walkthrough/index.html">roadmap full screen</a>.
 
 ```{iframe} https://borglab.github.io/gtsam/gnss-walkthrough/index.html
 :width: 100%
