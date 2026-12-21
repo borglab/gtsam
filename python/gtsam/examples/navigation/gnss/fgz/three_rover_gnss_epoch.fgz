@@ -1,0 +1,22 @@
+fgz 1
+theme classic
+style node_size=10mm factor_size=3.4mm
+a = \begin{smallmatrix}x_{A,k}\\ c_{A,k}\\ a_{A,sf}\end{smallmatrix}
+b = \begin{smallmatrix}x_{B,k}\\ c_{B,k}\\ a_{B,sf}\end{smallmatrix}
+c = \begin{smallmatrix}x_{C,k}\\ c_{C,k}\\ a_{C,sf}\end{smallmatrix}
+shared = \begin{smallmatrix}I_{s,k}\\ u_{sf,k}\end{smallmatrix}
+labelA = \mathrm{Rover\ A}
+labelB = \mathrm{Rover\ B}
+labelC = \mathrm{Rover\ C}
+f = f_{\mathrm{GNSS}}
+text labelA (0,4.25)
+text labelB (3.5,4.25)
+text labelC (7,4.25)
+variable a (0,3.1) color=blue!18 size=17mm
+variable b (3.5,3.1) color=blue!18 size=17mm
+variable c (7,3.1) color=blue!18 size=17mm
+variable shared (3.5,0) color=teal!25 size=16mm
+factor {a,shared} (0,1.5) color=teal!75!black
+factor {b,shared} (3.5,1.5) color=teal!75!black
+factor {c,shared} (7,1.5) color=teal!75!black
+text f (-1.0,1.5) color=teal!65!black

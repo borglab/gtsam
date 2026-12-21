@@ -1,0 +1,55 @@
+fgz 1
+theme classic
+style node_size=10mm factor_size=3.4mm
+
+# The three independent IMU chains and one common satellite-band observation at epoch k.
+qA = q_{A,k}
+qB = q_{B,k}
+qC = q_{C,k}
+qAn = q_{A,k+1}
+qBn = q_{B,k+1}
+qCn = q_{C,k+1}
+bA = b_A
+bB = b_B
+bC = b_C
+cA = \begin{smallmatrix}c_{A,k}\\ a_{A,sf}\end{smallmatrix}
+cB = \begin{smallmatrix}c_{B,k}\\ a_{B,sf}\end{smallmatrix}
+cC = \begin{smallmatrix}c_{C,k}\\ a_{C,sf}\end{smallmatrix}
+shared = \begin{smallmatrix}I_{s,k}\\ u_{sf,k}\end{smallmatrix}
+lblA = \mathrm{Rover\ A}
+lblB = \mathrm{Rover\ B}
+lblC = \mathrm{Rover\ C}
+imu = f_{\mathrm{IMU}}
+gnss = f_{\mathrm{GNSS}}
+errors = \mathrm{Shared\ GNSS\ errors}
+
+# Each q groups a pose and velocity; beta is the rover's constant IMU bias.
+text lblA (0, 8.0)
+text lblB (4.5, 8.0)
+text lblC (9, 8.0)
+variable qAn (0, 6.8) color=blue!18 size=12mm
+variable qBn (4.5, 6.8) color=blue!18 size=12mm
+variable qCn (9, 6.8) color=blue!18 size=12mm
+variable qA (0, 4.4) color=blue!18 size=12mm
+variable qB (4.5, 4.4) color=blue!18 size=12mm
+variable qC (9, 4.4) color=blue!18 size=12mm
+variable bA (1.5, 5.6) color=orange!20
+variable bB (6, 5.6) color=orange!20
+variable bC (10.5, 5.6) color=orange!20
+factor {qA, qAn, bA} (0, 5.6) color=blue!70
+factor {qB, qBn, bB} (4.5, 5.6) color=blue!70
+factor {qC, qCn, bC} (9, 5.6) color=blue!70
+text imu (-1.0, 5.6) color=blue!70!black
+
+# Per-rover clock and persistent ambiguity variables.
+variable cA (1.5, 3.0) color=violet!18 size=14mm
+variable cB (6, 3.0) color=violet!18 size=14mm
+variable cC (10.5, 3.0) color=violet!18 size=14mm
+
+# The pose-based code and phase factors share the same ionosphere and range bias.
+variable shared (4.5, 0.05) color=teal!25 size=17mm
+factor {qA, cA, shared} (0, 2.4) color=teal!75!black
+factor {qB, cB, shared} (4.5, 2.4) color=teal!75!black
+factor {qC, cC, shared} (9, 2.4) color=teal!75!black
+text gnss (-1.0, 2.4) color=teal!65!black
+text errors (4.5, -1.15) color=teal!65!black

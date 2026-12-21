@@ -1,0 +1,15 @@
+fgz 1
+theme classic
+style node_size=10mm factor_size=3.4mm
+x = x_{r,k}
+cg = c_{r,k}^{\mathrm{GPS}}
+ce = c_{r,k}^{\mathrm{Gal}}
+fg = f_{\mathrm{GPS}}
+fe = f_{\mathrm{Gal}}
+variable x (0,0) color=blue!18
+variable cg (5,1.25) color=orange!20 size=12mm
+variable ce (5,-1.25) color=orange!20 size=12mm
+factor {x,cg} (2.5,1.25) color=teal!75!black
+factor {x,ce} (2.5,-1.25) color=teal!75!black
+text fg (2.5,1.90) color=teal!65!black
+text fe (2.5,-1.90) color=teal!65!black
