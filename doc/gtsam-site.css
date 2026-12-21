@@ -14,6 +14,31 @@ html.dark
     "GTSAM manifold optimization workflow: build a factor graph, linearize and solve in tangent spaces, retract to manifolds, and iterate to convergence.";
 }
 
+/* MyST's hide-input disclosure has a fixed "Source" label. Give explicitly
+ * marked cells their own titles while retaining the
+ * native disclosure. */
+:is(.gtsam-imports, .gtsam-plot-code, .gtsam-data-preprocessing) > details.myst-dropdown > summary .myst-dropdown-header-title {
+  font-size: 0;
+  visibility: hidden;
+}
+:is(.gtsam-imports, .gtsam-plot-code, .gtsam-data-preprocessing) > details.myst-dropdown > summary .myst-dropdown-header-title > span,
+:is(.gtsam-imports, .gtsam-plot-code, .gtsam-data-preprocessing) > details.myst-dropdown > summary .myst-dropdown-header-title::after {
+  visibility: visible;
+}
+:is(.gtsam-imports, .gtsam-plot-code, .gtsam-data-preprocessing) > details.myst-dropdown > summary .myst-dropdown-header-title::after {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+}
+.gtsam-imports > details.myst-dropdown > summary .myst-dropdown-header-title::after {
+  content: "Imports";
+}
+.gtsam-plot-code > details.myst-dropdown > summary .myst-dropdown-header-title::after {
+  content: "Plot code";
+}
+.gtsam-data-preprocessing > details.myst-dropdown > summary .myst-dropdown-header-title::after {
+  content: "Recorded data preprocessing";
+}
+
 /* SFM landing page ------------------------------------------------------- */
 
 .sfm-hero img {
@@ -72,7 +97,7 @@ iframe[src*="/gnss-walkthrough/"] {
   display: block;
   position: relative !important;
   width: 100% !important;
-  height: calc(100cqw * 1.3685 + 220px) !important;
+  height: calc(100cqw * 1.6737 + 220px) !important;
   border: 0;
   border-radius: 12px;
 }
