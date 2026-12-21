@@ -507,8 +507,12 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
                                               false, 1>;
 
  public:
-  /// Construct an empty epoch. In DD mode the first observation is the
-  /// reference.
+  /**
+   * Construct an empty epoch. In DD mode the first row is the reference.
+   * In either mode, a Block estimator gives the whole batch one weight.
+   * For per-satellite robust loss, use ReceiverDifferenceCarrierPhaseFactor
+   * with an explicit clock difference.
+   */
   explicit DoubleDifferenceCarrierPhaseFactor(
       Key positionKey,
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
@@ -587,8 +591,12 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
                                               true, 1>;
 
  public:
-  /// Construct an empty epoch. In DD mode the first observation is the
-  /// reference.
+  /**
+   * Construct an empty epoch. In DD mode the first row is the reference.
+   * In either mode, a Block estimator gives the whole batch one weight.
+   * For per-satellite robust loss, use ReceiverDifferenceCarrierPhaseFactorArm
+   * with an explicit clock difference.
+   */
   explicit DoubleDifferenceCarrierPhaseFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
@@ -868,7 +876,12 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
 
   SatelliteDifferenceCarrierPhaseFactor() = default;
 
-  /// Construct an empty batch that eliminates the receiver clock internally.
+  /**
+   * Construct an empty batch that eliminates the receiver clock internally.
+   * In either mode, a Block estimator gives the whole batch one weight.
+   * For per-satellite robust loss, use DifferentialCarrierPhaseFactor
+   * with an explicit receiver clock.
+   */
   explicit SatelliteDifferenceCarrierPhaseFactor(
       Key receiverPositionKey,
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
@@ -912,7 +925,12 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
 
   SatelliteDifferenceCarrierPhaseFactorArm() = default;
 
-  /// Construct an empty batch that eliminates the receiver clock internally.
+  /**
+   * Construct an empty batch that eliminates the receiver clock internally.
+   * In either mode, a Block estimator gives the whole batch one weight.
+   * For per-satellite robust loss, use DifferentialCarrierPhaseFactorArm
+   * with an explicit receiver clock.
+   */
   SatelliteDifferenceCarrierPhaseFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,

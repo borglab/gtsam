@@ -348,6 +348,7 @@ For `Differential*`, shifting every $\delta_s$ by a constant cancels a uniform r
 For `SatelliteDifference*`, each residual is evaluated at zero receiver clock and the clock is eliminated internally via `ClockElimination` (defaulting to `DoubleDifference`, with `Projection` also supported).
 By contrast, the `ReceiverDifference` epoch adds $c\Delta b$ directly to each single-difference prediction, where $\Delta b=b_r-b_B$ is in seconds.
 
+(gnss-clock-elimination)=
 ### 4.2. Clock elimination
 
 `ClockEliminatingMeasurementFactor` extends the shared raw row evaluator with the clock-elimination mode, reference covariance, projection weights, and residual/Jacobian transforms.
@@ -380,7 +381,6 @@ $$
 $$
 
 For $\sigma_j>0$, `SharedReferenceGaussian` applies the upper-triangular whitener by conditioning on targets in reverse order, tracking the reference estimate from subsequent rows and whitening each innovation in linear time and storage.
-Because whitening mixes rows, `ReweightScheme::Block` is preferred for a correlated batch; when $\sigma_j=0$, `Scalar` reweighting can downweight individual targets independently.
 
 `DoubleDifferenceCarrierPhaseFactor` reuses the same shared-reference covariance.
 Each `add(ambiguityKey, model, measured, sigma)` appends a `DifferencedCarrierPhase` model, rover-minus-base phase in meters, and standard deviation on the same frequency, with the first call designating the reference ambiguity.
@@ -401,7 +401,15 @@ $$
 
 Every $\sigma_i$ must be strictly positive in projection mode.
 For $M$ observations, reference differencing produces $M-1$ rows while projection produces $M$ rows of rank $M-1$, yet both modes yield identical Gaussian information and cost.
-This means `ReweightScheme::Block` produces the same result in both modes by applying one weight to the entire whitened epoch, whereas `Scalar` weights each transformed row separately and can differ between modes.
+
+**Robust weighting.** Both `DoubleDifference*` and `SatelliteDifference*` eliminate the clock before applying the robust loss.
+With `ReweightScheme::Block` (the default for Huber and Cauchy), both modes compute one weight from the norm of the factor's whitened residual vector.
+A single outlier can therefore reduce the influence of every satellite in that batch while preserving their relative weights.
+
+`Scalar` weights the transformed rows separately. Projection subtracts a common weighted mean, and whitening with a noisy reference mixes satellites.
+The resulting weights can depend on the mode and the choice of reference. With a fixed reference ($\sigma_j=0$), each whitened row corresponds to one target.
+
+For per-satellite robust weights, keep the clock explicit. Use `ReceiverDifference*` for rover-minus-base observations or `Differential*` for raw observations with satellite correction keys.
 
 ## 5. Antenna coordinates and derivatives
 

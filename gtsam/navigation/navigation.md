@@ -407,7 +407,10 @@ Like `DoubleDifference`, it defaults to reference differencing (row 0 as referen
 The known-base rows batch single differences instead of raw observations.
 Use `ReceiverDifference` when connecting clock differences across epochs or sharing a clock difference between code and phase, and use `DoubleDifference` when each observable should eliminate its own clock.
 By default, `DoubleDifference` subtracts each target from the first observation and models the induced covariance; alternatively, [weighted clock projection](doc/gnss/ClockProjectionGnssFactors.ipynb) requires no reference satellite.
-Under Gaussian noise or `Block` robust weighting, both elimination modes yield the same information matrix, whereas `Scalar` robust weighting can produce different results.
+Both modes yield the same information matrix under Gaussian noise or `Block` robust weighting.
+
+**Satellite outliers.** If you supply Huber or Cauchy with its default `Block` setting, `DoubleDifference` and `SatelliteDifference` apply one weight to the entire batch. One bad satellite can downweight all the others.
+Switching to `Scalar` weights rows that can already mix satellites. For [per-satellite robust weighting](doc/gnss/GnssArchitecture.md#gnss-clock-elimination), keep the clock explicit with `ReceiverDifference` or `Differential`.
 
 For `DoubleDifference` and `SatelliteDifference`, check `factor.epoch().size() >= 2` before adding the factor to the graph.
 A single satellite gives zero residuals in reference mode (`dim() == 0`). Projection retains one row but removes all its information.

@@ -511,8 +511,12 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
                                               false, 0>;
 
  public:
-  /// Construct an empty epoch. In DD mode the first observation is the
-  /// reference.
+  /**
+   * Construct an empty epoch. In DD mode the first row is the reference.
+   * In either mode, a Block estimator gives the whole batch one weight.
+   * For per-satellite robust loss, use ReceiverDifferencePseudorangeFactor
+   * with an explicit clock difference.
+   */
   explicit DoubleDifferencePseudorangeFactor(
       Key positionKey,
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
@@ -591,8 +595,12 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
                                               true, 0>;
 
  public:
-  /// Construct an empty epoch. In DD mode the first observation is the
-  /// reference.
+  /**
+   * Construct an empty epoch. In DD mode the first row is the reference.
+   * In either mode, a Block estimator gives the whole batch one weight.
+   * For per-satellite robust loss, use ReceiverDifferencePseudorangeFactorArm
+   * with an explicit clock difference.
+   */
   explicit DoubleDifferencePseudorangeFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
@@ -887,7 +895,12 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
 
   SatelliteDifferencePseudorangeFactor() = default;
 
-  /// Construct an empty batch that eliminates the receiver clock internally.
+  /**
+   * Construct an empty batch that eliminates the receiver clock internally.
+   * In either mode, a Block estimator gives the whole batch one weight.
+   * For per-satellite robust loss, use DifferentialPseudorangeFactor
+   * with an explicit receiver clock.
+   */
   explicit SatelliteDifferencePseudorangeFactor(
       Key receiverPositionKey,
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
@@ -930,7 +943,12 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
 
   SatelliteDifferencePseudorangeFactorArm() = default;
 
-  /// Construct an empty batch that eliminates the receiver clock internally.
+  /**
+   * Construct an empty batch that eliminates the receiver clock internally.
+   * In either mode, a Block estimator gives the whole batch one weight.
+   * For per-satellite robust loss, use DifferentialPseudorangeFactorArm
+   * with an explicit receiver clock.
+   */
   SatelliteDifferencePseudorangeFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
