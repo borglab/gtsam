@@ -863,4 +863,89 @@ class GnssPartialAmbiguityResult {
   void print(string s = "") const;
 };
 
+#include <gtsam/navigation/GnssConstellation.h>
+enum class GnssSystem { GPS, Galileo };
+enum class GnssBand { L1, L2, L5, E1, E5a, E5b, E5, E6 };
+
+class GnssState {
+  gtsam::Point3 position;
+  gtsam::Vector3 velocity;
+  double clockBias;
+  double clockDrift;
+};
+
+class GnssConstellation {
+  GnssConstellation(size_t seed, double referenceEpoch);
+  void addGps();
+  void addGps(double nodeLongitude, const gtsam::Vector& planePhases);
+  void addGalileo();
+  // MATLAB doubles include column vectors. Match the column overload first.
+  void addGalileo(double nodeLongitude, const gtsam::Vector& planePhases);
+  void addGalileo(double nodeLongitude, double phase);
+  double referenceEpoch() const;
+  size_t size() const;
+  gtsam::GnssSystem system(size_t id) const;
+  size_t plane(size_t id) const;
+  size_t bandCount(size_t id) const;
+  gtsam::GnssBand band(size_t id, size_t index) const;
+  static double frequency(gtsam::GnssBand band);
+  static double wavelength(gtsam::GnssBand band);
+  gtsam::GnssState satellite(size_t id, double t) const;
+  gtsam::GnssState satelliteAt(size_t id, double gpsTime) const;
+  double elevation(const gtsam::Pose3& ecef_T_enu, size_t id, double t) const;
+};
+
+#include <gtsam/navigation/GnssScenarioRunner.h>
+class GnssSimulationParams {
+  GnssSimulationParams();
+  double sigmaCode;
+  double sigmaPhase;
+  double sigmaRate;
+  double satelliteBiasStep;
+  double receiverClockStep;
+  double minElevation;
+  bool elevationWeighting;
+  double sigmaInterSystemBias;
+};
+
+class GnssObservation {
+  double code;
+  double phase;
+  double rangeRate;
+  double scale;
+};
+
+class GnssSignalTruth {
+  size_t arc;
+  int integerAmbiguity;
+  double receiverPhase;
+  double satellitePhase;
+  double ionosphere;
+  double commonBias;
+  double interSystemBias;
+  double ambiguity() const;
+};
+
+class GnssSimulation {
+  gtsam::GnssState receiver(size_t receiverIndex, size_t epoch) const;
+  gtsam::GnssState satellite(size_t id, size_t epoch) const;
+  bool hasObservation(size_t receiverIndex, size_t id, size_t epoch, gtsam::GnssBand band) const;
+  gtsam::GnssObservation observation(size_t receiverIndex, size_t id, size_t epoch, gtsam::GnssBand band) const;
+  gtsam::GnssSignalTruth truth(size_t receiverIndex, size_t id, size_t epoch, gtsam::GnssBand band) const;
+};
+
+class GnssScenarioRunner {
+  GnssScenarioRunner(const gtsam::GnssConstellation& constellation,
+                     const gtsam::Pose3& ecef_T_enu, size_t epochs, double dt,
+                     const gtsam::GnssSimulationParams& params);
+  void addSatellite(size_t id);
+  void addSatellite(size_t id, gtsam::GnssBand band);
+  size_t addAntenna(const gtsam::Scenario& scenario, const gtsam::Point3& offset);
+  void addSlip(size_t receiverIndex, size_t id, size_t epoch, int cycles);
+  void addSlip(size_t receiverIndex, size_t id, size_t epoch, gtsam::GnssBand band, int cycles);
+  void addDropout(size_t receiverIndex, size_t id, size_t first, size_t last);
+  void addDropout(size_t receiverIndex, size_t id, size_t first, size_t last, gtsam::GnssBand band);
+  gtsam::GnssSimulation simulate(size_t seed) const;
+};
+
 }  // namespace gtsam
