@@ -1,33 +1,32 @@
 fgz 1
 theme classic
-style node_size=8.8mm factor_size=3.6mm
+style node_size=9mm factor_size=3.5mm label_font=small
 
-# Part 1: RTK Double-Difference Factor Graph (static rover + base)
-x0 = x
-nRef = N_{\mathrm{ref}}
+label0 = f_{\mathrm{prior}}
+label1 = f_{\mathrm{PR}}
+label2 = f_{\mathrm{CP}}
+label3 = f_0
+label4 = f_1
+label5 = f_2
+
+# Static rover, one double-difference code and phase batch per group.
+x = X_0
+n0 = N_{\mathrm{ref}}
 n1 = N_1
 n2 = N_2
-lblPrior = f_{\mathrm{prior}}
-lblPr = f_{\mathrm{PR}}
-lblCp = f_{\mathrm{CP}}
-lblGauge = f_{\mathrm{gauge}}
-
-# Rover position and loose prior + DD pseudorange factor
-variable x0 (1.8, 2.2) color=blue!18
-factor {x0} (0.0, 2.2) color=blue!70
-factor {x0} (1.8, 0.4) color=teal!75!black
-
-# Between-receiver SD ambiguities (reference ambiguity gauge-pinned)
-variable nRef (7.6, 4.0) color=violet!18
-variable n1 (7.6, 2.2) color=violet!18
-variable n2 (7.6, 0.4) color=violet!18
-factor {nRef} (9.5, 4.0) color=violet!75!black
-
-# Ternary DD carrier-phase factors linking {x, N_ref, N_j}
-factor {x0, nRef, n1} (4.8, 3.0) color=orange!80!black
-factor {x0, nRef, n2} (4.8, 1.3) color=orange!80!black
-
-text lblPrior (0.0, 1.45) font=scriptsize color=blue!70!black
-text lblPr (1.8, -0.35) font=scriptsize color=teal!60!black
-text lblCp (4.8, 3.95) font=scriptsize color=orange!80!black
-text lblGauge (9.5, 3.25) font=scriptsize color=violet!75!black
+variable x (0,0) color=blue!18
+variable n0 (6,2.6) color=violet!18
+variable n1 (6,0) color=violet!18
+variable n2 (6,-2.6) color=violet!18
+factor {x} (-2,0) color=blue!70
+text label0 (-2,0.65) font=scriptsize color=blue!70
+factor {x} (0,-2) color=teal!75!black
+text label1 (-0.7,-2) font=scriptsize color=teal!75!black
+factor {x,n0,n1,n2} (3,0) color=teal!75!black
+text label2 (3,0.65) font=scriptsize color=teal!75!black
+factor {n0} (8.4,2.6) color=violet!75!black
+text label3 (8.4,3.25) font=scriptsize color=violet!75!black
+factor {n1} (8.4,0) color=violet!75!black
+text label4 (8.4,0.65) font=scriptsize color=violet!75!black
+factor {n2} (8.4,-2.6) color=violet!75!black
+text label5 (8.4,-1.95) font=scriptsize color=violet!75!black

@@ -1,0 +1,23 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=3.5mm label_font=small
+
+label0 = f_{\mathrm{PR}}
+label1 = f_{\phi}
+label2 = f_{\mathrm{cut}}
+
+# Code and phase batches at one epoch and a zero-sum ambiguity gauge.
+x = P_R
+n1 = N_1
+n2 = N_2
+n3 = N_3
+variable x (0,0) color=blue!18
+variable n1 (6,2.4) color=violet!18
+variable n2 (6,0) color=violet!18
+variable n3 (6,-2.4) color=violet!18
+factor {x} (0,-2) color=teal!75!black
+text label0 (-0.7,-2) font=scriptsize color=teal!75!black
+factor {x,n1,n2,n3} (3,0) color=teal!75!black
+text label1 (3,0.65) font=scriptsize color=teal!75!black
+factor {n1,n2,n3} (8.8,0) color=violet!75!black
+text label2 (8.8,0.65) font=scriptsize color=violet!75!black
