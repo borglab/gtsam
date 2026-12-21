@@ -1,0 +1,10 @@
+fgz 1
+theme classic
+style node_size=10mm factor_size=3.4mm
+p = P_k
+v = v_k
+nhc = f_{\mathrm{NHC}}
+variable p (0,0) color=blue!18
+variable v (3.7,0) color=blue!18
+factor {p,v} color=orange!75!black
+text nhc (1.85,0.68) color=orange!70!black

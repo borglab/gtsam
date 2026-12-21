@@ -1,0 +1,39 @@
+fgz 1
+theme classic
+style node_size=10mm factor_size=3.6mm
+
+# Two successive updates of the primary navigation filter.
+x0 = x_k
+x1 = x_{k+1}
+n10 = N_{1,k}
+n20 = N_{2,k}
+n11 = N_{1,k+1}
+n21 = N_{2,k+1}
+prior = f_{\mathrm{prior}}
+imu = f_{\mathrm{IMU}}
+vdc = f_{\mathrm{VDC}}
+dd = f_{\mathrm{DD}}
+
+# Navigation states carry pose, velocity and IMU biases forward in time.
+variable x0 (0, 0) color=blue!18
+variable x1 (6, 0) color=blue!18
+factor {x0} (-2, 0) color=gray!65
+text prior (-1.5, 0.65) color=gray!70!black
+factor {x0, x1} color=blue!70
+text imu (3, 0.65) color=blue!70!black
+
+# Vehicle dynamics factors constrain the velocity at each epoch.
+factor {x0} (0, 1.6) color=orange!75!black
+factor {x1} (6, 1.6) color=orange!75!black
+text vdc (0, 2.25) color=orange!70!black
+text vdc (6, 2.25) color=orange!70!black
+
+# One joint GNSS factor per epoch couples the two baseline ambiguity vectors.
+variable n10 (-1.5, -3.4) color=violet!18 size=12mm
+variable n20 (1.5, -3.4) color=violet!18 size=12mm
+variable n11 (4.5, -3.4) color=violet!18 size=12mm
+variable n21 (7.5, -3.4) color=violet!18 size=12mm
+factor {x0, n10, n20} (0, -1.75) color=teal!75!black
+factor {x1, n11, n21} (6, -1.75) color=teal!75!black
+text dd (1.0, -1.75) color=teal!65!black
+text dd (7.0, -1.75) color=teal!65!black

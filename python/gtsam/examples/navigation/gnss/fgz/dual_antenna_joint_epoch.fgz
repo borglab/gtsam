@@ -1,0 +1,15 @@
+fgz 1
+theme classic
+style node_size=10mm factor_size=3.4mm
+x = x_k
+n1 = N_{1,k}
+n2 = N_{2,k}
+p = f_{\mathrm{prior}}
+dd = f_{\mathrm{DD}}
+variable x (0,1.5) color=blue!18
+factor {x} (-1.7,1.5) color=gray!65
+text p (-1.5,2.15) color=gray!70!black
+variable n1 (-1.7,-1.7) color=violet!18 size=12mm
+variable n2 (1.7,-1.7) color=violet!18 size=12mm
+factor {x,n1,n2} (0,0) color=teal!75!black
+text dd (1.0,0) color=teal!65!black
