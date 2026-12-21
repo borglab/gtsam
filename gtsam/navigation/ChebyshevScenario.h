@@ -9,27 +9,63 @@
 
  * -------------------------------------------------------------------------- */
 
+/**
+ * @file    ChebyshevScenario.h
+ * @brief   Chebyshev interpolation of timestamped navigation states on Gal(3).
+ * @author  Frank Dellaert
+ */
+
 #pragma once
 
 #include <gtsam/navigation/Scenario.h>
 
+#include <map>
+#include <vector>
+
 namespace gtsam {
 
+/// Navigation state observations indexed by timestamp in seconds.
+using NavStateSequence = std::map<double, NavState>;
+
 /**
- * A single Chebyshev interpolant for the entire trajectory. Its samples are
- * poses at Chebyshev points of the second kind, in increasing time order.
- * Position and rotation vectors relative to the initial attitude are
- * interpolated separately. Keep rotations within pi radians of the initial
- * attitude to avoid crossing the logarithm's branch cut.
+ * Interpolate timestamped navigation states in Gal(3) coordinates relative to
+ * the first sample. The fit uses one Chebyshev node per sample. Sample times
+ * need not be Chebyshev nodes, but poorly spaced times can make the fit
+ * ill-conditioned. The caller must avoid crossing the rotation logarithm's
+ * branch cut relative to the initial attitude.
  *
- * Velocity, acceleration and angular velocity are analytical derivatives.
- * Queries outside the interval return the nearest endpoint's values, as in
- * DiscreteScenario.
+ * Velocity is the interpolated state velocity. Acceleration is its analytical
+ * derivative. The fit does not enforce agreement between velocity and the
+ * derivative of position. Queries outside the interval use the nearest
+ * endpoint's state and rates.
  */
 class GTSAM_EXPORT ChebyshevScenario : public Scenario {
  public:
-  /// Supply at least two poses at Chebyshev2::Points(poses.size(), start, end).
-  ChebyshevScenario(double start, double end, const Pose3Vector& poses);
+  /**
+   * Fit a trajectory over the interval from the earliest to the latest key.
+   *
+   * @param samples At least two finite NavState values keyed by distinct,
+   *     finite timestamps in seconds. The keys may be irregularly spaced.
+   *     Express position and velocity in a common navigation frame. Each
+   *     attitude must differ from the earliest by less than pi radians.
+   * @throws std::invalid_argument If there are fewer than two samples, a
+   *     state, timestamp, or duration is nonfinite, or the sample times
+   *     yield a rank-deficient fit.
+   */
+  explicit ChebyshevScenario(const NavStateSequence& samples);
+
+  /**
+   * Fit a trajectory using the time stored in each Gal3 state.
+   *
+   * @param samples At least two finite Gal3 states in strictly increasing
+   *     order of Gal3::time() in seconds. The times may be irregularly
+   *     spaced. Express position and velocity in a common navigation frame.
+   *     Each rotation must differ from the first by less than pi radians.
+   * @throws std::invalid_argument If there are fewer than two samples, a
+   *     state or duration is nonfinite, times fail to increase strictly,
+   *     or the sample times yield a rank-deficient fit.
+   */
+  explicit ChebyshevScenario(const std::vector<Gal3>& samples);
 
   /// Body pose in the navigation frame.
   Pose3 pose(double t) const override;
@@ -37,23 +73,22 @@ class GTSAM_EXPORT ChebyshevScenario : public Scenario {
   /// Angular velocity in the body frame, in radians per second.
   Vector3 omega_b(double t) const override;
 
-  /// First derivative of position in the navigation frame.
+  /// Interpolated velocity in the navigation frame.
   Vector3 velocity_n(double t) const override;
 
-  /// Second derivative of position in the navigation frame.
+  /// Time derivative of velocity in the navigation frame.
   Vector3 acceleration_n(double t) const override;
 
   /// Duration of the trajectory in seconds.
   double duration() const;
 
  private:
-  using Samples = Eigen::Matrix<double, 3, Eigen::Dynamic>;
-  double start_, end_;
-  Pose3 origin_;
-  Samples positions_, velocities_, accelerations_;
-  Samples rotations_, rotationRates_;
+  Gal3 origin_;
+  double end_;
+  Matrix parameters_;
+  Eigen::Matrix<double, 9, Eigen::Dynamic> derivatives_;
 
-  Vector weights(double t) const;
+  Gal3 evaluate(double t, Vector10* bodyRate = nullptr) const;
 };
 
 }  // namespace gtsam

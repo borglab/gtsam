@@ -9,25 +9,26 @@
 
  * -------------------------------------------------------------------------- */
 
- /**
-  * @file testChebyshev2.cpp
-  * @date July 4, 2020
-  * @author Varun Agrawal
-  * @brief Unit tests for Chebyshev Basis Decompositions via pseudo-spectral
-  *        methods
-  */
+/*
+ * testChebyshev2.cpp
+ * Tests for interpolation, differentiation, and integration with Chebyshev2.
+ * Authors: Varun Agrawal, Frank Dellaert
+ * Date: July 4, 2020
+ */
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/basis/Chebyshev2.h>
 #include <gtsam/basis/FitBasis.h>
+#include <gtsam/geometry/Gal3.h>
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/nonlinear/factorTesting.h>
 
 #include <cstddef>
 #include <functional>
+#include <future>
 
 using namespace gtsam;
 
@@ -143,11 +144,7 @@ TEST(Chebyshev2, InterpolatePose2) {
   EXPECT(assert_equal(expected, fx(X, actualH)));
 
   // Check derivative
-  std::function<Pose2(Matrix)> f =
-    std::bind(&Chebyshev2::ManifoldEvaluationFunctor<Pose2>::operator(), fx,
-      std::placeholders::_1, nullptr);
-  Matrix numericalH =
-    numericalDerivative11<Pose2, Matrix, 3 * N>(f, X);
+  Matrix numericalH = numericalDerivative11<Pose2, Matrix, 3 * N>(fx, X);
   EXPECT(assert_equal(numericalH, actualH, 1e-8));
 }
 
@@ -174,14 +171,68 @@ TEST(Chebyshev2, InterpolatePose3) {
   EXPECT(assert_equal(expected, fx(X, actualH)));
 
   // Check derivative
-  std::function<Pose3(Matrix)> f =
-    std::bind(&Chebyshev2::ManifoldEvaluationFunctor<Pose3>::operator(), fx,
-      std::placeholders::_1, nullptr);
-  Matrix numericalH =
-    numericalDerivative11<Pose3, Matrix, 6 * N>(f, X);
+  Matrix numericalH = numericalDerivative11<Pose3, Matrix, 6 * N>(fx, X);
   EXPECT(assert_equal(numericalH, actualH, 1e-8));
 }
 #endif
+
+//******************************************************************************
+// Only parameter derivatives populate the shared cache.
+TEST(Chebyshev2, Gal3Jacobians) {
+  using Evaluate = Chebyshev2::ManifoldEvaluationFunctor<Gal3>;
+  struct Inspectable : Evaluate {
+    using Evaluate::Evaluate;
+    const Matrix& cached() const { return cache_->jacobian; }
+  };
+  const Inspectable evaluate(3, 0.25);
+  const Weights weights = Chebyshev2::CalculateWeights(3, 0.25);
+  EXPECT(assert_equal(weights, evaluate.weights()));
+
+  Matrix parameters = Matrix::Zero(10, 3);
+  parameters.col(1) << 0.1, 0.2, -0.3, 1, 2, 3, -2, 4, 1, 0.5;
+  parameters(9, 2) = 1.0;
+  const Vector10 xi = parameters * weights.transpose();
+  const Gal3 expected = Gal3::Expmap(xi);
+  const auto expmap = [](const Vector10& x) { return Gal3::Expmap(x); };
+  const Gal3::Jacobian expectedJ =
+      numericalDerivative11<Gal3, Vector10>(expmap, xi);
+
+  Gal3::Jacobian J;
+  EXPECT(assert_equal(expected, evaluate(parameters)));
+  EXPECT(assert_equal(expected, evaluate(parameters, {}, J)));
+  EXPECT(assert_equal(expectedJ, J, 1e-9));
+  EXPECT(evaluate.cached().size() == 0);
+
+  const Inspectable copy = evaluate;
+  Matrix H;
+  J.setZero();
+  EXPECT(assert_equal(expected, copy.apply(parameters, H, J)));
+  EXPECT(assert_equal(expectedJ, J, 1e-9));
+  EXPECT(assert_equal(
+      numericalDerivative11<Gal3, Matrix, 30>(evaluate, parameters), H, 1e-9));
+  EXPECT(
+      assert_equal(kroneckerProductIdentity(10, weights), evaluate.cached()));
+}
+
+//******************************************************************************
+// Copies may request their first parameter Jacobian from different threads.
+TEST(Chebyshev2, ConcurrentParameterJacobian) {
+  const Chebyshev2::VectorEvaluationFunctor evaluate(3, 16, 0.4);
+  const Matrix parameters = Matrix::Ones(3, 16);
+  const Matrix expected = kroneckerProductIdentity(3, evaluate.weights());
+  auto worker = std::async(std::launch::async, [evaluate, &parameters] {
+    Matrix H;
+    evaluate(parameters, H);
+    return H;
+  });
+  Matrix H;
+  evaluate(parameters, H);
+  EXPECT(assert_equal(expected, H));
+  EXPECT(assert_equal(expected, worker.get()));
+  H.setZero();
+  evaluate(parameters, H);
+  EXPECT(assert_equal(expected, H));
+}
 
 //******************************************************************************
 TEST(Chebyshev2, Decomposition) {
@@ -288,6 +339,18 @@ TEST(Chebyshev2, CalculateWeights_CoincidingPoint) {
   }
 }
 
+// Exact nodes near the endpoints must give finite interpolation and derivatives.
+TEST(Chebyshev2, HighOrderNodes) {
+  const size_t n = 601;
+  const Vector points = Chebyshev2::Points(n);
+  for (size_t j = 0; j < n; ++j) {
+    const Weights weights = Chebyshev2::CalculateWeights(n, points(j));
+    EXPECT(weights == Weights::Unit(n, j));
+    EXPECT(Chebyshev2::DerivativeWeights(n, points(j)).allFinite());
+  }
+}
+
+// Compare derivative weights with the analytical derivative at arbitrary points.
 TEST(Chebyshev2, DerivativeWeights) {
   const size_t N = 32;
   Vector fvals = Chebyshev2::vector(f, N);

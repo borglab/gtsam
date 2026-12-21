@@ -22,6 +22,8 @@
 #include <gtsam/base/OptionalJacobian.h>
 
 #include <iostream>
+#include <memory>
+#include <mutex>
 
 /**
  * This file supports creating continuous functions `f(x;p)` as a linear
@@ -74,7 +76,7 @@ using Weights = Eigen::Matrix<double, 1, -1>; /* 1xN vector */
  * The main reason for this is so we don't need to use Eigen's Unsupported
  * library.
  *
- * @tparam M Size of the identity matrix.
+ * @param M Size of the identity matrix.
  * @param w The weights of the polynomial.
  * @return Mx(M*N) kronecker product [w(0)*I, w(1)*I, ..., w(N-1)*I]
  *
@@ -166,43 +168,55 @@ class Basis {
    */
   class VectorEvaluationFunctor : protected EvaluationFunctor {
    protected:
-    using Jacobian = Eigen::Matrix<double, /*MxMN*/ -1, -1>;
-    Jacobian H_;
+    // Copies have the same weights and can share the parameter Jacobian.
+    struct JacobianCache {
+      std::once_flag once;
+      Matrix jacobian;
+    };
+    std::shared_ptr<JacobianCache> cache_ = std::make_shared<JacobianCache>();
+    size_t M_ = 0;
 
-    size_t M_;
-
-    /**
-     * Calculate the `M*(M*N)` Jacobian of this functor with respect to
-     * the M*N parameter matrix `P`.
-     * We flatten assuming column-major order, e.g., if N=3 and M=2, we have
-     *      H =[ w(0) 0 w(1)  0 w(2)  0
-     *           0  w(0)  0 w(1)  0 w(2) ]
-     * i.e., the Kronecker product of weights_ with the MxM identity matrix.
-     */
-    void calculateJacobian() {
-      H_ = kroneckerProductIdentity(M_, this->weights_);
+    // Column-major flattening of P gives [w(0)I ... w(N-1)I].
+    const Matrix& parameterJacobian() const {
+      std::call_once(cache_->once, [this] {
+        cache_->jacobian = kroneckerProductIdentity(M_, this->weights_);
+      });
+      return cache_->jacobian;
     }
 
    public:
     /// For serialization
     VectorEvaluationFunctor() {}
 
-    /// Default Constructor
+    /**
+     * Prepare vector evaluation on the default basis interval.
+     *
+     * @param M Output dimension, equal to the number of rows in P.
+     * @param N Number of basis functions, equal to the number of columns in P.
+     * @param x Point at which to evaluate the basis.
+     */
     VectorEvaluationFunctor(size_t M, size_t N, double x)
-        : EvaluationFunctor(N, x), M_(M) {
-      calculateJacobian();
-    }
+        : EvaluationFunctor(N, x), M_(M) {}
 
-    /// Constructor, with interval [a,b]
+    /**
+     * Prepare vector evaluation on the interval [a, b].
+     *
+     * @param M Output dimension, equal to the number of rows in P.
+     * @param N Number of basis functions, equal to the number of columns in P.
+     * @param x Point at which to evaluate the basis.
+     * @param a Lower endpoint of the basis interval.
+     * @param b Upper endpoint of the basis interval, greater than a.
+     */
     VectorEvaluationFunctor(size_t M, size_t N, double x, double a, double b)
-        : EvaluationFunctor(N, x, a, b), M_(M) {
-      calculateJacobian();
-    }
+        : EvaluationFunctor(N, x, a, b), M_(M) {}
 
-    /// M-dimensional evaluation
+    /// Interpolation weights at the evaluation point.
+    const Weights& weights() const { return this->weights_; }
+
+    /// Evaluate the vector and cache its parameter Jacobian on first request.
     Vector apply(const Matrix& P,
                  OptionalJacobian</*MxN*/ -1, -1> H = {}) const {
-      if (H) *H = H_;
+      if (H) *H = parameterJacobian();
       return P.matrix() * this->weights_.transpose();
     }
 
@@ -296,35 +310,49 @@ class Basis {
     /// For serialization
     ManifoldEvaluationFunctor() {}
 
-    /// Default Constructor
+    /**
+     * Prepare manifold evaluation on the default basis interval.
+     *
+     * Each column of P must be a tangent vector at the origin of T.
+     *
+     * @param N Number of basis functions, equal to the number of columns in P.
+     * @param x Point at which to evaluate the basis.
+     */
     ManifoldEvaluationFunctor(size_t N, double x) : Base(M, N, x) {}
 
-    /// Constructor, with interval [a,b]
+    /**
+     * Prepare manifold evaluation on the interval [a, b].
+     *
+     * Each column of P must be a tangent vector at the origin of T.
+     *
+     * @param N Number of basis functions, equal to the number of columns in P.
+     * @param x Point at which to evaluate the basis.
+     * @param a Lower endpoint of the basis interval.
+     * @param b Upper endpoint of the basis interval, greater than a.
+     */
     ManifoldEvaluationFunctor(size_t N, double x, double a, double b)
         : Base(M, N, x, a, b) {}
 
-    /// Manifold evaluation
-    T apply(const Matrix& P, OptionalJacobian</*MxMN*/ -1, -1> H = {}) const {
-      // Interpolate the M-dimensional vector to yield a vector in tangent space
-      Eigen::Matrix<double, M, 1> xi = Base::operator()(P, H);
-
-      // Now call retract with this M-vector, possibly with derivatives
-      Eigen::Matrix<double, M, M> D_result_xi;
-      T result = T::ChartAtOrigin::Retract(xi, H ? &D_result_xi : 0);
-
-      // Finally, if derivatives are asked, apply chain rule where H is Mx(M*N)
-      // derivative of interpolation and D_result_xi is MxM derivative of
-      // retract.
-      if (H) *H = D_result_xi * (*H);
-
-      // and return a T
+    /**
+     * Evaluate the manifold value. H differentiates it with respect to the
+     * entries of P in column-major order. Hretract differentiates retraction
+     * with respect to the interpolated tangent vector. Requesting Hretract
+     * alone does not construct the parameter Jacobian.
+     */
+    T apply(const Matrix& P, OptionalJacobian<-1, -1> H = {},
+            OptionalJacobian<M, M> Hretract = {}) const {
+      const Eigen::Matrix<double, M, 1> xi = Base::apply(P, H);
+      Eigen::Matrix<double, M, M> J;
+      T result = T::ChartAtOrigin::Retract(xi, (H || Hretract) ? &J : nullptr);
+      if (H) *H = J * (*H);
+      if (Hretract) *Hretract = J;
       return result;
     }
 
-    /// c++ sugar
-    T operator()(const Matrix& P,
-                 OptionalJacobian</*MxN*/ -1, -1> H = {}) const {
-      return apply(P, H);  // might call apply in derived
+    /// Evaluate with optional parameter and retraction Jacobians.
+    T operator()(const Matrix& P, OptionalJacobian<-1, -1> H = {},
+                 OptionalJacobian<M, M> Hretract = {}) const {
+      return apply(P, H, Hretract);
     }
   };
 

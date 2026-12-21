@@ -9,11 +9,11 @@
 
  * -------------------------------------------------------------------------- */
 
-/**
- * @file Chebyshev2.cpp
- * @brief Chebyshev parameterizations on Chebyshev points of second kind
- * @author Varun Agrawal, Jing Dong, Frank Dellaert
- * @date July 4, 2020
+/*
+ * Chebyshev2.cpp
+ * Chebyshev interpolation and calculus on nodes of the second kind.
+ * Authors: Varun Agrawal, Jing Dong, Frank Dellaert
+ * Date: July 4, 2020
  */
 
 #include <gtsam/basis/Chebyshev2.h>
@@ -64,7 +64,9 @@ Vector Chebyshev2::Points(size_t N, double a, double b) {
 namespace {
   // Find the index of the Chebyshev point that coincides with x
   // within the interval [a, b]. If no such point exists, return nullopt.
-  std::optional<size_t> coincidentPoint(size_t N, double x, double a, double b, double tol = 1e-12) {
+  std::optional<size_t> coincidentPoint(const Vector& points, double x, double a,
+                                        double b, double tol = 1e-12) {
+    const size_t N = points.size();
     if (N == 0) return std::nullopt;
     if (N == 1) {
       double mid = (a + b) / 2;
@@ -72,24 +74,16 @@ namespace {
     } else {
       // Compute normalized value y such that cos(j*dTheta) = y.
       double y = 1.0 - 2.0 * (x - a) / (b - a);
-      if (y < -1.0 || y > 1.0) return std::nullopt;
+      if (!(y >= -1.0 && y <= 1.0)) return std::nullopt;
       double dTheta = M_PI / (N - 1);
       double jCandidate = std::acos(y) / dTheta;
       size_t jRounded = static_cast<size_t>(std::round(jCandidate));
-      if (std::abs(jCandidate - jRounded) < tol) return jRounded;
+      // Near the endpoints acos can lose enough precision to miss an exact
+      // node on a high-order grid. Avoid dividing by a zero distance.
+      if (x == points(jRounded) || std::abs(jCandidate - jRounded) < tol)
+        return jRounded;
     }
     return std::nullopt;
-  }
-
-  // Get signed distances from x to all Chebyshev points
-  Vector signedDistances(size_t N, double x, double a, double b) {
-    Vector result(N);
-    const Vector points = Chebyshev2::Points(N, a, b);
-    for (size_t j = 0; j < N; j++) {
-      const double dj = x - points[j];
-      result(j) = dj;
-    }
-    return result;
   }
 
   // Helper function to calculate a row of the differentiation matrix, [-1,1] interval
@@ -120,17 +114,11 @@ namespace {
 Weights Chebyshev2::CalculateWeights(size_t N, double x, double a, double b) {
   if (N == 1) return Weights::Ones(1);
 
-  // We start by getting distances from x to all Chebyshev points
-  const Vector distances = signedDistances(N, x, a, b);
+  const Vector points = Points(N, a, b);
+  if (auto j = coincidentPoint(points, x, a, b)) return Weights::Unit(N, *j);
 
+  const Vector distances = x - points.array();
   Weights weights(N);
-  if (auto j = coincidentPoint(N, x, a, b)) {
-    // exceptional case: x coincides with a Chebyshev point
-    weights.setZero();
-    weights(*j) = 1;
-    return weights;
-  }
-
   // Beginning of interval, j = 0, x(0) = a
   weights(0) = 0.5 / distances(0);
 
@@ -150,7 +138,8 @@ Weights Chebyshev2::CalculateWeights(size_t N, double x, double a, double b) {
 }
 
 Weights Chebyshev2::DerivativeWeights(size_t N, double x, double a, double b) {
-  if (auto j = coincidentPoint(N, x, a, b)) {
+  const Vector points = Points(N, a, b);
+  if (auto j = coincidentPoint(points, x, a, b)) {
     // exceptional case: x coincides with a Chebyshev point
     return differentiationMatrixRow(N, Points(N), *j) / ((b - a) / 2.0);
   }
@@ -164,7 +153,7 @@ Weights Chebyshev2::DerivativeWeights(size_t N, double x, double a, double b) {
   double g = 0, k = 0;
   double w;
   
-  const Vector distances = signedDistances(N, x, a, b);
+  const Vector distances = x - points.array();
   for (size_t j = 0; j < N; j++) {
     if (j == 0 || j == N - 1) {
       w = 0.5;
@@ -319,9 +308,7 @@ Weights Chebyshev2::DoubleIntegrationWeights(size_t N, double a, double b) {
          Chebyshev2::IntegrationMatrix(N, a, b);
 }
 
-/**
- * Create vector of values at Chebyshev points given scalar-valued function.
- */
+// Sample the scalar function at the Chebyshev nodes.
 Vector Chebyshev2::vector(std::function<double(double)> f, size_t N, double a, double b) {
   Vector fvals(N);
   const Vector points = Points(N, a, b);

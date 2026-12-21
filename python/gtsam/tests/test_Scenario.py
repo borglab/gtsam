@@ -23,33 +23,46 @@ from gtsam.utils.test_case import GtsamTestCase
 
 class TestScenario(GtsamTestCase):
     def test_chebyshev_imu(self):
-        """A quadratic position gives constant acceleration at IMU midpoints."""
-        poses = [
-            gtsam.Pose3(gtsam.Rot3.Rz(t / 2), np.array([t**2, 0.0, 0.0]))
-            for t in gtsam.Chebyshev2.Points(5, 0.0, 2.0)
-        ]
-        motion = gtsam.ChebyshevScenario(start=0.0, end=2.0, poses=poses)
-        del poses
-        self.assertEqual(motion.duration(), 2.0)
+        """A circular trajectory has constant body rate and lateral acceleration."""
+        samples = {
+            t: gtsam.NavState(
+                gtsam.Rot3.Rz(t),
+                np.array([np.sin(t), 1 - np.cos(t), 0.0]),
+                np.array([np.cos(t), np.sin(t), 0.0]),
+            )
+            for t in (1.0, 0.0, 0.3)
+        }
+        motion = gtsam.ChebyshevScenario(samples=samples)
+        del samples
+        self.assertEqual(motion.duration(), 1.0)
         params = gtsam.PreintegrationParams.MakeSharedU(9.81)
         runner = gtsam.ScenarioRunner(motion, params, 0.01, gtsam.imuBias.ConstantBias())
-        t = 0.375
-        np.testing.assert_allclose(motion.navState(t).velocity(), [2 * t, 0, 0])
-        np.testing.assert_allclose(runner.actualAngularVelocity(t), [0, 0, 0.5])
-        np.testing.assert_allclose(
-            runner.actualSpecificForce(t),
-            [2 * np.cos(t / 2), -2 * np.sin(t / 2), 9.81],
-        )
+        for t in (0.0, 0.375, 1.0):
+            np.testing.assert_allclose(
+                motion.navState(t).velocity(), [np.cos(t), np.sin(t), 0], atol=1e-10
+            )
+            np.testing.assert_allclose(
+                runner.actualAngularVelocity(t), [0, 0, 1], atol=1e-10
+            )
+            np.testing.assert_allclose(
+                runner.actualSpecificForce(t), [0, 1, 9.81], atol=1e-10
+            )
 
     def test_chebyshev_interval(self):
-        """Out-of-range queries use the nearest endpoint and its derivatives."""
-        poses = [gtsam.Pose3(gtsam.Rot3(), np.array([x, 0, 0])) for x in (0, 1, 4)]
-        motion = gtsam.ChebyshevScenario(1.0, 3.0, poses)
-        self.gtsamAssertEquals(motion.pose(0.0), poses[0])
-        self.gtsamAssertEquals(motion.pose(4.0), poses[-1])
-        np.testing.assert_allclose(motion.velocity_n(4.0), [4, 0, 0])
+        """Gal3 samples carry their own times and must be ordered."""
+        samples = [
+            gtsam.Gal3(gtsam.Rot3(), np.array([t**2, 0, 0]),
+                       np.array([2 * t, 0, 0]), t)
+            for t in (1.0, 1.25, 3.0)
+        ]
+        motion = gtsam.ChebyshevScenario(samples)
         with self.assertRaises(ValueError):
-            gtsam.ChebyshevScenario(1.0, 1.0, poses)
+            gtsam.ChebyshevScenario(samples[::-1])
+        del samples
+        np.testing.assert_allclose(motion.pose(0.0).translation(), [1, 0, 0])
+        np.testing.assert_allclose(motion.pose(4.0).translation(), [9, 0, 0])
+        np.testing.assert_allclose(motion.velocity_n(4.0), [6, 0, 0])
+        np.testing.assert_allclose(motion.acceleration_n(2.0), [2, 0, 0])
 
     def setUp(self):
         pass

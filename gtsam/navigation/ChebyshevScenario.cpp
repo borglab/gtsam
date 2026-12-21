@@ -9,75 +9,128 @@
 
  * -------------------------------------------------------------------------- */
 
+/*
+ * ChebyshevScenario.cpp
+ * Fit and evaluate a Gal(3) trajectory and its analytical rates.
+ * Author: Frank Dellaert
+ */
+
 #include <gtsam/basis/Chebyshev2.h>
 #include <gtsam/navigation/ChebyshevScenario.h>
 
+#include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
 namespace gtsam {
+namespace {
 
-ChebyshevScenario::ChebyshevScenario(double start, double end,
-                                     const Pose3Vector& poses)
-    : start_(start), end_(end) {
-  if (!(end > start) || !std::isfinite(end - start)) {
-    throw std::invalid_argument("Expected a finite positive time interval");
+std::vector<Gal3> toGal3(const NavStateSequence& samples) {
+  std::vector<Gal3> states;
+  states.reserve(samples.size());
+  for (const auto& [time, state] : samples) {
+    states.emplace_back(state.attitude(), state.position(), state.velocity(),
+                        time);
   }
-  const size_t nodes = poses.size();
-  if (nodes < 2) {
-    throw std::invalid_argument("Expected at least two poses");
-  }
-  origin_ = poses.front();
-  positions_.resize(3, nodes);
-  rotations_.resize(3, nodes);
-  for (size_t j = 0; j < nodes; ++j) {
-    const Pose3& sample = poses[j];
-    if (!sample.matrix().allFinite()) {
-      throw std::invalid_argument("Expected finite poses");
-    }
-    // Subtract the origin before differentiating large absolute positions.
-    positions_.col(j) = sample.translation() - origin_.translation();
-    rotations_.col(j) =
-        Rot3::Logmap(origin_.rotation().between(sample.rotation()));
-  }
-
-  // The samples are columns, so multiply by the transposed derivative matrix.
-  const Matrix derivative =
-      Chebyshev2::DifferentiationMatrix(nodes, start, end).transpose();
-  velocities_ = positions_ * derivative;
-  accelerations_ = velocities_ * derivative;
-  rotationRates_ = rotations_ * derivative;
+  return states;
 }
 
-Vector ChebyshevScenario::weights(double t) const {
+}  // namespace
+
+ChebyshevScenario::ChebyshevScenario(const NavStateSequence& samples)
+    : ChebyshevScenario(toGal3(samples)) {}
+
+ChebyshevScenario::ChebyshevScenario(const std::vector<Gal3>& samples) {
+  const size_t n = samples.size();
+  if (n < 2) {
+    throw std::invalid_argument("Expected at least two navigation states");
+  }
+  origin_ = samples.front();
+  end_ = samples.back().time();
+  if (!(duration() > 0) || !std::isfinite(duration())) {
+    throw std::invalid_argument("Expected a finite positive time interval");
+  }
+
+  // Use elapsed time in the group difference to avoid subtracting large
+  // velocity-times-timestamp products when the clock is far from zero.
+  const Gal3 initial(origin_.rotation(), origin_.position(), origin_.velocity(),
+                     0.0);
+  Vector times(n);
+  Eigen::Matrix<double, 9, Eigen::Dynamic> observations(9, n);
+  for (size_t j = 0; j < n; ++j) {
+    const Gal3& sample = samples[j];
+    if (!sample.matrix().allFinite() ||
+        (j > 0 && sample.time() <= samples[j - 1].time())) {
+      throw std::invalid_argument(
+          "Expected finite states with strictly increasing times");
+    }
+    const double dt = sample.time() - origin_.time();
+    const Gal3 state(sample.rotation(), sample.position(), sample.velocity(),
+                     dt);
+    observations.col(j) = initial.logmap(state).head<9>();
+    times(j) = dt;
+  }
+
+  // Solve for all nine coordinates together. Time is known exactly.
+  const Matrix design = Chebyshev2::WeightMatrix(n, times, 0.0, duration());
+  const Eigen::ColPivHouseholderQR<Matrix> qr(design);
+  if (!qr.isInvertible()) {
+    throw std::invalid_argument(
+        "Sample times give a rank-deficient Chebyshev fit");
+  }
+  parameters_.resize(10, n);
+  auto spatial = parameters_.topRows<9>();
+  spatial = qr.solve(observations.transpose()).transpose();
+  parameters_.row(9) = Chebyshev2::Points(n, 0.0, duration()).transpose();
+
+  // Differentiate differences from each node to cancel constant offsets.
+  const Matrix D = Chebyshev2::DifferentiationMatrix(n, 0.0, duration());
+  derivatives_.resize(9, n);
+  for (size_t j = 0; j < n; ++j) {
+    derivatives_.col(j) =
+        (spatial.colwise() - spatial.col(j)) * D.row(j).transpose();
+  }
+}
+
+Gal3 ChebyshevScenario::evaluate(double t, Vector10* bodyRate) const {
   if (!std::isfinite(t)) {
     throw std::invalid_argument("Expected a finite scenario time");
   }
-  const double x = (std::clamp(t, start_, end_) - start_) / duration();
-  return Chebyshev2::CalculateWeights(positions_.cols(), 2 * x - 1).transpose();
+  const double dt = std::clamp(t, origin_.time(), end_) - origin_.time();
+  const Chebyshev2::ManifoldEvaluationFunctor<Gal3> interpolate(
+      parameters_.cols(), dt, 0.0, duration());
+  Gal3::Jacobian Jr;
+  const Gal3 relative = interpolate(parameters_, {}, bodyRate ? &Jr : nullptr);
+  if (bodyRate) {
+    Vector10 xiDot;
+    xiDot << derivatives_ * interpolate.weights().transpose(), 1.0;
+    *bodyRate = Jr * xiDot;
+  }
+  return origin_ * relative;
 }
 
 Pose3 ChebyshevScenario::pose(double t) const {
-  const Vector w = weights(t);
-  return Pose3(origin_.rotation() * Rot3::Expmap(rotations_ * w),
-               origin_.translation() + positions_ * w);
+  const Gal3 state = evaluate(t);
+  return Pose3(state.rotation(), state.position());
 }
 
 Vector3 ChebyshevScenario::omega_b(double t) const {
-  const Vector w = weights(t);
-  // The right Jacobian maps rotation-vector rates into body angular velocity.
-  return Rot3::ExpmapDerivative(rotations_ * w) * (rotationRates_ * w);
+  Vector10 bodyRate;
+  evaluate(t, &bodyRate);
+  return bodyRate.head<3>();
 }
 
 Vector3 ChebyshevScenario::velocity_n(double t) const {
-  return velocities_ * weights(t);
+  return evaluate(t).velocity();
 }
 
 Vector3 ChebyshevScenario::acceleration_n(double t) const {
-  return accelerations_ * weights(t);
+  Vector10 bodyRate;
+  const Gal3 state = evaluate(t, &bodyRate);
+  return state.rotation().rotate(bodyRate.segment<3>(3));
 }
 
-double ChebyshevScenario::duration() const { return end_ - start_; }
+double ChebyshevScenario::duration() const { return end_ - origin_.time(); }
 
 }  // namespace gtsam
