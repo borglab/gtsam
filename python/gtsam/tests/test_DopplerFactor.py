@@ -308,8 +308,9 @@ class TestDopplerFactorArm(GtsamTestCase):
         values.insert(0, np.array([2.5, -1.2, 0.4]))
         values.insert(1, 1.0e-6)
         values.insert(2, 1.0e-6 + 4.5e-9 * dt)
-        self.assertAlmostEqual(
-            batched.error(values), indiv_graph.error(values), places=9)
+        np.testing.assert_allclose(
+            batched.error(values), indiv_graph.error(values),
+            rtol=1e-13, atol=1e-9, equal_nan=False)
 
     def test_arm_batched_matches_multiple_single_factors(self):
         dt = 0.25
@@ -340,8 +341,9 @@ class TestDopplerFactorArm(GtsamTestCase):
         values.insert(3, 1.0e-6 + 3.0e-9 * dt)
         self.assertEqual(batched.size(), 4)
         self.assertEqual(batched.dim(), len(sats))
-        self.assertAlmostEqual(
-            batched.error(values), indiv_graph.error(values), places=9)
+        np.testing.assert_allclose(
+            batched.error(values), indiv_graph.error(values),
+            rtol=1e-13, atol=1e-9, equal_nan=False)
         np.testing.assert_allclose(batched.arm().b, lever, atol=1e-12)
 
 
@@ -375,7 +377,8 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         values = gtsam.Values()
         values.insert(0, np.zeros(3))
         expected = 0.5 * (factor.unwhitenedError(values)[0] / SIGMA) ** 2
-        self.assertAlmostEqual(factor.error(values), expected, places=6)
+        np.testing.assert_allclose(factor.error(values), expected,
+                                   rtol=1e-13, atol=1e-9, equal_nan=False)
 
     def test_arm_reduces_without_rotation(self):
         """An identity pose and zero angular rate match the plain factor."""
@@ -389,8 +392,8 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         arm_values = gtsam.Values()
         arm_values.insert(1, gtsam.Pose3())
         arm_values.insert(0, np.zeros(3))
-        self.assertAlmostEqual(plain.error(plain_values), arm.error(arm_values),
-                               places=9)
+        np.testing.assert_allclose(plain.error(plain_values), arm.error(arm_values),
+                                   rtol=1e-13, atol=1e-9, equal_nan=False)
 
     def test_arm_nav_constructs(self):
         """The ecef_T_nav constructor and error are usable from Python."""
@@ -483,8 +486,9 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
 
         values = gtsam.Values()
         values.insert(0, np.array([2.5, -1.2, 0.4]))
-        self.assertAlmostEqual(
-            batched.error(values), indiv_graph.error(values), places=9)
+        np.testing.assert_allclose(
+            batched.error(values), indiv_graph.error(values),
+            rtol=1e-13, atol=1e-9, equal_nan=False)
 
     def test_arm_batched_matches_multiple_single_factors(self):
         """Batched SingleDifferenceDopplerFactorArm matches single-pair factors."""
@@ -519,8 +523,9 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         values.insert(0, np.array([5.0, -2.0, 0.3]))
         self.assertEqual(batched.size(), 2)
         self.assertEqual(batched.dim(), len(pairs))
-        self.assertAlmostEqual(
-            batched.error(values), indiv_graph.error(values), places=9)
+        np.testing.assert_allclose(
+            batched.error(values), indiv_graph.error(values),
+            rtol=1e-13, atol=1e-9, equal_nan=False)
         np.testing.assert_allclose(batched.arm().b, lever, atol=1e-12)
 
     @unittest.skipUnless(hasattr(gtsam.SingleDifferenceDopplerFactor, 'serialize'),

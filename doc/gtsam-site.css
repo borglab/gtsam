@@ -55,3 +55,24 @@ iframe[src*="/qp-plots/mpc-profile"],
 iframe[src*="/qp-plots/quad-profile"] { height: 820px !important; }
 iframe[src*="/qp-plots/quad-times"] { height: 580px !important; }
 iframe[src*="/qp-plots/g1-times"] { height: 630px !important; }
+
+/* GNSS graphical walkthrough embed ---------------------------------------- */
+.gnss-walkthrough-frame {
+  grid-column: body-start / screen-inset-end !important;
+  max-width: 1440px;
+  width: 100%;
+  container-type: inline-size;
+}
+div:has(> iframe[src*="/gnss-walkthrough/"]) {
+  display: block;
+  width: 100% !important;
+  padding-bottom: 0 !important;
+}
+iframe[src*="/gnss-walkthrough/"] {
+  display: block;
+  position: relative !important;
+  width: 100% !important;
+  height: calc(100cqw * 1.3685 + 220px) !important;
+  border: 0;
+  border-radius: 12px;
+}

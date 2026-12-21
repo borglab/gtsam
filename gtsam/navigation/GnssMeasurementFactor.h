@@ -755,6 +755,11 @@ class ClockEliminatingMeasurementFactor
   }
 };
 
+template <class Model, bool Arm, size_t KeyCount>
+using DifferentialMeasurementBatch = MeasurementFactor<
+    Model, Arm, std::tuple<PositionState<Arm>>, std::tuple<double>,
+    RangePolicy<Model, KeyCount, false>>;
+
 /// Bind a satellite correction before any ordinary observation-specific keys.
 template <class Model, size_t ExtraKeys =
                            std::is_same_v<Model, CarrierPhase> ? 1 : 0>
@@ -789,6 +794,11 @@ struct CorrectionPolicy : EpochPolicyBase<Model, 1 + ExtraKeys> {
                  (derivatives ? &(*derivatives)[I + 1] : nullptr)...);
   }
 };
+
+/// Satellite-corrected batch with an internally eliminated receiver clock.
+template <class Model, bool Arm>
+using SatelliteDifferenceBatch = ClockEliminatingMeasurementFactor<
+    Model, Arm, CorrectionPolicy<Model>::rowKeyCount, CorrectionPolicy<Model>>;
 
 /// PPP batches share the clock and zenith wet delay across satellites.
 template <class Model>

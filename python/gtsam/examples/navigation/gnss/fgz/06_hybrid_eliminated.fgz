@@ -1,0 +1,28 @@
+fgz 1
+theme classic
+style node_size=9.5mm
+
+# Eliminated Hybrid Model:
+# Single continuous Gaussian elimination gives p(x | N) + marginal Q_N
+# LLL + K-best sphere decoding collapses Q_N into one K-valued discrete mode h
+h = h
+z = \mathbf{z}^{(h)}
+x1 = x_A(1)
+x2 = x_A(2)
+xT = x_A(T)
+lblTop = \mathrm{Top\text{-}K\ LLL\ modes}\ (w_h \propto e^{-E(\mathbf{z}^{(h)})})
+lblBot = p(\mathbf{x} \mid \mathbf{z}^{(h)}) = \mathcal{N}(\hat{\mathbf{x}} - L\,\Delta\mathbf{z},\,\Sigma_{x\mid N})
+
+# Root discrete mode variable (K-best LLL integer hypotheses)
+node h {} (5.0, 4.0) color=green!25
+
+# Selected decorrelated integer vector z^(h) = M N^(h)
+node z {h} (5.0, 2.2) color=violet!18
+
+# Continuous trajectory conditioned linearly via back-substitution L = R^{-1} S
+node x1 {z} (1.5, 0.0) color=blue!18 font=scriptsize
+node x2 {z, x1} (5.0, 0.0) color=blue!18 font=scriptsize
+node xT {z, x2} (8.5, 0.0) color=blue!18 font=scriptsize
+
+text lblTop (5.0, 5.05) font=scriptsize color=green!50!black
+text lblBot (5.0, -1.05) font=scriptsize color=blue!70!black

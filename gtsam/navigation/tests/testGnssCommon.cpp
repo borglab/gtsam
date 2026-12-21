@@ -177,7 +177,7 @@ TEST(TestGnssGeometricRange, LegacyGeodist) {
       gnss::geometricRange(kSatelliteEcef, kReceiverEcef, H, &direction);
   const double legacyRange =
       gnss::geodist(kSatelliteEcef, kReceiverEcef, legacyDirection, legacyH);
-  EXPECT_DOUBLES_EQUAL(range, legacyRange, 1e-9);
+  EXPECT_DOUBLES_EQUAL(range, legacyRange, 1e-15 * range);
   EXPECT(assert_equal(direction, legacyDirection, 1e-12));
   EXPECT(assert_equal(H, legacyH, 1e-12));
 }

@@ -3,7 +3,7 @@
 - [basis](basis/)
 - [certifiable](certifiable/)
 - [constrained](constrained/)
-- [data](data/)
+- [data](../../../examples/Data/)
 - [discrete](discrete/)
 - [geometry](geometry/)
 - [hybrid](hybrid/)

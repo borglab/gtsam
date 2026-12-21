@@ -1,0 +1,36 @@
+fgz 1
+theme classic
+style node_size=8.8mm factor_size=3.6mm
+
+# clock-projected double-difference factors (single-rover + known basePos): zero nuisance variables
+x1 = x(1)
+x2 = x(2)
+n1 = N_1
+n2 = N_2
+n3 = N_3
+lblImu = f_{\mathrm{IMU}}
+lblEp1 = \mathrm{SmarterDGNSS}(1)
+lblEp2 = \mathrm{SmarterDGNSS}(2)
+lblCut = f_{\mathrm{cut}}
+
+# Left column: Rover IMU/odometry backbone
+variable x1 (0.0, 4.0) color=blue!18 font=scriptsize
+variable x2 (0.0, 0.4) color=blue!18 font=scriptsize
+factor {x1, x2} (0.0, 2.2) color=blue!70
+
+# Right column: Between-receiver SD ambiguities (no clocks, no dummy base node)
+variable n1 (7.4, 4.0) color=violet!18
+variable n2 (7.4, 2.2) color=violet!18
+variable n3 (7.4, 0.4) color=violet!18
+
+# Batched per-epoch clock-projected double-difference factors (rank-1 clock projection, exact correlated DD)
+factor {x1, n1, n2, n3} (3.8, 3.4) color=teal!75!black
+factor {x2, n1, n2, n3} (3.8, 1.0) color=teal!75!black
+
+# Symmetric cut-space ambiguity gauge prior
+factor {n1, n2, n3} (9.6, 2.2) color=violet!75!black
+
+text lblImu (-0.95, 2.2) font=scriptsize color=blue!70!black
+text lblEp1 (3.8, 4.45) font=scriptsize color=teal!60!black
+text lblEp2 (3.8, -0.05) font=scriptsize color=teal!60!black
+text lblCut (10.45, 2.2) font=scriptsize color=violet!75!black

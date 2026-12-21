@@ -112,10 +112,25 @@ for k = 1:size(cases, 1)
 end
 
 rangeFactor = gtsam.PseudorangeFactor(key, 2, huber);
+assert(rangeFactor.epoch().empty());
 rangeFactor.add(rangeModel, 9);
 rangeFactor.add(rangeModel, 12);
 assert(rangeFactor.keys().front() == key);
+epoch = rangeFactor.epoch();
+assert(~epoch.empty() && epoch.size() == 2);
+assert(isa(epoch.model(0), 'gtsam.gnss.Pseudorange'));
+assert(epoch.measured(1) == 12 && epoch.sigma(0) == 1);
+assert(isa(rangeFactor.robust(), 'gtsam.noiseModel.mEstimator.Huber'));
+assert(abs(epoch.robust().weight(2) - 1.345 / 2) < 1e-12);
+threw = false;
+try
+    epoch.model(2);
+catch
+    threw = true;
+end
+assert(threw);
 rangeArm = gtsam.PseudorangeFactorArm(1, 2, ecefArm);
+assert(isempty(rangeArm.robust()) && isempty(rangeArm.epoch().robust()));
 rangeArm.add(rangeModel, 9);
 rangeArm.add(rangeModel, 12);
 oneRange = gtsam.PseudorangeFactorArm(1, 2, rangeArm.arm());
@@ -127,6 +142,10 @@ rangeState.insertDouble(2, 0);
 assert(oneRange.unwhitenedError(rangeState) == 1);
 assert(isequal(rangeFactor.unwhitenedError(rangeState), [1; -2]));
 assert(isequal(rangeArm.unwhitenedError(rangeState), [1; -2]));
+clear rangeFactor
+assert(epoch.measured(0) == 9);
+rangeArm.add(epoch.model(0), epoch.measured(0), epoch.sigma(0));
+assert(isequal(rangeArm.unwhitenedError(rangeState), [1; -2; 1]));
 
 % Reference and targets share a base station but have distinct uncertainties.
 ddModel = gtsam.gnss.DifferencedPseudorange(origin, satellite, satellite);
@@ -145,6 +164,7 @@ end
 assert(isempty(arm.arm().ecef_T_nav));
 assert(local.arm().ecef_T_nav.equals(pose, 1e-12));
 assert(dd.keys().front() == key && dd.dim() == 2 && dd.size() == 1);
+assert(dd.epoch().size() == 3 && dd.epoch().sigma(0) == 0.5);
 values = gtsam.Values;
 values.insertPoint3(key, origin);
 ddPoseValues = gtsam.Values;
@@ -275,6 +295,7 @@ covariance = eye(2) + 0.25;
 dd = [0.75; -1.25];
 ddPhase1 = gtsam.DoubleDifferenceCarrierPhaseFactor(key);
 ddPhase1.add(4, ref{:});
+assert(ddPhase1.epoch().size() == 1 && ddPhase1.dim() == 0);
 ddPhase2 = gtsam.DoubleDifferenceCarrierPhaseFactorArm(0, arm);
 ddPhase2.add(4, ref{:});
 cases = {
@@ -337,6 +358,16 @@ assert(single.error(values) == 0.5 && singleArm.error(values) == 0.5);
 factors = {
     gtsam.DifferentialPseudorangeFactor(key, 2)
     gtsam.DifferentialPseudorangeFactorArm(1, 2, arm)
+    gtsam.DifferentialCarrierPhaseFactor(key, 2)
+    gtsam.DifferentialCarrierPhaseFactorArm(1, 2, arm)
+    gtsam.ReceiverDifferencePseudorangeFactor(key, 2)
+    gtsam.ReceiverDifferencePseudorangeFactorArm(1, 2, arm)
+    gtsam.ReceiverDifferenceCarrierPhaseFactor(key, 2)
+    gtsam.ReceiverDifferenceCarrierPhaseFactorArm(1, 2, arm)
+    gtsam.SatelliteDifferencePseudorangeFactor(key, gtsam.ClockElimination.Projection)
+    gtsam.SatelliteDifferencePseudorangeFactorArm(1, arm, gtsam.ClockElimination.Projection)
+    gtsam.SatelliteDifferenceCarrierPhaseFactor(key, gtsam.ClockElimination.Projection)
+    gtsam.SatelliteDifferenceCarrierPhaseFactorArm(1, arm, gtsam.ClockElimination.Projection)
     gtsam.DoubleDifferencePseudorangeFactor(key, gtsam.ClockElimination.Projection)
     gtsam.DoubleDifferencePseudorangeFactorArm(1, arm, gtsam.ClockElimination.Projection)
     gtsam.DoubleDifferenceCarrierPhaseFactor(key, gtsam.ClockElimination.Projection)
@@ -344,15 +375,19 @@ factors = {
 };
 for residual = [1, -3]
     code = {gtsam.gnss.Pseudorange(satellite, 0), 8 - residual};
+    phase = {gtsam.gnss.CarrierPhase(0.2, satellite, 0), 8 - residual};
     sdCode = {gtsam.gnss.DifferencedPseudorange(origin, satellite, satellite), -residual};
     sdPhase = {gtsam.gnss.DifferencedCarrierPhase(0.2, origin, satellite, satellite), -residual};
-    for i = [1, 2]
+    for i = [1, 2, 9, 10]
         factors{i}.add(3, code{:});
     end
-    for i = [3, 4]
+    for i = [3, 4, 11, 12]
+        factors{i}.add(3, 4, phase{:});
+    end
+    for i = [5, 6, 13, 14]
         factors{i}.add(sdCode{:});
     end
-    for i = [5, 6]
+    for i = [7, 8, 15, 16]
         factors{i}.add(4, sdPhase{:});
     end
 end
@@ -365,15 +400,18 @@ valuesWithClock.insertDouble(3, 2);
 valuesWithClock.insertDouble(4, 0);
 for i = 1:numel(factors)
     assert(factors{i}.dim() == 2);
-    expected = 5 - (i > 2);  % Removing the mean gives residuals 2 and -2.
+    assert(factors{i}.epoch().size() == 2 && isempty(factors{i}.robust()));
+    expected = 5 - (i > 8);  % Removing the mean gives residuals 2 and -2.
     assert(abs(factors{i}.error(values) - expected) < 1e-10);
-    expectedWithClock = 8 - 4 * (i > 2);
+    expectedWithClock = 8 - 4 * (i > 8);
     assert(abs(factors{i}.error(valuesWithClock) - expectedWithClock) < 1e-10);
     assert(~isempty(factors{i}.linearize(valuesWithClock)));
 end
 
 % Both clock-elimination modes use the same observation and add interfaces.
 valuesWithClock.insertDouble(5, 0);
+valuesWithClock.insertDouble(6, 1.5);
+valuesWithClock.insertDouble(7, -0.5);
 dd = {gtsam.DoubleDifferencePseudorangeFactor(key), ...
       gtsam.DoubleDifferencePseudorangeFactorArm(1, arm), ...
       gtsam.DoubleDifferenceCarrierPhaseFactor(key), ...
@@ -382,14 +420,28 @@ projected = {gtsam.DoubleDifferencePseudorangeFactor(key, gtsam.ClockElimination
              gtsam.DoubleDifferencePseudorangeFactorArm(1, arm, gtsam.ClockElimination.Projection), ...
              gtsam.DoubleDifferenceCarrierPhaseFactor(key, gtsam.ClockElimination.Projection), ...
              gtsam.DoubleDifferenceCarrierPhaseFactorArm(1, arm, gtsam.ClockElimination.Projection)};
+satDd = {gtsam.SatelliteDifferencePseudorangeFactor(key), ...
+         gtsam.SatelliteDifferencePseudorangeFactorArm(1, arm), ...
+         gtsam.SatelliteDifferenceCarrierPhaseFactor(key), ...
+         gtsam.SatelliteDifferenceCarrierPhaseFactorArm(1, arm)};
+satProj = {gtsam.SatelliteDifferencePseudorangeFactor(key, gtsam.ClockElimination.Projection), ...
+           gtsam.SatelliteDifferencePseudorangeFactorArm(1, arm, gtsam.ClockElimination.Projection), ...
+           gtsam.SatelliteDifferenceCarrierPhaseFactor(key, gtsam.ClockElimination.Projection), ...
+           gtsam.SatelliteDifferenceCarrierPhaseFactorArm(1, arm, gtsam.ClockElimination.Projection)};
 for j = 1:2
     code = {gtsam.gnss.DifferencedPseudorange(origin, satellite, satellite), j, j};
     phase = {gtsam.gnss.DifferencedCarrierPhase(0.2, origin, satellite, satellite), j, j};
+    rawCode = {gtsam.gnss.Pseudorange(satellite, 0), 10 + j, j};
+    rawPhase = {gtsam.gnss.CarrierPhase(0.2, satellite, 0), 10 + j, j};
     for i = 1:2
         dd{i}.add(code{:});
         projected{i}.add(code{:});
         dd{i+2}.add(j+3, phase{:});
         projected{i+2}.add(j+3, phase{:});
+        satProj{i}.add(j+5, rawCode{:});
+        satDd{i}.add(j+5, rawCode{:});
+        satProj{i+2}.add(j+5, j+3, rawPhase{:});
+        satDd{i+2}.add(j+5, j+3, rawPhase{:});
     end
 end
 for i = 1:4
@@ -399,5 +451,11 @@ for i = 1:4
     assert(abs(dd{i}.error(valuesWithClock) - projected{i}.error(valuesWithClock)) < 1e-10);
     assert(~isempty(dd{i}.linearize(valuesWithClock)));
     assert(~isempty(projected{i}.linearize(valuesWithClock)));
+    assert(satProj{i}.clockElimination() == gtsam.ClockElimination.Projection);
+    assert(satDd{i}.clockElimination() == gtsam.ClockElimination.DoubleDifference);
+    assert(satProj{i}.dim() == 2 && satDd{i}.dim() == 1);
+    assert(abs(satProj{i}.error(valuesWithClock) - satDd{i}.error(valuesWithClock)) < 1e-10);
+    assert(~isempty(satProj{i}.linearize(valuesWithClock)));
+    assert(~isempty(satDd{i}.linearize(valuesWithClock)));
 end
 end

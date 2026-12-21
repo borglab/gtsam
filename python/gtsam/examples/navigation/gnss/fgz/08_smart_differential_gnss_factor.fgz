@@ -1,0 +1,45 @@
+fgz 1
+theme classic
+style node_size=8.8mm factor_size=3.6mm
+
+# ReceiverDifference factors (single-rover + known basePos): differential clock c(t) explicit
+x1 = x(1)
+x2 = x(2)
+c1 = c(1)
+c2 = c(2)
+n1 = N_1
+n2 = N_2
+n3 = N_3
+lblImu = f_{\mathrm{IMU}}
+lblClk = f_{\mathrm{clk}}
+lblEp1 = \mathrm{SmartDGNSS}(1)
+lblEp2 = \mathrm{SmartDGNSS}(2)
+lblCut = f_{\mathrm{cut}}
+
+# Left column: Rover IMU/odometry backbone
+variable x1 (0.0, 4.0) color=blue!18 font=scriptsize
+variable x2 (0.0, 0.4) color=blue!18 font=scriptsize
+factor {x1, x2} (0.0, 2.2) color=blue!70
+
+# Second column: Explicit differential clock + temporal smoothness
+variable c1 (2.8, 3.3) color=orange!20 font=scriptsize
+variable c2 (2.8, 1.1) color=orange!20 font=scriptsize
+factor {c1, c2} (2.8, 2.2) color=orange!80!black
+
+# Right column: Between-receiver SD ambiguities
+variable n1 (9.2, 4.0) color=violet!18
+variable n2 (9.2, 2.2) color=violet!18
+variable n3 (9.2, 0.4) color=violet!18
+
+# Batched per-epoch factors (known basePos inside factor)
+factor {x1, c1, n1, n2, n3} (6.0, 3.4) color=teal!75!black
+factor {x2, c2, n1, n2, n3} (6.0, 1.0) color=teal!75!black
+
+# Symmetric cut-space ambiguity gauge prior
+factor {n1, n2, n3} (11.4, 2.2) color=violet!75!black
+
+text lblImu (-0.95, 2.2) font=scriptsize color=blue!70!black
+text lblClk (1.95, 2.2) font=scriptsize color=orange!80!black
+text lblEp1 (6.0, 4.45) font=scriptsize color=teal!60!black
+text lblEp2 (6.0, -0.05) font=scriptsize color=teal!60!black
+text lblCut (12.25, 2.2) font=scriptsize color=violet!75!black
