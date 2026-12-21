@@ -112,10 +112,25 @@ for k = 1:size(cases, 1)
 end
 
 rangeFactor = gtsam.PseudorangeFactor(key, 2, huber);
+assert(rangeFactor.epoch().empty());
 rangeFactor.add(rangeModel, 9);
 rangeFactor.add(rangeModel, 12);
 assert(rangeFactor.keys().front() == key);
+epoch = rangeFactor.epoch();
+assert(~epoch.empty() && epoch.size() == 2);
+assert(isa(epoch.model(0), 'gtsam.gnss.Pseudorange'));
+assert(epoch.measured(1) == 12 && epoch.sigma(0) == 1);
+assert(isa(rangeFactor.robust(), 'gtsam.noiseModel.mEstimator.Huber'));
+assert(abs(epoch.robust().weight(2) - 1.345 / 2) < 1e-12);
+threw = false;
+try
+    epoch.model(2);
+catch
+    threw = true;
+end
+assert(threw);
 rangeArm = gtsam.PseudorangeFactorArm(1, 2, ecefArm);
+assert(isempty(rangeArm.robust()) && isempty(rangeArm.epoch().robust()));
 rangeArm.add(rangeModel, 9);
 rangeArm.add(rangeModel, 12);
 oneRange = gtsam.PseudorangeFactorArm(1, 2, rangeArm.arm());
@@ -127,6 +142,10 @@ rangeState.insertDouble(2, 0);
 assert(oneRange.unwhitenedError(rangeState) == 1);
 assert(isequal(rangeFactor.unwhitenedError(rangeState), [1; -2]));
 assert(isequal(rangeArm.unwhitenedError(rangeState), [1; -2]));
+clear rangeFactor
+assert(epoch.measured(0) == 9);
+rangeArm.add(epoch.model(0), epoch.measured(0), epoch.sigma(0));
+assert(isequal(rangeArm.unwhitenedError(rangeState), [1; -2; 1]));
 
 % Reference and targets share a base station but have distinct uncertainties.
 ddModel = gtsam.gnss.DifferencedPseudorange(origin, satellite, satellite);
@@ -145,6 +164,7 @@ end
 assert(isempty(arm.arm().ecef_T_nav));
 assert(local.arm().ecef_T_nav.equals(pose, 1e-12));
 assert(dd.keys().front() == key && dd.dim() == 2 && dd.size() == 1);
+assert(dd.epoch().size() == 3 && dd.epoch().sigma(0) == 0.5);
 values = gtsam.Values;
 values.insertPoint3(key, origin);
 ddPoseValues = gtsam.Values;
@@ -275,6 +295,7 @@ covariance = eye(2) + 0.25;
 dd = [0.75; -1.25];
 ddPhase1 = gtsam.DoubleDifferenceCarrierPhaseFactor(key);
 ddPhase1.add(4, ref{:});
+assert(ddPhase1.epoch().size() == 1 && ddPhase1.dim() == 0);
 ddPhase2 = gtsam.DoubleDifferenceCarrierPhaseFactorArm(0, arm);
 ddPhase2.add(4, ref{:});
 cases = {
@@ -379,6 +400,7 @@ valuesWithClock.insertDouble(3, 2);
 valuesWithClock.insertDouble(4, 0);
 for i = 1:numel(factors)
     assert(factors{i}.dim() == 2);
+    assert(factors{i}.epoch().size() == 2 && isempty(factors{i}.robust()));
     expected = 5 - (i > 8);  % Removing the mean gives residuals 2 and -2.
     assert(abs(factors{i}.error(values) - expected) < 1e-10);
     expectedWithClock = 8 - 4 * (i > 8);

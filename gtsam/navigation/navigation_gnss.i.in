@@ -159,6 +159,23 @@ class DifferencedCarrierPhase {
                           const gtsam::Point3& satelliteAtBase,
                           const gtsam::Point3& satelliteAtRover);
 };
+
+// Read-only access to the observations stored by each factor.
+template<Model = {gtsam::gnss::Pseudorange, gtsam::gnss::CarrierPhase,
+                  gtsam::gnss::DifferencedPseudorange, gtsam::gnss::DifferencedCarrierPhase,
+                  gtsam::gnss::AtmosphericPseudorange, gtsam::gnss::AtmosphericCarrierPhase,
+                  gtsam::gnss::RangeRate, gtsam::gnss::InterSatRangeRate}>
+class Epoch {
+  size_t size() const;
+  bool empty() const;
+  // Copy the model so a later add() cannot invalidate the returned object.
+  @pybind_lambda
+  Model model(size_t i) const;
+  double measured(size_t i) const;
+  double sigma(size_t i) const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
+};
 }
 
 #include <gtsam/navigation/PseudorangeFactor.h>
@@ -176,6 +193,9 @@ virtual class PseudorangeFactor : gtsam::NoiseModelFactor {
 @GNSS_LEGACY_END@
 
   void add(const gtsam::gnss::Pseudorange& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::Pseudorange>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
 
   // enable serialization functionality
   void serialize() const;
@@ -187,6 +207,9 @@ virtual class UndifferencedPseudorangeFactor : gtsam::NoiseModelFactor {
       gtsam::Key tropoZenithWetKey,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   void add(gtsam::Key slantIonoKey, const gtsam::gnss::AtmosphericPseudorange& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::AtmosphericPseudorange>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   UndifferencedPseudorangeFactor(gtsam::Key receiverPositionKey,
@@ -212,6 +235,9 @@ virtual class UndifferencedPseudorangeFactorArm : gtsam::NoiseModelFactor {
       const gtsam::gnss::LeverArm& arm,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   void add(gtsam::Key slantIonoKey, const gtsam::gnss::AtmosphericPseudorange& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::AtmosphericPseudorange>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   UndifferencedPseudorangeFactorArm(gtsam::Key poseKey,
@@ -249,6 +275,9 @@ virtual class PseudorangeFactorArm : gtsam::NoiseModelFactor {
 @GNSS_LEGACY_END@
 
   void add(const gtsam::gnss::Pseudorange& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::Pseudorange>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
 
   const gtsam::gnss::LeverArm& arm() const;
 
@@ -262,6 +291,9 @@ virtual class DoubleDifferencePseudorangeFactor : gtsam::NoiseModelFactor {
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   gtsam::ClockElimination clockElimination() const;
   void add(const gtsam::gnss::DifferencedPseudorange& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::DifferencedPseudorange>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
 @GNSS_LEGACY_BEGIN@
   DoubleDifferencePseudorangeFactor(gtsam::Key positionKey,
                       double prRovRef, double prBaseRef,
@@ -289,6 +321,9 @@ virtual class DoubleDifferencePseudorangeFactorArm : gtsam::NoiseModelFactor {
                          const gtsam::noiseModel::Base* model);
 @GNSS_LEGACY_END@
   void add(const gtsam::gnss::DifferencedPseudorange& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::DifferencedPseudorange>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   const gtsam::gnss::LeverArm& arm() const;
   void serialize() const;
 };
@@ -301,6 +336,9 @@ virtual class DifferentialPseudorangeFactor : gtsam::NoiseModelFactor {
   void add(gtsam::Key differentialCorrectionKey,
            const gtsam::gnss::Pseudorange& model, double measured,
            double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::Pseudorange>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
 @GNSS_LEGACY_BEGIN@
   DifferentialPseudorangeFactor(gtsam::Key receiverPositionKey,
                                 gtsam::Key receiverClockBiasKey,
@@ -322,6 +360,9 @@ virtual class DifferentialPseudorangeFactorArm : gtsam::NoiseModelFactor {
   void add(gtsam::Key differentialCorrectionKey,
            const gtsam::gnss::Pseudorange& model, double measured,
            double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::Pseudorange>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
 @GNSS_LEGACY_BEGIN@
   DifferentialPseudorangeFactorArm(
       gtsam::Key poseKey, gtsam::Key receiverClockBiasKey,
@@ -340,6 +381,9 @@ virtual class ReceiverDifferencePseudorangeFactor : gtsam::NoiseModelFactor {
       gtsam::Key receiverClockBiasKey,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   void add(const gtsam::gnss::DifferencedPseudorange& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::DifferencedPseudorange>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   void serialize() const;
 };
 
@@ -350,6 +394,9 @@ virtual class ReceiverDifferencePseudorangeFactorArm : gtsam::NoiseModelFactor {
       const gtsam::gnss::LeverArm& arm,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   void add(const gtsam::gnss::DifferencedPseudorange& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::DifferencedPseudorange>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   const gtsam::gnss::LeverArm& arm() const;
   void serialize() const;
 };
@@ -363,6 +410,9 @@ virtual class SatelliteDifferencePseudorangeFactor : gtsam::NoiseModelFactor {
   void add(gtsam::Key differentialCorrectionKey,
            const gtsam::gnss::Pseudorange& model, double measured,
            double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::Pseudorange>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   size_t dim() const;
   void serialize() const;
 };
@@ -377,6 +427,9 @@ virtual class SatelliteDifferencePseudorangeFactorArm : gtsam::NoiseModelFactor 
   void add(gtsam::Key differentialCorrectionKey,
            const gtsam::gnss::Pseudorange& model, double measured,
            double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::Pseudorange>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   size_t dim() const;
   const gtsam::gnss::LeverArm& arm() const;
   void serialize() const;
@@ -401,6 +454,9 @@ virtual class DopplerFactor : gtsam::NoiseModelFactor {
 @GNSS_LEGACY_END@
 
   void add(const gtsam::gnss::RangeRate& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::RangeRate>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
 
   double dt() const;
   void serialize() const;
@@ -426,6 +482,9 @@ virtual class DopplerFactorArm : gtsam::NoiseModelFactor {
 @GNSS_LEGACY_END@
 
   void add(const gtsam::gnss::RangeRate& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::RangeRate>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
 
   double dt() const;
   const gtsam::gnss::LeverArm& arm() const;
@@ -454,6 +513,9 @@ virtual class SingleDifferenceDopplerFactor : gtsam::NoiseModelFactor {
 @GNSS_LEGACY_END@
 
   void add(const gtsam::gnss::InterSatRangeRate& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::InterSatRangeRate>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
 
   void serialize() const;
 };
@@ -480,6 +542,9 @@ virtual class SingleDifferenceDopplerFactorArm : gtsam::NoiseModelFactor {
 @GNSS_LEGACY_END@
 
   void add(const gtsam::gnss::InterSatRangeRate& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::InterSatRangeRate>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
 
   const gtsam::gnss::LeverArm& arm() const;
   void serialize() const;
@@ -491,6 +556,9 @@ virtual class CarrierPhaseFactor : gtsam::NoiseModelFactor {
       gtsam::Key receiverClockBiasKey,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   void add(gtsam::Key ambiguityKey, const gtsam::gnss::CarrierPhase& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::CarrierPhase>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   CarrierPhaseFactor(gtsam::Key receiverPositionKey,
@@ -520,6 +588,9 @@ virtual class UndifferencedCarrierPhaseFactor : gtsam::NoiseModelFactor {
       gtsam::Key tropoZenithWetKey,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   void add(gtsam::Key slantIonoKey, gtsam::Key ambiguityKey, const gtsam::gnss::AtmosphericCarrierPhase& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::AtmosphericCarrierPhase>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   UndifferencedCarrierPhaseFactor(gtsam::Key receiverPositionKey,
@@ -546,6 +617,9 @@ virtual class UndifferencedCarrierPhaseFactorArm : gtsam::NoiseModelFactor {
       const gtsam::gnss::LeverArm& arm,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   void add(gtsam::Key slantIonoKey, gtsam::Key ambiguityKey, const gtsam::gnss::AtmosphericCarrierPhase& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::AtmosphericCarrierPhase>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   UndifferencedCarrierPhaseFactorArm(gtsam::Key poseKey,
@@ -575,6 +649,9 @@ virtual class CarrierPhaseFactorArm : gtsam::NoiseModelFactor {
       const gtsam::gnss::LeverArm& arm,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   void add(gtsam::Key ambiguityKey, const gtsam::gnss::CarrierPhase& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::CarrierPhase>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   CarrierPhaseFactorArm(gtsam::Key poseKey,
@@ -601,6 +678,9 @@ virtual class DoubleDifferenceCarrierPhaseFactor : gtsam::NoiseModelFactor {
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   gtsam::ClockElimination clockElimination() const;
   void add(gtsam::Key ambiguityKey, const gtsam::gnss::DifferencedCarrierPhase& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::DifferencedCarrierPhase>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   DoubleDifferenceCarrierPhaseFactor(gtsam::Key positionKey, gtsam::Key ambRefKey,
@@ -621,6 +701,9 @@ virtual class DoubleDifferenceCarrierPhaseFactorArm : gtsam::NoiseModelFactor {
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   gtsam::ClockElimination clockElimination() const;
   void add(gtsam::Key ambiguityKey, const gtsam::gnss::DifferencedCarrierPhase& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::DifferencedCarrierPhase>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   size_t dim() const;
 @GNSS_LEGACY_BEGIN@
   DoubleDifferenceCarrierPhaseFactorArm(gtsam::Key poseKey, gtsam::Key ambRefKey, gtsam::Key ambTargetKey,
@@ -645,6 +728,9 @@ virtual class DifferentialCarrierPhaseFactor : gtsam::NoiseModelFactor {
            gtsam::Key ambiguityKey,
            const gtsam::gnss::CarrierPhase& model, double measured,
            double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::CarrierPhase>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   void serialize() const;
 };
 
@@ -658,6 +744,9 @@ virtual class DifferentialCarrierPhaseFactorArm : gtsam::NoiseModelFactor {
            gtsam::Key ambiguityKey,
            const gtsam::gnss::CarrierPhase& model, double measured,
            double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::CarrierPhase>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   const gtsam::gnss::LeverArm& arm() const;
   void serialize() const;
 };
@@ -670,6 +759,9 @@ virtual class ReceiverDifferenceCarrierPhaseFactor : gtsam::NoiseModelFactor {
   void add(gtsam::Key ambiguityKey,
            const gtsam::gnss::DifferencedCarrierPhase& model, double measured,
            double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::DifferencedCarrierPhase>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   void serialize() const;
 };
 
@@ -682,6 +774,9 @@ virtual class ReceiverDifferenceCarrierPhaseFactorArm : gtsam::NoiseModelFactor 
   void add(gtsam::Key ambiguityKey,
            const gtsam::gnss::DifferencedCarrierPhase& model, double measured,
            double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::DifferencedCarrierPhase>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   const gtsam::gnss::LeverArm& arm() const;
   void serialize() const;
 };
@@ -696,6 +791,9 @@ virtual class SatelliteDifferenceCarrierPhaseFactor : gtsam::NoiseModelFactor {
            gtsam::Key ambiguityKey,
            const gtsam::gnss::CarrierPhase& model, double measured,
            double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::CarrierPhase>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   size_t dim() const;
   void serialize() const;
 };
@@ -711,6 +809,9 @@ virtual class SatelliteDifferenceCarrierPhaseFactorArm : gtsam::NoiseModelFactor
            gtsam::Key ambiguityKey,
            const gtsam::gnss::CarrierPhase& model, double measured,
            double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::CarrierPhase>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
   size_t dim() const;
   const gtsam::gnss::LeverArm& arm() const;
   void serialize() const;

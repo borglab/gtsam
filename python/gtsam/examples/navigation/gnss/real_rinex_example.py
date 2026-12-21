@@ -12,25 +12,14 @@ from __future__ import annotations
 
 import datetime
 import math
-import sys
 import time
-from pathlib import Path
 from typing import Dict, List, Tuple
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
-_NAV_EXAMPLES_DIR = str(REPO_ROOT / "python" / "gtsam" / "examples" / "navigation" / "gnss")
-if _NAV_EXAMPLES_DIR not in sys.path:
-    sys.path.insert(0, _NAV_EXAMPLES_DIR)
-
 import numpy as np
-try:
-    import gtsam
-except ImportError:
-    sys.path.insert(0, str(REPO_ROOT / "build" / "python"))
-    import gtsam
-from gtsam.symbol_shorthand import B, C, N, U, X
 
-import gnss_hybrid_ambiguity as gha
+import gtsam
+from gtsam.examples.navigation.gnss import gnss_hybrid_ambiguity as gha
+from gtsam.symbol_shorthand import B, C, N, U, X
 
 MU_GPS = 3.986005e14
 OMGE_GPS = 7.2921151467e-5

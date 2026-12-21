@@ -3,18 +3,13 @@
 Author: Frank Dellaert
 """
 
-import os
-import sys
 import unittest
-import numpy as np
-import gtsam
 
-# Ensure local python examples and showcase helper are importable
-_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-sys.path.insert(0, os.path.join(_REPO_ROOT, "python", "gtsam", "examples", "navigation", "gnss"))
-sys.path.insert(0, os.path.join(_REPO_ROOT, "gtsam", "navigation", "doc", "gnss-hybrid-ambiguities"))
-import gnss_hybrid_ambiguity as gha
-import real_rinex_example as rre
+import numpy as np
+
+import gtsam
+from gtsam.examples.navigation.gnss import gnss_hybrid_ambiguity as gha
+from gtsam.examples.navigation.gnss import real_rinex_example as rre
 
 
 class TestGnssHybridAmbiguity(unittest.TestCase):

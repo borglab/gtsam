@@ -138,6 +138,11 @@ struct traits<AmbiguityCutSpaceFactor>
  * `(receiverIndex, satelliteIndex, frequencyIndex)` and a distinct `key`,
  * forming a parallel edge (exact integer 2-cycle).
  *
+ * In the clock-eliminated GNSS examples, a continuous arc must connect
+ * successive tracking intervals for each rover and frequency. If every arc
+ * restarts, the two intervals have independent offsets. Reusing the same
+ * receiver index then introduces an unobservable cycle.
+ *
  * @ingroup navigation
  */
 struct GTSAM_EXPORT AmbiguityEdge {

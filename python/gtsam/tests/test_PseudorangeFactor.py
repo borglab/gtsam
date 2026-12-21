@@ -49,6 +49,29 @@ class TestPseudorangeFactor(GtsamTestCase):
                 self.assertIsInstance(model, getattr(gnss, name))
                 self.assertFalse(hasattr(gnss, "Observation" + name))
 
+    def test_epoch_accessors(self):
+        """An epoch retains its factor and a retrieved model survives batch growth."""
+        factor = gtsam.PseudorangeFactor(0, 1)
+        self.assertTrue(factor.epoch().empty())
+        self.assertIsNone(factor.robust())
+        self.assertIsNone(factor.epoch().robust())
+        factor.add(gtsam.gnss.Pseudorange(np.array([0., 0., 10.])), 9., 0.5)
+        model = factor.epoch().model(0)
+        factor.add(gtsam.gnss.Pseudorange(np.array([0., 0., 20.])), 18.)
+        factor.add(model, 7.)
+        values = gtsam.Values()
+        values.insertPoint3(0, np.zeros(3))
+        values.insertDouble(1, 0.)
+        np.testing.assert_allclose(factor.unwhitenedError(values), [1., 2., 3.])
+        epoch = factor.epoch()
+        del factor
+        self.assertEqual(epoch.size(), 3)
+        self.assertEqual(epoch.measured(1), 18.)
+        self.assertEqual(epoch.sigma(0), 0.5)
+        for getter in (epoch.model, epoch.measured, epoch.sigma):
+            with self.assertRaises(IndexError):
+                getter(3)
+
     def test_differential_single_observation(self):
         """A single-observation DifferentialPseudorangeFactor computes the expected error."""
         origin = np.zeros(3)
@@ -108,6 +131,8 @@ class TestPseudorangeFactor(GtsamTestCase):
                         else:
                             factor.add(4, gtsam.gnss.DifferencedCarrierPhase(0.2, origin, sat, sat), -residual)
                     self.assertEqual(factor.dim(), 2)
+                    self.assertEqual(factor.epoch().size(), 2)
+                    self.assertIsNone(factor.robust())
                     self.assertAlmostEqual(factor.error(values), expected)
                     self.assertIsNotNone(factor.linearize(values))
 
@@ -249,6 +274,8 @@ class TestPseudorangeFactor(GtsamTestCase):
             values.insertDouble(key, 0.)
             model = gnss.CarrierPhase(0.25, np.array([0., 0., 10.]), 0.)
             batch.add(key, model, measurement, 1.)
+        self.assertIs(batch.robust(), huber)
+        self.assertIs(batch.epoch().robust(), huber)
         noise = batch.noiseModel()
         self.assertIsInstance(noise, gtsam.noiseModel.Robust)
         self.assertAlmostEqual(noise.loss(batch.unwhitenedError(values)), 9.)

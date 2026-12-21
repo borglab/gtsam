@@ -477,6 +477,19 @@ def _resolve_grouped_sd_lattice(x_float, n_float, p_xn, q_n, group_ids,
     return 0, None
 
 
+def ambiguity_signals(res, amb_key, sats, el, seen_am, nf, syss, elmaskar_deg=15.0):
+    """Yield eligible (key, constellation and frequency group, elevation) triples."""
+    el_min = np.deg2rad(elmaskar_deg)
+    for sat, elevation in zip(sats, el):
+        system = sat2prn(int(sat))[0]
+        if system not in syss or not np.isfinite(elevation) or elevation < el_min:
+            continue
+        for f in range(nf):
+            key = amb_key(int(sat), f)
+            if key in seen_am and res.exists(key):
+                yield key, (system, f), float(elevation)
+
+
 def resolve_integer_ambiguities(engine, isam, res, x_key, amb_key, sats, el,
                                 seen_am, nf, syss,
                                 conv_sigma=None, elmaskar_deg=15.0,
@@ -498,37 +511,28 @@ def resolve_integer_ambiguities(engine, isam, res, x_key, amb_key, sats, el,
     """
     del engine  # No external LAMBDA solver needed; solved natively via gtsam.Lattice.
     x_float = np.array(res.atPoint3(x_key), dtype=float)
-    el_now = {int(s): float(el[i]) for i, s in enumerate(sats)}
-    el_min = np.deg2rad(elmaskar_deg)
-
-    amb = [(int(s), f) for s in sats for f in range(nf)
-           if sat2prn(int(s))[0] in syss and amb_key(int(s), f) in seen_am
-           and res.exists(amb_key(int(s), f))
-           and el_now.get(int(s), 0.0) >= el_min]
-    if len(amb) < 4:
+    signals = list(ambiguity_signals(res, amb_key, sats, el, seen_am, nf, syss, elmaskar_deg))
+    if len(signals) < 4:
         return 0, None
 
     p_pos = isam.marginalCovariance(x_key)
     if conv_sigma is not None and np.sqrt(np.trace(p_pos)) > conv_sigma:
         return 0, None
 
-    m = len(amb)
-    n_float = np.array([res.atDouble(amb_key(s_, f)) for (s_, f) in amb], dtype=float)
-    group_ids = [(sat2prn(s_)[0], f) for (s_, f) in amb]
-    elevations = [el_now[s_] for (s_, f) in amb]
-
-    kv = gtsam.KeyVector([amb_key(s_, f) for (s_, f) in amb])
+    m = len(signals)
+    keys, group_ids, elevations = zip(*signals)
+    n_float = np.array([res.atDouble(key) for key in keys], dtype=float)
+    kv = gtsam.KeyVector(list(keys))
     jm = isam.jointMarginalCovariance(kv)
     q_n = np.zeros((m, m), dtype=float)
     p_xn = np.zeros((3, m), dtype=float)
-    for a, (s1, f1) in enumerate(amb):
-        q_n[a, a] = jm.at(amb_key(s1, f1), amb_key(s1, f1))[0, 0]
+    for a, key in enumerate(keys):
+        q_n[a, a] = jm.at(key, key)[0, 0]
         p_xn[:, a] = isam.jointMarginalCovariance(
-            gtsam.KeyVector([x_key, amb_key(s1, f1)])
-        ).at(x_key, amb_key(s1, f1))[:, 0]
+            gtsam.KeyVector([x_key, key])
+        ).at(x_key, key)[:, 0]
         for b in range(a + 1, m):
-            s2, f2 = amb[b]
-            c = jm.at(amb_key(s1, f1), amb_key(s2, f2))[0, 0]
+            c = jm.at(key, keys[b])[0, 0]
             q_n[a, b] = c
             q_n[b, a] = c
 

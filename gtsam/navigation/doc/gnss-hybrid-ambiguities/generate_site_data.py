@@ -4,23 +4,14 @@ Author: Frank Dellaert
 """
 
 import json
-import os
-import sys
+import time
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
-_NAV_EXAMPLES_DIR = str(REPO_ROOT / "python" / "gtsam" / "examples" / "navigation" / "gnss")
-if _NAV_EXAMPLES_DIR not in sys.path:
-    sys.path.insert(0, _NAV_EXAMPLES_DIR)
-
-try:
-    import gtsam
-except ImportError:
-    sys.path.insert(0, str(REPO_ROOT / "build" / "python"))
-    import gtsam
-
 import numpy as np
-import gnss_hybrid_ambiguity as gha
+
+import gtsam
+from gtsam.examples.navigation.gnss import gnss_hybrid_ambiguity as gha
+from gtsam.examples.navigation.gnss import real_rinex_example as rre
 
 
 def _corr(Q: np.ndarray) -> list:
@@ -292,7 +283,6 @@ def main():
 
     # Real-World Example 6: NOAA CORS ZOA1 -> P222 (5.96 km baseline, real GPS L1+L2 RINEX)
     print("Running Real-World Example 6 (NOAA CORS ZOA1 -> P222, 5.96 km, L1+L2)...")
-    import real_rinex_example as rre
     real_steps = []
     for n_ep in (1, 2, 4, 8, 12):
         d = rre.run_real_cors_example("/tmp/cors_rinex", n_epochs=n_ep)
@@ -323,7 +313,6 @@ def main():
     }
 
     # End-to-end C++ gtsam.Lattice timing benchmark (LLL vs KZ) across all 6 GNSS scenarios
-    import time, gtsam
     def _time_lattice(Q_dd, N_dd_hat, k_best=25, reps=5):
         out_t = {}
         for name, red in (("lll", gtsam.LatticeReduction.LLL), ("kz", gtsam.LatticeReduction.KZ)):

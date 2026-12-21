@@ -6,6 +6,7 @@ Author: Frank Dellaert
 import gc
 import math
 import unittest
+from unittest.mock import patch
 import numpy as np
 import gtsam
 from gtsam.symbol_shorthand import N, X
@@ -221,6 +222,30 @@ class TestAmbiguityGraph(unittest.TestCase):
         # BIE differs from MAP because var(u) = 5.0 spreads mass over multiple integers.
         self.assertGreater(abs(float(hyb.bieState()[0]) - 0.12), 1e-2)
 
+    def test_ambiguity_signals(self):
+        """Only tracked, estimated signals above the mask enter their system and band."""
+        from gtsam.examples.navigation.gnss import gnss_frontend as frontend
+
+        def key(sat, band):
+            return N(2 * sat + band)
+
+        systems = {1: "G", 2: "E", 3: "G", 4: "R", 5: "E"}
+        elevations = np.deg2rad([15, 40, 14, 60, np.nan])
+        values = gtsam.Values()
+        seen = set()
+        for sat in systems:
+            for band in range(2):
+                if (sat, band) != (2, 1):
+                    values.insert(key(sat, band), 0.)
+                if (sat, band) != (2, 0):
+                    seen.add(key(sat, band))
+
+        # The optional RINEX decoder supplies the satellite numbering.
+        with patch.object(frontend, "sat2prn", lambda sat: (systems[sat], sat), create=True):
+            signals = list(frontend.ambiguity_signals(
+                values, key, systems, elevations, seen, 2, ("G", "E")))
+        self.assertEqual(signals, [(key(1, f), ("G", f), elevations[0]) for f in range(2)])
+
     def test_frontend_map_default_vs_opt_in_ratio_and_par(self):
         """Distinguishes MAP default from opt-in ratio validation, PAR singularity recovery, and ties."""
         from gtsam.examples.navigation.gnss.gnss_frontend import _resolve_grouped_sd_lattice
@@ -354,9 +379,17 @@ class TestAmbiguityGraph(unittest.TestCase):
         self.assertEqual(par_batch.numTotal, 4)
         self.assertGreaterEqual(par_batch.successRate, 0.99)
         self.assertGreaterEqual(par_batch.ratio(), 2.0)
+        np.testing.assert_allclose(par_batch.fixedZ, par_batch.zTransform @ u_true, atol=1e-9)
         np.testing.assert_allclose(par_batch.targetState, par_isam.targetState, atol=1e-8)
         np.testing.assert_allclose(par_batch.targetCovariance, par_isam.targetCovariance, atol=1e-8)
         self.assertLess(np.trace(par_batch.targetCovariance), np.trace(isam.marginalCovariance(X(0))))
+
+        # Requiring all four combinations rules out the otherwise valid subset.
+        full_only = gtsam.GnssPartialAmbiguityParams(0.99, 2.0, 4)
+        rejected = amb_graph.resolvePartial(isam, isam_est, [X(0)], full_only)
+        self.assertFalse(rejected.fixed)
+        self.assertEqual((rejected.numFixed, rejected.numTotal), (0, 4))
+        np.testing.assert_allclose(rejected.targetState, isam_est.atPoint3(X(0)))
 
         # Python ratioThresholdFn callback (e.g. dimension-adaptive FFRT).
         called = []

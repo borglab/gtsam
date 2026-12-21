@@ -358,6 +358,7 @@ enum class ClockElimination { DoubleDifference, Projection };
 ```
 
 Both modes store one row per satellite and evaluate the same raw residual and Jacobian rows.
+Require at least two observations per batch. For a single satellite, reference differencing produces zero rows and projection produces one zero row.
 Construct the factor with the receiver key (plus `LeverArm` for `Arm` variants), then append each `(model, measured, sigma)` row and, for phase, its ambiguity key; in reference-differencing mode, the first observation becomes the reference.
 
 For **double differences**, group observations by epoch, constellation, and frequency, because inter-constellation biases introduce fractional cycles even at identical carrier frequencies.

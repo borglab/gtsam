@@ -427,6 +427,8 @@
         We solve real 2026-01-18 UTC NOAA CORS RINEX 2.11 observations between FAA WAAS station <strong>ZOA1</strong> (Fremont, CA) and monument <strong>P222</strong> (Coyote Hills, CA) over a 5.96 km baseline with 8 GPS satellites on L1 and L2 (14 integer cycles).
         The graph uses GTSAM's C++ <code>DoubleDifferencePseudorangeFactor</code>, <code>DoubleDifferenceCarrierPhaseFactor</code>, and <code>AmbiguityCutSpaceFactor</code>, with no pivot satellites and no explicit double-difference measurement factors.
         Horizontal error drops from 65.8 cm (float) to 0.83 cm in a single epoch (<em>w<sub>0</sub> = 0.986</em>), and from 15.3 cm (float) to 0.69 cm across 12 epochs (6 min).
+        This selected window includes only satellites observed at both stations at every epoch.
+        We used the best integer candidate without a fix validation test.
         Note that a constant 39 to 40 cm vertical offset remains because the RINEX headers do not calibrate the antenna phase-center height difference between the two stations.
       </p>
       <div class="card">

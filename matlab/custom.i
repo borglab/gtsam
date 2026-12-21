@@ -3,6 +3,7 @@ namespace gtsam {
 // MATLAB-only declarations that are merged into the generated toolbox in
 // addition to the normal GTSAM interfaces.
 #include <MatlabGaussianFactor.h>
+#include <MatlabMEstimator.h>
 
 // Bridge gtsam::CustomFactor to the MATLAB callback registry.
 // The constructor intentionally accepts gtsam::noiseModel::Base* here because

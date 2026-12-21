@@ -478,7 +478,12 @@ def single_difference_ambiguities(
     A single-difference ambiguity is constant only while both receivers keep
     lock on the same signal. A slip or reacquisition at either receiver creates
     a new raw edge and hence a new single-difference edge. The first matched
-    segment of each rover arc retains its key; further segments use fresh keys.
+    segment of each rover arc retains its key. Further segments use fresh keys.
+
+    The clock-eliminated example assumes at least one arc per rover and
+    frequency connects successive tracking intervals. It cannot handle a
+    complete loss of lock. The offset across the outage is unobservable
+    and the float solve may be singular.
     """
     edges: List[AmbiguityEdge] = []
     obs_amb_edge: Dict[Tuple[int, int, int, int], int] = {}
@@ -590,8 +595,8 @@ def solve_gnss_hybrid(
     # ambiguity graph: each rover's SD ambiguity ΔN_{r,s} = N_{r,s} - N_{0,s}
     # is modeled as a parallel edge (receiver=r, satellite=0, freq=f), so
     # AmbiguityGraph's cycle space yields all (R-1)*(S-1) DD cycles per
-    # frequency with continuous tracking, plus one per additional arc. Its
-    # cut space is the zero-sum gauge prior per rover and frequency.
+    # frequency, plus one per additional arc while another arc stays
+    # continuous. A complete restart would require an independent gauge.
     freq_to_idx = {f: idx for idx, f in enumerate(scenario.frequencies)}
     sd_edges, sd_obs_amb_edge = single_difference_ambiguities(scenario)
     m = len(sd_edges)

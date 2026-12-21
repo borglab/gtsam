@@ -409,6 +409,9 @@ Use `ReceiverDifference` when connecting clock differences across epochs or shar
 By default, `DoubleDifference` subtracts each target from the first observation and models the induced covariance; alternatively, [weighted clock projection](doc/gnss/ClockProjectionGnssFactors.ipynb) requires no reference satellite.
 Under Gaussian noise or `Block` robust weighting, both elimination modes yield the same information matrix, whereas `Scalar` robust weighting can produce different results.
 
+For `DoubleDifference` and `SatelliteDifference`, check `factor.epoch().size() >= 2` before adding the factor to the graph.
+A single satellite gives zero residuals in reference mode (`dim() == 0`). Projection retains one row but removes all its information.
+
 Every carrier-phase family estimates one ambiguity in cycles per signal or tracking arc.
 For known-base factors, those ambiguities represent between-receiver differences, and `DoubleDifference` contributes $\lambda(N_{\mathrm{ref}} - N_{\mathrm{target}})$ per target row.
 For integer ambiguity resolution and complete multi-epoch graphs, see [AmbiguityGraph](doc/gnss/AmbiguityGraph.ipynb), the [RTK and PPP example](../../python/gtsam/examples/navigation/gnss/RtkAndPppExample.ipynb), the [multi-epoch ambiguity tracking example](../../python/gtsam/examples/navigation/gnss/GnssAmbiguityTrackingExample.ipynb) (comparing all four Table 3 families with temporal links and a cycle slip), and the [GNSS hybrid ambiguity example](../../python/gtsam/examples/navigation/gnss/GnssHybridAmbiguityExample.ipynb).
