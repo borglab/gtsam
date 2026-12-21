@@ -928,6 +928,12 @@ virtual class DiscreteScenario : gtsam::Scenario {
   static gtsam::DiscreteScenario FromCSV(const std::string& csv_filepath);
 };
 
+#include <gtsam/navigation/ChebyshevScenario.h>
+virtual class ChebyshevScenario : gtsam::Scenario {
+  ChebyshevScenario(double start, double end, const gtsam::Pose3Vector& poses);
+  double duration() const;
+};
+
 #include <gtsam/navigation/ScenarioRunner.h>
 class ScenarioRunner {
   ScenarioRunner(const gtsam::Scenario& scenario,

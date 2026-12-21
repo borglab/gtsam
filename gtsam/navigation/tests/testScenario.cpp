@@ -16,12 +16,15 @@
  */
 
 #include <gtsam/base/numericalDerivative.h>
+#include <gtsam/basis/Chebyshev2.h>
+#include <gtsam/navigation/ChebyshevScenario.h>
 #include <gtsam/navigation/Scenario.h>
 
 #include <CppUnitLite/TestHarness.h>
 #include <cmath>
 #include <fstream>
 #include <cstdio>
+#include <limits>
 
 using namespace std::placeholders;
 using namespace std;
@@ -194,6 +197,96 @@ TEST(Scenario, Accelerating) {
   EXPECT(assert_equal(nRb.expmap(T * W), T3.rotation(), 1e-9));
   EXPECT(assert_equal(Point3(10 + T * 50, 20 + a * T * T / 2, 0),
                       T3.translation(), 1e-9));
+}
+
+/* ************************************************************************* */
+// Recover an exact polynomial and both derivatives on a shifted time interval.
+TEST(ChebyshevScenario, Polynomial) {
+  const Rot3 initial = Rot3::Ypr(0.4, 0.2, -0.3);
+  const Vector3 omega{0.1, 0.2, -0.3};
+  const AcceleratingScenario reference(initial, Point3{1.0, 2.0, 3.0},
+                                       Vector3{0.5, -1.0, 3.0},
+                                       Vector3{0.3, 0.8, -0.9}, omega);
+  Pose3Vector poses;
+  const Vector times = Chebyshev2::Points(5, 2.0, 7.0);
+  for (double t : times) poses.push_back(reference.pose(t));
+  const ChebyshevScenario motion(2.0, 7.0, poses);
+  EXPECT_DOUBLES_EQUAL(5.0, motion.duration(), 1e-12);
+  for (double t : {2.0, 2.7, 4.5, 6.8, 7.0}) {
+    EXPECT(assert_equal(reference.navState(t), motion.navState(t), 1e-10));
+    EXPECT(assert_equal(reference.acceleration_n(t), motion.acceleration_n(t),
+                        1e-10));
+    EXPECT(assert_equal(omega, motion.omega_b(t), 1e-10));
+  }
+}
+
+// Changing the rotation axis requires the SO(3) right Jacobian.
+TEST(ChebyshevScenario, BodyRates) {
+  const auto rotation = [](double t) {
+    return Rot3::Ry(0.6) *
+           Rot3::Expmap(Vector3{0.1 * t, 0.2 * t * t, -0.3 * t});
+  };
+  Pose3Vector poses;
+  for (double t : {0.0, 1.0, 2.0}) {
+    poses.emplace_back(rotation(t), Point3::Zero());
+  }
+  const ChebyshevScenario motion(0.0, 2.0, poses);
+  for (double t : {0.25, 1.0, 1.75}) {
+    EXPECT(assert_equal(rotation(t), motion.rotation(t), 1e-10));
+    const Vector3 expected = numericalDerivative11<Rot3, double>(rotation, t);
+    EXPECT(assert_equal(expected, motion.omega_b(t), 1e-9));
+  }
+}
+
+// Compare a quarter turn with the closed-form trajectory used by the runners.
+TEST(ChebyshevScenario, QuarterTurn) {
+  const ConstantTwistScenario turn(Vector3{0, 0, M_PI / 20}, Vector3{9, 0, 0});
+  Pose3Vector poses;
+  const Vector times = Chebyshev2::Points(13, 0, 10);
+  for (double t : times) poses.push_back(turn.pose(t));
+  const ChebyshevScenario motion(0, 10, poses);
+  for (double t : {0.0, 0.01, 1.2, 4.9, 9.99, 10.0}) {
+    EXPECT(assert_equal(turn.navState(t), motion.navState(t), 1e-9));
+    EXPECT(assert_equal(turn.acceleration_b(t), motion.acceleration_b(t),
+                        1e-8));
+  }
+}
+
+// A single high-order curve recovers smooth changes in angular velocity.
+TEST(ChebyshevScenario, SmoothTurn) {
+  const Vector times = Chebyshev2::Points(129, 0.0, 60.0);
+  Pose3Vector poses;
+  for (double t : times) {
+    const double yaw = 0.7 * (1 - std::cos(t));
+    poses.emplace_back(Rot3::Rz(yaw), Point3(t, std::sin(t), 0.0));
+  }
+  const ChebyshevScenario motion(0, 60, poses);
+  for (double t : {0.0, 11.99, 12.0, 12.01, 30.0, 59.99, 60.0}) {
+    EXPECT(assert_equal(Vector3(0, 0, 0.7 * std::sin(t)), motion.omega_b(t),
+                        1e-9));
+    EXPECT(assert_equal(Vector3(1, std::cos(t), 0), motion.velocity_n(t),
+                        1e-8));
+    EXPECT(assert_equal(Vector3(0, -std::sin(t), 0), motion.acceleration_n(t),
+                        1e-6));
+  }
+}
+
+// Reject invalid intervals and nonfinite samples or queries.
+TEST(ChebyshevScenario, InvalidInputs) {
+  const Pose3Vector poses(2);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  CHECK_EXCEPTION(ChebyshevScenario(0, 1, Pose3Vector()),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(ChebyshevScenario(1, 1, poses), std::invalid_argument);
+  CHECK_EXCEPTION(ChebyshevScenario(1, 0, poses), std::invalid_argument);
+  CHECK_EXCEPTION(ChebyshevScenario(nan, 1, poses), std::invalid_argument);
+  CHECK_EXCEPTION(ChebyshevScenario(0, 1, Pose3Vector(1)),
+                  std::invalid_argument);
+  const Pose3 invalid(Rot3(), Point3(nan, 0, 0));
+  CHECK_EXCEPTION(ChebyshevScenario(0, 1, Pose3Vector{invalid, Pose3()}),
+                  std::invalid_argument);
+  const ChebyshevScenario motion(0, 1, poses);
+  CHECK_EXCEPTION(motion.pose(nan), std::invalid_argument);
 }
 
 /* ************************************************************************* */
