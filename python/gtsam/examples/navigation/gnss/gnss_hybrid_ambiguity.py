@@ -93,7 +93,7 @@ class AmbiguityEdge:
     slip_id: int
     key: int
     true_integer: int
-    true_float: float  # true_integer + phi_r - phi_s
+    true_float: float  # integer ambiguity plus fractional phase biases
 
 
 @dataclass
@@ -470,6 +470,56 @@ def build_cycle_and_cut_matrices(
     return D, B, tree_indices, chord_indices
 
 
+def single_difference_ambiguities(
+    scenario: GnssScenario,
+) -> Tuple[List[AmbiguityEdge], Dict[Tuple[int, int, int, int], int]]:
+    """Build rover-minus-base tracking arcs from pairs of raw ambiguity edges.
+
+    A single-difference ambiguity is constant only while both receivers keep
+    lock on the same signal. A slip or reacquisition at either receiver creates
+    a new raw edge and hence a new single-difference edge. The first matched
+    segment of each rover arc retains its key; further segments use fresh keys.
+    """
+    edges: List[AmbiguityEdge] = []
+    obs_amb_edge: Dict[Tuple[int, int, int, int], int] = {}
+    pair_indices: Dict[Tuple[int, int], int] = {}
+    arc_counts: Dict[Tuple[int, int, int], int] = {}
+    used_rover_arcs = set()
+    next_key_index = max(
+        (gtsam.Symbol(e.key).index() for e in scenario.amb_edges), default=-1
+    ) + 1
+
+    # Keep frequency, receiver, satellite and arc order deterministic.
+    for obs in sorted(scenario.obs_amb_edge, key=lambda k: (k[3], k[0], k[1], k[2])):
+        r, s, t, f = obs
+        base_obs = (0, s, t, f)
+        if (r == 0 or obs not in scenario.phase_obs or
+                base_obs not in scenario.phase_obs or
+                base_obs not in scenario.obs_amb_edge):
+            continue
+        pair = (scenario.obs_amb_edge[obs], scenario.obs_amb_edge[base_obs])
+        if pair not in pair_indices:
+            rover, base = (scenario.amb_edges[i] for i in pair)
+            key = rover.key
+            if pair[0] in used_rover_arcs:
+                key = N(next_key_index)
+                next_key_index += 1
+            used_rover_arcs.add(pair[0])
+            track = (r, s, f)
+            slip_id = arc_counts.get(track, 0)
+            arc_counts[track] = slip_id + 1
+            pair_indices[pair] = len(edges)
+            edges.append(AmbiguityEdge(
+                index=len(edges), receiver=r, satellite=s, freq=rover.freq,
+                slip_id=slip_id, key=key,
+                true_integer=rover.true_integer - base.true_integer,
+                true_float=rover.true_float - base.true_float,
+            ))
+        obs_amb_edge[obs] = pair_indices[pair]
+
+    return edges, obs_amb_edge
+
+
 # --------------------------------------------------------------------------- #
 # Step 4: clock-projected double difference Factor Graph + Hybrid Solver
 # --------------------------------------------------------------------------- #
@@ -532,7 +582,6 @@ def solve_gnss_hybrid(
     S = scenario.n_satellites
     T = scenario.n_epochs
     F = len(scenario.frequencies)
-    m = len(scenario.amb_edges)
 
     # 1. Coarse bootstrap with the batched PseudorangeFactor
     coarse_pos = bootstrap_coarse_spp(scenario)
@@ -540,20 +589,15 @@ def solve_gnss_hybrid(
     # 2. Build cycle basis D and cut-space matrix B on the single-differenced
     # ambiguity graph: each rover's SD ambiguity ΔN_{r,s} = N_{r,s} - N_{0,s}
     # is modeled as a parallel edge (receiver=r, satellite=0, freq=f), so
-    # AmbiguityGraph's cycle space yields all (R-1)*(S-1) DD cycles (+1 per
-    # cycle slip) and its cut space is the single orthogonal zero-sum gauge
-    # prior sum_s ΔN_{r,s} = 0 per rover & frequency (zero dummy base vars!).
+    # AmbiguityGraph's cycle space yields all (R-1)*(S-1) DD cycles per
+    # frequency with continuous tracking, plus one per additional arc. Its
+    # cut space is the zero-sum gauge prior per rover and frequency.
     freq_to_idx = {f: idx for idx, f in enumerate(scenario.frequencies)}
-    rover_edges = [e for e in scenario.amb_edges if e.receiver >= 1]
-    base_int_map = {
-        (e.satellite, e.freq): e.true_integer
-        for e in scenario.amb_edges
-        if e.receiver == 0 and e.slip_id == 0
-    }
-    m = len(rover_edges)
+    sd_edges, sd_obs_amb_edge = single_difference_ambiguities(scenario)
+    m = len(sd_edges)
     sd_cpp_edges = [
         gtsam.AmbiguityEdge(e.receiver, 0, freq_to_idx[e.freq], e.key)
-        for e in rover_edges
+        for e in sd_edges
     ]
     amb_graph = gtsam.AmbiguityGraph(sd_cpp_edges)
     D_cycle = np.round(np.asarray(amb_graph.cycleBasis(), dtype=float)).astype(int)
@@ -578,8 +622,9 @@ def solve_gnss_hybrid(
         for t in range(T):
             init.insert(x_key(r, t), gtsam.Point3(*coarse_pos[r, t]))
 
-    # Independent per-rover batched clock-projected double difference factors relative to
-    # base_pos (decoupled per-rover IMU/odometry backbones, zero nuisance vars).
+    # Base noise is independent across satellites, giving each rover's
+    # single differences variance 2*sigma^2. Separate rover batches omit the
+    # cross-factor covariance from reusing the same base observation.
     sig_code_sd = float(np.sqrt(2.0) * scenario.sigma_code)
     sig_phase_sd = float(np.sqrt(2.0) * scenario.sigma_phase)
     for r in range(1, R):
@@ -590,38 +635,39 @@ def solve_gnss_hybrid(
                 for s in range(S):
                     k_rov = (r, s, t, f_idx)
                     k_base = (0, s, t, f_idx)
-                    if k_rov not in scenario.code_obs or k_base not in scenario.code_obs:
-                        continue
                     sat_pos = gtsam.Point3(*scenario.true_sat_pos[s, t])
-                    pr_rov = float(scenario.code_obs[k_rov])
-                    pr_base = float(scenario.code_obs[k_base])
-                    code_factor.add(
-                        gtsam.gnss.DifferencedPseudorange(base_pos, sat_pos, sat_pos),
-                        pr_rov - pr_base, sig_code_sd,
-                    )
-                    cp_rov = float(scenario.phase_obs[k_rov])
-                    cp_base = float(scenario.phase_obs[k_base])
-                    edge_r = scenario.amb_edges[scenario.obs_amb_edge[k_rov]]
-                    lam = LAMBDA_BY_FREQ[edge_r.freq]
-                    phase_factor.add(
-                        edge_r.key,
-                        gtsam.gnss.DifferencedCarrierPhase(lam, base_pos, sat_pos, sat_pos),
-                        cp_rov - cp_base, sig_phase_sd,
-                    )
+                    if k_rov in scenario.code_obs and k_base in scenario.code_obs:
+                        pr_rov = float(scenario.code_obs[k_rov])
+                        pr_base = float(scenario.code_obs[k_base])
+                        code_factor.add(
+                            gtsam.gnss.DifferencedPseudorange(base_pos, sat_pos, sat_pos),
+                            pr_rov - pr_base, sig_code_sd,
+                        )
+                    if k_rov in sd_obs_amb_edge:
+                        cp_rov = float(scenario.phase_obs[k_rov])
+                        cp_base = float(scenario.phase_obs[k_base])
+                        edge = sd_edges[sd_obs_amb_edge[k_rov]]
+                        phase_factor.add(
+                            edge.key,
+                            gtsam.gnss.DifferencedCarrierPhase(
+                                LAMBDA_BY_FREQ[edge.freq], base_pos, sat_pos, sat_pos
+                            ),
+                            cp_rov - cp_base, sig_phase_sd,
+                        )
                 if code_factor.dim() >= 2:
                     graph.add(code_factor)
                 if phase_factor.dim() >= 2:
                     graph.add(phase_factor)
 
     # Rover single-differenced ambiguity variables initialized to 0.0
-    for edge in rover_edges:
+    for edge in sd_edges:
         init.insert(edge.key, 0.0)
 
     # Ambiguity gauge fix (either spanning_tree or unit-weight orthogonal cut_space)
     if gauge == "spanning_tree":
         # Pin one reference edge per (receiver, frequency) group (exact spanning forest)
         seen_rf = set()
-        for edge in rover_edges:
+        for edge in sd_edges:
             rf = (edge.receiver, edge.freq)
             if rf not in seen_rf:
                 seen_rf.add(rf)
@@ -713,13 +759,13 @@ def solve_gnss_hybrid(
             cond_pos_covs[r, t] = Sigma_x_given_z[ptr:ptr + 3, ptr:ptr + 3]
             ptr += 3
 
-    N_tilde_hat = np.array([float(float_vals.atDouble(e.key)) for e in rover_edges], dtype=float)
-    amb_keys_vec = gtsam.KeyVector([e.key for e in rover_edges])
+    N_tilde_hat = np.array([float(float_vals.atDouble(e.key)) for e in sd_edges], dtype=float)
+    amb_keys_vec = gtsam.KeyVector([e.key for e in sd_edges])
     jm_amb = marginals.jointMarginalCovariance(amb_keys_vec)
     Q_N_tilde = np.zeros((m, m), dtype=float)
     for a in range(m):
         for b in range(m):
-            Q_N_tilde[a, b] = float(jm_amb.at(rover_edges[a].key, rover_edges[b].key)[0, 0])
+            Q_N_tilde[a, b] = float(jm_amb.at(sd_edges[a].key, sd_edges[b].key)[0, 0])
     N_dd_hat = D_cycle @ N_tilde_hat
     Q_dd = D_cycle @ Q_N_tilde @ D_cycle.T
     Q_dd = 0.5 * (Q_dd + Q_dd.T)
@@ -754,10 +800,7 @@ def solve_gnss_hybrid(
 
     # True integer cycle values for ground-truth verification
     # Each rover SD ambiguity has true integer ΔN_{r,s} = N_{r,s} - N_{0,s}.
-    true_sd_ints = np.array(
-        [e.true_integer - base_int_map[(e.satellite, e.freq)] for e in rover_edges],
-        dtype=int,
-    )
+    true_sd_ints = np.array([e.true_integer for e in sd_edges], dtype=int)
     true_dd_integers = D_cycle @ true_sd_ints
     map_matches_truth = bool(np.array_equal(dd_candidates[0], true_dd_integers))
 

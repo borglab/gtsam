@@ -135,6 +135,64 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
             err = np.linalg.norm(res.map_positions[r, -1] - scen.true_positions[r, -1])
             self.assertLess(err, 0.02)
 
+    def _check_base_cycle_slip(self, n_receivers, rover_slip=0):
+        sat, epoch, base_slip = 2, 4, 7
+        slips = [(0, sat, epoch, base_slip)]
+        if rover_slip:
+            slips.append((1, sat, epoch, rover_slip))
+        scen = gha.simulate_gnss_scenario(
+            n_satellites=7, n_epochs=8, n_receivers=n_receivers, dt_sec=20.0,
+            sigma_code=0.6, sigma_phase=0.004, odom_sigma=0.05,
+            baseline_sigma=0.1 if n_receivers > 2 else None,
+            slips=slips, seed=7 if n_receivers == 2 else 31,
+        )
+        edges, obs_edges = gha.single_difference_ambiguities(scen)
+        res = gha.solve_gnss_hybrid(scen, gauge="cut_space", k_best=20)
+        self.assertEqual(len(edges), 8 * (n_receivers - 1))
+        self.assertEqual(res.D_cycle.shape, (7 * (n_receivers - 1), len(edges)))
+        self.assertTrue(res.map_matches_truth)
+
+        for r in range(1, n_receivers):
+            before = obs_edges[(r, sat, epoch - 1, 0)]
+            after = obs_edges[(r, sat, epoch, 0)]
+            self.assertNotEqual(edges[before].key, edges[after].key)
+            expected_jump = (rover_slip if r == 1 else 0) - base_slip
+            self.assertEqual(edges[after].true_integer - edges[before].true_integer,
+                             expected_jump)
+            for other in range(scen.n_satellites):
+                if other != sat:
+                    self.assertEqual(obs_edges[(r, other, epoch - 1, 0)],
+                                     obs_edges[(r, other, epoch, 0)])
+
+            # The difference of the two tracking arcs is an integer cycle.
+            contrast = np.zeros(len(edges))
+            contrast[after], contrast[before] = 1., -1.
+            coefficients = np.linalg.lstsq(res.D_cycle.T, contrast, rcond=None)[0]
+            np.testing.assert_allclose(res.D_cycle.T @ coefficients, contrast, atol=1e-10)
+            self.assertAlmostEqual(coefficients @ res.dd_candidates[0], expected_jump)
+            self.assertLess(np.linalg.norm(res.map_positions[r, -1] - scen.true_positions[r, -1]), 0.02)
+
+    def test_base_cycle_slip_single_rover(self):
+        self._check_base_cycle_slip(2)
+
+    def test_base_cycle_slip_multi_rover(self):
+        # Both rovers split on a base slip, including a simultaneous rover slip.
+        for rover_slip in (0, 4):
+            with self.subTest(rover_slip=rover_slip):
+                self._check_base_cycle_slip(3, rover_slip)
+
+    def test_base_dropout_starts_new_single_difference_arc(self):
+        scen = gha.simulate_gnss_scenario(
+            n_satellites=7, n_epochs=8, n_receivers=2, dt_sec=20.0,
+            odom_sigma=0.05, dropouts=[(0, 2, 3, 3)], seed=7,
+        )
+        edges, obs_edges = gha.single_difference_ambiguities(scen)
+        self.assertNotIn((1, 2, 3, 0), obs_edges)
+        self.assertNotEqual(obs_edges[(1, 2, 2, 0)], obs_edges[(1, 2, 4, 0)])
+        self.assertEqual(len(edges), 8)
+        res = gha.solve_gnss_hybrid(scen, gauge="cut_space", k_best=20)
+        self.assertTrue(res.map_matches_truth)
+
     def test_real_rinex_sagnac_and_satellite_clock_conventions(self):
         """real_rinex_example returns transmit-frame positions and removes -c*(b_s,R - b_s,B)."""
         # Synthetic broadcast ephemeris at realistic GPS orbital radius with nonzero inclination and af1
