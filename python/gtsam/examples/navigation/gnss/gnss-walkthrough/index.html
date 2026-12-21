@@ -374,9 +374,11 @@
     .card.kind-example.t1 { border-color: rgba(37, 99, 235, 0.38); border-top-color: var(--t1); }
     .card.kind-example.t2 { border-color: rgba(13, 148, 136, 0.42); border-top-color: var(--t2); }
     .card.kind-example.t3 { border-color: rgba(124, 58, 237, 0.42); border-top-color: var(--t3); }
+    .card.kind-example.sim { border-color: var(--sim-line); border-top-color: var(--sim); }
     .card.kind-example.t1:hover, .card.kind-example.t1.hi { border-color: var(--t1); }
     .card.kind-example.t2:hover, .card.kind-example.t2.hi { border-color: var(--t2); }
     .card.kind-example.t3:hover, .card.kind-example.t3.hi { border-color: var(--t3); }
+    .card.kind-example.sim:hover, .card.kind-example.sim.hi { border-color: var(--sim); }
 
     /* USER GUIDE cards: blueprint/reference tint, 2px DASHED border, flat shadow, tinted header bar */
     .card.kind-guide {
@@ -415,6 +417,7 @@
     .card.kind-example.t1 .card-ribbon .kind-tag { color: var(--t1); }
     .card.kind-example.t2 .card-ribbon .kind-tag { color: var(--t2); }
     .card.kind-example.t3 .card-ribbon .kind-tag { color: var(--t3); }
+    .card.kind-example.sim .card-ribbon .kind-tag { color: var(--sim); }
     .card.kind-guide .card-ribbon { background: var(--guide-head); color: var(--muted); border-bottom-style: dashed; border-bottom-color: var(--guide-border); }
     .card.kind-app .card-ribbon { background: rgba(22, 163, 74, 0.12); color: var(--app-green); }
 
@@ -720,9 +723,9 @@
           </div>
         </div>
 
-        <!-- Synthetic measurements -->
-        <div class="halo sim" data-halo="sim" style="left:372px;top:1570px;width:386px;height:324px;">
-          <span class="halo-label"><span class="halo-dot"></span>GNSS Simulation</span>
+        <!-- Synthetic measurements and multi-receiver navigation -->
+        <div class="halo sim" data-halo="sim" style="left:14px;top:1570px;width:1112px;height:324px;">
+          <span class="halo-label"><span class="halo-dot"></span>Simulation &amp; Multi-Receiver Navigation</span>
         </div>
 
         <!-- Dynamic curved cubic Bezier SVG layer -->
@@ -1021,7 +1024,30 @@
           </div>
         </a>
 
-        <!-- ==================== SIMULATION ==================== -->
+        <!-- ==================== SIMULATION AND MULTI-RECEIVER EXAMPLES ==================== -->
+        <a class="card kind-example sim" id="n-dual-antenna" data-tags="sim t3 example phase"
+           data-slug="dualantennagnssexample"
+           data-fallback="../DualAntennaGnssExample.ipynb"
+           data-title="Example · Dual-Antenna GNSS and INS"
+           data-desc="Two antennas on a 1.0668 m rigid baseline share one trajectory with a 150 Hz IMU. Estimates position and heading, detects a corrupted integer fix, and recovers after an outage."
+           data-guide-slug="gnssscenariorunner" data-guide-label="GNSS Simulator"
+           data-guide-fallback="../../../../../../gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb"
+           data-guide2-slug="doubledifferencegnssfactors" data-guide2-label="Double Difference"
+           data-guide2-fallback="../../../../../../gtsam/navigation/doc/gnss/DoubleDifferenceGnssFactors.ipynb"
+           data-navipedia="Attitude_Determination" data-navipedia-label="GNSS Attitude"
+           href="../DualAntennaGnssExample.ipynb" target="_top"
+           style="left:28px;top:1640px;width:330px;height:236px;">
+          <div class="card-ribbon"><span class="kind-tag">&#9654; Example</span><span>Rigid baseline</span></div>
+          <div class="card-body">
+            <div class="card-title">Dual-Antenna GNSS + INS</div>
+            <div class="sketch-box">
+              <img src="dual-antenna.png" data-preview alt="Vehicle trajectory and the two antenna paths through a turn" />
+              <button class="zoom-btn" type="button" title="Zoom trajectory plot" aria-label="Zoom dual-antenna trajectory plot">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip">5 Hz GPS / 150 Hz IMU</span><span class="chip ok">0 wrong fixes</span></div>
+          </div>
+        </a>
+
         <a class="card kind-example sim" id="n-simulator" data-tags="sim example phase"
            data-slug="gnssscenarioexample"
            data-fallback="../GnssScenarioExample.ipynb"
@@ -1042,6 +1068,29 @@
               <button class="zoom-btn" type="button" title="Zoom simulation plot" aria-label="Zoom GNSS simulation plot">&#x2922;</button>
             </div>
             <div class="chips"><span class="chip">GPS + Galileo</span><span class="chip">8 bands</span><span class="chip">Slips / outages</span></div>
+          </div>
+        </a>
+
+        <a class="card kind-example sim" id="n-multi-rover" data-tags="sim t3 example phase"
+           data-slug="multirovergnssexample"
+           data-fallback="../MultiRoverGnssExample.ipynb"
+           data-title="Example · Three Moving GNSS Rovers"
+           data-desc="Three independent moving receivers use iSAM2 to estimate positions, clocks and shared satellite errors without surveyed base observations. Across 10 paired one-minute drives at 5 Hz GNSS, dual-frequency GPS and Galileo with an IMU on each rover achieve 0.33 cm relative and 1.99 m absolute RMS. The example compares accuracy and ambiguity resolution with GNSS alone."
+           data-guide-slug="gnssscenariorunner" data-guide-label="GNSS Simulator"
+           data-guide-fallback="../../../../../../gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb"
+           data-guide2-slug="ambiguitygraph" data-guide2-label="AmbiguityGraph"
+           data-guide2-fallback="../../../../../../gtsam/navigation/doc/gnss/AmbiguityGraph.ipynb"
+           data-navipedia="RTK_Fundamentals" data-navipedia-label="Relative Positioning"
+           href="../MultiRoverGnssExample.ipynb" target="_top"
+           style="left:774px;top:1640px;width:334px;height:236px;">
+          <div class="card-ribbon"><span class="kind-tag">&#9654; Example</span><span>GNSS / IMU</span></div>
+          <div class="card-body">
+            <div class="card-title">Three Moving GNSS Rovers</div>
+            <div class="sketch-box">
+              <img src="multi-rover.png" data-preview alt="Three independent vehicle trajectories and change in rover separation" />
+              <button class="zoom-btn" type="button" title="Zoom rover trajectories" aria-label="Zoom multi-rover trajectory plot">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip ok">0.33 cm relative RMS</span><span class="chip">1.99 m absolute RMS</span></div>
           </div>
         </a>
       </div>
@@ -1197,8 +1246,10 @@
         { from: "n-d-diff", to: "n-track", fs: "b", ft: 0.5, ts: "t", tt: 0.30, color: "--t3", kind: "spine", label: "compare all 4" },
         { from: "n-d-rd", to: "n-track", color: "--t3", kind: "dotted", label: "", custom: "M 170 1076 C 144 1250, 144 1320, 160 1380" },
         { from: "n-d-sd", to: "n-track", color: "--t3", kind: "dotted", label: "", custom: "M 588 1076 C 614 1250, 614 1320, 598 1380" },
-        // The tracking example uses synthetic observations from the simulator.
+        // The simulator supplies the same measurement types to all three experiments.
         { from: "n-simulator", to: "n-track", fs: "t", ts: "b", color: "--sim", kind: "off", label: "synthetic observations" },
+        { from: "n-simulator", to: "n-dual-antenna", fs: "l", ts: "r", color: "--sim", kind: "spine", label: "" },
+        { from: "n-simulator", to: "n-multi-rover", fs: "r", ts: "l", color: "--sim", kind: "spine", label: "" },
       ];
 
       let hoveredId = null;
