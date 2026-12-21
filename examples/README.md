@@ -55,6 +55,7 @@ The example adopts LibTorch's C++ standard requirement without changing GTSAM's.
 ## 2D Pose SLAM 
 
 * **LocalizationExample.cpp**: modeling robot motion
+* [FixedLagSmootherExample.cpp](FixedLagSmootherExample.cpp) fuses two odometry streams using batch and incremental fixed-lag smoothers.
 * **Pose2SLAMExample**: A 2D Pose SLAM example using the predefined typedefs in gtsam/slam/pose2SLAM.h
 * **Pose2SLAMExample_advanced**: same, but uses an Optimizer object
 * **Pose2SLAMwSPCG**: solve a simple 3 by 3 grid of Pose2 SLAM problem by using easy SPCG interface
