@@ -96,6 +96,27 @@ make -j6 timeJunctionTree
 The first graph is dense: it has one large clique and about 100 factors per
 variable, which is where building the two trees costs the most.
 
+## Incremental ISAM2 Update Benchmark
+
+`timeISAM2Update` times `ISAM2::update` while a planar trajectory grows one
+pose at a time, as in online localization. Each update adds a `Pose2`, the
+odometry factor from the previous pose and, every `--prior-every` poses, a
+position measurement (`PoseTranslationPrior`). The measurements are noisy and
+seeded, so two builds solve the same problem. Only the `update` call is timed,
+including the destruction of what it builds.
+
+For every `--block` updates the program prints the number of poses, the
+number of cliques, and the median, 90th percentile and maximum update time.
+An update on this problem only changes the top of the Bayes tree, so a median
+that grows with the number of poses shows work spent on the unchanged part.
+The final estimate of the last pose is printed to check that two builds do the
+same work.
+
+```bash
+make -j6 timeISAM2Update
+./timing/timeISAM2Update --poses 20000 --block 2000
+```
+
 ## BetweenFactor Jacobian Benchmark
 
 `timeBetweenFactor` measures `BetweenFactor<Rot3>::evaluateError` with both
