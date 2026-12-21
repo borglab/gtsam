@@ -23,7 +23,7 @@ Author: Frank Dellaert
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import time
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -113,8 +113,6 @@ class GnssScenario:
     coarse_sat_clk_m: np.ndarray      # (S, T) [m] (known coarse box)
     coarse_atm_m: np.ndarray          # (S, T) [m] (known coarse box)
     true_delta_u_m: np.ndarray        # (S, T, F) [m] (unknown common residual)
-    true_phi_r: np.ndarray            # (R, F) [cycles] fractional receiver phase bias
-    true_phi_s: np.ndarray            # (S, F) [cycles] fractional satellite phase bias
     # Observations: dicts keyed by (r, s, t, f_idx)
     code_obs: Dict[Tuple[int, int, int, int], float]
     phase_obs: Dict[Tuple[int, int, int, int], float]
@@ -128,9 +126,6 @@ class GnssScenario:
     odom_obs: Dict[Tuple[int, int, int], Tuple[np.ndarray, float]] = field(default_factory=dict)
     # Optional inter-rover baseline observations: (r1, r2, t) -> (delta_xyz, sigma)
     baseline_obs: Dict[Tuple[int, int, int], Tuple[np.ndarray, float]] = field(default_factory=dict)
-    # Metadata on injected slips / dropouts
-    slips: List[Tuple[int, int, int, int]] = field(default_factory=list)
-    dropouts: List[Tuple[int, int, int, int]] = field(default_factory=list)
 
     @property
     def true_clocks_s(self) -> np.ndarray:
@@ -143,269 +138,196 @@ class GnssScenario:
         return self.coarse_sat_clk_m / SPEED_OF_LIGHT
 
 
-def _generate_gps_constellation(
-    ref_ecef: np.ndarray,
-    r_enu_ecef: np.ndarray,
-    n_satellites: int,
-    n_epochs: int,
-    dt_sec: float,
-    seed: int = 42,
-) -> np.ndarray:
-    """Generate realistic moving MEO GPS satellite positions visible above 18 deg."""
-    rng = np.random.default_rng(seed)
-    r_orbit = 26560.0e3  # GPS orbital radius [m]
-    omega_orb = 2.0 * np.pi / 43082.0  # ~11h 58m orbital period
-    omega_earth = 7.2921151467e-5
-    inc = np.deg2rad(55.0)
-
-    # Sample 32-satellite Walker-like constellation, keep those visible at t=0
-    candidates = []
-    for plane in range(6):
-        raan = plane * (2.0 * np.pi / 6.0) + 0.15
-        for slot in range(6):
-            u0 = slot * (2.0 * np.pi / 6.0) + 0.35 * plane + rng.uniform(-0.08, 0.08)
-            traj = np.zeros((n_epochs, 3))
-            for t in range(n_epochs):
-                tau = t * dt_sec
-                u = u0 + omega_orb * tau
-                x_orb = r_orbit * np.cos(u)
-                y_orb = r_orbit * np.sin(u)
-                # ECI -> ECEF with Earth rotation
-                raan_t = raan - omega_earth * tau
-                c_r, s_r = np.cos(raan_t), np.sin(raan_t)
-                c_i, s_i = np.cos(inc), np.sin(inc)
-                traj[t, 0] = c_r * x_orb - s_r * c_i * y_orb
-                traj[t, 1] = s_r * x_orb + c_r * c_i * y_orb
-                traj[t, 2] = s_i * y_orb
-            enu0 = ecef_to_enu(traj[0], ref_ecef, r_enu_ecef)
-            el0 = np.rad2deg(np.arctan2(enu0[2], np.hypot(enu0[0], enu0[1])))
-            enu_end = ecef_to_enu(traj[-1], ref_ecef, r_enu_ecef)
-            el_end = np.rad2deg(np.arctan2(enu_end[2], np.hypot(enu_end[0], enu_end[1])))
-            if el0 > 18.0 and el_end > 15.0:
-                az0 = np.arctan2(enu0[0], enu0[1])
-                candidates.append((el0, az0, traj))
-
-    # Pick well-spread satellites across azimuths for realistic GDOP
-    candidates.sort(key=lambda item: item[1])
-    if len(candidates) < n_satellites:
-        raise ValueError(f"Only {len(candidates)} satellites visible, requested {n_satellites}")
-    idxs = np.linspace(0, len(candidates) - 1, n_satellites, dtype=int)
-    selected = np.stack([candidates[i][2] for i in idxs], axis=0)
-    return selected
-
-
-def simulate_gnss_scenario(
-    n_satellites: int = 7,
-    n_epochs: int = 1,
-    n_receivers: int = 2,
-    dt_sec: float = 15.0,
-    frequencies: Sequence[str] = ("L1",),
-    sigma_code: float = 0.6,
-    sigma_phase: float = 0.004,
-    odom_sigma: Optional[float] = None,
-    rover_velocities_enu: Optional[np.ndarray] = None,
-    slips: Sequence[Tuple[int, int, int, int]] = (),
-    dropouts: Sequence[Tuple[int, int, int, int]] = (),
-    baseline_sigma: Optional[float] = None,
-    seed: int = 7,
-    satellite_bias_step_sigma_m: float = 0.03,
-    receiver_clock_step_sigma_s: Optional[float] = None,
-) -> GnssScenario:
-    """Simulate a short-baseline GNSS scenario with fractional biases.
-
-    Satellite common-mode errors follow a random walk with the specified
-    per-epoch standard deviation in meters. Supply receiver_clock_step_sigma_s
-    to simulate independent receiver clock random walks with that per-epoch
-    standard deviation in seconds.
-    """
-    rng = np.random.default_rng(seed)
-    freqs = tuple(frequencies)
-    n_freq = len(freqs)
-
-    # Atlanta / Georgia Tech reference coordinates
-    lat_deg, lon_deg, alt_m = 33.7756, -84.3963, 290.0
-    ref_ecef = lla_to_ecef(lat_deg, lon_deg, alt_m)
-    r_enu_ecef = enu_rotation(lat_deg, lon_deg)
-
-    # Receiver trajectories in ECEF
-    true_pos = np.zeros((n_receivers, n_epochs, 3))
-    # Receiver 0 = static surveyed base station at ref_ecef
-    true_pos[0, :, :] = ref_ecef
-
-    if rover_velocities_enu is None:
-        rover_velocities_enu = np.zeros((n_receivers - 1, 3))
-        for r_idx in range(n_receivers - 1):
-            angle = r_idx * 0.9 + 0.3
-            rover_velocities_enu[r_idx] = np.array([1.2 * np.cos(angle), 0.9 * np.sin(angle), 0.05])
-
-    for r in range(1, n_receivers):
-        base_offset_enu = np.array([120.0 * r, -85.0 * (r - 0.5), 4.0 * r])
-        vel_enu = rover_velocities_enu[r - 1]
-        for t in range(n_epochs):
-            # Gentle curved kinematic path
-            tau = t * dt_sec
-            curve_enu = np.array([
-                vel_enu[0] * tau + 2.5 * np.sin(0.03 * tau),
-                vel_enu[1] * tau + 2.5 * (1.0 - np.cos(0.03 * tau)),
-                vel_enu[2] * tau,
-            ])
-            true_pos[r, t] = enu_to_ecef(base_offset_enu + curve_enu, ref_ecef, r_enu_ecef)
-
-    # Satellite orbits
-    true_sat_pos = _generate_gps_constellation(
-        ref_ecef, r_enu_ecef, n_satellites, n_epochs, dt_sec, seed=seed + 100
+def slice_scenario(scen: GnssScenario, n_ep: int) -> GnssScenario:
+    """Return a prefix with observations and ambiguity edges indexed consistently."""
+    code_sub = {k: v for k, v in scen.code_obs.items() if k[2] < n_ep}
+    phase_sub = {k: v for k, v in scen.phase_obs.items() if k[2] < n_ep}
+    obs_amb_sub = {k: v for k, v in scen.obs_amb_edge.items() if k[2] < n_ep}
+    used_edges = sorted(set(obs_amb_sub.values()))
+    old_to_new = {old: new for new, old in enumerate(used_edges)}
+    new_edges = [replace(scen.amb_edges[old], index=i) for i, old in enumerate(used_edges)]
+    obs_amb_remapped = {k: old_to_new[v] for k, v in obs_amb_sub.items()}
+    odom_sub = {k: v for k, v in scen.odom_obs.items() if k[2] < n_ep}
+    base_sub = {k: v for k, v in scen.baseline_obs.items() if k[2] < n_ep}
+    return replace(
+        scen, n_epochs=n_ep,
+        true_positions=scen.true_positions[:, :n_ep, :],
+        true_clocks_m=scen.true_clocks_m[:, :n_ep],
+        true_sat_pos=scen.true_sat_pos[:, :n_ep, :],
+        coarse_sat_clk_m=scen.coarse_sat_clk_m[:, :n_ep],
+        coarse_atm_m=scen.coarse_atm_m[:, :n_ep],
+        true_delta_u_m=scen.true_delta_u_m[:, :n_ep, :],
+        code_obs=code_sub, phase_obs=phase_sub, obs_amb_edge=obs_amb_remapped,
+        amb_edges=new_edges, sigma_code=scen.sigma_code, sigma_phase=scen.sigma_phase,
+        odom_obs=odom_sub, baseline_obs=base_sub,
     )
 
-    # Known coarse boxes (broadcast clock + coarse atmosphere)
-    coarse_sat_clk_m = rng.uniform(-1.5e5, 1.5e5, size=(n_satellites, 1)) + np.linspace(
-        0.0, 2.0, n_epochs
-    )[None, :]
-    coarse_atm_m = rng.uniform(2.0, 8.0, size=(n_satellites, n_epochs))
 
-    # Unknown per-epoch receiver clocks [m] and residual common-mode errors delta_u [m]
-    true_clocks_m = np.zeros((n_receivers, n_epochs))
-    for r in range(n_receivers):
-        if receiver_clock_step_sigma_s is None:
-            c0 = rng.uniform(-25.0, 25.0)
-            drift = rng.uniform(-1.5, 1.5)
-            true_clocks_m[r] = c0 + drift * np.arange(n_epochs) + rng.normal(0.0, 0.4, n_epochs)
-        else:
-            initial_bias_s = rng.uniform(-80e-9, 80e-9)
-            increments_s = rng.normal(0.0, receiver_clock_step_sigma_s, n_epochs - 1)
-            clock_bias_s = initial_bias_s + np.r_[0.0, np.cumsum(increments_s)]
-            true_clocks_m[r] = SPEED_OF_LIGHT * clock_bias_s
+def atlanta_example(
+    epochs: int,
+    dt: float,
+    *,
+    seed: int,
+    satellites: int = 7,
+    rovers: int = 1,
+    code_sigma: float = 0.6,
+    dual_frequency: bool = False,
+    odom_sigma: Optional[float] = None,
+    baseline_sigma: Optional[float] = None,
+    slips=(),
+    dropouts=(),
+    clock_step: float = 0.0,
+    correction_step: float = 0.03,
+) -> GnssScenario:
+    """Set up the Atlanta experiments and index the C++ observations for the graph.
 
-    true_delta_u_m = np.zeros((n_satellites, n_epochs, n_freq))
-    for s in range(n_satellites):
-        for f_idx in range(n_freq):
-            u0 = rng.uniform(-3.5, 3.5)
-            walk = np.cumsum(rng.normal(0.0, satellite_bias_step_sigma_m, n_epochs))
-            true_delta_u_m[s, :, f_idx] = u0 + walk
+    The examples label satellites by azimuth rank in the selected subset. Translate
+    these labels to constellation IDs once, including for the scheduled events.
+    """
+    if rovers < 1 or (baseline_sigma is not None and rovers < 2):
+        raise ValueError("A baseline requires two rovers and a trajectory requires one")
+    lat, lon = 33.7756, -84.3963
+    ref = lla_to_ecef(lat, lon, 290.0)
+    rotation = enu_rotation(lat, lon)
+    frame = gtsam.Pose3(gtsam.Rot3(rotation.T), ref)
+    gps = gtsam.GnssConstellation(seed + 100, 0.0)
+    # Rotate the nominal constellation so eight GPS satellites stay visible.
+    gps.addGps(np.deg2rad(192), np.full(6, np.deg2rad(258)))
+    params = gtsam.GnssSimulationParams()
+    params.sigmaCode = code_sigma
+    params.receiverClockStep = clock_step
+    params.satelliteBiasStep = correction_step
+    params.minElevation = np.deg2rad(15)
+    runner = gtsam.GnssScenarioRunner(gps, frame, epochs, dt, params)
 
-    # Real-valued fractional hardware phase biases (make raw ambiguities non-integer!)
-    true_phi_r = rng.uniform(0.05, 0.95, size=(n_receivers, n_freq))
-    true_phi_s = rng.uniform(0.05, 0.95, size=(n_satellites, n_freq))
+    # Keep a well-spread set above the mask for the entire experiment.
+    visible = []
+    for sat in range(gps.size()):
+        if gps.elevation(frame, sat, 0) <= np.deg2rad(18):
+            continue
+        if min(gps.elevation(frame, sat, k * dt) for k in range(epochs)) > params.minElevation:
+            east, north, _ = frame.transformTo(gps.satellite(sat, 0).position)
+            visible.append((np.arctan2(east, north), sat))
+    if len(visible) < satellites:
+        raise ValueError(f"Only {len(visible)} satellites visible, requested {satellites}")
+    visible.sort()
+    ids = [visible[i][1] for i in np.linspace(0, len(visible) - 1, satellites, dtype=int)]
+    bands = ("L1", "L2") if dual_frequency else ("L1",)
+    for sat in ids:
+        for band in bands:
+            runner.addSatellite(sat, getattr(gtsam.GnssBand, band))
+    for r in range(1, rovers + 1):
+        angle = (r - 1) * 0.9 + 0.3
+        velocity = np.array([1.2 * np.cos(angle), 0.9 * np.sin(angle), 0.05])
+        start = gtsam.Pose3(gtsam.Rot3(), np.array([120 * r, -85 * (r - 0.5), 4 * r]))
+        motion = gtsam.ConstantTwistScenario(np.array([0.0, 0.0, 0.002]), velocity, start)
+        runner.addAntenna(motion, np.zeros(3))
+    for r, s, k, jump in slips:
+        runner.addSlip(r, ids[s], k, jump)
+    for r, s, first, last in dropouts:
+        runner.addDropout(r, ids[s], first, last)
+    run = runner.simulate(seed)
 
-    # Build slip lookup: (r, s, t) -> delta_cycles
-    slip_map: Dict[Tuple[int, int, int], int] = {}
-    for (r, s, t_slip, delta_cyc) in slips:
-        slip_map[(r, s, t_slip)] = slip_map.get((r, s, t_slip), 0) + delta_cyc
+    return _graph_data(
+        run,
+        frame,
+        ids,
+        rovers + 1,
+        epochs,
+        dt,
+        params,
+        bands,
+        np.random.default_rng(seed),
+        odom_sigma,
+        baseline_sigma,
+    )
 
-    # Helper to check dropout
-    def is_dropped(r: int, s: int, t: int) -> bool:
-        for (dr, ds, t_start, t_end) in dropouts:
-            if r == dr and s == ds and t_start <= t <= t_end:
-                return True
-        return False
 
-    # Allocate ambiguity edges (splitting whenever a slip occurs or after a dropout)
-    amb_edges: List[AmbiguityEdge] = []
-    obs_amb_edge: Dict[Tuple[int, int, int, int], int] = {}
-    code_obs: Dict[Tuple[int, int, int, int], float] = {}
-    phase_obs: Dict[Tuple[int, int, int, int], float] = {}
-
-    next_amb_key_id = 0
-    for f_idx, freq in enumerate(freqs):
-        lam = LAMBDA_BY_FREQ[freq]
-        for r in range(n_receivers):
-            for s in range(n_satellites):
-                slip_id = 0
-                cur_int = int(rng.integers(-50, 50))
-                cur_edge_idx: Optional[int] = None
-                was_dropped = False
-
-                for t in range(n_epochs):
-                    if is_dropped(r, s, t):
-                        was_dropped = True
+def _graph_data(
+    run: gtsam.GnssSimulation,
+    frame: gtsam.Pose3,
+    ids,
+    receivers,
+    epochs,
+    dt,
+    params,
+    bands,
+    rng,
+    odom_sigma,
+    baseline_sigma,
+) -> GnssScenario:
+    """Pack dense states and sparse observations in the graph's indexing order."""
+    satellites = len(ids)
+    rx = [[run.receiver(r, k) for k in range(epochs)] for r in range(receivers)]
+    sv = [[run.satellite(sat, k) for k in range(epochs)] for sat in ids]
+    positions = np.array([[a.position for a in trajectory] for trajectory in rx])
+    common = np.full((satellites, epochs, len(bands)), np.nan)
+    atmosphere = np.full((satellites, epochs), np.nan)
+    code, phase, edge_indices, edges = {}, {}, {}, []
+    for f, band in enumerate(bands):
+        signal = getattr(gtsam.GnssBand, band)
+        for r in range(receivers):
+            for s, sat in enumerate(ids):
+                previous_arc = None
+                for k in range(epochs):
+                    if not run.hasObservation(r, sat, k, signal):
                         continue
+                    obs = run.observation(r, sat, k, signal)
+                    truth = run.truth(r, sat, k, signal)
+                    if truth.arc != previous_arc:
+                        i = len(edges)
+                        edges.append(
+                            AmbiguityEdge(
+                                i,
+                                r,
+                                s,
+                                band,
+                                truth.arc,
+                                N(i),
+                                truth.integerAmbiguity,
+                                truth.ambiguity(),
+                            )
+                        )
+                        previous_arc = truth.arc
+                    common[s, k, f] = truth.commonBias
+                    if f == 0:
+                        atmosphere[s, k] = truth.ionosphere
+                    code[r, s, k, f] = obs.code
+                    phase[r, s, k, f] = obs.phase
+                    edge_indices[r, s, k, f] = i
 
-                    need_new_edge = cur_edge_idx is None
-                    if (r, s, t) in slip_map:
-                        cur_int += slip_map[(r, s, t)]
-                        slip_id += 1
-                        need_new_edge = True
-                    elif was_dropped and cur_edge_idx is not None:
-                        # Re-acquisition after dropout introduces a fresh integer ambiguity
-                        cur_int += int(rng.integers(-15, 16))
-                        slip_id += 1
-                        need_new_edge = True
-                    was_dropped = False
-
-                    if need_new_edge:
-                        edge_idx = len(amb_edges)
-                        true_flt = cur_int + true_phi_r[r, f_idx] - true_phi_s[s, f_idx]
-                        amb_edges.append(AmbiguityEdge(
-                            index=edge_idx,
-                            receiver=r,
-                            satellite=s,
-                            freq=freq,
-                            slip_id=slip_id,
-                            key=N(next_amb_key_id),
-                            true_integer=cur_int,
-                            true_float=true_flt,
-                        ))
-                        next_amb_key_id += 1
-                        cur_edge_idx = edge_idx
-
-                    obs_amb_edge[(r, s, t, f_idx)] = cur_edge_idx
-                    edge = amb_edges[cur_edge_idx]
-
-                    sat = true_sat_pos[s, t]
-                    rx = true_pos[r, t]
-                    geom = float(
-                        np.linalg.norm(sat - rx)
-                        + 7.2921151467e-5 * (sat[0] * rx[1] - sat[1] * rx[0]) / 299792458.0
-                    )
-                    common = true_clocks_m[r, t] - coarse_sat_clk_m[s, t] + true_delta_u_m[s, t, f_idx]
-                    # Code and phase measurements (including known coarse atm)
-                    pr = geom + common + coarse_atm_m[s, t] + rng.normal(0.0, sigma_code)
-                    cp = geom + common - coarse_atm_m[s, t] + lam * edge.true_float + rng.normal(0.0, sigma_phase)
-                    code_obs[(r, s, t, f_idx)] = pr
-                    phase_obs[(r, s, t, f_idx)] = cp
-
-    # Optional rover odometry between epochs
-    odom_obs: Dict[Tuple[int, int, int], Tuple[np.ndarray, float]] = {}
-    if odom_sigma is not None and n_epochs > 1:
-        for r in range(1, n_receivers):
-            for t in range(1, n_epochs):
-                true_delta = true_pos[r, t] - true_pos[r, t - 1]
-                noisy_delta = true_delta + rng.normal(0.0, odom_sigma, size=3)
-                odom_obs[(r, t - 1, t)] = (noisy_delta, odom_sigma)
-
-    # Optional cooperative baseline between rovers (for multi-rover example)
-    baseline_obs: Dict[Tuple[int, int, int], Tuple[np.ndarray, float]] = {}
-    if baseline_sigma is not None and n_receivers >= 3:
-        for t in range(n_epochs):
-            true_rel = true_pos[2, t] - true_pos[1, t]
-            noisy_rel = true_rel + rng.normal(0.0, baseline_sigma, size=3)
-            baseline_obs[(1, 2, t)] = (noisy_rel, baseline_sigma)
+    # Odometry and inter-rover constraints are independent of the GNSS sensors.
+    odometry, baselines = {}, {}
+    if odom_sigma is not None:
+        for r in range(1, receivers):
+            for k, delta in enumerate(np.diff(positions[r], axis=0)):
+                odometry[r, k, k + 1] = (delta + rng.normal(0, odom_sigma, 3), odom_sigma)
+    if baseline_sigma is not None:
+        for k, delta in enumerate(positions[2] - positions[1]):
+            baselines[1, 2, k] = (delta + rng.normal(0, baseline_sigma, 3), baseline_sigma)
 
     return GnssScenario(
-        n_receivers=n_receivers,
-        n_satellites=n_satellites,
-        n_epochs=n_epochs,
-        dt_sec=dt_sec,
-        frequencies=freqs,
-        ref_ecef=ref_ecef,
-        r_enu_ecef=r_enu_ecef,
-        true_positions=true_pos,
-        true_clocks_m=true_clocks_m,
-        true_sat_pos=true_sat_pos,
-        coarse_sat_clk_m=coarse_sat_clk_m,
-        coarse_atm_m=coarse_atm_m,
-        true_delta_u_m=true_delta_u_m,
-        true_phi_r=true_phi_r,
-        true_phi_s=true_phi_s,
-        code_obs=code_obs,
-        phase_obs=phase_obs,
-        obs_amb_edge=obs_amb_edge,
-        amb_edges=amb_edges,
-        sigma_code=sigma_code,
-        sigma_phase=sigma_phase,
-        odom_obs=odom_obs,
-        baseline_obs=baseline_obs,
-        slips=list(slips),
-        dropouts=list(dropouts),
+        n_receivers=receivers,
+        n_satellites=satellites,
+        n_epochs=epochs,
+        dt_sec=dt,
+        frequencies=bands,
+        ref_ecef=frame.translation(),
+        r_enu_ecef=frame.rotation().matrix().T,
+        true_positions=positions,
+        true_clocks_m=SPEED_OF_LIGHT * np.array([[a.clockBias for a in tr] for tr in rx]),
+        true_sat_pos=np.array([[a.position for a in tr] for tr in sv]),
+        coarse_sat_clk_m=SPEED_OF_LIGHT * np.array([[a.clockBias for a in tr] for tr in sv]),
+        coarse_atm_m=atmosphere,
+        true_delta_u_m=common,
+        code_obs=code,
+        phase_obs=phase,
+        obs_amb_edge=edge_indices,
+        amb_edges=edges,
+        sigma_code=params.sigmaCode,
+        sigma_phase=params.sigmaPhase,
+        odom_obs=odometry,
+        baseline_obs=baselines,
     )
 
 

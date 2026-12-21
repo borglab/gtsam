@@ -3,6 +3,8 @@
 Author: Frank Dellaert
 """
 
+import argparse
+from dataclasses import replace
 import json
 import time
 from pathlib import Path
@@ -17,42 +19,6 @@ from gtsam.examples.navigation.gnss import real_rinex_example as rre
 def _corr(Q: np.ndarray) -> list:
     s = np.sqrt(np.maximum(np.diag(Q), 1e-30))
     return (Q / np.outer(s, s)).round(4).tolist()
-
-
-def _slice_scenario(scen: gha.GnssScenario, n_ep: int) -> gha.GnssScenario:
-    code_sub = {k: v for k, v in scen.code_obs.items() if k[2] < n_ep}
-    phase_sub = {k: v for k, v in scen.phase_obs.items() if k[2] < n_ep}
-    obs_amb_sub = {k: v for k, v in scen.obs_amb_edge.items() if k[2] < n_ep}
-    used_edges = sorted(set(obs_amb_sub.values()))
-    old_to_new = {old: new for new, old in enumerate(used_edges)}
-    new_edges = [
-        gha.AmbiguityEdge(
-            index=new_idx, receiver=scen.amb_edges[old_idx].receiver,
-            satellite=scen.amb_edges[old_idx].satellite, freq=scen.amb_edges[old_idx].freq,
-            slip_id=scen.amb_edges[old_idx].slip_id, key=scen.amb_edges[old_idx].key,
-            true_integer=scen.amb_edges[old_idx].true_integer,
-            true_float=scen.amb_edges[old_idx].true_float,
-        )
-        for new_idx, old_idx in enumerate(used_edges)
-    ]
-    obs_amb_remapped = {k: old_to_new[v] for k, v in obs_amb_sub.items()}
-    odom_sub = {k: v for k, v in scen.odom_obs.items() if k[2] < n_ep}
-    base_sub = {k: v for k, v in scen.baseline_obs.items() if k[2] < n_ep}
-    return gha.GnssScenario(
-        n_receivers=scen.n_receivers, n_satellites=scen.n_satellites,
-        n_epochs=n_ep, dt_sec=scen.dt_sec, frequencies=scen.frequencies,
-        ref_ecef=scen.ref_ecef, r_enu_ecef=scen.r_enu_ecef,
-        true_positions=scen.true_positions[:, :n_ep, :],
-        true_clocks_m=scen.true_clocks_m[:, :n_ep],
-        true_sat_pos=scen.true_sat_pos[:, :n_ep, :],
-        coarse_sat_clk_m=scen.coarse_sat_clk_m[:, :n_ep],
-        coarse_atm_m=scen.coarse_atm_m[:, :n_ep],
-        true_delta_u_m=scen.true_delta_u_m[:, :n_ep, :],
-        true_phi_r=scen.true_phi_r, true_phi_s=scen.true_phi_s,
-        code_obs=code_sub, phase_obs=phase_sub, obs_amb_edge=obs_amb_remapped,
-        amb_edges=new_edges, sigma_code=scen.sigma_code, sigma_phase=scen.sigma_phase,
-        odom_obs=odom_sub, baseline_obs=base_sub,
-    )
 
 
 def _pack_mixture(res, scen, r_idx: int, t_idx: int, grid_n: int = 75, pad_m=None) -> dict:
@@ -83,11 +49,11 @@ def _pack_mixture(res, scen, r_idx: int, t_idx: int, grid_n: int = 75, pad_m=Non
     }
 
 
-def main():
+def main(synthetic_only=False):
     out = {}
 
     # Equivalence check
-    scen_eq = gha.simulate_gnss_scenario(n_satellites=7, n_epochs=1, n_receivers=2, sigma_code=0.6, sigma_phase=0.004, seed=42)
+    scen_eq = gha.atlanta_example(1, 15.0, code_sigma=0.6, seed=42)
     res_cut = gha.solve_gnss_hybrid(scen_eq, gauge="cut_space", k_best=15)
     res_tree = gha.solve_gnss_hybrid(scen_eq, gauge="spanning_tree", k_best=15)
     x_dd, _ = gha.solve_classical_dd_float(scen_eq, pivot_sat=0)
@@ -99,7 +65,7 @@ def main():
 
     # Example 1: Single Epoch (Cold Start)
     print("Running Example 1 (Single Epoch)...")
-    scen1 = gha.simulate_gnss_scenario(n_satellites=7, n_epochs=1, n_receivers=2, sigma_code=0.75, sigma_phase=0.004, seed=17)
+    scen1 = gha.atlanta_example(1, 15.0, code_sigma=0.75, seed=17)
     res1 = gha.solve_gnss_hybrid(scen1, gauge="cut_space", k_best=25)
     tp1 = scen1.true_positions[1, 0]
     out["ex1"] = {
@@ -119,13 +85,10 @@ def main():
     # Example 2: Multi-Epoch Continuous Lock (T = 1..10)
     print("Running Example 2 (Multi-Epoch T=1..10)...")
     T_MAX = 10
-    scen2 = gha.simulate_gnss_scenario(
-        n_satellites=7, n_epochs=T_MAX, n_receivers=2, dt_sec=20.0,
-        sigma_code=0.75, sigma_phase=0.004, odom_sigma=0.05, seed=17,
-    )
+    scen2 = gha.atlanta_example(T_MAX, 20.0, code_sigma=0.75, odom_sigma=0.05, seed=17)
     ex2_steps = []
     for n_ep in range(1, T_MAX + 1):
-        sub = _slice_scenario(scen2, n_ep)
+        sub = gha.slice_scenario(scen2, n_ep)
         r = gha.solve_gnss_hybrid(sub, gauge="cut_space", k_best=20, build_gtsam_hybrid=False)
         t_last = n_ep - 1
         tp = scen2.true_positions[1, t_last]
@@ -144,10 +107,13 @@ def main():
     # Example 3: Multi-Epoch with +7 Cycle Slip
     print("Running Example 3 (Multi-Epoch with +7 Cycle Slip)...")
     SLIP_SAT, SLIP_EPOCH, SLIP_DELTA = 2, 4, +7
-    scen3 = gha.simulate_gnss_scenario(
-        n_satellites=7, n_epochs=10, n_receivers=2, dt_sec=20.0,
-        sigma_code=0.75, sigma_phase=0.004, odom_sigma=0.05,
-        slips=[(1, SLIP_SAT, SLIP_EPOCH, SLIP_DELTA)], seed=17,
+    scen3 = gha.atlanta_example(
+        10,
+        20.0,
+        code_sigma=0.75,
+        odom_sigma=0.05,
+        slips=[(1, SLIP_SAT, SLIP_EPOCH, SLIP_DELTA)],
+        seed=17,
     )
     res3_aware = gha.solve_gnss_hybrid(scen3, gauge="cut_space", k_best=20, build_gtsam_hybrid=False)
 
@@ -155,43 +121,19 @@ def main():
     old_e = scen3.obs_amb_edge[(1, SLIP_SAT, 0, 0)]
     new_e = scen3.obs_amb_edge[(1, SLIP_SAT, SLIP_EPOCH, 0)]
     naive_obs = {k: (old_e if v == new_e else (v - 1 if v > new_e else v)) for k, v in scen3.obs_amb_edge.items()}
-    naive_edges = [
-        gha.AmbiguityEdge(
-            index=(e.index - 1 if e.index > new_e else e.index),
-            receiver=e.receiver, satellite=e.satellite, freq=e.freq,
-            slip_id=e.slip_id, key=e.key, true_integer=e.true_integer, true_float=e.true_float,
-        )
-        for e in scen3.amb_edges if e.index != new_e
-    ]
-    scen3_naive = gha.GnssScenario(
-        n_receivers=scen3.n_receivers, n_satellites=scen3.n_satellites,
-        n_epochs=scen3.n_epochs, dt_sec=scen3.dt_sec, frequencies=scen3.frequencies,
-        ref_ecef=scen3.ref_ecef, r_enu_ecef=scen3.r_enu_ecef,
-        true_positions=scen3.true_positions, true_clocks_m=scen3.true_clocks_m,
-        true_sat_pos=scen3.true_sat_pos, coarse_sat_clk_m=scen3.coarse_sat_clk_m,
-        coarse_atm_m=scen3.coarse_atm_m, true_delta_u_m=scen3.true_delta_u_m,
-        true_phi_r=scen3.true_phi_r, true_phi_s=scen3.true_phi_s,
-        code_obs=scen3.code_obs, phase_obs=scen3.phase_obs,
-        obs_amb_edge=naive_obs, amb_edges=naive_edges,
-        sigma_code=scen3.sigma_code, sigma_phase=scen3.sigma_phase, odom_obs=scen3.odom_obs,
-    )
+    naive_edges = [replace(e, index=i) for i, e in enumerate(
+        e for e in scen3.amb_edges if e.index != new_e
+    )]
+    scen3_naive = replace(scen3, obs_amb_edge=naive_obs, amb_edges=naive_edges)
     res3_naive = gha.solve_gnss_hybrid(scen3_naive, gauge="cut_space", k_best=20, build_gtsam_hybrid=False)
 
-    rover_col = {
-        e.index: col
-        for col, e in enumerate(e for e in scen3.amb_edges if e.receiver >= 1)
-    }
-    new_col = rover_col[new_e]
-    old_col = rover_col[old_e]
-    new_row = int(np.where(res3_aware.D_cycle[:, new_col] != 0)[0][0])
-    old_rows = np.where(res3_aware.D_cycle[:, old_col] != 0)[0]
-    if len(old_rows) == 1 and int(old_rows[0]) != new_row:
-        old_row = int(old_rows[0])
-        rec_slip = int(res3_aware.dd_candidates[0, new_row] - res3_aware.dd_candidates[0, old_row])
-        flt_slip = float(res3_aware.N_dd_hat[new_row] - res3_aware.N_dd_hat[old_row])
-    else:
-        rec_slip = int(res3_aware.dd_candidates[0, new_row])
-        flt_slip = float(res3_aware.N_dd_hat[new_row])
+    sd_edges, sd_obs = gha.single_difference_ambiguities(scen3)
+    contrast = np.zeros(len(sd_edges))
+    contrast[sd_obs[(1, SLIP_SAT, SLIP_EPOCH, 0)]] = 1.0
+    contrast[sd_obs[(1, SLIP_SAT, 0, 0)]] = -1.0
+    coefficients = np.linalg.lstsq(res3_aware.D_cycle.T, contrast, rcond=None)[0]
+    rec_slip = int(round(coefficients @ res3_aware.dd_candidates[0]))
+    flt_slip = float(contrast @ res3_aware.N_tilde_hat)
 
     out["ex3"] = {
         "slip_epoch": SLIP_EPOCH,
@@ -209,9 +151,15 @@ def main():
 
     # Ambitious Example 4: Cooperative Multi-Rover Network (R=3: Base + 2 Rovers, S=8, T=8)
     print("Running Ambitious Example 4 (Multi-Rover R=3, S=8)...")
-    scen4 = gha.simulate_gnss_scenario(
-        n_satellites=8, n_epochs=8, n_receivers=3, dt_sec=20.0,
-        sigma_code=0.65, sigma_phase=0.004, odom_sigma=0.05, baseline_sigma=0.08, seed=31,
+    scen4 = gha.atlanta_example(
+        8,
+        20.0,
+        satellites=8,
+        rovers=2,
+        code_sigma=0.65,
+        odom_sigma=0.05,
+        baseline_sigma=0.08,
+        seed=31,
     )
     res4 = gha.solve_gnss_hybrid(scen4, gauge="cut_space", k_best=20, build_gtsam_hybrid=False)
     r1_true = gha.ecef_to_enu(scen4.true_positions[1], scen4.ref_ecef, scen4.r_enu_ecef)
@@ -250,10 +198,16 @@ def main():
         (1, 1, 6, +11), # Slip on Sat 1 entering canyon
         (1, 2, 10, -5), # Slip on Sat 2 exiting canyon
     ]
-    scen5 = gha.simulate_gnss_scenario(
-        n_satellites=8, n_epochs=16, n_receivers=2, dt_sec=12.0,
-        frequencies=("L1", "L2"), sigma_code=0.8, sigma_phase=0.004,
-        odom_sigma=0.04, slips=slips5, dropouts=dropouts5, seed=55,
+    scen5 = gha.atlanta_example(
+        16,
+        12.0,
+        satellites=8,
+        dual_frequency=True,
+        code_sigma=0.8,
+        odom_sigma=0.04,
+        slips=slips5,
+        dropouts=dropouts5,
+        seed=55,
     )
     res5 = gha.solve_gnss_hybrid(scen5, gauge="cut_space", k_best=20, build_gtsam_hybrid=False)
     t5_true = gha.ecef_to_enu(scen5.true_positions[1], scen5.ref_ecef, scen5.r_enu_ecef)
@@ -280,6 +234,12 @@ def main():
         "err_float_cm": [round(float(np.linalg.norm(t5_flt[t] - t5_true[t]) * 100), 2) for t in range(scen5.n_epochs)],
         "err_map_cm": [round(float(np.linalg.norm(t5_map[t] - t5_true[t]) * 100), 2) for t in range(scen5.n_epochs)],
     }
+
+    out_path = Path(__file__).resolve().parent / "data" / "examples_data.json"
+    if synthetic_only:
+        # Preserve the published CORS results and timing benchmarks offline.
+        _write_results(out_path, json.loads(out_path.read_text()) | out)
+        return
 
     # Real-World Example 6: NOAA CORS ZOA1 -> P222 (5.96 km baseline, real GPS L1+L2 RINEX)
     print("Running Real-World Example 6 (NOAA CORS ZOA1 -> P222, 5.96 km, L1+L2)...")
@@ -345,7 +305,10 @@ def main():
         print(f"  {row['name']:26s} | LLL: {row['lll_reduce_us']:7.1f} + {row['lll_search_us']:5.1f} = {row['lll_total_us']:7.1f} us | "
               f"KZ: {row['kz_reduce_us']:7.1f} + {row['kz_search_us']:5.1f} = {row['kz_total_us']:7.1f} us")
 
-    out_path = Path(__file__).resolve().parent / "data" / "examples_data.json"
+    _write_results(out_path, out)
+
+
+def _write_results(out_path, out):
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(out, f)
@@ -355,4 +318,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--synthetic-only", action="store_true",
+                        help="Refresh synthetic results in the published JSON without CORS files.")
+    main(parser.parse_args().synthetic_only)
