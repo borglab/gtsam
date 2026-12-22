@@ -1209,10 +1209,17 @@ TEST(DoubleDifferencePseudorangeFactor, LinearBiasSerialization) {
   const double lamTgt = gnss::C_LIGHT / (1602.0e6 - 4.0 * 0.5625e6);
   DoubleDifferenceCarrierPhaseFactor ddcp(0);
   ddcp.add(1, 11, {lamRef, base, satRef, satRef}, 500.0, 0.01, 3.0);
-  ddcp.add(2, 11, {lamTgt, base, satTgt, satTgt}, 200.0, 0.01, -4.0);
+  ddcp.add(2, 12, {lamTgt, base, satTgt, satTgt}, 200.0, 0.01, -4.0);
   EXPECT(equalsObj(ddcp));
   EXPECT(equalsXML(ddcp));
   EXPECT(equalsBinary(ddcp));
+
+  SatelliteDifferencePseudorangeFactor sd(0);
+  sd.add(2, 11, {satRef, 0.0}, 2.0e7, 0.5, 3.0);
+  sd.add(3, 12, {satTgt, 0.0}, 2.2e7, 0.5, 1.0);
+  EXPECT(equalsObj(sd));
+  EXPECT(equalsXML(sd));
+  EXPECT(equalsBinary(sd));
 }
 
 /* ************************************************************************* */

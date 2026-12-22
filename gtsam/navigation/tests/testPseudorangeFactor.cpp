@@ -1486,6 +1486,16 @@ TEST(TestPseudorangeFactor, LinearBiasAcrossFamilies) {
   EXPECT_CORRECT_FACTOR_JACOBIANS(rd, values, 1e-3, 1e-5);
   EXPECT_CORRECT_FACTOR_JACOBIANS(sd, values, 1e-3, 1e-5);
 
+  // Multiple distinct bias keys (e.g., ISB and IFB) in the same factor.
+  const Key isbKey = 11;
+  DoubleDifferencePseudorangeFactor multiBias(posKey);
+  multiBias.add(biasKey, {dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 500.0,
+                0.5, 3.0);
+  multiBias.add(isbKey, {dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
+                200.0, 0.5, 1.0);
+  values.insert(isbKey, -0.3);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(multiBias, values, 1e-3, 1e-5);
+
   // Invalid bias scale and key collision checks.
   CHECK_EXCEPTION(pr.add(biasKey, {sample::kSatPos, 0.0}, 2.0e7, 1.0,
                          std::numeric_limits<double>::quiet_NaN()),

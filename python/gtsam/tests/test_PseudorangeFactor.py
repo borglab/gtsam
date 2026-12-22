@@ -552,6 +552,17 @@ class TestPseudorangeFactor(GtsamTestCase):
         e1 = ddpr.unwhitenedError(values)[0]
         self.assertAlmostEqual(e1 - e0, (3.0 - (-4.0)) * 0.5, places=9)
 
+        # Smoke-check remaining factor families with linear bias overloads
+        rdpr = gtsam.ReceiverDifferencePseudorangeFactor(0, 1)
+        rdpr.add(10, m_ref, 0.0, 1.0, 3.0)
+        sdpr = gtsam.SatelliteDifferencePseudorangeFactor(0)
+        sdpr.add(2, 10, gtsam.gnss.Pseudorange(sat_ref, 0.0), 2.0e7, 1.0, 3.0)
+        dpr = gtsam.DifferentialPseudorangeFactor(0, 1)
+        dpr.add(2, 10, gtsam.gnss.Pseudorange(sat_ref, 0.0), 2.0e7, 1.0, 3.0)
+        self.assertEqual(rdpr.dim(), 1)
+        self.assertEqual(sdpr.dim(), 0)
+        self.assertEqual(dpr.dim(), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
