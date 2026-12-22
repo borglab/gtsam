@@ -870,7 +870,6 @@ TEST(DifferentialGnssFactor, SerializationRoundTrip) {
 TEST(DifferentialGnssFactor, SatelliteDifferenceEquivalenceAndModes) {
   const auto sats = makeSatelliteGeometry(5, 0.1);
   const Point3 rover(1112080.0, -4840050.0, 3980030.0);
-  const gnss::LeverArm arm(Point3(0.25, -0.15, 0.4));
   const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), rover);
 
   Values vals;
@@ -935,6 +934,7 @@ TEST(DifferentialGnssFactor, SatelliteDifferenceEquivalenceAndModes) {
     SatelliteDifferencePseudorangeFactor codeProj(X(0), Mode::Projection,
                                                   robust),
         codeDd(X(0), Mode::DoubleDifference, robust);
+    const gnss::LeverArm arm(Point3(0.25, -0.15, 0.4));
     SatelliteDifferencePseudorangeFactorArm codeArmProj(
         X(1), arm, Mode::Projection, robust),
         codeArmDd(X(1), arm, Mode::DoubleDifference, robust);
