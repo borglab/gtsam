@@ -52,6 +52,9 @@ testRotatingImuCovariance
 display 'Starting: testImuBatchIntegration'
 testImuBatchIntegration
 
+display 'Starting: testScenarioRunner'
+testScenarioRunner
+
 %% SLAM
 display 'Starting: testPriorFactor'
 testPriorFactor

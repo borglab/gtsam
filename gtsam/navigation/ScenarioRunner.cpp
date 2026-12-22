@@ -26,23 +26,43 @@ using namespace std;
 namespace gtsam {
 
 Vector3 ScenarioRunner::actualAngularVelocity(double t) const {
-  const Vector3 omega_b = scenario_.omega_b(t);
+  Vector3 omega_b = scenario_.omega_b(t);
+  const auto& earthRate = p_->omegaCoriolis;
+  if (earthRate && !earthRate->isZero(0.0)) {
+    omega_b += scenario_.rotation(t).unrotate(*earthRate);
+  }
   if (!p_->body_P_sensor) return omega_b;
   return p_->body_P_sensor->rotation().unrotate(omega_b);
 }
 
 Vector3 ScenarioRunner::actualSpecificForce(double t) const {
-  const Vector3 gravity_b = scenario_.rotation(t).unrotate(gravity_n());
-  Vector3 specificForce_b = scenario_.acceleration_b(t) - gravity_b;
+  const Pose3 pose = scenario_.pose(t);
+  const Rot3 rotation = pose.rotation();
+  Vector3 specificForce_n = scenario_.acceleration_n(t) - gravity_n();
+  const auto& earthRate = p_->omegaCoriolis;
+  const bool rotating = earthRate && !earthRate->isZero(0.0);
+  if (rotating) {
+    // Transform the navigation-frame acceleration to inertial acceleration.
+    specificForce_n += 2 * earthRate->cross(scenario_.velocity_n(t)) +
+                      earthRate->cross(earthRate->cross(pose.translation()));
+  }
+  Vector3 specificForce_b = rotation.unrotate(specificForce_n);
 
   if (!p_->body_P_sensor) return specificForce_b;
 
   const Pose3& body_P_sensor = *p_->body_P_sensor;
   const Point3 r = body_P_sensor.translation();
   if (!r.isZero(0.0)) {
-    const Vector3 omega_b = scenario_.omega_b(t);
-    specificForce_b +=
-        scenario_.alpha_b(t).cross(r) + omega_b.cross(omega_b.cross(r));
+    Vector3 omega_b = scenario_.omega_b(t);
+    Vector3 alpha_b = scenario_.alpha_b(t);
+    if (rotating) {
+      const Vector3 earthRate_b = rotation.unrotate(*earthRate);
+      // Earth rate is constant in navigation coordinates, but changes
+      // in body coordinates as the body rotates relative to navigation.
+      alpha_b -= omega_b.cross(earthRate_b);
+      omega_b += earthRate_b;
+    }
+    specificForce_b += alpha_b.cross(r) + omega_b.cross(omega_b.cross(r));
   }
   return body_P_sensor.rotation().unrotate(specificForce_b);
 }
