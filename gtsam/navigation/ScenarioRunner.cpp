@@ -38,9 +38,12 @@ Vector3 ScenarioRunner::actualSpecificForce(double t) const {
   if (!p_->body_P_sensor) return specificForce_b;
 
   const Pose3& body_P_sensor = *p_->body_P_sensor;
-  const Vector3 omega_b = scenario_.omega_b(t);
-  specificForce_b +=
-      omega_b.cross(omega_b.cross(body_P_sensor.translation()));
+  const Point3 r = body_P_sensor.translation();
+  if (!r.isZero(0.0)) {
+    const Vector3 omega_b = scenario_.omega_b(t);
+    specificForce_b +=
+        scenario_.alpha_b(t).cross(r) + omega_b.cross(omega_b.cross(r));
+  }
   return body_P_sensor.rotation().unrotate(specificForce_b);
 }
 

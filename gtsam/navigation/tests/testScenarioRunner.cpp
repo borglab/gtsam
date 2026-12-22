@@ -84,7 +84,84 @@ TEST(ScenarioRunner, LeverArmCentripetalAcceleration) {
 
   EXPECT(assert_equal(Vector3(-4.0, 0.0, 10.0),
                       runner.actualSpecificForce(0.0)));
+  EXPECT(assert_equal(Vector3(0, 0, 0), scenario.alpha_b(0.0)));
+  EXPECT(assert_equal(scenario.navState(0.5),
+                      runner.predict(runner.integrate(0.5)), 1e-9));
 }
+
+/* ************************************************************************* */
+namespace angular_acceleration {
+// A quadratic yaw trajectory exercises the inherited finite difference.
+class ChangingYaw : public Scenario {
+ public:
+  Pose3 pose(double t) const override {
+    return Pose3(Rot3::Yaw(t * t), Point3::Zero());
+  }
+  Vector3 omega_b(double t) const override { return Vector3(0, 0, 2 * t); }
+  Vector3 velocity_n(double t) const override { return Vector3::Zero(); }
+  Vector3 acceleration_n(double t) const override { return Vector3::Zero(); }
+};
+
+// Differentiate the sensor position independently and check both IMU frames.
+TEST(ScenarioRunner, TangentialAcceleration) {
+  const ChangingYaw motion;
+  auto params = defaultParams();
+  const Rot3 body_R_sensor = Rot3::RzRyRx(0.3, -0.4, 0.5);
+  const Point3 arm(1, 0, 0);
+  params->body_P_sensor = Pose3(body_R_sensor, arm);
+  const ScenarioRunner runner(motion, params, kDt);
+  const double t = 0.5;
+  const Pose3 sensorPose = motion.pose(t) * *params->body_P_sensor;
+  const auto position = [&](double time) {
+    return motion.pose(time).transformFrom(arm);
+  };
+  const double h = 1e-4;
+  const Vector3 acceleration =
+      (position(t + h) - 2 * position(t) + position(t - h)) / (h * h);
+  EXPECT(assert_equal(Vector3(0, 0, 2), motion.alpha_b(t), 1e-9));
+  EXPECT(assert_equal(sensorPose.rotation().unrotate(acceleration -
+                      params->n_gravity), runner.actualSpecificForce(t), 1e-7));
+  EXPECT(assert_equal(body_R_sensor.unrotate(Vector3(0, 0, 1)),
+                      runner.actualAngularVelocity(t)));
+
+  // The estimator removes centripetal acceleration; the tangential term
+  // remains because angular acceleration is unavailable to a single sample.
+  const PreintegratedImuMeasurements pim(params);
+  const auto [acc, omega] = pim.correctMeasurementsBySensorPose(
+      runner.actualSpecificForce(t), runner.actualAngularVelocity(t));
+  EXPECT(assert_equal(Vector3(0, 2, 10), acc, 1e-9));
+  EXPECT(assert_equal(Vector3(0, 0, 1), omega));
+}
+
+// Estimating the sensor origin directly preserves the full acceleration even
+// when the lever arm's tangential contribution cannot be removed.
+TEST(ScenarioRunner, ChangingRateSensorTrajectory) {
+  const ChangingYaw motion;
+  auto params = defaultParams();
+  const Pose3 body_P_sensor(Rot3::Rx(0.3), Point3(1, 0, 0));
+  params->body_P_sensor = body_P_sensor;
+  const ScenarioRunner runner(motion, params, kDt);
+  const auto sensorParams = defaultParams();
+  const NavState initial(body_P_sensor, Vector3::Zero());
+  const Pose3 expectedPose = motion.pose(1) * body_P_sensor;
+  const Vector3 expectedVelocity =
+      motion.rotation(1).rotate(Vector3(0, 2, 0));
+  const NavState expected(expectedPose, expectedVelocity);
+  const auto error = [&](size_t steps) {
+    const double dt = 1.0 / steps;
+    PreintegratedImuMeasurements pim(sensorParams);
+    for (size_t i = 0; i < steps; ++i) {
+      const double t = i * dt;
+      pim.integrateMeasurement(runner.actualSpecificForce(t),
+                               runner.actualAngularVelocity(t), dt);
+    }
+    return expected.localCoordinates(pim.predict(initial, {})).norm();
+  };
+  const double coarseError = error(8), fineError = error(128);
+  EXPECT(fineError < coarseError / 4);
+  EXPECT(fineError < 0.04);
+}
+}  // namespace angular_acceleration
 
 /* ************************************************************************* */
 TEST(ScenarioRunner, SensorFrameBiasHandling) {

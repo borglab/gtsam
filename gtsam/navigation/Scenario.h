@@ -40,7 +40,14 @@ class GTSAM_EXPORT Scenario {
   // Quantities a Scenario needs to specify:
 
   virtual Pose3 pose(double t) const = 0;  ///< pose at time t
-  virtual Vector3 omega_b(double t) const = 0;  ///< angular velocity in body frame
+  /// Angular velocity relative to the navigation frame, in body axes (rad/s).
+  virtual Vector3 omega_b(double t) const = 0;
+  /**
+   * Time derivative of omega_b, in body coordinates (rad/s²).
+   * The default uses a centered finite difference with a 10 microsecond
+   * step on either side. Override for analytical rates or bounded trajectories.
+   */
+  virtual Vector3 alpha_b(double t) const;
   virtual Vector3 velocity_n(double t) const = 0;  ///< velocity at time t, in nav frame
   virtual Vector3 acceleration_n(double t) const = 0;  ///< acceleration in nav frame
 
@@ -71,6 +78,8 @@ class GTSAM_EXPORT ConstantTwistScenario : public Scenario {
 
   Pose3 pose(double t) const override;
   Vector3 omega_b(double t) const override;
+  /// Angular acceleration is zero for a constant twist.
+  Vector3 alpha_b(double t) const override { return Vector3::Zero(); }
   Vector3 velocity_n(double t) const override;
   Vector3 acceleration_n(double t) const override;
 
@@ -92,6 +101,8 @@ class GTSAM_EXPORT AcceleratingScenario : public Scenario {
 
   Pose3 pose(double t) const override;
   Vector3 omega_b(double t) const override;
+  /// Angular acceleration is zero for a constant body angular velocity.
+  Vector3 alpha_b(double t) const override { return Vector3::Zero(); }
   Vector3 velocity_n(double t) const override;
   Vector3 acceleration_n(double t) const override;
 
@@ -173,6 +184,10 @@ class GTSAM_EXPORT DiscreteScenario : public Scenario {
   /// @{
   Pose3 pose(double t) const override;
   Vector3 omega_b(double t) const override;
+  /// Slope of interpolated angular velocity. Uses the right interval at
+  /// interior knots, the left interval at the last knot, and zero outside
+  /// the angular velocity sample range or for a single sample.
+  Vector3 alpha_b(double t) const override;
   Vector3 velocity_n(double t) const override;
   Vector3 acceleration_n(double t) const override;
   /// @}

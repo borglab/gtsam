@@ -49,6 +49,11 @@ Vector3 Scenario::acceleration_b(double t) const {
   return nRb.transpose() * acceleration_n(t);
 }
 
+Vector3 Scenario::alpha_b(double t) const {
+  constexpr double halfStep = 1e-5;
+  return (omega_b(t + halfStep) - omega_b(t - halfStep)) / (2 * halfStep);
+}
+
 Pose3 ConstantTwistScenario::pose(double t) const {
   return nTb0_ * Pose3::Expmap(twist_ * t);
 }
@@ -87,6 +92,20 @@ Pose3 DiscreteScenario::pose(double t) const {
 
 Vector3 DiscreteScenario::omega_b(double t) const {
   return interpolate(angularVelocities_b_, t);
+}
+
+Vector3 DiscreteScenario::alpha_b(double t) const {
+  const auto& samples = angularVelocities_b_;
+  if (samples.size() == 1 || t < samples.begin()->first ||
+      t > samples.rbegin()->first) {
+    return Vector3::Zero();
+  }
+  auto upper = samples.upper_bound(t);
+  if (upper == samples.end()) --upper;
+  const auto lower = std::prev(upper);
+  const double dt = upper->first - lower->first;
+  if (dt < 1e-9) return Vector3::Zero();  // Match interpolate().
+  return (upper->second - lower->second) / dt;
 }
 
 Vector3 DiscreteScenario::velocity_n(double t) const {

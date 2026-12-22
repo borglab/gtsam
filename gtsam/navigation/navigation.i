@@ -897,6 +897,7 @@ virtual class MagPoseFactor : gtsam::NoiseModelFactor {
 virtual class Scenario {
   gtsam::Pose3 pose(double t) const;
   gtsam::Vector3 omega_b(double t) const;
+  gtsam::Vector3 alpha_b(double t) const;
   gtsam::Vector3 velocity_n(double t) const;
   gtsam::Vector3 acceleration_n(double t) const;
   gtsam::Rot3 rotation(double t) const;
