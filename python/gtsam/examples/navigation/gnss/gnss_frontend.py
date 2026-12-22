@@ -20,7 +20,7 @@ import gtsam
 try:
     import cssrlib.rinex as rn
     import cssrlib.gnss as gn
-    from cssrlib.gnss import (rSigRnx, uTYP, sat2prn, uGNSS, ecef2pos, ecef2enu,
+    from cssrlib.gnss import (rSigRnx, uTYP, sat2prn, uGNSS, ecef2pos as llaFromEcef,
                               Nav, time2gpst, time2doy, epoch2time)
     from cssrlib.gnss import geodist as _geodist
     from cssrlib.rtk import rtkpos
@@ -90,7 +90,7 @@ def load_rtk(n_epochs=60):
 
     return SimpleNamespace(
         frames=frames, ref_of=ref_of, rb=np.array(nav.rb), x0=np.array(dec.pos),
-        xyz_ref=xyz_ref, pos_ref=ecef2pos(xyz_ref), nf=nav.nf, syss=syss,
+        xyz_ref=xyz_ref, pos_ref=llaFromEcef(xyz_ref), nf=nav.nf, syss=syss,
         engine=rtk)
 
 
@@ -187,7 +187,7 @@ def load_ppp(datadir, n_epochs=120, min_epoch=20):
     rnx.autoSubstituteSignals()
     ppp = ppprtkpos(nav, rnx.pos)
     nav.rcv_ant = searchpcv(atx.pcvr, rnx.ant, rnx.ts); nav.sat_ant = atx.pcvs
-    cs.find_grid_index(ecef2pos(rnx.pos))
+    cs.find_grid_index(llaFromEcef(rnx.pos))
 
     v = np.genfromtxt(bdir + f"{doy:03d}{let}_qzsl6.txt",
                       dtype=[("wn", "int"), ("tow", "int"), ("prn", "int"),
@@ -217,7 +217,7 @@ def load_ppp(datadir, n_epochs=120, min_epoch=20):
     ztd_sigs = [fr.ztd_sig for fr in frames if np.isfinite(fr.ztd_sig)]
     return SimpleNamespace(
         frames=frames, x0=xyz_ref + np.array([5.0, -4.0, 3.0]), xyz_ref=xyz_ref,
-        pos_ref=ecef2pos(xyz_ref), nf=nav.nf, syss=syss,
+        pos_ref=llaFromEcef(xyz_ref), nf=nav.nf, syss=syss,
         ztd_sig=float(np.median(ztd_sigs)) if ztd_sigs else 0.1, engine=ppp)
 
 
@@ -302,7 +302,7 @@ def load_doppler(observation_path, navigation_path=None, reference_ecef=None,
     rnx.autoSubstituteSignals()
     xyz_ref = np.asarray(rnx.pos if reference_ecef is None else reference_ecef,
                          dtype=float)
-    pos_ref = ecef2pos(xyz_ref)
+    pos_ref = llaFromEcef(xyz_ref)
 
     frames = []
     for _ in range(n_epochs):
@@ -374,12 +374,12 @@ def save_doppler_data(data, path):
         offsets.append(len(records))
         epoch_dt.append(timediff(current.t, previous.t))
 
-    ecef_R_enu = np.column_stack(
-        [ecef2enu(data.pos_ref, axis) for axis in np.eye(3)])
+    enu_R_ecef = gtsam.gnss.enuRotationFromEcef(*np.rad2deg(data.pos_ref[:2]))
     np.savez_compressed(
         path,
         receiver_ecef=data.xyz_ref,
-        ecef_R_enu=ecef_R_enu,
+        # Keep the original archive key for existing Doppler data readers.
+        ecef_R_enu=enu_R_ecef.matrix(),
         epoch_dt=np.asarray(epoch_dt),
         epoch_offsets=np.asarray(offsets, dtype=np.int32),
         satellite=np.asarray([o.sat for o in records], dtype=np.int16),
@@ -547,5 +547,6 @@ def resolve_integer_ambiguities(engine, isam, res, x_key, amb_key, sats, el,
 
 def enu_error(pos_ref, xyz_ref, xyz):
     """2D and 3D error [m] of an ECEF estimate against the surveyed marker."""
-    enu = ecef2enu(pos_ref, np.asarray(xyz) - xyz_ref)
-    return float(np.hypot(enu[0], enu[1])), float(np.linalg.norm(np.asarray(xyz) - xyz_ref))
+    enu_R_ecef = gtsam.gnss.enuRotationFromEcef(*np.rad2deg(pos_ref[:2]))
+    enu = gtsam.gnss.enuFromEcef(xyz, xyz_ref, enu_R_ecef)
+    return float(np.hypot(enu[0], enu[1])), float(np.linalg.norm(enu))
