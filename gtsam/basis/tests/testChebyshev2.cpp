@@ -26,6 +26,7 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/nonlinear/factorTesting.h>
 
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <future>
@@ -351,6 +352,38 @@ TEST(Chebyshev2, HighOrderNodes) {
     const Weights weights = Chebyshev2::CalculateWeights(n, points(j));
     EXPECT(weights == Weights::Unit(n, j));
     EXPECT(Chebyshev2::DerivativeWeights(n, points(j)).allFinite());
+  }
+}
+
+// A single sample defines a constant even at the node itself.
+TEST(Chebyshev2, SingleNodeDerivative) {
+  EXPECT_DOUBLES_EQUAL(0.0, Chebyshev2::DerivativeWeights(1, 0.0)(0), 0.0);
+  EXPECT_DOUBLES_EQUAL(0.0, Chebyshev2::DerivativeWeights(1, 0.5)(0), 0.0);
+}
+
+// Differentiate the three Lagrange polynomials near each node on [0, 1].
+TEST(Chebyshev2, DerivativeWeightsNearNodes) {
+  for (double x : {1e-11, 0.5 - 1e-11, 0.5 + 1e-11, 1.0 - 1e-11,
+                   std::nextafter(1.0, 0.0)}) {
+    const Weights actual = Chebyshev2::DerivativeWeights(3, x, 0.0, 1.0);
+    const Vector3 expected{4 * x - 3, 4 - 8 * x, 4 * x - 1};
+    EXPECT(assert_equal(expected, Vector3(actual.transpose()), 1e-12));
+    EXPECT_DOUBLES_EQUAL(0.0, actual.sum(), 1e-12);
+  }
+}
+
+// A linear ramp has unit slope even next to tightly spaced endpoint nodes.
+TEST(Chebyshev2, DerivativeWeightsNearHighOrderNodes) {
+  const size_t n = 129;
+  const Vector points = Chebyshev2::Points(n);
+  for (double node : points) {
+    for (double x : {std::nextafter(node, -1.0), std::nextafter(node, 1.0),
+                     node - 1e-11, node + 1e-11}) {
+      if (x < -1.0 || x > 1.0) continue;
+      const Weights weights = Chebyshev2::DerivativeWeights(n, x);
+      EXPECT_DOUBLES_EQUAL(0.0, weights.sum(), 1e-10);
+      EXPECT_DOUBLES_EQUAL(1.0, weights * points, 1e-10);
+    }
   }
 }
 

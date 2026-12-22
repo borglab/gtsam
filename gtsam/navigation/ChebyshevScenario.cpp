@@ -140,8 +140,11 @@ Vector3 ChebyshevScenario::alpha_b(double t) const {
   const auto angularRates = derivatives_.topRows<3>();
   const Vector3 phi = parameters_.topRows<3>() * weights.transpose();
   const Vector3 phiDot = angularRates * weights.transpose();
+  // Center the rates at the nearest node, as in the nodal differentiation.
+  Eigen::Index nearest;
+  (parameters_.row(9).array() - dt).abs().minCoeff(&nearest);
   const Vector3 phiDdot =
-      (angularRates.colwise() - angularRates.col(0)) *
+      (angularRates.colwise() - angularRates.col(nearest)) *
       derivativeWeights.transpose();
 
   // Differentiate omega_b = J_r(phi) * phiDot using the SO(3) kernel.

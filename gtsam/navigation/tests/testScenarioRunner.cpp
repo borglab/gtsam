@@ -21,6 +21,7 @@
 #include <gtsam/base/MatrixConstants.h>
 #include <gtsam/base/VectorConstants.h>
 #include <gtsam/base/timing.h>
+#include <gtsam/navigation/ChebyshevScenario.h>
 #include <gtsam/navigation/ScenarioRunner.h>
 
 #include <cmath>
@@ -101,6 +102,23 @@ class ChangingYaw : public Scenario {
   Vector3 velocity_n(double t) const override { return Vector3::Zero(); }
   Vector3 acceleration_n(double t) const override { return Vector3::Zero(); }
 };
+
+// Quadratic yaw gives constant tangential acceleration at a one-meter offset.
+TEST(ScenarioRunner, ChebyshevLeverArmNearNodes) {
+  const ChangingYaw yaw;
+  const ChebyshevScenario motion(NavStateSequence{{0.0, yaw.navState(0.0)},
+                                                  {0.4, yaw.navState(0.4)},
+                                                  {1.0, yaw.navState(1.0)}});
+  auto params = defaultParams();
+  params->body_P_sensor = Pose3(Rot3(), Point3(1, 0, 0));
+  const ScenarioRunner runner(motion, params, kDt);
+  for (double t : {0.0, 1e-11, 0.5 - 1e-11, 0.5, 0.5 + 1e-11,
+                   std::nextafter(1.0, 0.0), 1.0}) {
+    EXPECT(assert_equal(Vector3(0, 0, 2), motion.alpha_b(t), 1e-12));
+    EXPECT(assert_equal(Vector3(-4 * t * t, 2, 10),
+                        runner.actualSpecificForce(t), 1e-12));
+  }
+}
 
 // Differentiate the sensor position independently and check both IMU frames.
 TEST(ScenarioRunner, TangentialAcceleration) {
