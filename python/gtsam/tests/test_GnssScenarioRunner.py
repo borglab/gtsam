@@ -152,6 +152,19 @@ class TestGnssScenarioRunner(unittest.TestCase):
                 self.assertEqual(obs.phase, ref.phase)
                 self.assertEqual(obs.rangeRate, ref.rangeRate)
 
+    def test_ionosphere_random_walk(self):
+        """The wrapped walk is gradual, and zero freezes the initial delay."""
+        self.assertEqual(self.params.ionosphereRandomWalk, 0.01)
+        data = self.rig(121).simulate(9)
+        self.params.ionosphereRandomWalk = 0.0
+        frozen = self.rig(121).simulate(9)
+        band = gtsam.GnssBand.L1
+        delays = np.array([data.truth(0, 1, k, band).ionosphere for k in range(121)])
+        reference = [frozen.truth(0, 1, k, band).ionosphere for k in range(121)]
+        np.testing.assert_array_equal(reference, np.full(121, delays[0]))
+        rms = np.sqrt(np.mean(np.diff(delays) ** 2))
+        self.assertAlmostEqual(rms, 0.01 * np.sqrt(0.2), delta=0.0015)
+
     def test_noise_and_common_reference(self):
         """Differencing two independent rover codes against one base gives correlation 1/2."""
         self.params.elevationWeighting = True

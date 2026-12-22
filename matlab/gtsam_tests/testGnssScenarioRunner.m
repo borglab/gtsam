@@ -17,6 +17,8 @@ params = gtsam.GnssSimulationParams();
 params.sigmaCode = 0.3;
 assert(params.sigmaReceiverCodeBias == 1);
 assert(params.sigmaInterSystemBias == 2);
+assert(params.ionosphereRandomWalk == 0.01);
+params.ionosphereRandomWalk = 0;
 params.sigmaReceiverCodeBias = 2;
 atlanta = gtsam.GnssScenarioRunner.Atlanta(3, 10, 42, params);
 origin = gtsam.gnss.ecefFromLla(33.7756, -84.3963, 290);
@@ -69,6 +71,8 @@ for band = [gtsam.GnssBand.L1, gtsam.GnssBand.L2, gtsam.GnssBand.L5]
     assert(double(after.integerAmbiguity) - double(before.integerAmbiguity) == -5);
     assert(abs(after.ambiguity() - before.ambiguity() + 5) < 1e-10);
     assert(data.truth(r, 1, 5, band).arc == 2);
+    assert(before.ionosphere == after.ionosphere);
+    assert(before.ionosphere == data.truth(r, 1, 5, band).ionosphere);
     assert(before.receiverCodeBias == after.receiverCodeBias);
     assert(before.receiverCodeBias == data.truth(r, 1, 5, band).receiverCodeBias);
     if band == gtsam.GnssBand.L1

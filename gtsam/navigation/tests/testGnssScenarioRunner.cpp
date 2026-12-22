@@ -317,6 +317,49 @@ TEST(GnssScenarioRunner, DefaultInterSystemBias) {
   }
 }
 
+// L1 delay changes smoothly in time and its increments scale with sqrt(dt).
+TEST(GnssScenarioRunner, IonosphereRandomWalk) {
+  const auto simulate = [](size_t epochs, double dt, double walk) {
+    auto params = noiseless();
+    params.ionosphereRandomWalk = walk;
+    GnssScenarioRunner runner(gpsOnly(42), frame(), epochs, dt, params);
+    runner.addSatellite(1);
+    runner.addAntenna(ConstantTwistScenario(Vector3::Zero(), Vector3::Zero()),
+                      Point3::Zero());
+    return runner.simulate(42);
+  };
+  constexpr size_t epochs = 121;
+  const double sigma = GnssSimulationParams().ionosphereRandomWalk;
+  const auto data = simulate(epochs, 1, sigma);
+  const auto slower = simulate(epochs, 4, sigma);
+  const auto frozen = simulate(epochs, 1, 0);
+  const auto prefix = simulate(10, 1, sigma);
+
+  const auto l1 = GnssBand::L1, l2 = GnssBand::L2;
+  const double ratio =
+      GnssConstellation::frequency(l1) / GnssConstellation::frequency(l2);
+  const double initial = data.truth(0, 1, 0, l1).ionosphere;
+  EXPECT(initial >= 2 && initial <= 8);
+  double sumSquares = 0;
+  for (size_t k = 1; k < epochs; ++k) {
+    const double delay = data.truth(0, 1, k, l1).ionosphere;
+    const double delta = delay - data.truth(0, 1, k - 1, l1).ionosphere;
+    sumSquares += delta * delta;
+    DOUBLES_EQUAL(initial, frozen.truth(0, 1, k, l1).ionosphere, 0);
+    DOUBLES_EQUAL(2 * (delay - initial),
+                  slower.truth(0, 1, k, l1).ionosphere - initial, 1e-12);
+    DOUBLES_EQUAL(delay, data.truth(1, 1, k, l1).ionosphere, 0);
+    DOUBLES_EQUAL(ratio * ratio * delay, data.truth(0, 1, k, l2).ionosphere,
+                  1e-12);
+  }
+  const double rms = std::sqrt(sumSquares / (epochs - 1));
+  DOUBLES_EQUAL(0.01, rms, 0.003);
+  for (size_t k = 0; k < 10; ++k) {
+    DOUBLES_EQUAL(data.truth(0, 1, k, l1).ionosphere,
+                  prefix.truth(0, 1, k, l1).ionosphere, 0);
+  }
+}
+
 // The elevation mask applies to each epoch, including rise and set.
 TEST(GnssScenarioRunner, Mask) {
   const auto gps = gpsOnly(42);
@@ -480,6 +523,10 @@ TEST(GnssScenarioRunner, InvalidInputs) {
                   std::invalid_argument);
   p = noiseless();
   p.sigmaReceiverCodeBias = -1;
+  CHECK_EXCEPTION(GnssScenarioRunner(gps, frame(), 3, 1, p),
+                  std::invalid_argument);
+  p = noiseless();
+  p.ionosphereRandomWalk = -1;
   CHECK_EXCEPTION(GnssScenarioRunner(gps, frame(), 3, 1, p),
                   std::invalid_argument);
 }

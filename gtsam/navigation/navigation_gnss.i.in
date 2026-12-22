@@ -919,6 +919,7 @@ class GnssSimulationParams {
   bool elevationWeighting;
   double sigmaInterSystemBias;
   double sigmaReceiverCodeBias;
+  double ionosphereRandomWalk;
 };
 
 class GnssObservation {

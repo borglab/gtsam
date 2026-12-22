@@ -138,7 +138,8 @@ GnssScenarioRunner::GnssScenarioRunner(const GnssConstellation& constellation,
   for (double sigma :
        {params.sigmaCode, params.sigmaPhase, params.sigmaRate,
         params.satelliteBiasStep, params.receiverClockStep,
-        params.sigmaInterSystemBias, params.sigmaReceiverCodeBias}) {
+        params.sigmaInterSystemBias, params.sigmaReceiverCodeBias,
+        params.ionosphereRandomWalk}) {
     if (!std::isfinite(sigma) || sigma < 0)
       throw std::invalid_argument("Invalid GNSS noise sigma");
   }
@@ -319,10 +320,15 @@ GnssSimulation GnssScenarioRunner::simulate(size_t seed) const {
     const size_t stream = 1 + count + (1 + 3 * bands) * id;
     Draws atmosphere(seed, stream);
     auto& states = result.satellites_[id];
+    // Initialize a shared L1 slant delay and evolve it in physical time.
+    // Keep the delay nonnegative and apply the band coefficient below.
+    const double ionosphereStep = params_.ionosphereRandomWalk * std::sqrt(dt_);
+    double delay = atmosphere.uniform(2, 8);
     std::vector<double> ionosphere;
     for (size_t k = 0; k < epochs_; ++k) {
       states.push_back(constellation_.satellite(id, k * dt_));
-      ionosphere.push_back(atmosphere.uniform(2, 8));
+      ionosphere.push_back(delay);
+      delay = std::max(0.0, delay + atmosphere.normal(ionosphereStep));
     }
     for (GnssBand band : selectedBands) {
       const size_t index = static_cast<size_t>(band);

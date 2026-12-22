@@ -44,6 +44,8 @@ struct GTSAM_EXPORT GnssSimulationParams {
   /// Standard deviation (m) of static receiver code biases per system and band.
   /// GPS L1 is the reference with zero code bias.
   double sigmaReceiverCodeBias = 1.0;
+  /// L1 slant ionospheric delay random-walk standard deviation (m/sqrt(s)).
+  double ionosphereRandomWalk = 0.01;
 };
 
 /// One undifferenced observation, with positive rate for increasing range.
