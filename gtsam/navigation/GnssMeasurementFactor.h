@@ -582,14 +582,16 @@ class ClockEliminatingMeasurementFactor
  private:
   ClockElimination mode_ = ClockElimination::DoubleDifference;
 
+  /// Whiten every observation, then optionally project out the clock.
   template <class Derived>
-  void projectRows(Eigen::MatrixBase<Derived>& rows) const {
+  void projectRows(Eigen::MatrixBase<Derived>& rows,
+                   bool removeClock = true) const {
     const Eigen::Map<const Vector> sigmas(
         this->epoch_.sigmas().data(),
         static_cast<Eigen::Index>(this->epoch_.size()));
     const Vector weights = sigmas.cwiseInverse();
     rows.array().colwise() *= weights.array();
-    projectClock(rows, weights);
+    if (removeClock) projectClock(rows, weights);
   }
 
   template <class Derived>
@@ -743,7 +745,11 @@ class ClockEliminatingMeasurementFactor
       differenceRows(augmented.matrix());
       augmented.rowStart() = 1;
     } else {
-      projectRows(augmented.matrix());
+      // SharedClockRobust removes the clock itself, after weighting. Removing
+      // it before as well would spread a rejected observation over all rows.
+      const auto* noise = this->noiseModel().get();
+      projectRows(augmented.matrix(),
+                  !dynamic_cast<const SharedClockRobust*>(noise));
     }
     return this->linearizeWithNoise(values, std::move(augmented));
   }

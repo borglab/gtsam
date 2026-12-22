@@ -446,6 +446,54 @@ TEST(SharedClockRobust, RejectsSatellites) {
     EXPECT(assert_equal(information.front(), other, 1e-6));
 }
 
+// The clock is fitted to convergence even where reweighted means cycle between
+// two satellites or barely move. The cost is then the minimum over the clock,
+// and the linearization has the slope of the cost for every observation.
+TEST(SharedClockRobust, ConvergedClock) {
+  using Robust = noiseModel::mEstimator::Base;
+  const auto check = [&](const Robust::shared_ptr& loss, const Vector& offsets,
+                         const Vector& sigmas, double minimum) {
+    const Eigen::Index n = offsets.size();
+    const Vector inverse = sigmas.cwiseInverse();
+    const auto projectedRows = [&](const Vector& values) -> Vector {
+      Vector rows = values.cwiseProduct(inverse);
+      gnss::projectClock(rows, inverse);
+      return rows;
+    };
+    const auto differences = [&](const Vector& values) -> Vector {
+      return values(0) - values.tail(n - 1).array();
+    };
+    const auto verify = [&](const gnss::SharedClockRobust& model,
+                            const auto& layout) {
+      EXPECT_DOUBLES_EQUAL(minimum, model.loss(layout(offsets)), 1e-6);
+      for (Eigen::Index i = 0; i < n; ++i) {
+        const Vector unit = Vector::Unit(n, i);
+        const double h = 1e-5;
+        const double slope = (model.loss(layout(offsets + h * unit)) -
+                              model.loss(layout(offsets - h * unit))) /
+                             (2.0 * h);
+        Matrix A = layout(unit);
+        Vector b = -layout(offsets);
+        model.WhitenSystem(A, b);
+        EXPECT_DOUBLES_EQUAL(slope, -A.col(0).dot(b), 1e-6);
+      }
+    };
+    verify({loss, noiseModel::Unit::Create(n), sigmas}, projectedRows);
+    verify({loss,
+            gnss::sharedReferenceNoise(sigmas(0), sigmas.tail(n - 1), nullptr),
+            sigmas},
+           differences);
+  };
+
+  // The best clock lies halfway, where both residuals are 0.5 past the zone.
+  check(noiseModel::mEstimator::L2WithDeadZone::Create(1.0, Robust::Scalar),
+        Vector2(0, 3), Vector2(1, 1), 0.25);
+  // Two precise satellites disagree and pull almost equally hard. The clock is
+  // 10 - 6.404762, where the third one balances the difference.
+  check(noiseModel::mEstimator::Huber::Create(1.345, Robust::Scalar),
+        Vector3(0, 10, 20), Vector3(1, 10, 1.05), 24.245394);
+}
+
 // Every observation needs a positive sigma and a matching Gaussian model.
 TEST(SharedClockRobust, Validation) {
   const auto huber = noiseModel::mEstimator::Huber::Create(1.345);

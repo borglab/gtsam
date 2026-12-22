@@ -1200,6 +1200,56 @@ TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
 }
 
 /* ************************************************************************* */
+// A rejected satellite adds exactly no information, whether it is the reference
+// or a target. A correction that only it observes stays undetermined, and the
+// other satellites give the information of a factor without it. With unequal
+// sigmas, this does not rely on rounding errors that happen to cancel.
+TEST(DifferentialGnssFactor, RejectedSatelliteLeavesItsKeyUndetermined) {
+  using Mode = gnss::ClockElimination;
+  const auto tukey = noiseModel::mEstimator::Tukey::Create(
+      4.685, noiseModel::mEstimator::Base::Scalar);
+  const std::vector<double> sigmas{0.7, 1.1, 0.3, 0.9};
+  const auto sats = makeSatelliteGeometry(sigmas.size());
+  const Point3 rover(1112012.0, -4840007.0, 3980004.0);
+  Values values;
+  values.insert(X(0), rover);
+  for (size_t i = 0; i < sats.size(); ++i) values.insert(B(i), 0.0);
+
+  for (const Mode mode : {Mode::DoubleDifference, Mode::Projection}) {
+    for (const size_t rejected : {0, 2}) {
+      SatelliteDifferencePseudorangeFactor all(X(0), mode, tukey);
+      SatelliteDifferencePseudorangeFactor good(X(0), mode, tukey);
+      NonlinearFactorGraph priors;
+      priors.addPrior(X(0), rover, noiseModel::Unit::Create(3));
+      for (size_t i = 0; i < sats.size(); ++i) {
+        const double error =
+            i == rejected ? 20.0 : 0.1 * static_cast<double>(i);
+        const double measured = gnss::geometricRange(sats[i], rover) + error;
+        all.add(B(i), {sats[i], 0.0}, measured, sigmas[i]);
+        if (i == rejected) continue;
+        good.add(B(i), {sats[i], 0.0}, measured, sigmas[i]);
+        priors.addPrior(B(i), 0.0, noiseModel::Unit::Create(1));
+      }
+
+      GaussianFactorGraph actual, expected;
+      actual.push_back(all.linearize(values));
+      expected.push_back(good.linearize(values));
+      gtsam::Ordering ordering(good.keys());
+      const auto [H1, g1] = expected.hessian(ordering);
+      ordering.push_back(B(rejected));
+      const auto [H2, g2] = actual.hessian(ordering);
+      const Eigen::Index n = g1.size();
+      EXPECT(assert_equal(H1, Matrix(H2.topLeftCorner(n, n)), 1e-9));
+      EXPECT(assert_equal(g1, Vector(g2.head(n)), 1e-9));
+      EXPECT(H2.bottomRows(1).isZero(0.0) && g2(n) == 0.0);
+
+      actual.push_back(*priors.linearize(values));
+      CHECK_EXCEPTION(actual.optimize(), gtsam::IndeterminateSystemException);
+    }
+  }
+}
+
+/* ************************************************************************* */
 // A loose Scalar loss reproduces the Gaussian factor. A tight one keeps its
 // rows and dimension, and GNC can remove the loss to get the Gaussian factor
 // back.
