@@ -446,12 +446,8 @@ struct traits<CarrierPhaseFactorArm>
 namespace gnss::detail {
 inline void checkDoubleDifferencePhase(
     bool ddMode, const Epoch<DifferencedCarrierPhase>& epoch,
-    const KeyVector& keys, Key ambiguityKey,
-    const DifferencedCarrierPhase& model) {
+    const KeyVector& keys, Key ambiguityKey) {
   if (ddMode && !epoch.empty()) {
-    if (model.wavelength != epoch.model(0).wavelength) {
-      throw std::invalid_argument("DD phase requires a common wavelength");
-    }
     if (ambiguityKey == keys[1]) {
       throw std::invalid_argument(
           "DD phase reference ambiguity must be distinct");
@@ -493,8 +489,14 @@ inline void checkDoubleDifferencePhase(
  * estimated, prefer composing several CarrierPhaseFactors instead.
  *
  * The keys are the rover antenna position and the reference and target
- * ambiguities in cycles. Only the ambiguity difference is observable from
- * this factor. Adding a common offset leaves the residual unchanged.
+ * ambiguities in cycles. With a common wavelength, only the ambiguity
+ * difference is observable from this factor, and adding a common offset
+ * leaves the residual unchanged.
+ *
+ * Distinct per-satellite wavelengths (e.g. GLONASS FDMA) are supported for
+ * float estimation; integer ambiguity resolution with AmbiguityGraph's
+ * frequencyIndex grouping assumes a common wavelength, so GLONASS FDMA
+ * ambiguities should be kept float.
  *
  * @ingroup navigation
  */
@@ -522,8 +524,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
     gnss::detail::checkDoubleDifferencePhase(
-        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey,
-        model);
+        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey);
     this->addClockEliminated({ambiguityKey}, model, measured, sigma);
   }
 
@@ -605,8 +606,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
     gnss::detail::checkDoubleDifferencePhase(
-        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey,
-        model);
+        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey);
     this->addClockEliminated({ambiguityKey}, model, measured, sigma);
   }
 
@@ -863,7 +863,13 @@ template <>
 struct traits<ReceiverDifferenceCarrierPhaseFactorArm>
     : public Testable<ReceiverDifferenceCarrierPhaseFactorArm> {};
 
-/// Satellite-corrected phase factor with an internally eliminated clock.
+/**
+ * Satellite-corrected phase factor with an internally eliminated clock.
+ *
+ * Every row uses the wavelength of its own model. As in
+ * DoubleDifferenceCarrierPhaseFactor, GLONASS FDMA ambiguities should be kept
+ * float.
+ */
 class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
     : public gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, false> {
   using Base = gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, false>;
