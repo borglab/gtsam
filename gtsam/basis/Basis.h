@@ -339,8 +339,8 @@ class Basis {
      * with respect to the interpolated tangent vector. Requesting Hretract
      * alone does not construct the parameter Jacobian.
      */
-    T apply(const Matrix& P, OptionalJacobian<-1, -1> H = {},
-            OptionalJacobian<M, M> Hretract = {}) const {
+    T evaluateWithJacobians(const Matrix& P, OptionalJacobian<-1, -1> H,
+                            OptionalJacobian<M, M> Hretract) const {
       const Eigen::Matrix<double, M, 1> xi = Base::apply(P, H);
       Eigen::Matrix<double, M, M> J;
       T result = T::ChartAtOrigin::Retract(xi, (H || Hretract) ? &J : nullptr);
@@ -349,10 +349,14 @@ class Basis {
       return result;
     }
 
-    /// Evaluate with optional parameter and retraction Jacobians.
-    T operator()(const Matrix& P, OptionalJacobian<-1, -1> H = {},
-                 OptionalJacobian<M, M> Hretract = {}) const {
-      return apply(P, H, Hretract);
+    /// Evaluate with an optional parameter Jacobian.
+    T apply(const Matrix& P, OptionalJacobian<-1, -1> H = {}) const {
+      return evaluateWithJacobians(P, H, {});
+    }
+
+    /// Call the evaluator with an optional parameter Jacobian.
+    T operator()(const Matrix& P, OptionalJacobian<-1, -1> H = {}) const {
+      return apply(P, H);
     }
   };
 

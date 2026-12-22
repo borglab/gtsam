@@ -301,6 +301,30 @@ TEST(ChebyshevScenario, ExactNodes) {
   }
 }
 
+// A uniform grid can reproduce all velocities but reverse endpoint acceleration.
+TEST(ChebyshevScenario, IllConditionedTimes) {
+  const auto state = [](double t) {
+    return NavState(Rot3(), Point3{0.5 * t * t, 0, 0}, Vector3{t, 0, 0});
+  };
+  NavStateSequence uniform;
+  for (int i = 0; i < 56; ++i) {
+    const double t = i / 64.0;
+    uniform.emplace(t, state(t));
+  }
+  CHECK_EXCEPTION(ChebyshevScenario{uniform}, std::invalid_argument);
+
+  // The same trajectory, sample count and duration work on Chebyshev nodes.
+  const double end = uniform.rbegin()->first;
+  NavStateSequence clustered;
+  for (double t : Chebyshev2::Points(uniform.size(), 0.0, end)) {
+    clustered.emplace(t, state(t));
+  }
+  const ChebyshevScenario motion(clustered);
+  for (double t : {0.0, end}) {
+    EXPECT(assert_equal(Vector3{1, 0, 0}, motion.acceleration_n(t), 1e-10));
+  }
+}
+
 // Reject missing, unordered, nonfinite or numerically indistinguishable data.
 TEST(ChebyshevScenario, InvalidInputs) {
   const double nan = std::numeric_limits<double>::quiet_NaN();

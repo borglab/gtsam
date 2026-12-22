@@ -10,6 +10,7 @@ Author: Frank Dellaert & Duy Nguyen Ta (Python)
 """
 from __future__ import print_function
 
+from collections import UserDict
 import math
 import unittest
 
@@ -47,6 +48,27 @@ class TestScenario(GtsamTestCase):
             np.testing.assert_allclose(
                 runner.actualSpecificForce(t), [0, 1, 9.81], atol=1e-10
             )
+
+    def test_chebyshev_timestamps(self):
+        """Invalid keys must be caught before ordered map insertion."""
+        state = gtsam.NavState()
+        for invalid in (math.nan, math.inf, -math.inf):
+            for index in range(3):
+                times = [0.0, 1.0]
+                times.insert(index, invalid)
+                with self.subTest(times=times):
+                    with self.assertRaisesRegex(ValueError, "finite"):
+                        gtsam.ChebyshevScenario(dict.fromkeys(times, state))
+
+        samples = UserDict({1.0: state, 0.0: state})
+        self.assertEqual(gtsam.ChebyshevScenario(samples).duration(), 1.0)
+        samples[math.nan] = state
+        with self.assertRaisesRegex(ValueError, "finite"):
+            gtsam.ChebyshevScenario(samples)
+
+        # These distinct Python integers round to the same double.
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            gtsam.ChebyshevScenario(dict.fromkeys([0, 2**53, 2**53 + 1], state))
 
     def test_chebyshev_interval(self):
         """Gal3 samples carry their own times and must be ordered."""

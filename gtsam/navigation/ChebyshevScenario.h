@@ -30,14 +30,20 @@ using NavStateSequence = std::map<double, NavState>;
 /**
  * Interpolate timestamped navigation states in Gal(3) coordinates relative to
  * the first sample. The fit uses one Chebyshev node per sample. Sample times
- * need not be Chebyshev nodes, but poorly spaced times can make the fit
- * ill-conditioned. The caller must avoid crossing the rotation logarithm's
- * branch cut relative to the initial attitude.
+ * need not be Chebyshev nodes. Even uniformly spaced observations can
+ * yield unreliable rates at high orders. The fit rejects QR pivots at or
+ * below sqrt(machine epsilon) times the largest pivot. If the fit is
+ * rejected, use fewer observations per interval or sample at Chebyshev nodes.
+ *
+ * Keep rotations within pi radians of the initial attitude to avoid
+ * crossing the rotation logarithm's branch cut.
  *
  * Velocity is the interpolated state velocity. Acceleration is its analytical
  * derivative. The fit does not enforce agreement between velocity and the
  * derivative of position. Queries outside the interval use the nearest
- * endpoint's state and rates.
+ * endpoint's state and rates. Direct queries use the supplied timestamps.
+ * ScenarioRunner::integrate and ScenarioRunner::predict start at zero.
+ * Subtract the first timestamp from all times before using those methods.
  */
 class GTSAM_EXPORT ChebyshevScenario : public Scenario {
  public:
@@ -50,7 +56,7 @@ class GTSAM_EXPORT ChebyshevScenario : public Scenario {
    *     attitude must differ from the earliest by less than pi radians.
    * @throws std::invalid_argument If there are fewer than two samples, a
    *     state, timestamp, or duration is nonfinite, or the sample times
-   *     yield a rank-deficient fit.
+   *     yield an ill-conditioned fit.
    */
   explicit ChebyshevScenario(const NavStateSequence& samples);
 
@@ -63,7 +69,7 @@ class GTSAM_EXPORT ChebyshevScenario : public Scenario {
    *     Each rotation must differ from the first by less than pi radians.
    * @throws std::invalid_argument If there are fewer than two samples, a
    *     state or duration is nonfinite, times fail to increase strictly,
-   *     or the sample times yield a rank-deficient fit.
+   *     or the sample times yield an ill-conditioned fit.
    */
   explicit ChebyshevScenario(const std::vector<Gal3>& samples);
 

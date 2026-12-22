@@ -138,13 +138,16 @@ TEST(Chebyshev2, InterpolatePose2) {
   xi << t, 0, 0.1;
   Eigen::Matrix<double, /*3x3N*/ -1, -1> actualH(3, 3 * N);
 
-  Chebyshev2::ManifoldEvaluationFunctor<Pose2> fx(N, t, a, b);
+  using Evaluate = Chebyshev2::ManifoldEvaluationFunctor<Pose2>;
+  const Evaluate fx(N, t, a, b);
   // We use xi as canonical coordinates via exponential map
   Pose2 expected = Pose2::ChartAtOrigin::Retract(xi);
   EXPECT(assert_equal(expected, fx(X, actualH)));
 
-  // Check derivative
-  Matrix numericalH = numericalDerivative11<Pose2, Matrix, 3 * N>(fx, X);
+  // Existing callbacks bind the two-argument member function by address.
+  std::function<Pose2(Matrix)> f =
+      std::bind(&Evaluate::operator(), fx, std::placeholders::_1, nullptr);
+  Matrix numericalH = numericalDerivative11<Pose2, Matrix, 3 * N>(f, X);
   EXPECT(assert_equal(numericalH, actualH, 1e-8));
 }
 
@@ -199,14 +202,15 @@ TEST(Chebyshev2, Gal3Jacobians) {
 
   Gal3::Jacobian J;
   EXPECT(assert_equal(expected, evaluate(parameters)));
-  EXPECT(assert_equal(expected, evaluate(parameters, {}, J)));
+  EXPECT(assert_equal(expected,
+                      evaluate.evaluateWithJacobians(parameters, {}, J)));
   EXPECT(assert_equal(expectedJ, J, 1e-9));
   EXPECT(evaluate.cached().size() == 0);
 
   const Inspectable copy = evaluate;
   Matrix H;
   J.setZero();
-  EXPECT(assert_equal(expected, copy.apply(parameters, H, J)));
+  EXPECT(assert_equal(expected, copy.evaluateWithJacobians(parameters, H, J)));
   EXPECT(assert_equal(expectedJ, J, 1e-9));
   EXPECT(assert_equal(
       numericalDerivative11<Gal3, Matrix, 30>(evaluate, parameters), H, 1e-9));

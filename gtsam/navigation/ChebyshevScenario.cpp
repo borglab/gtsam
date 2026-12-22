@@ -21,6 +21,7 @@
 #include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace gtsam {
@@ -74,10 +75,15 @@ ChebyshevScenario::ChebyshevScenario(const std::vector<Gal3>& samples) {
 
   // Solve for all nine coordinates together. Time is known exactly.
   const Matrix design = Chebyshev2::WeightMatrix(n, times, 0.0, duration());
-  const Eigen::ColPivHouseholderQR<Matrix> qr(design);
+  Eigen::ColPivHouseholderQR<Matrix> qr(design);
+  // Differentiation amplifies roundoff near the endpoints. Use a stricter
+  // relative pivot threshold because even a full-rank fit can lose most of
+  // its precision before differentiation.
+  qr.setThreshold(std::sqrt(std::numeric_limits<double>::epsilon()));
   if (!qr.isInvertible()) {
     throw std::invalid_argument(
-        "Sample times give a rank-deficient Chebyshev fit");
+        "Ill-conditioned Chebyshev fit. Use fewer samples per interval or "
+        "sample at Chebyshev nodes.");
   }
   parameters_.resize(10, n);
   auto spatial = parameters_.topRows<9>();
@@ -101,7 +107,8 @@ Gal3 ChebyshevScenario::evaluate(double t, Vector10* bodyRate) const {
   const Chebyshev2::ManifoldEvaluationFunctor<Gal3> interpolate(
       parameters_.cols(), dt, 0.0, duration());
   Gal3::Jacobian Jr;
-  const Gal3 relative = interpolate(parameters_, {}, bodyRate ? &Jr : nullptr);
+  const Gal3 relative = interpolate.evaluateWithJacobians(
+      parameters_, {}, bodyRate ? &Jr : nullptr);
   if (bodyRate) {
     Vector10 xiDot;
     xiDot << derivatives_ * interpolate.weights().transpose(), 1.0;
