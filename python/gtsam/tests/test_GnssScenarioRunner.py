@@ -128,6 +128,25 @@ class TestGnssScenarioRunner(unittest.TestCase):
         self.assertTrue(data.hasObservation(0, 25, 1, gtsam.GnssBand.E1))
         self.assertEqual(constellation.frequency(gtsam.GnssBand.E5a), 1176.45e6)
 
+    def test_receiver_code_bias(self):
+        """The wrapped bias is fixed for each receiver and affects only code."""
+        self.assertEqual(self.params.sigmaReceiverCodeBias, 1.0)
+        data = self.rig(3).simulate(9)
+        self.params.sigmaReceiverCodeBias = 0.0
+        reference = self.rig(3).simulate(9)
+        for band in (gtsam.GnssBand.L1, gtsam.GnssBand.L2):
+            bias = data.truth(1, 1, 0, band).receiverCodeBias
+            if band == gtsam.GnssBand.L1:
+                self.assertEqual(bias, 0.0)
+            else:
+                self.assertNotEqual(bias, 0.0)
+            for k in range(3):
+                obs, ref = (d.observation(1, 1, k, band) for d in (data, reference))
+                self.assertEqual(data.truth(1, 1, k, band).receiverCodeBias, bias)
+                self.assertAlmostEqual(obs.code - ref.code, bias, delta=1e-8)
+                self.assertEqual(obs.phase, ref.phase)
+                self.assertEqual(obs.rangeRate, ref.rangeRate)
+
     def test_noise_and_common_reference(self):
         """Differencing two independent rover codes against one base gives correlation 1/2."""
         self.params.elevationWeighting = True

@@ -200,7 +200,8 @@ TEST(GnssScenarioRunner, MixedSignals) {
       DOUBLES_EQUAL(reference.interSystemBias, truth.interSystemBias, 0);
       const gnss::Pseudorange code(sat.position, sat.clockBias);
       DOUBLES_EQUAL(code(state.position, state.clockBias) + truth.commonBias +
-                        truth.ionosphere + truth.interSystemBias,
+                        truth.ionosphere + truth.interSystemBias +
+                        truth.receiverCodeBias,
                     obs.code, 1e-8);
       DOUBLES_EQUAL(code(state.position, state.clockBias) + truth.commonBias -
                         truth.ionosphere + truth.interSystemBias +
@@ -233,6 +234,53 @@ TEST(GnssScenarioRunner, MixedSignals) {
     DOUBLES_EQUAL(a.phase, b.phase, 0);
     DOUBLES_EQUAL(a.rangeRate, b.rangeRate, 0);
   }
+}
+
+// Receiver hardware offsets persist through slips and outages and affect
+// only code, including distinct signals at the same carrier frequency.
+TEST(GnssScenarioRunner, ReceiverCodeBiases) {
+  auto constellation = gpsOnly(42);
+  constellation.addGalileo();
+  const auto simulate = [&](double sigma) {
+    GnssSimulationParams params;
+    params.sigmaReceiverCodeBias = sigma;
+    GnssScenarioRunner runner(constellation, frame(), 5, 1, params);
+    for (size_t id : {1, 25, 26}) runner.addSatellite(id);
+    runner.addAntenna(ConstantTwistScenario(Vector3::Zero(), Vector3::Zero()),
+                      Point3::Zero());
+    runner.addSlip(1, 1, 1, 5);
+    runner.addDropout(1, 1, 2, 3);
+    return runner.simulate(42);
+  };
+
+  const auto data = simulate(1.0);
+  const auto reference = simulate(0.0);
+  // Epochs 0, 1 and 4 cover acquisition, a slip and reacquisition.
+  for (const auto& [id, band] : {std::make_pair(size_t{1}, GnssBand::L1),
+                                 std::make_pair(size_t{1}, GnssBand::L2),
+                                 std::make_pair(size_t{1}, GnssBand::L5),
+                                 std::make_pair(size_t{25}, GnssBand::E5a),
+                                 std::make_pair(size_t{26}, GnssBand::E5a)}) {
+    const double bias = data.truth(1, id, 0, band).receiverCodeBias;
+    EXPECT((bias == 0.0) == (band == GnssBand::L1));
+    for (size_t k : {0, 1, 4}) {
+      const auto obs = data.observation(1, id, k, band);
+      const auto ref = reference.observation(1, id, k, band);
+      DOUBLES_EQUAL(bias, data.truth(1, id, k, band).receiverCodeBias, 0);
+      DOUBLES_EQUAL(0.0, reference.truth(1, id, k, band).receiverCodeBias, 0);
+      DOUBLES_EQUAL(bias, obs.code - ref.code, 1e-8);
+      DOUBLES_EQUAL(ref.phase, obs.phase, 0);
+      DOUBLES_EQUAL(ref.rangeRate, obs.rangeRate, 0);
+    }
+  }
+  DOUBLES_EQUAL(data.truth(1, 25, 0, GnssBand::E5a).receiverCodeBias,
+                data.truth(1, 26, 0, GnssBand::E5a).receiverCodeBias, 0);
+  EXPECT(data.truth(1, 1, 0, GnssBand::L5).receiverCodeBias !=
+         data.truth(1, 25, 0, GnssBand::E5a).receiverCodeBias);
+  EXPECT(data.truth(1, 1, 0, GnssBand::L2).receiverCodeBias !=
+         data.truth(1, 1, 0, GnssBand::L5).receiverCodeBias);
+  EXPECT(data.truth(0, 1, 0, GnssBand::L2).receiverCodeBias !=
+         data.truth(1, 1, 0, GnssBand::L2).receiverCodeBias);
 }
 
 // The elevation mask applies to each epoch, including rise and set.
@@ -281,8 +329,9 @@ TEST(GnssScenarioRunner, RotatingRig) {
     const auto obs = data.observation(1, 1, 1, band);
     const auto truth = data.truth(1, 1, 1, band);
     const double lambda = GnssConstellation::wavelength(band);
-    DOUBLES_EQUAL(range(1) + truth.commonBias + truth.ionosphere, obs.code,
-                  1e-8);
+    DOUBLES_EQUAL(
+        range(1) + truth.commonBias + truth.ionosphere + truth.receiverCodeBias,
+        obs.code, 1e-8);
     DOUBLES_EQUAL(range(1) + truth.commonBias - truth.ionosphere +
                       lambda * truth.ambiguity(),
                   obs.phase, 1e-8);
@@ -393,6 +442,10 @@ TEST(GnssScenarioRunner, InvalidInputs) {
   CHECK_EXCEPTION(runner.addSlip(1, 1, 1, 2), std::out_of_range);
   CHECK_EXCEPTION(runner.addSlip(0, 1, 3, 2), std::out_of_range);
   p.sigmaCode = -1;
+  CHECK_EXCEPTION(GnssScenarioRunner(gps, frame(), 3, 1, p),
+                  std::invalid_argument);
+  p = noiseless();
+  p.sigmaReceiverCodeBias = -1;
   CHECK_EXCEPTION(GnssScenarioRunner(gps, frame(), 3, 1, p),
                   std::invalid_argument);
 }

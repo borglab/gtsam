@@ -90,7 +90,8 @@ GnssObservation measure(const GnssState& rx, const GnssState& sat,
                              sat.clockDrift);
   return {
       code(rx.position, rx.clockBias) + truth.commonBias + truth.ionosphere +
-          truth.interSystemBias + noise.normal(scale * params.sigmaCode),
+          truth.interSystemBias + truth.receiverCodeBias +
+          noise.normal(scale * params.sigmaCode),
       phase(rx.position, rx.clockBias, truth.ambiguity()) + truth.commonBias -
           truth.ionosphere + truth.interSystemBias +
           noise.normal(scale * params.sigmaPhase),
@@ -134,9 +135,10 @@ GnssScenarioRunner::GnssScenarioRunner(const GnssConstellation& constellation,
       params_(params) {
   if (!epochs || !(dt > 0) || !std::isfinite(dt * epochs))
     throw std::invalid_argument("Invalid GNSS sampling grid");
-  for (double sigma : {params.sigmaCode, params.sigmaPhase, params.sigmaRate,
-                       params.satelliteBiasStep, params.receiverClockStep,
-                       params.sigmaInterSystemBias}) {
+  for (double sigma :
+       {params.sigmaCode, params.sigmaPhase, params.sigmaRate,
+        params.satelliteBiasStep, params.receiverClockStep,
+        params.sigmaInterSystemBias, params.sigmaReceiverCodeBias}) {
     if (!std::isfinite(sigma) || sigma < 0)
       throw std::invalid_argument("Invalid GNSS noise sigma");
   }
@@ -303,6 +305,15 @@ GnssSimulation GnssScenarioRunner::simulate(size_t seed) const {
   for (double& bias : interSystemBias)
     bias = draws.normal(params_.sigmaInterSystemBias);
 
+  // GnssBand identifies both the constellation and signal, even at a shared
+  // frequency. Draw for every band regardless of which signals are tracked.
+  std::vector<double> receiverCodeBias(bands * count);
+  for (double& bias : receiverCodeBias)
+    bias = draws.normal(params_.sigmaReceiverCodeBias);
+  std::fill_n(
+      receiverCodeBias.begin() + static_cast<size_t>(GnssBand::L1) * count,
+      count, 0.0);
+
   for (const auto& [id, selectedBands] : satellites_) {
     // Reserve one atmosphere stream plus three streams for every band.
     const size_t stream = 1 + count + (1 + 3 * bands) * id;
@@ -359,7 +370,8 @@ GnssSimulation GnssScenarioRunner::simulate(size_t seed) const {
               commonBias,
               constellation_.system(id) == GnssSystem::Galileo
                   ? interSystemBias[r]
-                  : 0.0};
+                  : 0.0,
+              receiverCodeBias[index * count + r]};
           // Draw even on missing links so the remaining samples stay paired.
           const auto obs = measure(result.receivers_[r][k], sat, truth,
                                    wavelength, scale, params_, noise);

@@ -918,6 +918,7 @@ class GnssSimulationParams {
   double minElevation;
   bool elevationWeighting;
   double sigmaInterSystemBias;
+  double sigmaReceiverCodeBias;
 };
 
 class GnssObservation {
@@ -935,6 +936,7 @@ class GnssSignalTruth {
   double ionosphere;
   double commonBias;
   double interSystemBias;
+  double receiverCodeBias;
   double ambiguity() const;
 };
 

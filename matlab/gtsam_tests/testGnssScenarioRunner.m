@@ -15,6 +15,8 @@ assert(gps.size() == 48);
 assert(gps.elevation(frame, 1, 0) > 0);
 params = gtsam.GnssSimulationParams();
 params.sigmaCode = 0.3;
+assert(params.sigmaReceiverCodeBias == 1);
+params.sigmaReceiverCodeBias = 2;
 atlanta = gtsam.GnssScenarioRunner.Atlanta(3, 10, 42, params);
 origin = gtsam.gnss.ecefFromLla(33.7756, -84.3963, 290);
 rotation = gtsam.gnss.enuRotationFromEcef(33.7756, -84.3963);
@@ -62,6 +64,13 @@ for band = [gtsam.GnssBand.L1, gtsam.GnssBand.L2, gtsam.GnssBand.L5]
     assert(double(after.integerAmbiguity) - double(before.integerAmbiguity) == -5);
     assert(abs(after.ambiguity() - before.ambiguity() + 5) < 1e-10);
     assert(data.truth(r, 1, 5, band).arc == 2);
+    assert(before.receiverCodeBias == after.receiverCodeBias);
+    assert(before.receiverCodeBias == data.truth(r, 1, 5, band).receiverCodeBias);
+    if band == gtsam.GnssBand.L1
+        assert(before.receiverCodeBias == 0);
+    else
+        assert(before.receiverCodeBias ~= 0);
+    end
 end
 
 % Use the sampled code in a factor with a key beyond double precision.
