@@ -26,6 +26,7 @@
 #include <gtsam/navigation/GnssModels.h>
 
 #include <optional>
+#include <stdexcept>
 #include <type_traits>
 
 namespace gtsam {
@@ -68,6 +69,33 @@ GTSAM_EXPORT Matrix enuFromEcef(const Matrix& ecef, const Point3& origin,
 /// Convert a trajectory from ENU to ECEF with one point per row (N x 3).
 GTSAM_EXPORT Matrix ecefFromEnu(const Matrix& enu, const Point3& origin,
                                 const Rot3& enu_R_ecef);
+
+/// Convert Eigen expressions, with column vectors representing single points
+/// and matrices representing trajectories with one point per row.
+template <typename Derived>
+auto enuFromEcef(const Eigen::MatrixBase<Derived>& ecef, const Point3& origin,
+                 const Rot3& enu_R_ecef) {
+  if constexpr (Derived::ColsAtCompileTime == 1) {
+    if (ecef.rows() != 3)
+      throw std::invalid_argument("enuFromEcef expects a three-element point");
+    return enuFromEcef(Point3(ecef), origin, enu_R_ecef);
+  } else {
+    return enuFromEcef(Matrix(ecef), origin, enu_R_ecef);
+  }
+}
+
+/// Convert Eigen expressions with the same convention as enuFromEcef.
+template <typename Derived>
+auto ecefFromEnu(const Eigen::MatrixBase<Derived>& enu, const Point3& origin,
+                 const Rot3& enu_R_ecef) {
+  if constexpr (Derived::ColsAtCompileTime == 1) {
+    if (enu.rows() != 3)
+      throw std::invalid_argument("ecefFromEnu expects a three-element point");
+    return ecefFromEnu(Point3(enu), origin, enu_R_ecef);
+  } else {
+    return ecefFromEnu(Matrix(enu), origin, enu_R_ecef);
+  }
+}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 /// @deprecated Use geometricRange(sat, rcv, H_rcv, &e) or omit unused outputs.
