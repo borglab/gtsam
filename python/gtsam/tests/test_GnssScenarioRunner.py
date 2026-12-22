@@ -127,6 +127,11 @@ class TestGnssScenarioRunner(unittest.TestCase):
         self.assertFalse(data.hasObservation(0, 25, 1, gtsam.GnssBand.E5a))
         self.assertTrue(data.hasObservation(0, 25, 1, gtsam.GnssBand.E1))
         self.assertEqual(constellation.frequency(gtsam.GnssBand.E5a), 1176.45e6)
+        self.assertEqual(self.params.sigmaInterSystemBias, 2.0)
+        self.assertEqual(data.truth(0, 1, 0, gtsam.GnssBand.L1).interSystemBias, 0.0)
+        bias = data.truth(0, 25, 0, gtsam.GnssBand.E1).interSystemBias
+        self.assertNotEqual(bias, 0.0)
+        self.assertEqual(data.truth(0, 25, 4, gtsam.GnssBand.E5a).interSystemBias, bias)
 
     def test_receiver_code_bias(self):
         """The wrapped bias is fixed for each receiver and affects only code."""

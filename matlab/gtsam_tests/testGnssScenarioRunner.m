@@ -16,6 +16,7 @@ assert(gps.elevation(frame, 1, 0) > 0);
 params = gtsam.GnssSimulationParams();
 params.sigmaCode = 0.3;
 assert(params.sigmaReceiverCodeBias == 1);
+assert(params.sigmaInterSystemBias == 2);
 params.sigmaReceiverCodeBias = 2;
 atlanta = gtsam.GnssScenarioRunner.Atlanta(3, 10, 42, params);
 origin = gtsam.gnss.ecefFromLla(33.7756, -84.3963, 290);
@@ -53,6 +54,10 @@ assert(gps.bandCount(25) == 5);
 assert(gtsam.GnssConstellation.frequency(gtsam.GnssBand.E5a) == 1176.45e6);
 assert(~data.hasObservation(r, 25, 3, gtsam.GnssBand.E5a));
 assert(data.hasObservation(r, 25, 3, gtsam.GnssBand.E1));
+assert(data.truth(r, 1, 0, gtsam.GnssBand.L1).interSystemBias == 0);
+isb = data.truth(r, 25, 0, gtsam.GnssBand.E1).interSystemBias;
+assert(isb ~= 0);
+assert(data.truth(r, 25, 5, gtsam.GnssBand.E5a).interSystemBias == isb);
 for band = [gtsam.GnssBand.L1, gtsam.GnssBand.L2, gtsam.GnssBand.L5]
     obs = data.observation(r, 1, 1, band);
     assert(obs.phase == data.observation(r, 1, 1, band).phase);

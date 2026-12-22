@@ -174,7 +174,6 @@ TEST(GnssScenarioRunner, MixedSignals) {
   auto constellation = gpsOnly(42);
   constellation.addGalileo();
   auto params = noiseless();
-  params.sigmaInterSystemBias = 2;
   GnssScenarioRunner runner(constellation, frame(), 5, 1, params);
   runner.addSatellite(1);
   runner.addSatellite(25);
@@ -281,6 +280,41 @@ TEST(GnssScenarioRunner, ReceiverCodeBiases) {
          data.truth(1, 1, 0, GnssBand::L5).receiverCodeBias);
   EXPECT(data.truth(0, 1, 0, GnssBand::L2).receiverCodeBias !=
          data.truth(1, 1, 0, GnssBand::L2).receiverCodeBias);
+}
+
+// The default Galileo/GPS offset shifts code and phase together.
+TEST(GnssScenarioRunner, DefaultInterSystemBias) {
+  auto constellation = gpsOnly(42);
+  constellation.addGalileo();
+  GnssSimulationParams params;
+  DOUBLES_EQUAL(2.0, params.sigmaInterSystemBias, 0);
+  const auto simulate = [&]() {
+    GnssScenarioRunner runner(constellation, frame(), 3, 1, params);
+    runner.addSatellite(1);
+    runner.addSatellite(25);
+    return runner.simulate(42);
+  };
+  const auto data = simulate();
+  params.sigmaInterSystemBias = 0.0;
+  const auto reference = simulate();
+  const double bias = data.truth(0, 25, 0, GnssBand::E1).interSystemBias;
+  EXPECT(bias != 0.0);
+  for (const auto& [id, band] : {std::make_pair(size_t{1}, GnssBand::L1),
+                                 std::make_pair(size_t{25}, GnssBand::E1),
+                                 std::make_pair(size_t{25}, GnssBand::E5a)}) {
+    const double expected = id == 1 ? 0.0 : bias;
+    for (size_t k : {0, 1, 2}) {
+      const auto obs = data.observation(0, id, k, band);
+      const auto ref = reference.observation(0, id, k, band);
+      DOUBLES_EQUAL(expected, data.truth(0, id, k, band).interSystemBias, 0);
+      DOUBLES_EQUAL(0.0, reference.truth(0, id, k, band).interSystemBias, 0);
+      DOUBLES_EQUAL(expected, obs.code - ref.code, 1e-8);
+      DOUBLES_EQUAL(expected, obs.phase - ref.phase, 1e-8);
+      DOUBLES_EQUAL(ref.rangeRate, obs.rangeRate, 0);
+      DOUBLES_EQUAL(reference.truth(0, id, k, band).receiverCodeBias,
+                    data.truth(0, id, k, band).receiverCodeBias, 0);
+    }
+  }
 }
 
 // The elevation mask applies to each epoch, including rise and set.

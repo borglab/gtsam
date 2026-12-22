@@ -38,7 +38,9 @@ struct GTSAM_EXPORT GnssSimulationParams {
   double minElevation = 0;  ///< Elevation mask at the base (rad).
   bool elevationWeighting =
       false;  ///< Scale variances by 1 + 10 exp(-elevation / 10 degrees).
-  double sigmaInterSystemBias = 0;  ///< Static receiver Galileo bias (m).
+  /// Standard deviation (m) of the static Galileo/GPS receiver range offset
+  /// shared by code and carrier phase.
+  double sigmaInterSystemBias = 2.0;
   /// Standard deviation (m) of static receiver code biases per system and band.
   /// GPS L1 is the reference with zero code bias.
   double sigmaReceiverCodeBias = 1.0;
@@ -60,7 +62,7 @@ struct GTSAM_EXPORT GnssSignalTruth {
   double satellitePhase;   ///< Satellite hardware bias (cycles).
   double ionosphere;       ///< Code delay and phase advance (m).
   double commonBias;       ///< Residual common to all receivers (m).
-  double interSystemBias;  ///< Receiver's Galileo bias relative to GPS (m).
+  double interSystemBias;  ///< Common code and phase Galileo/GPS offset (m).
   double receiverCodeBias;  ///< Static code-only receiver/band bias (m).
 
   /// Carrier ambiguity including fractional hardware biases, in cycles.
