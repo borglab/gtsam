@@ -529,6 +529,14 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
     this->addClockEliminated({}, model, measured, sigma);
   }
 
+  /// Append a satellite observation with an optional linear bias term
+  /// (biasScale * bias), such as GLONASS FDMA code IFB or ISB.
+  void add(Key biasKey, const gnss::DifferencedPseudorange& model,
+           double measured, double sigma = 1.0, double biasScale = 1.0) {
+    this->addClockEliminated({}, model, measured, sigma,
+                             std::make_pair(biasKey, biasScale));
+  }
+
   typedef std::shared_ptr<DoubleDifferencePseudorangeFactor> shared_ptr;
   typedef DoubleDifferencePseudorangeFactor This;
 
@@ -611,6 +619,14 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
   void add(const gnss::DifferencedPseudorange& model, double measured,
            double sigma = 1.0) {
     this->addClockEliminated({}, model, measured, sigma);
+  }
+
+  /// Append a satellite observation with an optional linear bias term
+  /// (biasScale * bias), such as GLONASS FDMA code IFB or ISB.
+  void add(Key biasKey, const gnss::DifferencedPseudorange& model,
+           double measured, double sigma = 1.0, double biasScale = 1.0) {
+    this->addClockEliminated({}, model, measured, sigma,
+                             std::make_pair(biasKey, biasScale));
   }
 
   typedef std::shared_ptr<DoubleDifferencePseudorangeFactorArm> shared_ptr;
@@ -711,6 +727,14 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
     this->addIndependent({differentialCorrectionKey}, model, measured, sigma);
   }
 
+  /// Append a code observation with satellite correction and linear bias keys.
+  void add(Key differentialCorrectionKey, Key biasKey,
+           const gnss::Pseudorange& model, double measured, double sigma = 1.0,
+           double biasScale = 1.0) {
+    this->addIndependent({differentialCorrectionKey}, model, measured, sigma,
+                         std::make_pair(biasKey, biasScale));
+  }
+
   NonlinearFactor::shared_ptr clone() const override {
     return std::make_shared<This>(*this);
   }
@@ -775,6 +799,14 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
            double measured, double sigma = 1.0) {
     this->addIndependent({differentialCorrectionKey}, model, measured, sigma);
+  }
+
+  /// Append a code observation with satellite correction and linear bias keys.
+  void add(Key differentialCorrectionKey, Key biasKey,
+           const gnss::Pseudorange& model, double measured, double sigma = 1.0,
+           double biasScale = 1.0) {
+    this->addIndependent({differentialCorrectionKey}, model, measured, sigma,
+                         std::make_pair(biasKey, biasScale));
   }
 
   NonlinearFactor::shared_ptr clone() const override {
@@ -914,6 +946,14 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
                              sigma);
   }
 
+  /// Append a code observation with satellite correction and linear bias keys.
+  void add(Key differentialCorrectionKey, Key biasKey,
+           const gnss::Pseudorange& model, double measured, double sigma = 1.0,
+           double biasScale = 1.0) {
+    this->addClockEliminated({differentialCorrectionKey}, model, measured,
+                             sigma, std::make_pair(biasKey, biasScale));
+  }
+
   NonlinearFactor::shared_ptr clone() const override {
     return std::make_shared<This>(*this);
   }
@@ -960,6 +1000,14 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
            double measured, double sigma = 1.0) {
     this->addClockEliminated({differentialCorrectionKey}, model, measured,
                              sigma);
+  }
+
+  /// Append a code observation with satellite correction and linear bias keys.
+  void add(Key differentialCorrectionKey, Key biasKey,
+           const gnss::Pseudorange& model, double measured, double sigma = 1.0,
+           double biasScale = 1.0) {
+    this->addClockEliminated({differentialCorrectionKey}, model, measured,
+                             sigma, std::make_pair(biasKey, biasScale));
   }
 
   NonlinearFactor::shared_ptr clone() const override {

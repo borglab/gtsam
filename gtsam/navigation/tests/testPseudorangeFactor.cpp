@@ -1397,6 +1397,106 @@ TEST(TestPseudorangeFactor, EmptyAndValidation) {
 }  // namespace batched_pseudorange
 /* ************************************************************************* */
 
+/* ************************************************************************* */
+namespace glonass_ifb {
+
+// Verifies GLONASS FDMA IFB residual and Jacobians in DoubleDifference mode.
+TEST(TestDoubleDifferencePseudorangeFactor, LinearBiasJacobians) {
+  const Key posKey = 0;
+  const Key ifbKey = 10;
+  const double chRef = 3.0;
+  const double chTarget = -4.0;
+  const double trueIfb = 0.45;  // m/ch
+
+  const gnss::DifferencedPseudorange refModel(dd::kBasePos, dd::kSatRefBase,
+                                              dd::kSatRefRov);
+  const gnss::DifferencedPseudorange targetModel(
+      dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov);
+  const double refMeas = refModel(dd::kTruePos) + chRef * trueIfb;
+  const double targetMeas = targetModel(dd::kTruePos) + chTarget * trueIfb;
+
+  DoubleDifferencePseudorangeFactor factor(posKey);
+  factor.add(ifbKey, refModel, refMeas, 0.5, chRef);
+  factor.add(ifbKey, targetModel, targetMeas, 0.5, chTarget);
+
+  Values values;
+  values.insert(posKey, dd::kTruePos);
+  values.insert(ifbKey, trueIfb);
+  EXPECT_DOUBLES_EQUAL(0.0, factor.unwhitenedError(values)[0], 1e-9);
+
+  values.update(ifbKey, trueIfb + 0.2);
+  EXPECT_DOUBLES_EQUAL((chRef - chTarget) * 0.2,
+                       factor.unwhitenedError(values)[0], 1e-9);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
+}
+
+// Verifies linear bias in Projection mode and mixed biased/unbiased rows.
+TEST(TestDoubleDifferencePseudorangeFactor, LinearBiasProjectionAndMixed) {
+  const Key posKey = 0;
+  const Key ifbKey = 10;
+  const gnss::DifferencedPseudorange m0(dd::kBasePos, dd::kSatRefBase,
+                                        dd::kSatRefRov);
+  const gnss::DifferencedPseudorange m1(dd::kBasePos, dd::kSatTargetBase,
+                                        dd::kSatTargetRov);
+  const gnss::DifferencedPseudorange m2(dd::kBasePos, Point3(2e7, 1e7, 1e7 + 50),
+                                        Point3(2e7, 1e7, 1e7));
+
+  DoubleDifferencePseudorangeFactor factor(posKey,
+                                           gnss::ClockElimination::Projection);
+  factor.add(m0, m0(dd::kTruePos), 1.0);
+  factor.add(ifbKey, m1, m1(dd::kTruePos) + 2.0 * 0.3, 1.0, 2.0);
+  factor.add(ifbKey, m2, m2(dd::kTruePos) - 3.0 * 0.3, 1.5, -3.0);
+
+  Values values;
+  values.insert(posKey, dd::kTruePos + Point3(1.0, -2.0, 0.5));
+  values.insert(ifbKey, 0.1);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
+}
+
+// Verifies linear bias support in PseudorangeFactor, ReceiverDifference, and
+// SatelliteDifference factors.
+TEST(TestPseudorangeFactor, LinearBiasAcrossFamilies) {
+  const Key posKey = 0;
+  const Key clkKey = 1;
+  const Key corrKey = 2;
+  const Key biasKey = 3;
+
+  PseudorangeFactor pr(posKey, clkKey);
+  pr.add(biasKey, {sample::kSatPos, 0.0}, 2.0e7, 1.0, 4.0);
+  pr.add({dd::kSatTargetRov, 0.0}, 2.2e7, 1.0);
+
+  ReceiverDifferencePseudorangeFactor rd(posKey, clkKey);
+  rd.add(biasKey, {dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 500.0, 1.0,
+         -2.0);
+  rd.add(biasKey, {dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, 200.0,
+         1.0, 5.0);
+
+  SatelliteDifferencePseudorangeFactor sd(posKey);
+  sd.add(corrKey, biasKey, {sample::kSatPos, 0.0}, 2.0e7, 0.5, 3.0);
+  sd.add(4, biasKey, {dd::kSatTargetRov, 0.0}, 2.2e7, 0.5, -1.0);
+
+  Values values;
+  values.insert(posKey, dd::kTruePos);
+  values.insert(clkKey, 1e-6);
+  values.insert(corrKey, 1.2);
+  values.insert(4, -0.8);
+  values.insert(biasKey, 0.5);
+
+  EXPECT_CORRECT_FACTOR_JACOBIANS(pr, values, 1e-3, 1e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(rd, values, 1e-3, 1e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(sd, values, 1e-3, 1e-5);
+
+  // Invalid bias scale and key collision checks.
+  CHECK_EXCEPTION(pr.add(biasKey, {sample::kSatPos, 0.0}, 2.0e7, 1.0,
+                         std::numeric_limits<double>::quiet_NaN()),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(pr.add(posKey, {sample::kSatPos, 0.0}, 2.0e7, 1.0, 1.0),
+                  std::invalid_argument);
+}
+
+}  // namespace glonass_ifb
+/* ************************************************************************* */
+
 // *************************************************************************
 int main() {
   TestResult tr;

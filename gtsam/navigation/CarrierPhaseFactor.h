@@ -70,6 +70,14 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
     this->addIndependent({ambiguityKey}, model, measured, sigma);
   }
 
+  /// Append one observation with an ambiguity key and optional linear bias
+  /// term (biasScale * bias), such as GLONASS FDMA phase IFB or ISB.
+  void add(Key ambiguityKey, Key biasKey, const gnss::CarrierPhase& model,
+           double measured, double sigma = 1.0, double biasScale = 1.0) {
+    this->addIndependent({ambiguityKey}, model, measured, sigma,
+                         std::make_pair(biasKey, biasScale));
+  }
+
   typedef std::shared_ptr<CarrierPhaseFactor> shared_ptr;
   typedef CarrierPhaseFactor This;
 
@@ -378,6 +386,14 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
     this->addIndependent({ambiguityKey}, model, measured, sigma);
   }
 
+  /// Append one observation with an ambiguity key and optional linear bias
+  /// term (biasScale * bias), such as GLONASS FDMA phase IFB or ISB.
+  void add(Key ambiguityKey, Key biasKey, const gnss::CarrierPhase& model,
+           double measured, double sigma = 1.0, double biasScale = 1.0) {
+    this->addIndependent({ambiguityKey}, model, measured, sigma,
+                         std::make_pair(biasKey, biasScale));
+  }
+
   typedef std::shared_ptr<CarrierPhaseFactorArm> shared_ptr;
   typedef CarrierPhaseFactorArm This;
 
@@ -446,12 +462,8 @@ struct traits<CarrierPhaseFactorArm>
 namespace gnss::detail {
 inline void checkDoubleDifferencePhase(
     bool ddMode, const Epoch<DifferencedCarrierPhase>& epoch,
-    const KeyVector& keys, Key ambiguityKey,
-    const DifferencedCarrierPhase& model) {
+    const KeyVector& keys, Key ambiguityKey) {
   if (ddMode && !epoch.empty()) {
-    if (model.wavelength != epoch.model(0).wavelength) {
-      throw std::invalid_argument("DD phase requires a common wavelength");
-    }
     if (ambiguityKey == keys[1]) {
       throw std::invalid_argument(
           "DD phase reference ambiguity must be distinct");
@@ -523,9 +535,19 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
     gnss::detail::checkDoubleDifferencePhase(
-        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey,
-        model);
+        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey);
     this->addClockEliminated({ambiguityKey}, model, measured, sigma);
+  }
+
+  /// Append a satellite observation with an ambiguity key and optional linear
+  /// bias term (biasScale * bias), such as GLONASS FDMA phase IFB or ISB.
+  void add(Key ambiguityKey, Key biasKey,
+           const gnss::DifferencedCarrierPhase& model, double measured,
+           double sigma = 1.0, double biasScale = 1.0) {
+    gnss::detail::checkDoubleDifferencePhase(
+        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey);
+    this->addClockEliminated({ambiguityKey}, model, measured, sigma,
+                             std::make_pair(biasKey, biasScale));
   }
 
   typedef std::shared_ptr<DoubleDifferenceCarrierPhaseFactor> shared_ptr;
@@ -607,9 +629,19 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
     gnss::detail::checkDoubleDifferencePhase(
-        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey,
-        model);
+        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey);
     this->addClockEliminated({ambiguityKey}, model, measured, sigma);
+  }
+
+  /// Append a satellite observation with an ambiguity key and optional linear
+  /// bias term (biasScale * bias), such as GLONASS FDMA phase IFB or ISB.
+  void add(Key ambiguityKey, Key biasKey,
+           const gnss::DifferencedCarrierPhase& model, double measured,
+           double sigma = 1.0, double biasScale = 1.0) {
+    gnss::detail::checkDoubleDifferencePhase(
+        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey);
+    this->addClockEliminated({ambiguityKey}, model, measured, sigma,
+                             std::make_pair(biasKey, biasScale));
   }
 
   typedef std::shared_ptr<DoubleDifferenceCarrierPhaseFactorArm> shared_ptr;
@@ -801,6 +833,14 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactor
     this->addIndependent({ambiguityKey}, model, measured, sigma);
   }
 
+  /// Append an observation with an ambiguity key and optional linear bias term.
+  void add(Key ambiguityKey, Key biasKey,
+           const gnss::DifferencedCarrierPhase& model, double measured,
+           double sigma = 1.0, double biasScale = 1.0) {
+    this->addIndependent({ambiguityKey}, model, measured, sigma,
+                         std::make_pair(biasKey, biasScale));
+  }
+
   NonlinearFactor::shared_ptr clone() const override {
     return std::make_shared<This>(*this);
   }
@@ -842,6 +882,14 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactorArm
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
     this->addIndependent({ambiguityKey}, model, measured, sigma);
+  }
+
+  /// Append an observation with an ambiguity key and optional linear bias term.
+  void add(Key ambiguityKey, Key biasKey,
+           const gnss::DifferencedCarrierPhase& model, double measured,
+           double sigma = 1.0, double biasScale = 1.0) {
+    this->addIndependent({ambiguityKey}, model, measured, sigma,
+                         std::make_pair(biasKey, biasScale));
   }
 
   NonlinearFactor::shared_ptr clone() const override {

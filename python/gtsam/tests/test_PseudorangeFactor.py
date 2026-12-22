@@ -503,6 +503,55 @@ class TestPseudorangeFactor(GtsamTestCase):
         np.testing.assert_allclose(batched.arm().b, lever, atol=1e-12)
         self.assertTrue(batched.arm().ecef_T_nav.equals(ecef_T_nav, 1e-12))
 
+    def test_glonass_ifb_and_two_wavelength_ddcp(self):
+        """Python bindings support linear bias (IFB/ISB) and 2-wavelength DDCP."""
+        base = np.array([-3961908.12, 3348995.59, 3698211.13])
+        rover = base + np.array([15.0, -8.0, 2.0])
+        sat_ref = np.array([-2.2e7, 1.2e7, 1.1e7])
+        sat_tgt = np.array([-1.5e7, 2.1e7, 0.8e7])
+
+        # DDPR with GLONASS IFB slope
+        ddpr = gtsam.DoubleDifferencePseudorangeFactor(0)
+        m_ref = gtsam.gnss.DifferencedPseudorange(base, sat_ref, sat_ref)
+        m_tgt = gtsam.gnss.DifferencedPseudorange(base, sat_tgt, sat_tgt)
+        ddpr.add(10, m_ref, 0.0, 1.0, 3.0)
+        ddpr.add(10, m_tgt, 0.0, 1.0, -4.0)
+
+        # PseudorangeFactor with linear bias
+        pr = gtsam.PseudorangeFactor(0, 1)
+        pr.add(10, gtsam.gnss.Pseudorange(sat_ref, 0.0), 2.0e7, 1.0, 3.0)
+        pr.add(gtsam.gnss.Pseudorange(sat_tgt, 0.0), 2.2e7, 1.0)
+
+        # Two-wavelength GLONASS DDCP + optional phase IFB
+        lam_ref = 299792458.0 / (1602.0e6 + 3.0 * 0.5625e6)
+        lam_tgt = 299792458.0 / (1602.0e6 - 4.0 * 0.5625e6)
+        ddcp = gtsam.DoubleDifferenceCarrierPhaseFactor(0)
+        ddcp.add(2, 11, gtsam.gnss.DifferencedCarrierPhase(lam_ref, base, sat_ref, sat_ref),
+                 0.0, 1.0, 3.0)
+        ddcp.add(3, 11, gtsam.gnss.DifferencedCarrierPhase(lam_tgt, base, sat_tgt, sat_tgt),
+                 0.0, 1.0, -4.0)
+
+        values = gtsam.Values()
+        values.insertPoint3(0, rover)
+        values.insertDouble(1, 1e-6)
+        values.insertDouble(2, 50.0)
+        values.insertDouble(3, -20.0)
+        values.insertDouble(10, 0.4)
+        values.insertDouble(11, 0.02)
+
+        self.assertEqual(ddpr.dim(), 1)
+        self.assertEqual(pr.dim(), 2)
+        self.assertEqual(ddcp.dim(), 1)
+        self.assertGreaterEqual(ddpr.error(values), 0.0)
+        self.assertGreaterEqual(pr.error(values), 0.0)
+        self.assertGreaterEqual(ddcp.error(values), 0.0)
+
+        # Verify changing IFB shifts DDPR residual by (ch_ref - ch_tgt) * delta_ifb
+        e0 = ddpr.unwhitenedError(values)[0]
+        values.update(10, 0.4 + 0.5)
+        e1 = ddpr.unwhitenedError(values)[0]
+        self.assertAlmostEqual(e1 - e0, (3.0 - (-4.0)) * 0.5, places=9)
+
 
 if __name__ == "__main__":
     unittest.main()

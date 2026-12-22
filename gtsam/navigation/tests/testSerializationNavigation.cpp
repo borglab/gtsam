@@ -1192,6 +1192,30 @@ TEST(DifferentialPseudorangeFactor, DeserializeEmptyIntoNonEmpty) {
 }
 
 /* ************************************************************************* */
+// Round-trips GLONASS linear-bias (IFB) pseudorange and two-wavelength DDCP.
+TEST(DoubleDifferencePseudorangeFactor, LinearBiasSerialization) {
+  const Point3 base(-3.9e6, 3.3e6, 3.7e6);
+  const Point3 satRef(-2.2e7, 1.2e7, 1.1e7);
+  const Point3 satTgt(-1.5e7, 2.1e7, 0.8e7);
+
+  DoubleDifferencePseudorangeFactor ddpr(0);
+  ddpr.add(10, {base, satRef, satRef}, 500.0, 0.5, 3.0);
+  ddpr.add(10, {base, satTgt, satTgt}, 200.0, 0.5, -4.0);
+  EXPECT(equalsObj(ddpr));
+  EXPECT(equalsXML(ddpr));
+  EXPECT(equalsBinary(ddpr));
+
+  const double lamRef = gnss::C_LIGHT / (1602.0e6 + 3.0 * 0.5625e6);
+  const double lamTgt = gnss::C_LIGHT / (1602.0e6 - 4.0 * 0.5625e6);
+  DoubleDifferenceCarrierPhaseFactor ddcp(0);
+  ddcp.add(1, 11, {lamRef, base, satRef, satRef}, 500.0, 0.01, 3.0);
+  ddcp.add(2, 11, {lamTgt, base, satTgt, satTgt}, 200.0, 0.01, -4.0);
+  EXPECT(equalsObj(ddcp));
+  EXPECT(equalsXML(ddcp));
+  EXPECT(equalsBinary(ddcp));
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);
