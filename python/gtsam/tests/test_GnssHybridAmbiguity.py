@@ -17,7 +17,7 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
 
     def test_exact_equivalence_with_classical_dd(self):
         """Both ambiguity gauges recover the classical double-difference float solution."""
-        scen = gha.atlanta_example(1, 15.0, code_sigma=0.5, seed=11)
+        scen = gha.GnssScenario.Atlanta(1, 15.0, code_sigma=0.5, seed=11)
         res_cut = gha.solve_gnss_hybrid(scen, gauge="cut_space", k_best=15)
         res_tree = gha.solve_gnss_hybrid(scen, gauge="spanning_tree", k_best=15)
         x_dd, _ = gha.solve_classical_dd_float(scen, pivot_sat=0)
@@ -40,7 +40,7 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
 
     def test_cut_cycle_orthogonality_and_lll_unimodularity(self):
         """D @ B.T == 0, |det(Z)| == 1, M @ B.T == 0, and LLL reduces condition number."""
-        scen = gha.atlanta_example(1, 15.0, satellites=8, code_sigma=0.8, seed=21)
+        scen = gha.GnssScenario.Atlanta(1, 15.0, satellites=8, code_sigma=0.8, seed=21)
         res = gha.solve_gnss_hybrid(scen, gauge="cut_space", k_best=20)
 
         # Exact orthogonality of cycle space and cut space
@@ -87,7 +87,7 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
     def test_multi_epoch_and_cycle_slip_recovery(self):
         """Multi-epoch recovers exact integers; cycle slip spawns 2-cycle and recovers exact +7 jump."""
         # Example 2: Multi-epoch continuous lock
-        scen_multi = gha.atlanta_example(8, 20.0, code_sigma=0.6, odom_sigma=0.05, seed=7)
+        scen_multi = gha.GnssScenario.Atlanta(8, 20.0, code_sigma=0.6, odom_sigma=0.05, seed=7)
         res_multi = gha.solve_gnss_hybrid(scen_multi, gauge="cut_space", k_best=20)
         self.assertTrue(res_multi.map_matches_truth)
         pos_err_m = np.linalg.norm(res_multi.map_positions[1, -1] - scen_multi.true_positions[1, -1])
@@ -95,7 +95,7 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
         self.assertIsNotNone(res_multi.hybrid_graph)
 
         # Example 3: Multi-epoch with +7 cycle slip on Rover 1, Sat 2 at epoch 4
-        scen_slip = gha.atlanta_example(
+        scen_slip = gha.GnssScenario.Atlanta(
             8, 20.0, code_sigma=0.6, odom_sigma=0.05, slips=[(1, 2, 4, +7)], seed=7
         )
         # Should have 1 extra ambiguity edge and 1 extra integer cycle!
@@ -108,7 +108,7 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
 
     def test_multi_rover_network(self):
         """Multi-rover (R=3: Base + 2 Rovers, S=7) recovers all (3-1)*(7-1)=12 integer cycles."""
-        scen = gha.atlanta_example(
+        scen = gha.GnssScenario.Atlanta(
             6,
             20.0,
             rovers=2,
@@ -129,7 +129,7 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
         slips = [(0, sat, epoch, base_slip)]
         if rover_slip:
             slips.append((1, sat, epoch, rover_slip))
-        scen = gha.atlanta_example(
+        scen = gha.GnssScenario.Atlanta(
             8, 20.0, rovers=n_receivers - 1, code_sigma=0.6, odom_sigma=0.05,
             baseline_sigma=0.1 if n_receivers > 2 else None,
             slips=slips, seed=7 if n_receivers == 2 else 31,
@@ -170,7 +170,7 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
                 self._check_base_cycle_slip(3, rover_slip)
 
     def test_base_dropout_starts_new_single_difference_arc(self):
-        scen = gha.atlanta_example(
+        scen = gha.GnssScenario.Atlanta(
             8, 20.0, odom_sigma=0.05, dropouts=[(0, 2, 3, 3)], seed=7,
         )
         edges, obs_edges = gha.single_difference_ambiguities(scen)
@@ -182,7 +182,7 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
 
     def test_dual_frequency_motion(self):
         """The notebook resolves seven cycles per band over a moving trajectory."""
-        data = gha.atlanta_example(
+        data = gha.GnssScenario.Atlanta(
             10, 12.0, satellites=8, dual_frequency=True, code_sigma=0.8,
             odom_sigma=0.04, seed=55,
         )
@@ -196,7 +196,7 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
 
     def test_canyon_reacquisition_and_prefixes(self):
         """The showcase loses three links and splits five arcs on each band."""
-        data = gha.atlanta_example(
+        data = gha.GnssScenario.Atlanta(
             16,
             12.0,
             satellites=8,
@@ -214,9 +214,10 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
 
             for s, start in [(3, 5), (5, 5), (6, 6)]:
                 for t in range(start, start + 5):
-                    self.assertNotIn((1, s, t, f), data.code_obs)
-                    self.assertNotIn((1, s, t, f), data.phase_obs)
-                    self.assertIn((0, s, t, f), data.phase_obs)
+                    self.assertNotIn((1, s, t, f), data.obs_amb_edge)
+                    with self.assertRaises(KeyError):
+                        data.observation((1, s, t, f))
+                    self.assertIsInstance(data.observation((0, s, t, f)), gtsam.GnssObservation)
                 self.assertNotEqual(arc(s, start - 1).key, arc(s, start + 5).key)
             for s, t, jump in [(1, 6, 11), (2, 10, -5)]:
                 self.assertEqual(arc(s, t).true_integer - arc(s, t - 1).true_integer, jump)

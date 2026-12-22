@@ -22,16 +22,16 @@ def _corr(Q: np.ndarray) -> list:
 
 
 def _pack_mixture(res, scen, r_idx: int, t_idx: int, grid_n: int = 75, pad_m=None) -> dict:
-    true_enu = gha.ecef_to_enu(scen.true_positions[r_idx, t_idx], scen.ref_ecef, scen.r_enu_ecef)
-    flt_enu = gha.ecef_to_enu(res.float_positions[r_idx, t_idx], scen.ref_ecef, scen.r_enu_ecef)
-    bie_enu = gha.ecef_to_enu(res.bie_positions[r_idx, t_idx], scen.ref_ecef, scen.r_enu_ecef)
-    map_enu = gha.ecef_to_enu(res.map_positions[r_idx, t_idx], scen.ref_ecef, scen.r_enu_ecef)
+    true_enu = gtsam.gnss.enuFromEcef(scen.true_positions[r_idx, t_idx], scen.ref_ecef, scen.enu_R_ecef)
+    flt_enu = gtsam.gnss.enuFromEcef(res.float_positions[r_idx, t_idx], scen.ref_ecef, scen.enu_R_ecef)
+    bie_enu = gtsam.gnss.enuFromEcef(res.bie_positions[r_idx, t_idx], scen.ref_ecef, scen.enu_R_ecef)
+    map_enu = gtsam.gnss.enuFromEcef(res.map_positions[r_idx, t_idx], scen.ref_ecef, scen.enu_R_ecef)
     mix = gha.evaluate_2d_enu_mixture(
         res.mode_positions[:, r_idx, t_idx, :],
         res.cond_pos_covs[r_idx, t_idx],
         res.weights,
         scen.ref_ecef,
-        scen.r_enu_ecef,
+        scen.enu_R_ecef,
         grid_n=grid_n,
         pad_m=pad_m,
     )
@@ -53,7 +53,7 @@ def main(synthetic_only=False):
     out = {}
 
     # Equivalence check
-    scen_eq = gha.atlanta_example(1, 15.0, code_sigma=0.6, seed=42)
+    scen_eq = gha.GnssScenario.Atlanta(1, 15.0, code_sigma=0.6, seed=42)
     res_cut = gha.solve_gnss_hybrid(scen_eq, gauge="cut_space", k_best=15)
     res_tree = gha.solve_gnss_hybrid(scen_eq, gauge="spanning_tree", k_best=15)
     x_dd, _ = gha.solve_classical_dd_float(scen_eq, pivot_sat=0)
@@ -65,7 +65,7 @@ def main(synthetic_only=False):
 
     # Example 1: Single Epoch (Cold Start)
     print("Running Example 1 (Single Epoch)...")
-    scen1 = gha.atlanta_example(1, 15.0, code_sigma=0.75, seed=17)
+    scen1 = gha.GnssScenario.Atlanta(1, 15.0, code_sigma=0.75, seed=17)
     res1 = gha.solve_gnss_hybrid(scen1, gauge="cut_space", k_best=25)
     tp1 = scen1.true_positions[1, 0]
     out["ex1"] = {
@@ -85,7 +85,7 @@ def main(synthetic_only=False):
     # Example 2: Multi-Epoch Continuous Lock (T = 1..10)
     print("Running Example 2 (Multi-Epoch T=1..10)...")
     T_MAX = 10
-    scen2 = gha.atlanta_example(T_MAX, 20.0, code_sigma=0.75, odom_sigma=0.05, seed=17)
+    scen2 = gha.GnssScenario.Atlanta(T_MAX, 20.0, code_sigma=0.75, odom_sigma=0.05, seed=17)
     ex2_steps = []
     for n_ep in range(1, T_MAX + 1):
         sub = gha.slice_scenario(scen2, n_ep)
@@ -107,7 +107,7 @@ def main(synthetic_only=False):
     # Example 3: Multi-Epoch with +7 Cycle Slip
     print("Running Example 3 (Multi-Epoch with +7 Cycle Slip)...")
     SLIP_SAT, SLIP_EPOCH, SLIP_DELTA = 2, 4, +7
-    scen3 = gha.atlanta_example(
+    scen3 = gha.GnssScenario.Atlanta(
         10,
         20.0,
         code_sigma=0.75,
@@ -151,7 +151,7 @@ def main(synthetic_only=False):
 
     # Ambitious Example 4: Cooperative Multi-Rover Network (R=3: Base + 2 Rovers, S=8, T=8)
     print("Running Ambitious Example 4 (Multi-Rover R=3, S=8)...")
-    scen4 = gha.atlanta_example(
+    scen4 = gha.GnssScenario.Atlanta(
         8,
         20.0,
         satellites=8,
@@ -162,12 +162,12 @@ def main(synthetic_only=False):
         seed=31,
     )
     res4 = gha.solve_gnss_hybrid(scen4, gauge="cut_space", k_best=20, build_gtsam_hybrid=False)
-    r1_true = gha.ecef_to_enu(scen4.true_positions[1], scen4.ref_ecef, scen4.r_enu_ecef)
-    r2_true = gha.ecef_to_enu(scen4.true_positions[2], scen4.ref_ecef, scen4.r_enu_ecef)
-    r1_map = gha.ecef_to_enu(res4.map_positions[1], scen4.ref_ecef, scen4.r_enu_ecef)
-    r2_map = gha.ecef_to_enu(res4.map_positions[2], scen4.ref_ecef, scen4.r_enu_ecef)
-    r1_flt = gha.ecef_to_enu(res4.float_positions[1], scen4.ref_ecef, scen4.r_enu_ecef)
-    r2_flt = gha.ecef_to_enu(res4.float_positions[2], scen4.ref_ecef, scen4.r_enu_ecef)
+    r1_true = gtsam.gnss.enuFromEcef(scen4.true_positions[1], scen4.ref_ecef, scen4.enu_R_ecef)
+    r2_true = gtsam.gnss.enuFromEcef(scen4.true_positions[2], scen4.ref_ecef, scen4.enu_R_ecef)
+    r1_map = gtsam.gnss.enuFromEcef(res4.map_positions[1], scen4.ref_ecef, scen4.enu_R_ecef)
+    r2_map = gtsam.gnss.enuFromEcef(res4.map_positions[2], scen4.ref_ecef, scen4.enu_R_ecef)
+    r1_flt = gtsam.gnss.enuFromEcef(res4.float_positions[1], scen4.ref_ecef, scen4.enu_R_ecef)
+    r2_flt = gtsam.gnss.enuFromEcef(res4.float_positions[2], scen4.ref_ecef, scen4.enu_R_ecef)
     out["ex4"] = {
         "n_receivers": 3,
         "n_satellites": 8,
@@ -198,7 +198,7 @@ def main(synthetic_only=False):
         (1, 1, 6, +11), # Slip on Sat 1 entering canyon
         (1, 2, 10, -5), # Slip on Sat 2 exiting canyon
     ]
-    scen5 = gha.atlanta_example(
+    scen5 = gha.GnssScenario.Atlanta(
         16,
         12.0,
         satellites=8,
@@ -210,12 +210,12 @@ def main(synthetic_only=False):
         seed=55,
     )
     res5 = gha.solve_gnss_hybrid(scen5, gauge="cut_space", k_best=20, build_gtsam_hybrid=False)
-    t5_true = gha.ecef_to_enu(scen5.true_positions[1], scen5.ref_ecef, scen5.r_enu_ecef)
-    t5_spp = gha.ecef_to_enu(res5.coarse_positions[1], scen5.ref_ecef, scen5.r_enu_ecef)
-    t5_flt = gha.ecef_to_enu(res5.float_positions[1], scen5.ref_ecef, scen5.r_enu_ecef)
-    t5_map = gha.ecef_to_enu(res5.map_positions[1], scen5.ref_ecef, scen5.r_enu_ecef)
+    t5_true = gtsam.gnss.enuFromEcef(scen5.true_positions[1], scen5.ref_ecef, scen5.enu_R_ecef)
+    t5_spp = gtsam.gnss.enuFromEcef(res5.coarse_positions[1], scen5.ref_ecef, scen5.enu_R_ecef)
+    t5_flt = gtsam.gnss.enuFromEcef(res5.float_positions[1], scen5.ref_ecef, scen5.enu_R_ecef)
+    t5_map = gtsam.gnss.enuFromEcef(res5.map_positions[1], scen5.ref_ecef, scen5.enu_R_ecef)
     vis_sats = [
-        sum(1 for s in range(scen5.n_satellites) if (1, s, t, 0) in scen5.code_obs)
+        sum(1 for s in range(scen5.n_satellites) if (1, s, t, 0) in scen5.obs_amb_edge)
         for t in range(scen5.n_epochs)
     ]
     out["ex5"] = {

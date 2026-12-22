@@ -24,15 +24,15 @@ from gtsam.symbol_shorthand import B, C, N, U, X
 MU_GPS = 3.986005e14
 OMGE_GPS = 7.2921151467e-5
 C_LIGHT = 299792458.0
-LAM_L1 = C_LIGHT / 1575.42e6
-LAM_L2 = C_LIGHT / 1227.60e6
+LAM_L1 = gtsam.GnssConstellation.wavelength(gtsam.GnssBand.L1)
+LAM_L2 = gtsam.GnssConstellation.wavelength(gtsam.GnssBand.L2)
 
 
-def _to_float(s: str) -> float:
+def _floatFromRinex(s: str) -> float:
     return float(s.replace("D", "E").replace("d", "e"))
 
 
-def _ymd_hms_to_gpst(year: int, month: int, day: int, hour: int, minute: int, sec: float) -> Tuple[int, float]:
+def _gpstFromDateTime(year: int, month: int, day: int, hour: int, minute: int, sec: float) -> Tuple[int, float]:
     if year < 80:
         year += 2000
     elif year < 100:
@@ -67,16 +67,16 @@ def parse_rinex_nav(path: str) -> Dict[int, List[dict]]:
         hr = int(l0[12:14])
         mn = int(l0[15:17])
         sc = float(l0[17:22])
-        _, toc = _ymd_hms_to_gpst(yr, mo, dy, hr, mn, sc)
-        af0 = _to_float(l0[22:41])
-        af1 = _to_float(l0[41:60])
-        af2 = _to_float(l0[60:79])
+        _, toc = _gpstFromDateTime(yr, mo, dy, hr, mn, sc)
+        af0 = _floatFromRinex(l0[22:41])
+        af1 = _floatFromRinex(l0[41:60])
+        af2 = _floatFromRinex(l0[60:79])
 
         def vals(line: str) -> List[float]:
             out = []
             for k in range(4):
                 seg = line[3 + 19 * k : 3 + 19 * (k + 1)]
-                out.append(_to_float(seg) if seg.strip() else 0.0)
+                out.append(_floatFromRinex(seg) if seg.strip() else 0.0)
             return out
 
         l1 = vals(lines[idx + 1])  # iode, crs, deln, M0
@@ -214,7 +214,7 @@ def parse_rinex_obs(path: str, max_epochs: int = 25) -> Tuple[np.ndarray, Dict[f
             sat_str += lines[idx][32:68].rstrip()
             idx += 1
         sats = [sat_str[3 * k : 3 * k + 3].strip() for k in range(nsat)]
-        _, tow = _ymd_hms_to_gpst(yr, mo, dy, hr, mn, sc)
+        _, tow = _gpstFromDateTime(yr, mo, dy, hr, mn, sc)
         tow = round(tow, 3)
 
         ep_data: Dict[int, Dict[str, float]] = {}
@@ -262,11 +262,11 @@ def run_real_cors_example(rinex_dir: str = "/tmp/cors_rinex", n_epochs: int = 12
     # Filter low-elevation satellites (< 15 deg) for clean real-world geometry
     lat_deg = 37.53924036
     lon_deg = -122.08326692
-    r_enu = gha.enu_rotation(lat_deg, lon_deg)
+    r_enu = gtsam.gnss.enuRotationFromEcef(lat_deg, lon_deg)
     kept_prns = []
     for prn in common_prns:
         sp, _ = sat_pos_clk(ephs, prn, common_tows[0], zoa1_obs[common_tows[0]][prn]["C1"])
-        enu = gha.ecef_to_enu(sp, zoa1_xyz, r_enu)
+        enu = gtsam.gnss.enuFromEcef(sp, zoa1_xyz, r_enu)
         el = math.degrees(math.atan2(enu[2], math.hypot(enu[0], enu[1])))
         if el > 15.0:
             kept_prns.append(prn)
@@ -416,10 +416,10 @@ def run_real_cors_example(rinex_dir: str = "/tmp/cors_rinex", n_epochs: int = 12
     }
 
     # Errors relative to P222 surveyed monument coordinates in ENU
-    ref_enu_spp = gha.ecef_to_enu(p222_spp, p222_xyz, r_enu)
-    ref_enu_flt = gha.ecef_to_enu(x_float, p222_xyz, r_enu)
-    ref_enu_map = gha.ecef_to_enu(x_map, p222_xyz, r_enu)
-    ref_enu_bie = gha.ecef_to_enu(x_bie, p222_xyz, r_enu)
+    ref_enu_spp = gtsam.gnss.enuFromEcef(p222_spp, p222_xyz, r_enu)
+    ref_enu_flt = gtsam.gnss.enuFromEcef(x_float, p222_xyz, r_enu)
+    ref_enu_map = gtsam.gnss.enuFromEcef(x_map, p222_xyz, r_enu)
+    ref_enu_bie = gtsam.gnss.enuFromEcef(x_bie, p222_xyz, r_enu)
 
     mix = gha.evaluate_2d_enu_mixture(mode_pos, Sigma_x_cond, weights, p222_xyz, r_enu, grid_n=85)
     k_show = min(15, len(weights))
