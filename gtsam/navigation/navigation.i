@@ -1,5 +1,7 @@
 //*************************************************************************
-// Navigation
+// navigation.i
+// Navigation states, IMU measurements, factors, and scenarios.
+// Author: Frank Dellaert (ChebyshevScenario bindings)
 //*************************************************************************
 
 namespace gtsam {
@@ -926,6 +928,13 @@ virtual class DiscreteScenario : gtsam::Scenario {
                    const std::map<double, gtsam::Vector3>& accelerations_n);
 
   static gtsam::DiscreteScenario FromCSV(const std::string& csv_filepath);
+};
+
+#include <gtsam/navigation/ChebyshevScenario.h>
+virtual class ChebyshevScenario : gtsam::Scenario {
+  ChebyshevScenario(const gtsam::NavStateSequence& samples);
+  ChebyshevScenario(const std::vector<gtsam::Gal3>& samples);
+  double duration() const;
 };
 
 #include <gtsam/navigation/ScenarioRunner.h>

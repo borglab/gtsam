@@ -89,6 +89,7 @@ The constraints nest for a single direction: the heading is the azimuth part of 
 - **[Scenario](doc/Scenario.ipynb)**: Base class for defining motion scenarios.
 - **[ConstantTwistScenario](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/Scenario.h)**: Implements constant twist (angular and linear velocity) motion.
 - **[AcceleratingScenario](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/Scenario.h)**: Implements constantly accelerating motion.
+- **[ChebyshevScenario](doc/ChebyshevScenario.ipynb)** fits a continuous trajectory to timestamped navigation states. In the [figure-eight example](../../doc/images/chebyshev-scenario.png), a rover passes the same point twice with opposite yaw rates.
 - **[ScenarioRunner](doc/ScenarioRunner.ipynb)**: Executes scenarios and generates IMU measurements.
 
 ## AHRSFactor and Preintegration
