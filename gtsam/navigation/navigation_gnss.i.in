@@ -106,6 +106,18 @@ virtual class GPSFactor2ArmCalib : gtsam::NoiseModelFactor{
 #include <gtsam/navigation/GnssEpoch.h>
 enum class ClockElimination { DoubleDifference, Projection };
 namespace gnss {
+gtsam::Point3 ecefFromLla(double latitudeDeg, double longitudeDeg, double height = 0.0);
+gtsam::Rot3 enuRotationFromEcef(double latitudeDeg, double longitudeDeg);
+gtsam::Point3 enuFromEcef(const gtsam::Point3& ecef, const gtsam::Point3& origin,
+                          const gtsam::Rot3& enu_R_ecef);
+gtsam::Point3 ecefFromEnu(const gtsam::Point3& enu, const gtsam::Point3& origin,
+                          const gtsam::Rot3& enu_R_ecef);
+
+gtsam::Matrix enuFromEcef(const gtsam::Matrix& ecef, const gtsam::Point3& origin,
+                          const gtsam::Rot3& enu_R_ecef);
+gtsam::Matrix ecefFromEnu(const gtsam::Matrix& enu, const gtsam::Point3& origin,
+                          const gtsam::Rot3& enu_R_ecef);
+
 virtual class IndependentRobust : gtsam::noiseModel::Robust {
   void serializable() const;
 };

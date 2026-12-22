@@ -44,6 +44,31 @@ struct GnssMeasurementBase {
 
 namespace gnss {
 
+/// WGS84 geodetic latitude and longitude (degrees) and ellipsoid height (m)
+/// to Earth-centered, Earth-fixed (ECEF) position in meters.
+GTSAM_EXPORT Point3 ecefFromLla(double latitudeDeg, double longitudeDeg,
+                                double height = 0.0);
+
+/// Rotation from ECEF to local east, north, up at a geodetic origin (degrees).
+GTSAM_EXPORT Rot3 enuRotationFromEcef(double latitudeDeg, double longitudeDeg);
+
+/// Local ENU position (m) relative to an ECEF origin (m).
+GTSAM_EXPORT Point3 enuFromEcef(const Point3& ecef, const Point3& origin,
+                                const Rot3& enu_R_ecef);
+
+/// ECEF position (m) of a local ENU point (m) given the same origin and
+/// rotation.
+GTSAM_EXPORT Point3 ecefFromEnu(const Point3& enu, const Point3& origin,
+                                const Rot3& enu_R_ecef);
+
+/// Convert a trajectory from ECEF to ENU with one point per row (N x 3).
+GTSAM_EXPORT Matrix enuFromEcef(const Matrix& ecef, const Point3& origin,
+                                const Rot3& enu_R_ecef);
+
+/// Convert a trajectory from ENU to ECEF with one point per row (N x 3).
+GTSAM_EXPORT Matrix ecefFromEnu(const Matrix& enu, const Point3& origin,
+                                const Rot3& enu_R_ecef);
+
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 /// @deprecated Use geometricRange(sat, rcv, H_rcv, &e) or omit unused outputs.
 inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,

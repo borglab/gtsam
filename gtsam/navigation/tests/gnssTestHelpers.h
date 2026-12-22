@@ -21,6 +21,7 @@
 
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
+#include <gtsam/navigation/GnssCommon.h>
 
 #include <cmath>
 
@@ -47,26 +48,9 @@ inline constexpr double kCLight = 299792458.0;
 inline constexpr double kLambdaL5 = kCLight / 1176450000.0;
 
 /// Build an ECEF-from-ENU transform from a geodetic origin (WGS84).
-inline Pose3 makeEcefTnav(double lat_deg, double lon_deg, double h) {
-  constexpr double deg2rad = M_PI / 180.0;
-  const double lat = lat_deg * deg2rad;
-  const double lon = lon_deg * deg2rad;
-  const double slat = std::sin(lat), clat = std::cos(lat);
-  const double slon = std::sin(lon), clon = std::cos(lon);
-
-  Matrix3 R;
-  R.col(0) = Vector3(-slon, clon, 0.0);
-  R.col(1) = Vector3(-slat * clon, -slat * slon, clat);
-  R.col(2) = Vector3(clat * clon, clat * slon, slat);
-
-  constexpr double a = 6378137.0;
-  constexpr double f = 1.0 / 298.257223563;
-  const double e2 = 2.0 * f - f * f;
-  const double N = a / std::sqrt(1.0 - e2 * slat * slat);
-  const Point3 t((N + h) * clat * clon,
-                 (N + h) * clat * slon,
-                 (N * (1.0 - e2) + h) * slat);
-  return Pose3(Rot3(R), t);
+inline Pose3 makeEcefTnav(double latDeg, double lonDeg, double height) {
+  return Pose3(gnss::enuRotationFromEcef(latDeg, lonDeg).inverse(),
+               gnss::ecefFromLla(latDeg, lonDeg, height));
 }
 
 /// Representative ENU origin (Tokyo) used by ecef_T_nav tests.
