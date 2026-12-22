@@ -44,8 +44,10 @@ class GTSAM_EXPORT Scenario {
   virtual Vector3 omega_b(double t) const = 0;
   /**
    * Time derivative of omega_b, in body coordinates (rad/s²).
-   * The default uses a centered finite difference with a 10 microsecond
-   * step on either side. Override for analytical rates or bounded trajectories.
+   * The default uses a centered finite difference with a nominal step of
+   * 10 microseconds on each side. It uses the actual time interval and
+   * steps to the adjacent representable time if a step rounds to zero.
+   * Override for analytical rates or bounded trajectories.
    */
   virtual Vector3 alpha_b(double t) const;
   virtual Vector3 velocity_n(double t) const = 0;  ///< velocity at time t, in nav frame

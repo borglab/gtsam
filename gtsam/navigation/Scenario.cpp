@@ -17,6 +17,8 @@
 
 #include <gtsam/navigation/Scenario.h>
 
+#include <cmath>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <fstream>
@@ -51,7 +53,16 @@ Vector3 Scenario::acceleration_b(double t) const {
 
 Vector3 Scenario::alpha_b(double t) const {
   constexpr double halfStep = 1e-5;
-  return (omega_b(t + halfStep) - omega_b(t - halfStep)) / (2 * halfStep);
+  double before = t - halfStep;
+  double after = t + halfStep;
+  // At large timestamps a nominal step can round back to t.
+  if (before == t) {
+    before = std::nextafter(t, std::numeric_limits<double>::lowest());
+  }
+  if (after == t) {
+    after = std::nextafter(t, std::numeric_limits<double>::max());
+  }
+  return (omega_b(after) - omega_b(before)) / (after - before);
 }
 
 Pose3 ConstantTwistScenario::pose(double t) const {

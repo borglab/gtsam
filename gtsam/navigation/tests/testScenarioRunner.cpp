@@ -103,6 +103,18 @@ class ChangingYaw : public Scenario {
   Vector3 acceleration_n(double t) const override { return Vector3::Zero(); }
 };
 
+// The slope of omega_z = 2t is independent of the clock's time origin.
+TEST(Scenario, AngularAccelerationAtLargeTimestamps) {
+  const ChangingYaw motion;
+  // At Unix epoch scale the requested step rounds to a different interval.
+  const double unixTime = 1.7e9;
+  EXPECT(assert_equal(Vector3(0, 0, 2), motion.alpha_b(unixTime), 1e-12));
+
+  // Here both 10 microsecond perturbations round back to the query time.
+  const double largeTime = 1e12;
+  EXPECT(assert_equal(Vector3(0, 0, 2), motion.alpha_b(largeTime), 1e-12));
+}
+
 // Quadratic yaw gives constant tangential acceleration at a one-meter offset.
 TEST(ScenarioRunner, ChebyshevLeverArmNearNodes) {
   const ChangingYaw yaw;
