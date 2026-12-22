@@ -7,7 +7,7 @@ from typing import Iterable, Optional, Tuple
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import patches
-from mpl_toolkits.mplot3d import Axes3D  # pylint: disable=unused-import
+from mpl_toolkits.mplot3d import Axes3D, art3d
 
 import gtsam
 from gtsam import Marginals, Point2, Point3, Pose2, Pose3, Values
@@ -137,7 +137,8 @@ def plot_covariance_ellipse_2d(axes, origin: Point2,
     Derivation of the scaling factor is explained at the beginning of this file.
 
     Args:
-        axes (matplotlib.axes.Axes): Matplotlib axes.
+        axes (matplotlib.axes.Axes): Matplotlib axes. On 3D axes, the ellipse
+            lies in the XY plane at z=0.
         origin: The origin in the world frame.
         covariance: The marginal covariance matrix of the 2D point
                     which will be represented as an ellipse.
@@ -157,6 +158,8 @@ def plot_covariance_ellipse_2d(axes, origin: Point2,
                          angle=np.rad2deg(angle),
                          fill=False)
     axes.add_patch(e1)
+    if isinstance(axes, Axes3D):
+        art3d.pathpatch_2d_to_3d(e1, z=0, zdir='z')
 
 
 def plot_point2_on_axes(axes,
