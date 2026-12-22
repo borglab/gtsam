@@ -717,6 +717,97 @@ TEST(DifferentialCarrierPhaseFactor, Serialization) {
 }
 
 /* ************************************************************************* */
+// Verifies that Huber loss and an ECEF navigation frame survive serialization
+// for all sixteen differential GNSS factor variants.
+TEST(DifferentialGnssFactor, SerializationRoundTrip) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+  const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, -0.2, 0.3), kBase);
+  const gnss::LeverArm arm(Point3(0.3, -0.1, 0.5), ecef_T_nav);
+
+  DifferentialPseudorangeFactor diffCode(1, 2, huber);
+  DifferentialPseudorangeFactorArm diffCodeArm(1, 2, arm, huber);
+  ReceiverDifferencePseudorangeFactor smartCode(1, 2, huber);
+  ReceiverDifferencePseudorangeFactorArm smartCodeArm(1, 2, arm, huber);
+  SatelliteDifferencePseudorangeFactor satCode(
+      1, gnss::ClockElimination::Projection, huber);
+  SatelliteDifferencePseudorangeFactorArm satCodeArm(
+      1, arm, gnss::ClockElimination::Projection, huber);
+  SatelliteDifferencePseudorangeFactor satCodeDd(
+      1, gnss::ClockElimination::DoubleDifference, huber);
+  SatelliteDifferencePseudorangeFactorArm satCodeArmDd(
+      1, arm, gnss::ClockElimination::DoubleDifference, huber);
+  DoubleDifferencePseudorangeFactor smarterCode(
+      1, gnss::ClockElimination::Projection, huber);
+  DoubleDifferencePseudorangeFactorArm smarterCodeArm(
+      1, arm, gnss::ClockElimination::Projection, huber);
+  DifferentialCarrierPhaseFactor diffPhase(1, 2, huber);
+  DifferentialCarrierPhaseFactorArm diffPhaseArm(1, 2, arm, huber);
+  ReceiverDifferenceCarrierPhaseFactor smartPhase(1, 2, huber);
+  ReceiverDifferenceCarrierPhaseFactorArm smartPhaseArm(1, 2, arm, huber);
+  SatelliteDifferenceCarrierPhaseFactor satPhase(
+      1, gnss::ClockElimination::Projection, huber);
+  SatelliteDifferenceCarrierPhaseFactorArm satPhaseArm(
+      1, arm, gnss::ClockElimination::Projection, huber);
+  SatelliteDifferenceCarrierPhaseFactor satPhaseDd(
+      1, gnss::ClockElimination::DoubleDifference, huber);
+  SatelliteDifferenceCarrierPhaseFactorArm satPhaseArmDd(
+      1, arm, gnss::ClockElimination::DoubleDifference, huber);
+  DoubleDifferenceCarrierPhaseFactor smarterPhase(
+      1, gnss::ClockElimination::Projection, huber);
+  DoubleDifferenceCarrierPhaseFactorArm smarterPhaseArm(
+      1, arm, gnss::ClockElimination::Projection, huber);
+  for (Key i = 0; i < 2; ++i) {
+    const auto& sat = i == 0 ? kSat1 : kSat2;
+    const double pr = kPr + 1e6 * i;
+    const double difference = i == 0 ? 12.0 : -4.0;
+    const gnss::Pseudorange rawCode(sat, 0.0);
+    const gnss::CarrierPhase rawPhase(kLam, sat, 0.0);
+    diffCode.add(5 + i, rawCode, pr, 0.5);
+    diffCodeArm.add(5 + i, rawCode, pr, 0.5);
+    satCode.add(5 + i, rawCode, pr, 0.5);
+    satCodeArm.add(5 + i, rawCode, pr, 0.5);
+    satCodeDd.add(5 + i, rawCode, pr, 0.5);
+    satCodeArmDd.add(5 + i, rawCode, pr, 0.5);
+    diffPhase.add(5 + i, 10 + i, rawPhase, pr, 0.01);
+    diffPhaseArm.add(5 + i, 10 + i, rawPhase, pr, 0.01);
+    satPhase.add(5 + i, 10 + i, rawPhase, pr, 0.01);
+    satPhaseArm.add(5 + i, 10 + i, rawPhase, pr, 0.01);
+    satPhaseDd.add(5 + i, 10 + i, rawPhase, pr, 0.01);
+    satPhaseArmDd.add(5 + i, 10 + i, rawPhase, pr, 0.01);
+    const gnss::DifferencedPseudorange code(kBase, sat, sat);
+    const gnss::DifferencedCarrierPhase phase(kLam, kBase, sat, sat);
+    smartCode.add(code, difference, 0.5);
+    smartCodeArm.add(code, difference, 0.5);
+    smarterCode.add(code, difference, 0.5);
+    smarterCodeArm.add(code, difference, 0.5);
+    smartPhase.add(10 + i, phase, difference, 0.01);
+    smartPhaseArm.add(10 + i, phase, difference, 0.01);
+    smarterPhase.add(10 + i, phase, difference, 0.01);
+    smarterPhaseArm.add(10 + i, phase, difference, 0.01);
+  }
+  EXPECT(equalsObj(diffCode));
+  EXPECT(equalsObj(diffCodeArm));
+  EXPECT(equalsObj(smartCode));
+  EXPECT(equalsObj(smartCodeArm));
+  EXPECT(equalsObj(satCode));
+  EXPECT(equalsObj(satCodeArm));
+  EXPECT(equalsObj(satCodeDd));
+  EXPECT(equalsObj(satCodeArmDd));
+  EXPECT(equalsObj(smarterCode));
+  EXPECT(equalsObj(smarterCodeArm));
+  EXPECT(equalsObj(diffPhase));
+  EXPECT(equalsObj(diffPhaseArm));
+  EXPECT(equalsObj(smartPhase));
+  EXPECT(equalsObj(smartPhaseArm));
+  EXPECT(equalsObj(satPhase));
+  EXPECT(equalsObj(satPhaseArm));
+  EXPECT(equalsObj(satPhaseDd));
+  EXPECT(equalsObj(satPhaseArmDd));
+  EXPECT(equalsObj(smarterPhase));
+  EXPECT(equalsObj(smarterPhaseArm));
+}
+
+/* ************************************************************************* */
 // Cached base geometry and correlated weights survive serialization.
 TEST(DoubleDifferencePseudorangeFactor, BatchedSerialization) {
   const gnss::DifferencedPseudorange ref(kBase, kSat2, kSat1);

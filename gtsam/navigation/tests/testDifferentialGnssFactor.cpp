@@ -17,7 +17,6 @@
  */
 
 #include <CppUnitLite/TestHarness.h>
-#include <gtsam/base/serializationTestHelpers.h>
 #include <gtsam/discrete/DiscreteValues.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/inference/Symbol.h>
@@ -34,17 +33,6 @@
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/slam/PriorFactor.h>
 
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-#include <boost/serialization/export.hpp>
-namespace serializationTestHelpers = gtsam::serializationTestHelpers;
-BOOST_CLASS_EXPORT_GUID(gtsam::noiseModel::Robust, "gtsam_noiseModel_Robust")
-BOOST_CLASS_EXPORT_GUID(gtsam::noiseModel::Unit, "gtsam_noiseModel_Unit")
-BOOST_CLASS_EXPORT_GUID(gtsam::noiseModel::Diagonal,
-                        "gtsam_noiseModel_Diagonal")
-BOOST_CLASS_EXPORT_GUID(gtsam::noiseModel::mEstimator::Huber,
-                        "gtsam_noiseModel_mEstimator_Huber")
-#endif
-
 #include <cmath>
 #include <vector>
 
@@ -56,9 +44,7 @@ using gtsam::AmbiguityGraph;
 using gtsam::assert_equal;
 using gtsam::BetweenFactor;
 using gtsam::DifferentialCarrierPhaseFactor;
-using gtsam::DifferentialCarrierPhaseFactorArm;
 using gtsam::DifferentialPseudorangeFactor;
-using gtsam::DifferentialPseudorangeFactorArm;
 using gtsam::DiscreteValues;
 using gtsam::DoubleDifferenceCarrierPhaseFactor;
 using gtsam::DoubleDifferenceCarrierPhaseFactorArm;
@@ -768,100 +754,6 @@ TEST(DifferentialGnssFactor, CommonClockEliminationModes) {
     compare(phaseArm, projectedPhaseArm);
   }
 }
-
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-/* ************************************************************************* */
-// Verifies serialization of all sixteen differential GNSS factor variants.
-TEST(DifferentialGnssFactor, SerializationRoundTrip) {
-  const auto sats = makeSatelliteGeometry(4, 0.0);
-  const Point3 basePos(1112000.0, -4840000.0, 3980000.0);
-  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
-  const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, -0.2, 0.3), basePos);
-  const gnss::LeverArm arm(Point3(0.3, -0.1, 0.5), ecef_T_nav);
-
-  DifferentialPseudorangeFactor diffCode(X(1), C(0), huber);
-  DifferentialPseudorangeFactorArm diffCodeArm(X(1), C(0), arm, huber);
-  ReceiverDifferencePseudorangeFactor smartCode(X(1), C(0), huber);
-  ReceiverDifferencePseudorangeFactorArm smartCodeArm(X(1), C(0), arm, huber);
-  SatelliteDifferencePseudorangeFactor satCode(
-      X(1), gnss::ClockElimination::Projection, huber);
-  SatelliteDifferencePseudorangeFactorArm satCodeArm(
-      X(1), arm, gnss::ClockElimination::Projection, huber);
-  SatelliteDifferencePseudorangeFactor satCodeDd(
-      X(1), gnss::ClockElimination::DoubleDifference, huber);
-  SatelliteDifferencePseudorangeFactorArm satCodeArmDd(
-      X(1), arm, gnss::ClockElimination::DoubleDifference, huber);
-  DoubleDifferencePseudorangeFactor smarterCode(
-      X(1), gnss::ClockElimination::Projection, huber);
-  DoubleDifferencePseudorangeFactorArm smarterCodeArm(
-      X(1), arm, gnss::ClockElimination::Projection, huber);
-  DifferentialCarrierPhaseFactor diffPhase(X(1), C(0), huber);
-  DifferentialCarrierPhaseFactorArm diffPhaseArm(X(1), C(0), arm, huber);
-  ReceiverDifferenceCarrierPhaseFactor smartPhase(X(1), C(0), huber);
-  ReceiverDifferenceCarrierPhaseFactorArm smartPhaseArm(X(1), C(0), arm, huber);
-  SatelliteDifferenceCarrierPhaseFactor satPhase(
-      X(1), gnss::ClockElimination::Projection, huber);
-  SatelliteDifferenceCarrierPhaseFactorArm satPhaseArm(
-      X(1), arm, gnss::ClockElimination::Projection, huber);
-  SatelliteDifferenceCarrierPhaseFactor satPhaseDd(
-      X(1), gnss::ClockElimination::DoubleDifference, huber);
-  SatelliteDifferenceCarrierPhaseFactorArm satPhaseArmDd(
-      X(1), arm, gnss::ClockElimination::DoubleDifference, huber);
-  DoubleDifferenceCarrierPhaseFactor smarterPhase(
-      X(1), gnss::ClockElimination::Projection, huber);
-  DoubleDifferenceCarrierPhaseFactorArm smarterPhaseArm(
-      X(1), arm, gnss::ClockElimination::Projection, huber);
-  for (size_t i = 0; i < 2; ++i) {
-    const auto& sat = sats[i];
-    const double pr = 2.1e7 + 1e6 * i;
-    const double difference = i == 0 ? 12.0 : -4.0;
-    const gnss::Pseudorange rawCode(sat, 0.0);
-    const gnss::CarrierPhase rawPhase(kLambdaL1, sat, 0.0);
-    diffCode.add(B(i), rawCode, pr, 0.5);
-    diffCodeArm.add(B(i), rawCode, pr, 0.5);
-    satCode.add(B(i), rawCode, pr, 0.5);
-    satCodeArm.add(B(i), rawCode, pr, 0.5);
-    satCodeDd.add(B(i), rawCode, pr, 0.5);
-    satCodeArmDd.add(B(i), rawCode, pr, 0.5);
-    diffPhase.add(B(i), N(i), rawPhase, pr, 0.01);
-    diffPhaseArm.add(B(i), N(i), rawPhase, pr, 0.01);
-    satPhase.add(B(i), N(i), rawPhase, pr, 0.01);
-    satPhaseArm.add(B(i), N(i), rawPhase, pr, 0.01);
-    satPhaseDd.add(B(i), N(i), rawPhase, pr, 0.01);
-    satPhaseArmDd.add(B(i), N(i), rawPhase, pr, 0.01);
-    const gnss::DifferencedPseudorange code(basePos, sat, sat);
-    const gnss::DifferencedCarrierPhase phase(kLambdaL1, basePos, sat, sat);
-    smartCode.add(code, difference, 0.5);
-    smartCodeArm.add(code, difference, 0.5);
-    smarterCode.add(code, difference, 0.5);
-    smarterCodeArm.add(code, difference, 0.5);
-    smartPhase.add(N(i), phase, difference, 0.01);
-    smartPhaseArm.add(N(i), phase, difference, 0.01);
-    smarterPhase.add(N(i), phase, difference, 0.01);
-    smarterPhaseArm.add(N(i), phase, difference, 0.01);
-  }
-  EXPECT(serializationTestHelpers::equalsObj(diffCode));
-  EXPECT(serializationTestHelpers::equalsObj(diffCodeArm));
-  EXPECT(serializationTestHelpers::equalsObj(smartCode));
-  EXPECT(serializationTestHelpers::equalsObj(smartCodeArm));
-  EXPECT(serializationTestHelpers::equalsObj(satCode));
-  EXPECT(serializationTestHelpers::equalsObj(satCodeArm));
-  EXPECT(serializationTestHelpers::equalsObj(satCodeDd));
-  EXPECT(serializationTestHelpers::equalsObj(satCodeArmDd));
-  EXPECT(serializationTestHelpers::equalsObj(smarterCode));
-  EXPECT(serializationTestHelpers::equalsObj(smarterCodeArm));
-  EXPECT(serializationTestHelpers::equalsObj(diffPhase));
-  EXPECT(serializationTestHelpers::equalsObj(diffPhaseArm));
-  EXPECT(serializationTestHelpers::equalsObj(smartPhase));
-  EXPECT(serializationTestHelpers::equalsObj(smartPhaseArm));
-  EXPECT(serializationTestHelpers::equalsObj(satPhase));
-  EXPECT(serializationTestHelpers::equalsObj(satPhaseArm));
-  EXPECT(serializationTestHelpers::equalsObj(satPhaseDd));
-  EXPECT(serializationTestHelpers::equalsObj(satPhaseArmDd));
-  EXPECT(serializationTestHelpers::equalsObj(smarterPhase));
-  EXPECT(serializationTestHelpers::equalsObj(smarterPhaseArm));
-}
-#endif
 
 /* ************************************************************************* */
 // Verifies SatelliteDifference projection matches explicit Gaussian receiver
