@@ -170,7 +170,10 @@ Matrix3 Pose2::ExpmapDerivative(const Vector3& v) {
     // Chirikjian11book2, pg. 36
     // ExpmapDerivative is the right Jacobian J_r: exp(v+dv) is approximated
     // by exp(v)*exp(J_r(v)*dv). See Chirikjian11book2, pg. 36.
-    double sZalpha = sin(alpha)/alpha, c_1Zalpha = (cos(alpha)-1)/alpha;
+    // cos(alpha)-1 is written with the half angle to avoid cancellation.
+    double sinHalfAlpha = sin(0.5*alpha);
+    double sZalpha = sin(alpha)/alpha;
+    double c_1Zalpha = -2*sinHalfAlpha*sinHalfAlpha/alpha;
     double v1Zalpha = v[0]/alpha, v2Zalpha = v[1]/alpha;
     J << sZalpha, -c_1Zalpha, v1Zalpha + v2Zalpha*c_1Zalpha - v1Zalpha*sZalpha,
          c_1Zalpha, sZalpha, -v1Zalpha*c_1Zalpha + v2Zalpha - v2Zalpha*sZalpha,
@@ -178,10 +181,10 @@ Matrix3 Pose2::ExpmapDerivative(const Vector3& v) {
   }
   else {
     // Thanks to Krunal: Apply L'Hospital rule to several times to
-    // compute the limits when alpha -> 0
-    J << 1,0,-0.5*v[1],
-        0,1, 0.5*v[0],
-        0,0, 1;
+    // compute the limits when alpha -> 0, plus the first-order terms in alpha
+    J << 1, 0.5*alpha, -0.5*v[1] + v[0]*alpha/6,
+        -0.5*alpha, 1, 0.5*v[0] + v[1]*alpha/6,
+        0, 0, 1;
   }
 
   return J;
@@ -193,7 +196,8 @@ Matrix3 Pose2::LogmapDerivative(const Vector3& v) {
   Matrix3 J;
   if (std::abs(alpha) > 1e-5) {
     double alphaInv = 1/alpha;
-    double halfCotHalfAlpha = 0.5*sin(alpha)/(1-cos(alpha));
+    // Same as 0.5*sin(alpha)/(1-cos(alpha)), which loses precision as alpha -> 0.
+    double halfCotHalfAlpha = 0.5/tan(0.5*alpha);
     double v1 = v[0], v2 = v[1];
 
     J << alpha*halfCotHalfAlpha, -0.5*alpha, v1*alphaInv - v1*halfCotHalfAlpha + 0.5*v2,
@@ -201,9 +205,10 @@ Matrix3 Pose2::LogmapDerivative(const Vector3& v) {
          0, 0, 1;
   }
   else {
-    J << 1,0, 0.5*v[1],
-        0,1, -0.5*v[0],
-        0,0, 1;
+    // Limits when alpha -> 0, plus the first-order terms in alpha
+    J << 1, -0.5*alpha, 0.5*v[1] + v[0]*alpha/12,
+        0.5*alpha, 1, -0.5*v[0] + v[1]*alpha/12,
+        0, 0, 1;
   }
   return J;
 }

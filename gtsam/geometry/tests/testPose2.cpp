@@ -286,6 +286,26 @@ TEST(Pose2, LogmapDerivativeTangentNearZero) {
   EXPECT(assert_equal<Matrix3>(I_3x3, identity, 1e-12));
 }
 
+// Compares both Jacobians with their series on each side of the 1e-5 cutoff.
+TEST(Pose2, DerivativesNearSmallAngleCutoff) {
+  const double x = 50.0, y = 30.0;
+  for (const double alpha : {-1.1e-5, -9e-6, 9e-6, 1.1e-5}) {
+    const Vector3 xi{x, y, alpha};
+    // Dropped terms are of order alpha^2, below 1e-8 for these values.
+    const Matrix3 expectedExpmap{
+        {1.0, alpha / 2, -y / 2 + x * alpha / 6},
+        {-alpha / 2, 1.0, x / 2 + y * alpha / 6},
+        {0.0, 0.0, 1.0}};
+    const Matrix3 expectedLogmap{
+        {1.0, -alpha / 2, y / 2 + x * alpha / 12},
+        {alpha / 2, 1.0, -x / 2 + y * alpha / 12},
+        {0.0, 0.0, 1.0}};
+
+    EXPECT(assert_equal(expectedExpmap, Pose2::ExpmapDerivative(xi), 1e-8));
+    EXPECT(assert_equal(expectedLogmap, Pose2::LogmapDerivative(xi), 1e-8));
+  }
+}
+
 }  // namespace logmap_derivative
 /* ************************************************************************* */
 
