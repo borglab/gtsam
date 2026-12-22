@@ -208,9 +208,10 @@ TEST(DifferentialGnssFactor, ExactEquivalenceWithClassicalDoubleDifferencing) {
   const Values smarterEst =
       GaussNewtonOptimizer(smarterGraph, smarterInit, gnParams).optimize();
 
-  // Eliminating the clock must preserve the rover position.
+  // Eliminating the clock must preserve the rover position. Rounding of ranges
+  // near 2e7 m, amplified by the satellite geometry, exceeds 1e-8 m.
   EXPECT(assert_equal(smartEst.at<Point3>(X(1)), smarterEst.at<Point3>(X(1)),
-                      1e-8));
+                      1e-6));
 
   // Build classical correlated (S-1)x(S-1) double-difference reference (pivot
   // s=0).
