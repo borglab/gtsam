@@ -508,4 +508,4 @@ The [GNSS factor tables](../../navigation.md#gnss) link to runnable Python guide
 
 `GnssScenarioRunner` generates code, phase, and range-rate observations using the measurement models described above. A simulation combines nominal circular [GPS](https://gssc.esa.int/navipedia/index.php/GPS_Space_Segment) and [Galileo](https://gssc.esa.int/navipedia/index.php/Galileo_Space_Segment) orbits, a local ENU frame, and one or more antenna trajectories derived from `Scenario` objects. Each supported carrier band has its own ambiguity and frequency-dependent ionospheric delay. The same trajectory can supply IMU measurements through `ScenarioRunner`.
 
-The [GNSS scenario runner guide](GnssScenarioRunner.ipynb) demonstrates the measurement, truth, and tracking-arc APIs in a runnable notebook.
+The [GNSS scenario runner guide](GnssScenarioRunner.ipynb) explains how to set the local origin and read measurements and truth records. The [GNSS scenario example](../../../../python/gtsam/examples/navigation/gnss/GnssScenarioExample.ipynb) shows how a cycle slip and a tracking outage affect a moving antenna.

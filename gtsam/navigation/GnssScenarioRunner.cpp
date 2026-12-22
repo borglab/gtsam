@@ -239,14 +239,15 @@ GnssSimulation GnssScenarioRunner::simulate(size_t seed) const {
   size_t clockStream = 1;
   for (auto& trajectory : result.receivers_) {
     Draws clock(seed, clockStream++);
-    double bias = clock.uniform(-80e-9, 80e-9);
+    trajectory.front().clockBias = clock.uniform(-80e-9, 80e-9);
     const double drift = clock.uniform(-0.5, 0.5) / gnss::C_LIGHT;
-    for (auto& rx : trajectory) {
-      rx.clockBias = bias;
-      rx.clockDrift = params_.receiverClockStep > 0
-                          ? clock.normal(params_.receiverClockStep) / dt_
-                          : drift;
-      bias += dt_ * rx.clockDrift;
+    const double step = params_.receiverClockStep;
+    trajectory.front().clockDrift = step > 0 ? 0.0 : drift;
+    // DopplerFactor uses the interval ending at k, including the last sample.
+    for (size_t k = 1; k < epochs_; ++k) {
+      auto& rx = trajectory[k];
+      rx.clockDrift = step > 0 ? clock.normal(step) / dt_ : drift;
+      rx.clockBias = trajectory[k - 1].clockBias + dt_ * rx.clockDrift;
     }
   }
 

@@ -32,8 +32,9 @@ struct GTSAM_EXPORT GnssSimulationParams {
   double sigmaPhase = 0.004;        ///< Phase standard deviation (m).
   double sigmaRate = 0.05;          ///< Range rate standard deviation (m/s).
   double satelliteBiasStep = 0.03;  ///< Common residual walk per epoch (m).
-  double receiverClockStep =
-      0;  ///< Clock walk per epoch (s), zero uses linear drift.
+  /// Clock walk standard deviation per epoch (s). Zero selects linear drift.
+  /// For a walk, drift is zero at epoch 0 and uses the preceding interval after it.
+  double receiverClockStep = 0;
   double minElevation = 0;  ///< Elevation mask at the base (rad).
   bool elevationWeighting =
       false;  ///< Scale variances by 1 + 10 exp(-elevation / 10 degrees).

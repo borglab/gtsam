@@ -88,9 +88,11 @@ void GnssConstellation::addSystem(GnssSystem system, double nodeLongitude,
       }))
     throw std::invalid_argument("GNSS system already added");
 
-  // Clock draws are independent of constellation insertion order.
+  // A third seed word separates satellite clocks from the runner's two-word
+  // streams, even when both use the same seed. Keep system order irrelevant.
+  constexpr unsigned satelliteClockTag = 0x534154u;  // "SAT"
   std::seed_seq seed{static_cast<unsigned>(seed_),
-                     static_cast<unsigned>(system)};
+                     static_cast<unsigned>(system), satelliteClockTag};
   std::mt19937 random(seed);
   auto symmetric = [&]() { return 2.0 * random() / random.max() - 1.0; };
   for (size_t plane = 0; plane < planes; ++plane) {

@@ -15,6 +15,7 @@
  * Author: Frank Dellaert
  */
 #include <CppUnitLite/TestHarness.h>
+#include <gtsam/navigation/DopplerFactor.h>
 #include <gtsam/navigation/GnssModels.h>
 #include <gtsam/navigation/GnssScenarioRunner.h>
 
@@ -262,6 +263,57 @@ TEST(GnssScenarioRunner, RotatingRig) {
     DOUBLES_EQUAL(data.truth(2, 1, 1, band).commonBias, truth.commonBias, 0);
     EXPECT(truth.ambiguity() != truth.integerAmbiguity);
   }
+}
+
+// A clock walk must agree with consecutive DopplerFactor biases at truth.
+TEST(GnssScenarioRunner, ClockWalkDoppler) {
+  auto params = noiseless();
+  params.receiverClockStep = 2e-9;
+  const double dt = 0.25;
+  const GnssBand band = GnssBand::L1;
+  GnssScenarioRunner runner(gpsOnly(42), frame(), 5, dt, params);
+  runner.addSatellite(1, band);
+  const auto data = runner.simulate(9);
+  DOUBLES_EQUAL(0.0, data.receiver(0, 0).clockDrift, 0.0);
+  EXPECT(data.receiver(0, 1).clockBias != data.receiver(0, 0).clockBias);
+  for (size_t k = 1; k < 5; ++k) {
+    const auto rx = data.receiver(0, k);
+    const auto sat = data.satellite(1, k);
+    DopplerFactor factor(Key{0}, Key{1}, Key{2}, dt);
+    factor.add({sat.position, sat.velocity, rx.position, sat.clockDrift},
+               data.observation(0, 1, k, band).rangeRate);
+    Values values;
+    values.insert(0, rx.velocity);
+    values.insert(1, data.receiver(0, k - 1).clockBias);
+    values.insert(2, rx.clockBias);
+    DOUBLES_EQUAL(0.0, factor.unwhitenedError(values)[0], 1e-10);
+  }
+}
+
+// Equal user seeds must not replay the same draws at different physical scales.
+TEST(GnssScenarioRunner, SeparateClockStreams) {
+  constexpr size_t seed = 42;
+  auto constellation = gpsOnly(seed);
+  constellation.addGalileo();
+  GnssScenarioRunner runner(constellation, frame(), 1, 1.0, {});
+  runner.addSatellite(1, GnssBand::L1);
+  const auto data = runner.simulate(seed);
+  const auto base = data.receiver(0, 0);
+  const auto galileo = constellation.satellite(24, 0);
+  const auto gps = constellation.satellite(0, 0);
+  const double phase = data.truth(0, 1, 0, GnssBand::L1).receiverPhase;
+
+  // Undo each uniform draw's shift and scale to compare on [-1, 1].
+  EXPECT(std::abs(galileo.clockBias / 5e-4 - base.clockBias / 80e-9) > 1e-6);
+  EXPECT(std::abs(galileo.clockDrift / 1e-10 -
+                  base.clockDrift * gnss::C_LIGHT / 0.5) > 1e-6);
+  EXPECT(std::abs(gps.clockBias / 5e-4 - (phase - 0.5) / 0.45) > 1e-6);
+
+  GnssConstellation reversed(seed, 0);
+  reversed.addGalileo();
+  reversed.addGps();
+  DOUBLES_EQUAL(galileo.clockBias, reversed.satellite(0, 0).clockBias, 0.0);
+  DOUBLES_EQUAL(gps.clockBias, reversed.satellite(24, 0).clockBias, 0.0);
 }
 
 // Events affect only the selected receiver.

@@ -369,6 +369,8 @@
       border-top-width: 5px;
       box-shadow: var(--shadow-ex);
     }
+    .card.kind-example.sim { border-color: var(--sim-line); border-top-color: var(--sim); }
+    .card.kind-example.sim:hover, .card.kind-example.sim.hi { border-color: var(--sim); }
     .card.kind-example.t1 { border-color: rgba(37, 99, 235, 0.38); border-top-color: var(--t1); }
     .card.kind-example.t2 { border-color: rgba(13, 148, 136, 0.42); border-top-color: var(--t2); }
     .card.kind-example.t3 { border-color: rgba(124, 58, 237, 0.42); border-top-color: var(--t3); }
@@ -386,7 +388,6 @@
       border-color: var(--t3);
       border-style: dashed;
     }
-    .card.kind-guide.sim:hover, .card.kind-guide.sim.hi { border-color: var(--sim); }
 
     /* LIVE APP card: distinct dark-hero green accent */
     .card.kind-app {
@@ -1021,19 +1022,21 @@
         </a>
 
         <!-- ==================== SIMULATION ==================== -->
-        <a class="card kind-guide sim" id="n-simulator" data-tags="sim guide phase"
-           data-slug="gnssscenariorunner"
-           data-fallback="../../../../../../gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb"
-           data-title="User Guide · GnssScenarioRunner"
+        <a class="card kind-example sim" id="n-simulator" data-tags="sim example phase"
+           data-slug="gnssscenarioexample"
+           data-fallback="../GnssScenarioExample.ipynb"
+           data-title="Example · GPS and Galileo simulation"
            data-desc="GnssConstellation propagates nominal GPS and Galileo constellations. GnssScenarioRunner generates multifrequency code, carrier phase and Doppler along antenna trajectories, with shared errors, lever arms, cycle slips and dropouts."
-           data-guide-slug="scenariorunner" data-guide-label="IMU ScenarioRunner"
-           data-guide-fallback="../../../../../../gtsam/navigation/doc/ScenarioRunner.ipynb"
+           data-guide-slug="gnssscenariorunner" data-guide-label="GNSS Simulator Guide"
+           data-guide-fallback="../../../../../../gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb"
+           data-guide2-slug="scenariorunner" data-guide2-label="IMU ScenarioRunner"
+           data-guide2-fallback="../../../../../../gtsam/navigation/doc/ScenarioRunner.ipynb"
            data-navipedia="GNSS_Basic_Observables" data-navipedia-label="GNSS Observables"
-           href="../../../../../../gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb" target="_top"
+           href="../GnssScenarioExample.ipynb" target="_top"
            style="left:400px;top:1640px;width:330px;height:236px;">
-          <div class="card-ribbon"><span>&#x1F4D6; User Guide</span><span>Synthetic data</span></div>
+          <div class="card-ribbon"><span>&#9654; Example</span><span>Synthetic data</span></div>
           <div class="card-body">
-            <div class="card-title">GNSS Scenario Runner</div>
+            <div class="card-title">GNSS Scenario Example</div>
             <div class="sketch-box">
               <img src="scenario-runner.png" data-preview alt="Turning antenna trajectories and simulated carrier-phase lock interruptions" />
               <button class="zoom-btn" type="button" title="Zoom simulation plot" aria-label="Zoom GNSS simulation plot">&#x2922;</button>

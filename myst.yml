@@ -128,6 +128,7 @@ project:
       - title: GNSS
         file: ./python/gtsam/examples/navigation/gnss/GnssExamples.md
         children:
+        - file: ./python/gtsam/examples/navigation/gnss/GnssScenarioExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/SinglePointPositioningExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/GnssOdometryExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/RtkAndPppExample.ipynb
