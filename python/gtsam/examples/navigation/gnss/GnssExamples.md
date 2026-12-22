@@ -12,7 +12,7 @@ The [three-rover example](MultiRoverGnssExample.ipynb) uses [iSAM2](../../../../
 
 The roadmap connects eleven raw-GNSS examples, the GPSFactor example, the factor and simulation guides, and the live CORS showcase. The factor-graph sketches come from the [Navigation GNSS tables](../../../../../gtsam/navigation/navigation.md#gnss), and the simulation cards show plots from the corresponding notebooks. Select Simulation to highlight the synthetic experiments, hover any node to trace connected paths, or click &#x2922; to enlarge its graph or plot. You can also open the <a href="/gnss-walkthrough/index.html">roadmap full screen</a>.
 
-```{iframe} https://borglab.github.io/gtsam/gnss-walkthrough/index.html
+```{iframe} /gnss-walkthrough/index.html
 :width: 100%
 :class: gnss-walkthrough-frame col-screen-inset-right
 :title: Interactive GNSS factor-graph roadmap
