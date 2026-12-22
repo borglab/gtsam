@@ -89,14 +89,16 @@ isam = ISAM2(isamParams);
 currentIMUPoseGlobal = Pose3();
 
 %% Get initial conditions for the estimated trajectory
-currentVelocityGlobal = [1;0;0]; % the vehicle is stationary at the beginning
+currentVelocityGlobal = [1;0;0]; % the vehicle starts with forward velocity
 currentBias = imuBias.ConstantBias(zeros(3,1), zeros(3,1));
 
 sigma_init_v = noiseModel.Isotropic.Sigma(3, 1.0);
 sigma_init_b = noiseModel.Isotropic.Sigmas([ 0.100; 0.100; 0.100; 5.00e-05; 5.00e-05; 5.00e-05 ]);
 sigma_between_b = [ IMU_metadata.AccelerometerBiasSigma * ones(3,1); IMU_metadata.GyroscopeBiasSigma * ones(3,1) ];
-g = [0;0;-9.8];
-w_coriolis = [0;0;0];
+params = gtsam.PreintegrationParams.MakeSharedU(9.8);
+params.setAccelerometerCovariance(IMU_metadata.AccelerometerSigma.^2 * eye(3));
+params.setGyroscopeCovariance(IMU_metadata.GyroscopeSigma.^2 * eye(3));
+params.setIntegrationCovariance(IMU_metadata.IntegrationSigma.^2 * eye(3));
 
 
 for i=1:steps
@@ -148,33 +150,22 @@ for i=1:steps
         fg.add(BetweenFactorPose3(i-1,i, step, covariance));
         
         deltaT = 1;
-        logmap = Pose3.Logmap(step);
+        logmap = Pose3.Logmap(step) / deltaT;
         omega = logmap(1:3);
         velocity = logmap(4:6);
-        %% Simulate IMU measurements, considering Coriolis effect 
-        % (in this simple example we neglect gravity and there are no other forces acting on the body)
-        acc_omega = imuSimulator.calculateIMUMeas_coriolis( ...
-        omega, omega, velocity, velocity, deltaT);
-    
-        [ currentIMUPoseGlobal, currentVelocityGlobal ] = imuSimulator.integrateTrajectory( ...
-    currentIMUPoseGlobal, omega, velocity, velocity, deltaT);
-        
-        params = gtsam.PreintegrationParams.MakeSharedD(9.81);
-        params.setAccelerometerCovariance(IMU_metadata.AccelerometerSigma.^2 * eye(3));
-        params.setGyroscopeCovariance(IMU_metadata.GyroscopeSigma.^2 * eye(3));
-        params.setIntegrationCovariance(IMU_metadata.IntegrationSigma.^2 * eye(3));
-        currentSummarizedMeasurement = gtsam.PreintegratedImuMeasurements( ...
-        params, currentBias);
-    
-        accMeas = acc_omega(1:3)-g;
-        omegaMeas = acc_omega(4:6);
-        currentSummarizedMeasurement.integrateMeasurement(accMeas, omegaMeas, deltaT);
+
+        % Use the same constant-twist trajectory for the camera ground truth
+        % and the ideal IMU readings. Gravity is negative Z in navigation.
+        scenario = ConstantTwistScenario(omega, velocity, currentIMUPoseGlobal);
+        runner = ScenarioRunner(scenario, params, deltaT / 100, imuBias.ConstantBias());
+        currentSummarizedMeasurement = runner.integrate(deltaT, currentBias, false);
+        currentIMUPoseGlobal = scenario.pose(deltaT);
 
         %% create IMU factor
         fg.add(ImuFactor( ...
         i-1, currentVelKey-1, ...
         i, currentVelKey, ...
-        currentBiasKey, currentSummarizedMeasurement));
+        currentBiasKey-1, currentSummarizedMeasurement));
     
         % Bias evolution as given in the IMU metadata
         fg.add(BetweenFactorConstantBias(currentBiasKey-1, currentBiasKey, imuBias.ConstantBias(zeros(3,1), zeros(3,1)), ...
@@ -192,7 +183,7 @@ for i=1:steps
         % All landmarks seen in every frame
         try
             z = cam.project(landmarks{j});
-            fg.add(TransformCalProjectionFactorCal3_S2(z, z_cov, i, transformKey, 100+j, calibrationKey, false, true));
+            fg.add(ProjectionFactorPPPCCal3_S2(z, z_cov, i, transformKey, 100+j, calibrationKey, false, true));
         catch
             cheirality_exception_count = cheirality_exception_count + 1;
         end % end try/catch
@@ -226,7 +217,7 @@ for i=1:steps
         
         for f=0:isam_fg.size()-1
            nonlinear_factor = isam_fg.at(f);
-           if strcmp(class(nonlinear_factor),'gtsam.TransformCalProjectionFactorCal3_S2')
+           if strcmp(class(nonlinear_factor),'gtsam.ProjectionFactorPPPCCal3_S2')
                gaussian_factor = nonlinear_factor.linearize(isam_values);
                A = gaussian_factor.getA();
                b = gaussian_factor.getb();
