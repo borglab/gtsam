@@ -13,6 +13,35 @@ class TestGnssScenarioRunner(unittest.TestCase):
         self.gps.addGps()
         self.params = gtsam.GnssSimulationParams()
 
+    def test_atlanta_frame(self):
+        """The Atlanta preset uses the same frame as a custom ENU trajectory."""
+        gnss = gtsam.gnss
+        origin = gnss.ecefFromLla(33.7756, -84.3963, 290.0)
+        rotation = gnss.enuRotationFromEcef(33.7756, -84.3963)
+        runner = gtsam.GnssScenarioRunner.Atlanta(3, 10.0, 42, self.params)
+        self.assertEqual(runner.satelliteCount(), 7)
+        data = runner.simulate(42)
+        self.assertTrue(data.hasObservation(1, runner.satelliteId(0), 2, gtsam.GnssBand.L1))
+        np.testing.assert_allclose(runner.enuFrame().translation(), origin)
+        rover = data.receiver(1, 0).position
+        local = gnss.enuFromEcef(rover, origin, rotation)
+        np.testing.assert_allclose(local, [120, -42.5, 4], rtol=0, atol=1e-8)
+        np.testing.assert_allclose(gnss.ecefFromEnu(local, origin, rotation),
+                                   rover, rtol=0, atol=1e-8)
+        np.testing.assert_allclose(gnss.ecefFromLla(0, 0), [6378137, 0, 0])
+
+    def test_trajectory(self):
+        """Trajectory rows and single points use the same ENU convention."""
+        gnss = gtsam.gnss
+        origin = gnss.ecefFromLla(0, 0)
+        rotation = gnss.enuRotationFromEcef(0, 0)
+        local = np.array([[0., 0., 0.], [1., 2., 3.]])
+        ecef = gnss.ecefFromEnu(local, origin, rotation)
+        np.testing.assert_allclose(ecef, [origin, [6378140, 1, 2]])
+        np.testing.assert_allclose(gnss.enuFromEcef(ecef, origin, rotation), local)
+        with self.assertRaises(ValueError):
+            gnss.ecefFromEnu(local.T, origin, rotation)
+
     def rig(self, epochs):
         """Sample both antenna trajectories before the motion leaves scope."""
         runner = gtsam.GnssScenarioRunner(

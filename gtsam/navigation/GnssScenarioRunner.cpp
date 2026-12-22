@@ -146,6 +146,48 @@ GnssScenarioRunner::GnssScenarioRunner(const GnssConstellation& constellation,
   receivers_.emplace_back(epochs, base);
 }
 
+GnssScenarioRunner GnssScenarioRunner::Atlanta(
+    size_t epochs, double dt, size_t seed, const GnssSimulationParams& params,
+    size_t satellites, size_t rovers, bool dualFrequency) {
+  constexpr double lat = 33.7756, lon = -84.3963, rad = M_PI / 180.0;
+  const Pose3 frame(gnss::enuRotationFromEcef(lat, lon).inverse(),
+                    gnss::ecefFromLla(lat, lon, 290.0));
+  GnssConstellation gps(seed + 100, 0.0);
+  // Phase the six planes to put eight GPS satellites above Atlanta.
+  gps.addGps(192 * rad, Vector::Constant(6, 258 * rad));
+  GnssScenarioRunner runner(gps, frame, epochs, dt, params);
+
+  std::vector<std::pair<double, size_t>> visible;
+  for (size_t id = 0; id < gps.size(); ++id) {
+    if (gps.elevation(frame, id, 0) <= 18 * rad) continue;
+    size_t k = 0;
+    while (k < epochs && gps.elevation(frame, id, k * dt) > params.minElevation)
+      ++k;
+    if (k != epochs) continue;
+    const Point3 enu = frame.transformTo(gps.satellite(id, 0).position);
+    visible.emplace_back(std::atan2(enu.x(), enu.y()), id);
+  }
+  if (!satellites || satellites > visible.size())
+    throw std::invalid_argument("Invalid number of visible GPS satellites");
+  std::sort(visible.begin(), visible.end());
+  for (size_t i = 0; i < satellites; ++i) {
+    const size_t index =
+        satellites == 1 ? 0 : i * (visible.size() - 1) / (satellites - 1);
+    const size_t id = visible[index].second;
+    runner.addSatellite(id, GnssBand::L1);
+    if (dualFrequency) runner.addSatellite(id, GnssBand::L2);
+  }
+
+  for (size_t i = 0; i < rovers; ++i) {
+    const double angle = 0.9 * i + 0.3, r = i + 1.0;
+    const Vector3 velocity(1.2 * std::cos(angle), 0.9 * std::sin(angle), 0.05);
+    const Pose3 start(Rot3(), Point3(120 * r, -85 * (r - 0.5), 4 * r));
+    const ConstantTwistScenario motion(Vector3(0, 0, 0.002), velocity, start);
+    runner.addAntenna(motion, Point3::Zero());
+  }
+  return runner;
+}
+
 void GnssScenarioRunner::addSatellite(size_t id) {
   if (id >= constellation_.size() || satellites_.count(id))
     throw std::invalid_argument("Invalid or duplicate satellite ID");
@@ -158,7 +200,9 @@ void GnssScenarioRunner::addSatellite(size_t id, GnssBand band) {
     throw std::invalid_argument("Invalid satellite ID");
   for (size_t index = 0; index < constellation_.bandCount(id); ++index) {
     if (constellation_.band(id, index) == band) {
-      if (!satellites_[id].insert(band).second)
+      auto& bands = satellites_[id];
+      if (bands.empty()) satelliteIds_.push_back(id);
+      if (!bands.insert(band).second)
         throw std::invalid_argument("Duplicate satellite signal");
       return;
     }

@@ -112,6 +112,7 @@ class GTSAM_EXPORT GnssScenarioRunner {
   GnssSimulationParams params_;
   std::vector<std::vector<GnssState>> receivers_;
   std::map<size_t, std::set<GnssBand>> satellites_;
+  std::vector<size_t> satelliteIds_;
   using Event = std::tuple<size_t, size_t, size_t, GnssBand>;
   std::map<Event, int> slips_;
   std::set<Event> outages_;
@@ -134,6 +135,30 @@ class GTSAM_EXPORT GnssScenarioRunner {
   GnssScenarioRunner(const GnssConstellation& constellation,
                      const Pose3& ecef_T_enu, size_t epochs, double dt,
                      const GnssSimulationParams& params);
+
+  /**
+   * Set up the Atlanta short-baseline experiment at Georgia Tech.
+   * Track GPS L1 (optionally L2) on satellites spread across azimuth that
+   * start above 18 degrees and stay above the requested elevation mask.
+   * Each rover follows a different constant body twist in the local frame.
+   * Pass zero rovers to add your own trajectories before calling simulate().
+   * The seed selects satellite clocks. Use simulate(seed) for receiver noise.
+   * @throws std::invalid_argument if the requested satellite count is zero
+   *     or exceeds the number visible throughout the experiment.
+   */
+  static GnssScenarioRunner Atlanta(size_t epochs, double dt, size_t seed,
+                                    const GnssSimulationParams& params,
+                                    size_t satellites = 7, size_t rovers = 1,
+                                    bool dualFrequency = false);
+
+  /// Pose of the local ENU frame in ECEF.
+  const Pose3& enuFrame() const { return ecef_T_enu_; }
+
+  /// Number of distinct satellites selected for tracking.
+  size_t satelliteCount() const { return satelliteIds_.size(); }
+
+  /// Constellation ID in order of first selection, indexed from zero.
+  size_t satelliteId(size_t index) const { return satelliteIds_.at(index); }
 
   /// Track all supported bands of this satellite.
   void addSatellite(size_t id);

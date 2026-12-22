@@ -950,6 +950,13 @@ class GnssScenarioRunner {
   GnssScenarioRunner(const gtsam::GnssConstellation& constellation,
                      const gtsam::Pose3& ecef_T_enu, size_t epochs, double dt,
                      const gtsam::GnssSimulationParams& params);
+  static gtsam::GnssScenarioRunner Atlanta(size_t epochs, double dt, size_t seed,
+                                           const gtsam::GnssSimulationParams& params,
+                                           size_t satellites = 7, size_t rovers = 1,
+                                           bool dualFrequency = false);
+  const gtsam::Pose3& enuFrame() const;
+  size_t satelliteCount() const;
+  size_t satelliteId(size_t index) const;
   void addSatellite(size_t id);
   void addSatellite(size_t id, gtsam::GnssBand band);
   size_t addAntenna(const gtsam::Scenario& scenario, const gtsam::Point3& offset);

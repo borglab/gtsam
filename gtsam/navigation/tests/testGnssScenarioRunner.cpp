@@ -42,6 +42,35 @@ GnssSimulationParams noiseless() {
 
 using namespace simulation_fixture;
 
+// Atlanta selects distinct IDs in azimuth order and shares them across bands.
+TEST(GnssScenarioRunner, Atlanta) {
+  GnssSimulationParams params;
+  params.minElevation = M_PI / 12;
+  const auto runner =
+      GnssScenarioRunner::Atlanta(5, 20, 17, params, 8, 2, true);
+  const auto data = runner.simulate(17);
+  EXPECT_LONGS_EQUAL(8, runner.satelliteCount());
+  const auto& frame = runner.enuFrame();
+  EXPECT(assert_equal(Point3(240, -127.5, 8),
+                      frame.transformTo(data.receiver(2, 0).position), 1e-8));
+  double previous = -M_PI;
+  for (size_t i = 0; i < runner.satelliteCount(); ++i) {
+    const size_t id = runner.satelliteId(i);
+    const Point3 enu = frame.transformTo(data.satellite(id, 0).position);
+    const double azimuth = std::atan2(enu.x(), enu.y());
+    EXPECT(azimuth > previous);
+    previous = azimuth;
+    EXPECT(data.hasObservation(1, id, 0, GnssBand::L1));
+    EXPECT(data.hasObservation(2, id, 4, GnssBand::L2));
+  }
+  CHECK_EXCEPTION(runner.satelliteId(8), std::out_of_range);
+  CHECK_EXCEPTION(GnssScenarioRunner::Atlanta(1, 1, 0, params, 0),
+                  std::invalid_argument);
+  params.minElevation = M_PI / 2;
+  CHECK_EXCEPTION(GnssScenarioRunner::Atlanta(1, 1, 0, params),
+                  std::invalid_argument);
+}
+
 // Differentiate ECEF coordinates, including the rotation of Earth.
 TEST(GnssConstellation, OrbitsAndClocks) {
   const auto gps = gpsOnly(21);
