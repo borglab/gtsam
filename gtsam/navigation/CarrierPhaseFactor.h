@@ -509,9 +509,8 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
  public:
   /**
    * Construct an empty epoch. In DD mode the first row is the reference.
-   * In either mode, a Block estimator gives the whole batch one weight.
-   * For per-satellite robust loss, use ReceiverDifferenceCarrierPhaseFactor
-   * with an explicit clock difference.
+   * In either mode, a Block estimator gives the whole batch one weight, and a
+   * Scalar estimator gives each satellite its own.
    */
   explicit DoubleDifferenceCarrierPhaseFactor(
       Key positionKey,
@@ -593,9 +592,8 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
  public:
   /**
    * Construct an empty epoch. In DD mode the first row is the reference.
-   * In either mode, a Block estimator gives the whole batch one weight.
-   * For per-satellite robust loss, use ReceiverDifferenceCarrierPhaseFactorArm
-   * with an explicit clock difference.
+   * In either mode, a Block estimator gives the whole batch one weight, and a
+   * Scalar estimator gives each satellite its own.
    */
   explicit DoubleDifferenceCarrierPhaseFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
@@ -878,9 +876,8 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
 
   /**
    * Construct an empty batch that eliminates the receiver clock internally.
-   * In either mode, a Block estimator gives the whole batch one weight.
-   * For per-satellite robust loss, use DifferentialCarrierPhaseFactor
-   * with an explicit receiver clock.
+   * In either mode, a Block estimator gives the whole batch one weight, and a
+   * Scalar estimator gives each satellite its own.
    */
   explicit SatelliteDifferenceCarrierPhaseFactor(
       Key receiverPositionKey,
@@ -927,9 +924,8 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
 
   /**
    * Construct an empty batch that eliminates the receiver clock internally.
-   * In either mode, a Block estimator gives the whole batch one weight.
-   * For per-satellite robust loss, use DifferentialCarrierPhaseFactorArm
-   * with an explicit receiver clock.
+   * In either mode, a Block estimator gives the whole batch one weight, and a
+   * Scalar estimator gives each satellite its own.
    */
   SatelliteDifferenceCarrierPhaseFactorArm(
       Key poseKey, const gnss::LeverArm& arm,

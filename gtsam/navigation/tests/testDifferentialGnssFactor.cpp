@@ -44,7 +44,9 @@ using gtsam::AmbiguityGraph;
 using gtsam::assert_equal;
 using gtsam::BetweenFactor;
 using gtsam::DifferentialCarrierPhaseFactor;
+using gtsam::DifferentialCarrierPhaseFactorArm;
 using gtsam::DifferentialPseudorangeFactor;
+using gtsam::DifferentialPseudorangeFactorArm;
 using gtsam::DiscreteValues;
 using gtsam::DoubleDifferenceCarrierPhaseFactor;
 using gtsam::DoubleDifferenceCarrierPhaseFactorArm;
@@ -103,6 +105,19 @@ std::vector<Point3> makeSatelliteGeometry(size_t numSats,
                       rOrb * std::sin(el));
   }
   return sats;
+}
+
+// The clock that minimizes a factor's robust cost, by bisection on its
+// gradient. The noise models under test iterate reweighted means instead.
+double bisectClock(const NonlinearFactor& factor, Values values, Key clock,
+                   double low, double high) {
+  for (int i = 0; i < 100; ++i) {
+    const double middle = 0.5 * (low + high);
+    values.update(clock, middle);
+    const VectorValues gradient = factor.linearize(values)->gradientAtZero();
+    (gradient.at(clock)(0) > 0.0 ? high : low) = middle;
+  }
+  return 0.5 * (low + high);
 }
 
 }  // namespace
@@ -1073,6 +1088,160 @@ TEST(DifferentialGnssFactor, SatelliteDifferenceGaugesAndInvariance) {
   EXPECT(assert_equal(res1.integerCycles, res2.integerCycles, 1e-9));
   EXPECT(assert_equal(res1.targetState, res2.targetState, 1e-8));
   EXPECT((res1.targetState - Vector3(roverPos)).norm() < 0.01);
+}
+
+/* ************************************************************************* */
+// A Scalar loss weights each satellite like an explicit clock that is local to
+// the factor, has no prior and minimizes the same loss. Sigmas are unequal, and
+// both the first satellite and another one have an outlier.
+TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
+  using Mode = gnss::ClockElimination;
+  using Robust = noiseModel::mEstimator::Base;
+  const auto sats = makeSatelliteGeometry(8);
+  const Point3 base(1112000.0, -4840000.0, 3980000.0);
+  const Point3 rover = base + Point3(12, -7, 4);
+  const gnss::LeverArm arm(Point3(0.2, -0.3, 0.5));
+  Values values;
+  values.insert(X(0), rover);
+  values.insert(X(1), Pose3(Rot3::RzRyRx(0.1, -0.2, 0.3), rover));
+  for (size_t i = 0; i < sats.size(); ++i) {
+    values.insert(B(i), 2.0 - 0.5 * static_cast<double>(i));
+    values.insert(N(i), -3.0 + 1.5 * static_cast<double>(i));
+  }
+
+  // One way to add an observation for each pair of factor families.
+  const auto code = [&](auto& f, size_t i, double z, double sigma) {
+    f.add({base, sats[i], sats[i]}, z, sigma);
+  };
+  const auto phase = [&](auto& f, size_t i, double z, double sigma) {
+    f.add(N(i), {kLambdaL1, base, sats[i], sats[i]}, z, sigma);
+  };
+  const auto rawCode = [&](auto& f, size_t i, double z, double sigma) {
+    f.add(B(i), {sats[i], 0.0}, z, sigma);
+  };
+  const auto rawPhase = [&](auto& f, size_t i, double z, double sigma) {
+    f.add(B(i), N(i), {kLambdaL1, sats[i], 0.0}, z, sigma);
+  };
+
+  const auto compare = [&](const auto& local, const auto& eliminated,
+                           double scale, const auto& add) {
+    Values withClock = values;
+    withClock.insert(C(0), 0.0);
+    auto prediction = local;
+    for (size_t i = 0; i < sats.size(); ++i) add(prediction, i, 0.0, 1.0);
+    const Vector predicted = prediction.unwhitenedError(withClock);
+
+    // Observe a clock of 45 m and these errors, in sigmas.
+    const std::vector<double> errors{25, -0.4, 0.9, 0.2, -14, -1.1, 0.6, -0.3};
+    const double clock = 45.0;
+    const auto fill = [&](auto factor, bool reverse) {
+      for (size_t j = 0; j < sats.size(); ++j) {
+        const size_t i = reverse ? sats.size() - 1 - j : j;
+        const double sigma = scale * (0.5 + 0.3 * static_cast<double>(i));
+        add(factor, i, predicted(i) + clock + errors[i] * sigma, sigma);
+      }
+      return factor;
+    };
+
+    const auto explicitClock = fill(local, false);
+    withClock.update(C(0), bisectClock(explicitClock, withClock, C(0),
+                                       (clock - scale) / gnss::C_LIGHT,
+                                       (clock + scale) / gnss::C_LIGHT));
+    GaussianFactorGraph graph;
+    graph.push_back(explicitClock.linearize(withClock));
+    const auto reduced =
+        graph.eliminatePartialSequential(gtsam::Ordering{C(0)}).second;
+    const gtsam::Ordering ordering(reduced->keys());
+    const Matrix expected = reduced->augmentedHessian(ordering);
+    const double cost = explicitClock.error(withClock);
+
+    // The result does not depend on which satellite comes first.
+    for (const bool reverse : {false, true}) {
+      const auto factor = fill(eliminated, reverse);
+      EXPECT_DOUBLES_EQUAL(cost, factor.error(values), 1e-6 * cost);
+      GaussianFactorGraph linear;
+      linear.push_back(factor.linearize(values));
+      EXPECT(assert_equal(expected, linear.augmentedHessian(ordering),
+                          1e-6 * expected.norm()));
+    }
+  };
+
+  for (const Robust::shared_ptr& loss :
+       {Robust::shared_ptr(
+            noiseModel::mEstimator::Huber::Create(1.345, Robust::Scalar)),
+        Robust::shared_ptr(
+            noiseModel::mEstimator::Cauchy::Create(2.3849, Robust::Scalar))}) {
+    for (const Mode mode : {Mode::DoubleDifference, Mode::Projection}) {
+      compare(ReceiverDifferencePseudorangeFactor(X(0), C(0), loss),
+              DoubleDifferencePseudorangeFactor(X(0), mode, loss), 1.0, code);
+      compare(ReceiverDifferencePseudorangeFactorArm(X(1), C(0), arm, loss),
+              DoubleDifferencePseudorangeFactorArm(X(1), arm, mode, loss), 1.0,
+              code);
+      compare(ReceiverDifferenceCarrierPhaseFactor(X(0), C(0), loss),
+              DoubleDifferenceCarrierPhaseFactor(X(0), mode, loss), 0.01,
+              phase);
+      compare(ReceiverDifferenceCarrierPhaseFactorArm(X(1), C(0), arm, loss),
+              DoubleDifferenceCarrierPhaseFactorArm(X(1), arm, mode, loss),
+              0.01, phase);
+      compare(DifferentialPseudorangeFactor(X(0), C(0), loss),
+              SatelliteDifferencePseudorangeFactor(X(0), mode, loss), 1.0,
+              rawCode);
+      compare(DifferentialPseudorangeFactorArm(X(1), C(0), arm, loss),
+              SatelliteDifferencePseudorangeFactorArm(X(1), arm, mode, loss),
+              1.0, rawCode);
+      compare(DifferentialCarrierPhaseFactor(X(0), C(0), loss),
+              SatelliteDifferenceCarrierPhaseFactor(X(0), mode, loss), 0.01,
+              rawPhase);
+      compare(DifferentialCarrierPhaseFactorArm(X(1), C(0), arm, loss),
+              SatelliteDifferenceCarrierPhaseFactorArm(X(1), arm, mode, loss),
+              0.01, rawPhase);
+    }
+  }
+}
+
+/* ************************************************************************* */
+// A loose Scalar loss reproduces the Gaussian factor. A tight one keeps its
+// rows and dimension, and GNC can remove the loss to get the Gaussian factor
+// back.
+TEST(DifferentialGnssFactor, SatelliteWeightsGaussianLimit) {
+  using Mode = gnss::ClockElimination;
+  using Robust = noiseModel::mEstimator::Base;
+  const auto sats = makeSatelliteGeometry(6);
+  const Point3 base(1112000.0, -4840000.0, 3980000.0);
+  Values values;
+  values.insert(X(0), Point3(base + Point3(12, -7, 4)));
+
+  for (const Mode mode : {Mode::DoubleDifference, Mode::Projection}) {
+    DoubleDifferencePseudorangeFactor gaussian(X(0), mode);
+    DoubleDifferencePseudorangeFactor loose(
+        X(0), mode, noiseModel::mEstimator::Huber::Create(1e9, Robust::Scalar));
+    DoubleDifferencePseudorangeFactor tight(
+        X(0), mode,
+        noiseModel::mEstimator::Huber::Create(1.345, Robust::Scalar));
+    for (size_t i = 0; i < sats.size(); ++i) {
+      for (auto* factor : {&gaussian, &loose, &tight}) {
+        factor->add({base, sats[i], sats[i]}, static_cast<double>(i * i),
+                    0.4 + 0.3 * static_cast<double>(i));
+      }
+    }
+    EXPECT_LONGS_EQUAL(gaussian.dim(), tight.dim());
+    EXPECT(assert_equal(gaussian.unwhitenedError(values),
+                        tight.unwhitenedError(values)));
+    EXPECT(tight.error(values) < 0.9 * gaussian.error(values));
+
+    const auto robust =
+        std::dynamic_pointer_cast<const noiseModel::Robust>(tight.noiseModel());
+    CHECK(robust);
+    const auto stripped = tight.cloneWithNewNoiseModel(robust->noise());
+    const Matrix expected = gaussian.linearize(values)->augmentedInformation();
+    for (const gtsam::NoiseModelFactor* factor :
+         {static_cast<const gtsam::NoiseModelFactor*>(&loose),
+          static_cast<const gtsam::NoiseModelFactor*>(stripped.get())}) {
+      EXPECT_DOUBLES_EQUAL(gaussian.error(values), factor->error(values), 1e-7);
+      EXPECT(assert_equal(
+          expected, factor->linearize(values)->augmentedInformation(), 1e-6));
+    }
+  }
 }
 
 /* ************************************************************************* */

@@ -299,7 +299,7 @@ TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
   using Robust = noiseModel::mEstimator::Base;
   const std::array<Robust::shared_ptr, 3> estimators{
       nullptr, noiseModel::mEstimator::Huber::Create(1.3),
-      noiseModel::mEstimator::AsymmetricTukey::Create(4.0, Robust::Scalar)};
+      noiseModel::mEstimator::AsymmetricTukey::Create(4.0, Robust::Block)};
 
   for (const auto& robust : estimators) {
     DoubleDifferencePseudorangeFactor code(
@@ -339,6 +339,84 @@ TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
                           1e-10));
     }
   }
+}
+
+// The example in #3038: nine satellites agree and one is 10 sigmas off. A block
+// weight scales all ten alike. Here the nine keep full weight, and the outlier
+// moves the clock by k / 9 only.
+TEST(SharedClockRobust, IsolatesOneSatellite) {
+  using Robust = noiseModel::mEstimator::Base;
+  const double k = 1.345, clock = k / 9.0;
+  const auto huber = noiseModel::mEstimator::Huber::Create(k, Robust::Scalar);
+  const Vector sigmas = Vector::Ones(10);
+  Vector residual = Vector::Zero(10);
+  residual(9) = 10.0;
+  const double cost = 4.5 * clock * clock + k * (10.0 - clock - 0.5 * k);
+  const Vector weights =
+      (Vector(10) << Vector::Ones(9), k / (10.0 - clock)).finished();
+
+  const gnss::SharedClockRobust projected(huber, noiseModel::Unit::Create(10),
+                                          sigmas);
+  const Vector rows = residual.array() - residual.mean();
+  EXPECT_DOUBLES_EQUAL(cost, projected.loss(rows), 1e-9);
+  // At the fitted clock, whitening only scales the residuals.
+  const Vector expected =
+      weights.cwiseSqrt().array() * (residual.array() - clock);
+  EXPECT(assert_equal(expected, projected.whiten(rows), 1e-9));
+
+  const gnss::SharedClockRobust differenced(
+      huber, gnss::sharedReferenceNoise(1.0, sigmas.tail(9), nullptr), sigmas);
+  const Vector differences = residual(0) - residual.tail(9).array();
+  EXPECT_DOUBLES_EQUAL(cost, differenced.loss(differences), 1e-9);
+  EXPECT_DOUBLES_EQUAL(expected.squaredNorm(),
+                       differenced.whiten(differences).squaredNorm(), 1e-9);
+}
+
+// A redescending loss can reject satellites, including the reference. Both
+// layouts then keep the information of the others and stay finite.
+TEST(SharedClockRobust, RejectsSatellites) {
+  const auto tukey = noiseModel::mEstimator::Tukey::Create(
+      4.685, noiseModel::mEstimator::Base::Scalar);
+  const Vector6 sigmas(0.5, 0.8, 1.1, 0.7, 0.9, 0.6);
+  const Matrix A{{0.1, 0.9},  {-0.7, 0.4}, {0.5, 0.3},
+                 {0.2, -0.8}, {-0.4, 0.6}, {0.8, -0.2}};
+  const gnss::SharedClockRobust projected(tukey, noiseModel::Unit::Create(6),
+                                          sigmas);
+  const gnss::SharedClockRobust differenced(
+      tukey, gnss::sharedReferenceNoise(sigmas(0), sigmas.tail(5), nullptr),
+      sigmas);
+
+  std::vector<Matrix> information;
+  for (const double outlier : {1e3, 1e6}) {
+    const Vector6 b(outlier, 0.1, -0.2, 0.3, -outlier, -0.1);
+    Matrix A1 = sigmas.cwiseInverse().asDiagonal() * A;
+    Vector b1 = b.cwiseQuotient(sigmas);
+    const Vector inverse = sigmas.cwiseInverse();
+    gnss::projectClock(A1, inverse);
+    gnss::projectClock(b1, inverse);
+    projected.WhitenSystem(A1, b1);
+    Matrix A2 = -(A.bottomRows(5).rowwise() - A.row(0));
+    Vector b2 = b(0) - b.tail(5).array();
+    differenced.WhitenSystem(A2, b2);
+    for (const auto& [H, rhs] : {std::pair(A1, b1), std::pair(A2, b2)}) {
+      const Matrix system = (Matrix(H.rows(), 3) << H, rhs).finished();
+      information.push_back(system.transpose() * system);
+    }
+  }
+  EXPECT(information.front().allFinite());
+  EXPECT(information.front()(0, 0) > 0.1);
+  for (const Matrix& other : information)
+    EXPECT(assert_equal(information.front(), other, 1e-6));
+}
+
+// Every observation needs a positive sigma and a matching Gaussian model.
+TEST(SharedClockRobust, Validation) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+  const auto unit = noiseModel::Unit::Create(3);
+  CHECK_EXCEPTION(gnss::SharedClockRobust(huber, unit, Vector3(0, 1, 1)),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(gnss::SharedClockRobust(huber, unit, Vector2(1, 1)),
+                  std::invalid_argument);
 }
 
 }  // namespace shared_reference

@@ -832,6 +832,23 @@ TEST(DoubleDifferencePseudorangeFactor, BatchedSerialization) {
 }
 
 /* ************************************************************************* */
+// Per-satellite weights keep the sigma of every observation.
+TEST(DoubleDifferencePseudorangeFactor, SatelliteWeightsSerialization) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(
+      1.345, noiseModel::mEstimator::Base::Scalar);
+  for (const auto mode : {gnss::ClockElimination::DoubleDifference,
+                          gnss::ClockElimination::Projection}) {
+    DoubleDifferencePseudorangeFactor f(0, mode, huber);
+    f.add({kBase, kSat1, kSat1}, -1.0, 1.5);
+    f.add({kBase, kSat2, kSat2}, -2.0, 0.5);
+    f.add({kBase, kSat3, kSat3}, 30.0, 0.8);
+    EXPECT(equalsObj(f));
+    EXPECT(equalsXML(f));
+    EXPECT(equalsBinary(f));
+  }
+}
+
+/* ************************************************************************* */
 TEST(DoubleDifferencePseudorangeFactor, Serialization) {
   DoubleDifferencePseudorangeFactor f(0);
   f.add({kBase, kSat3, kSat1}, -1.0, 0.0);

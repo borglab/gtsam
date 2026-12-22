@@ -689,6 +689,7 @@ class ClockEliminatingMeasurementFactor
   template <class Archive, class Derived>
   void serializeClockBatch(Archive& ar, Derived& derived) {
     ar.template register_type<SharedReferenceGaussian>();
+    ar.template register_type<SharedClockRobust>();
     Base::serializeBase(ar, derived);
     ar& boost::serialization::make_nvp("mode", mode_);
     this->serializeObservations(ar, doubleDifferenceMode());

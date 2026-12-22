@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 
 namespace gtsam {
@@ -327,6 +328,172 @@ void IndependentRobust::WhitenSystem(Matrix& A1, Matrix& A2, Matrix& A3,
   b.array() *= weights.array();
 }
 
+//*****************************************************************************
+// Whitens clock-eliminated rows with one robust weight per observation.
+class SharedClockRobust::Elimination {
+  Vector sqrtWeights_, clock_;                         // For projected rows.
+  std::optional<SharedReferenceGaussian> difference_;  // For differences.
+
+  template <class Rows>
+  void project(Rows& rows) const {
+    rows.array().colwise() *= sqrtWeights_.array();
+    if (clock_.squaredNorm() > 0.0) projectClock(rows, clock_);
+  }
+
+ public:
+  Elimination(const Vector& sigmas, const Vector& sqrtWeights,
+              bool differenced) {
+    if (differenced) {
+      // Sigmas must stay finite, so rejected rows keep a tiny weight.
+      const Vector weighted = sigmas.cwiseQuotient(sqrtWeights.cwiseMax(1e-10));
+      difference_.emplace(weighted(0), weighted.tail(weighted.size() - 1));
+    } else {
+      sqrtWeights_ = sqrtWeights;
+      clock_ = sqrtWeights.cwiseQuotient(sigmas);
+    }
+  }
+
+  void operator()(Vector& rows) const {
+    if (difference_) {
+      difference_->whitenInPlace(rows);
+    } else {
+      project(rows);
+    }
+  }
+
+  void operator()(Eigen::Block<Matrix> rows) const {
+    if (difference_) {
+      difference_->WhitenInPlace(rows);
+    } else {
+      project(rows);
+    }
+  }
+
+  void operator()(Matrix& rows) const {
+    (*this)(rows.block(0, 0, rows.rows(), rows.cols()));
+  }
+};
+
+SharedClockRobust::SharedClockRobust(
+    const noiseModel::mEstimator::Base::shared_ptr& robust,
+    const SharedNoiseModel& eliminated, const Vector& sigmas)
+    : Robust(robust, eliminated), sigmas_(sigmas) {
+  const size_t n = sigmas.size();
+  if (!sigmas.allFinite() || (sigmas.array() <= 0.0).any() ||
+      (dim() != n && dim() + 1 != n)) {
+    throw std::invalid_argument("Invalid shared-clock sigmas");
+  }
+}
+
+SharedClockRobust::Fit SharedClockRobust::fit(const Vector& rhs) const {
+  const Vector v = sigmas_.cwiseInverse();
+  // Recover every observation up to the common clock. Projected rows are
+  // already whitened. Differences are zero for the reference itself.
+  Vector rows = Vector::Zero(v.size());
+  if (rhs.size() == v.size()) {
+    rows = rhs;
+  } else {
+    rows.tail(rhs.size()) = -rhs.cwiseProduct(v.tail(rhs.size()));
+  }
+
+  // Start at the weighted median of the satellites' clocks. One bad satellite
+  // cannot move it far, and it picks the minimum of a redescending loss.
+  std::vector<std::pair<double, double>> clocks(v.size());
+  for (Eigen::Index i = 0; i < v.size(); ++i) {
+    clocks[i] = {rows(i) / v(i), v(i)};
+  }
+  std::sort(clocks.begin(), clocks.end());
+  double median = 0.0, below = 0.0;
+  for (const auto& [clock, weight] : clocks) {
+    median = clock;
+    below += weight;
+    if (2.0 * below >= v.sum()) break;
+  }
+  rows -= v * median;
+
+  // Iterate reweighted means. No step raises the loss, so the last clock is
+  // usable even if the iterations run out.
+  const auto weights = [&]() -> Vector {
+    return rows.unaryExpr([&](double value) {
+      return robust_->weight(robustArgument(*robust_, value));
+    });
+  };
+  Vector w = weights();
+  for (int iteration = 0; iteration < 100; ++iteration) {
+    const Vector weighted = w.cwiseProduct(v);
+    const double information = weighted.dot(v);
+    if (!(information > 0.0)) break;  // Every row is rejected.
+    const double step = weighted.dot(rows) / information;
+    rows -= v * step;
+    w = weights();
+    if (std::abs(step) * v.maxCoeff() < 1e-10) break;
+  }
+  return {rows, w.cwiseSqrt()};
+}
+
+SharedClockRobust::Elimination SharedClockRobust::elimination(
+    const Vector& rhs) const {
+  return Elimination(sigmas_, fit(rhs).sqrtWeights,
+                     rhs.size() < sigmas_.size());
+}
+
+bool SharedClockRobust::equals(const noiseModel::Base& expected,
+                               double tol) const {
+  const auto* other = dynamic_cast<const SharedClockRobust*>(&expected);
+  return other && noise_->equals(*other->noise_, tol) &&
+         robustEquals(robust_, other->robust_, tol) &&
+         equal_with_abs_tol(sigmas_, other->sigmas_, tol);
+}
+
+double SharedClockRobust::loss(const Vector& residual) const {
+  double cost = 0.0;
+  for (double value : fit(-residual).rows) {
+    cost += robust_->loss(robustArgument(*robust_, value));
+  }
+  return cost;
+}
+
+Vector SharedClockRobust::whiten(const Vector& residual) const {
+  Vector rhs = -residual;
+  WhitenSystem(rhs);
+  return -rhs;
+}
+
+void SharedClockRobust::whitenInPlace(Vector& residual) const {
+  residual = whiten(residual);
+}
+
+void SharedClockRobust::WhitenSystem(Vector& b) const { elimination(b)(b); }
+
+void SharedClockRobust::WhitenSystem(std::vector<Matrix>& A, Vector& b) const {
+  const Elimination eliminate = elimination(b);
+  for (auto& block : A) eliminate(block);
+  eliminate(b);
+}
+
+void SharedClockRobust::WhitenSystem(Matrix& A, Vector& b) const {
+  const Elimination eliminate = elimination(b);
+  eliminate(A);
+  eliminate(b);
+}
+
+void SharedClockRobust::WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const {
+  const Elimination eliminate = elimination(b);
+  eliminate(A1);
+  eliminate(A2);
+  eliminate(b);
+}
+
+void SharedClockRobust::WhitenSystem(Matrix& A1, Matrix& A2, Matrix& A3,
+                                     Vector& b) const {
+  const Elimination eliminate = elimination(b);
+  eliminate(A1);
+  eliminate(A2);
+  eliminate(A3);
+  eliminate(b);
+}
+
+//*****************************************************************************
 SharedNoiseModel independentNoise(
     const Vector& sigmas,
     const noiseModel::mEstimator::Base::shared_ptr& robust) {
@@ -339,6 +506,11 @@ bool whitenAugmented(const noiseModel::Base& noise,
                      Eigen::Block<Matrix> augmented) {
   if (const auto* gaussian = dynamic_cast<const noiseModel::Gaussian*>(&noise)) {
     gaussian->WhitenInPlace(augmented);
+    return true;
+  }
+  if (const auto* shared = dynamic_cast<const SharedClockRobust*>(&noise)) {
+    const Vector rhs = augmented.col(augmented.cols() - 1);
+    shared->elimination(rhs)(augmented);
     return true;
   }
   const auto* robust = dynamic_cast<const noiseModel::Robust*>(&noise);

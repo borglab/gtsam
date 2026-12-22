@@ -304,7 +304,7 @@ Its leading keys supply the antenna state either directly or through a body pose
 | Row layout | Storage and key binding | Weighting |
 | --- | --- | --- |
 | Epoch batch | Struct-of-arrays epoch (`Epoch<Model>`) with shared keys and optional per-row keys | Independent observation sigmas and optional robust weighting (`Diagonal` or `IndependentRobust`) |
-| Clock-eliminating epoch | The same raw rows, with a dedicated intermediate factor layer | Correlated double-difference covariance or weighted projection |
+| Clock-eliminating epoch | The same raw rows, with a dedicated intermediate factor layer | Correlated double-difference covariance or weighted projection, with `SharedClockRobust` for per-satellite weights |
 
 ```cpp
 template <class Model, bool Arm, class States, class Clocks, class Policy>
@@ -402,14 +402,20 @@ $$
 Every $\sigma_i$ must be strictly positive in projection mode.
 For $M$ observations, reference differencing produces $M-1$ rows while projection produces $M$ rows of rank $M-1$, yet both modes yield identical Gaussian information and cost.
 
-**Robust weighting.** Both `DoubleDifference*` and `SatelliteDifference*` eliminate the clock before applying the robust loss.
-With `ReweightScheme::Block` (the default for Huber and Cauchy), both modes compute one weight from the norm of the factor's whitened residual vector.
+**Robust weighting.** With `ReweightScheme::Block` (the default for Huber and Cauchy), `DoubleDifference*` and `SatelliteDifference*` eliminate the clock first. Both modes then compute one weight from the norm of the factor's whitened residual vector.
 A single outlier can therefore reduce the influence of every satellite in that batch while preserving their relative weights.
 
-`Scalar` weights the transformed rows separately. Projection subtracts a common weighted mean, and whitening with a noisy reference mixes satellites.
-The resulting weights can depend on the mode and the choice of reference. With a fixed reference ($\sigma_j=0$), each whitened row corresponds to one target.
+`Scalar` gives each satellite its own weight. The eliminated rows mix satellites, so `SharedClockRobust` recovers each residual $r_i$ up to the common clock $b$ and minimizes
 
-For per-satellite robust weights, keep the clock explicit. Use `ReceiverDifference*` for rover-minus-base observations or `Differential*` for raw observations with satellite correction keys.
+$$
+\min_b\sum_i\rho\left(\frac{r_i-b}{\sigma_i}\right).
+$$
+
+It then eliminates the clock again with the weights found at that minimum. The result depends neither on the mode nor on the choice of reference, and matches an explicit clock that is local to the factor and has no prior.
+Huber has a single minimum. Cauchy and other redescending losses can have several, so the fit starts at the weighted median of the satellites' clocks.
+With a fixed reference ($\sigma_j=0$), each whitened row already corresponds to one target and gets its own weight.
+
+Keep the clock explicit with `ReceiverDifference*` or `Differential*` to share it between code and phase or to link it across epochs.
 
 ## 5. Antenna coordinates and derivatives
 
