@@ -710,7 +710,6 @@ TEST(DifferentialGnssFactor, CommonClockEliminationModes) {
   const auto sats = makeSatelliteGeometry(5, 0.0);
   const Point3 base(1112000.0, -4840000.0, 3980000.0);
   const Point3 rover = base + Point3(12, -7, 4);
-  const gnss::LeverArm arm(Point3(0.2, -0.3, 0.5));
   Values values;
   values.insert(X(0), rover);
   values.insert(X(1), Pose3(Rot3(), rover));
@@ -737,6 +736,7 @@ TEST(DifferentialGnssFactor, CommonClockEliminationModes) {
     DoubleDifferencePseudorangeFactor code(X(0), Mode::DoubleDifference,
                                            robust),
         projectedCode(X(0), Mode::Projection, robust);
+    const gnss::LeverArm arm(Point3(0.2, -0.3, 0.5));
     DoubleDifferencePseudorangeFactorArm codeArm(
         X(1), arm, Mode::DoubleDifference, robust),
         projectedCodeArm(X(1), arm, Mode::Projection, robust);
