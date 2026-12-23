@@ -1123,6 +1123,7 @@ TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
     f.add(B(i), N(i), {kLambdaL1, sats[i], 0.0}, z, sigma);
   };
 
+  double reach = 0.0;  // How far the best clock can be from the true one.
   const auto compare = [&](const auto& local, const auto& eliminated,
                            double scale, const auto& add) {
     Values withClock = values;
@@ -1144,9 +1145,10 @@ TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
     };
 
     const auto explicitClock = fill(local, false);
-    withClock.update(C(0), bisectClock(explicitClock, withClock, C(0),
-                                       (clock - scale) / gnss::C_LIGHT,
-                                       (clock + scale) / gnss::C_LIGHT));
+    withClock.update(C(0),
+                     bisectClock(explicitClock, withClock, C(0),
+                                 (clock - reach * scale) / gnss::C_LIGHT,
+                                 (clock + reach * scale) / gnss::C_LIGHT));
     GaussianFactorGraph graph;
     graph.push_back(explicitClock.linearize(withClock));
     const auto reduced =
@@ -1166,11 +1168,15 @@ TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
     }
   };
 
-  for (const Robust::shared_ptr& loss :
-       {Robust::shared_ptr(
-            noiseModel::mEstimator::Huber::Create(1.345, Robust::Scalar)),
-        Robust::shared_ptr(
-            noiseModel::mEstimator::Cauchy::Create(2.3849, Robust::Scalar))}) {
+  // The asymmetric loss is quadratic on one side, so an outlier there moves the
+  // clock far away. It also notices a flipped sign.
+  const std::vector<std::pair<Robust::shared_ptr, double>> losses{
+      {noiseModel::mEstimator::Huber::Create(1.345, Robust::Scalar), 1.0},
+      {noiseModel::mEstimator::Cauchy::Create(2.3849, Robust::Scalar), 1.0},
+      {noiseModel::mEstimator::AsymmetricCauchy::Create(2.3849, Robust::Scalar),
+       30.0}};
+  for (const auto& [loss, bound] : losses) {
+    reach = bound;
     for (const Mode mode : {Mode::DoubleDifference, Mode::Projection}) {
       compare(ReceiverDifferencePseudorangeFactor(X(0), C(0), loss),
               DoubleDifferencePseudorangeFactor(X(0), mode, loss), 1.0, code);

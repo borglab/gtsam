@@ -46,7 +46,7 @@ def select_site(args, seed):
     gps = gtsam.GnssConstellation(seed, 0.0)
     gps.addGps()
     times = args.dt * np.arange(args.epochs)
-    while True:
+    for _ in range(10000):
         lat, lon = rng.uniform(-60, 60), rng.uniform(-180, 180)
         frame = gtsam.Pose3(gnss.enuRotationFromEcef(lat, lon).inverse(),
                             gnss.ecefFromLla(lat, lon, 100.0))
@@ -54,6 +54,7 @@ def select_site(args, seed):
                    if min(gps.elevation(frame, i, t) for t in times) > np.deg2rad(args.mask)]
         if len(visible) >= args.satellites:
             return gps, frame, rng.permutation(visible)[:args.satellites]
+    raise ValueError(f"No site sees {args.satellites} satellites above {args.mask} degrees")
 
 
 def simulate(args, seed, slip=None):

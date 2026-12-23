@@ -338,6 +338,18 @@ class TestPseudorangeFactor(GtsamTestCase):
                 batch.add(2, phase_model, 0., 1.)
             self.assertEqual(batch.dim(), 2)
 
+        # One weight per satellite.
+        scalar = gtsam.noiseModel.mEstimator.Huber.Create(
+            1.345, gtsam.noiseModel.mEstimator.Base.ReweightScheme.Scalar)
+        batch = gtsam.DoubleDifferenceCarrierPhaseFactor(
+            0, gtsam.ClockElimination.DoubleDifference, scalar)
+        for key, measurement in ((2, 0.), (3, 1.), (4, -2.)):
+            batch.add(key, phase_model, measurement, 1.)
+        noise = batch.noiseModel()
+        self.assertIsInstance(noise, gtsam.gnss.SharedClockRobust)
+        self.assertIsInstance(noise.robust(), type(scalar))
+        self.assertIsInstance(noise.noise(), gtsam.gnss.SharedReferenceGaussian)
+
     def test_batched_double_difference(self):
         origin = np.zeros(3)
         sat = np.array([0., 0., 10.])

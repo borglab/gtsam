@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 namespace gtsam {
@@ -399,35 +400,40 @@ SharedClockRobust::Fit SharedClockRobust::fit(const Vector& rhs) const {
   const Vector v = sigmas_.cwiseInverse();
   // Recover every observation up to the common clock. Projected rows are
   // already whitened. Differences are zero for the reference itself.
-  Vector rows = Vector::Zero(v.size());
+  Vector observed = Vector::Zero(v.size());
   if (rhs.size() == v.size()) {
-    rows = rhs;
+    observed = rhs;
   } else {
-    rows.tail(rhs.size()) = -rhs.cwiseProduct(v.tail(rhs.size()));
+    observed.tail(rhs.size()) = -rhs.cwiseProduct(v.tail(rhs.size()));
   }
 
-  // Start at the weighted median of the satellites' clocks. One bad satellite
-  // cannot move it far, and it picks the minimum of a redescending loss.
-  std::vector<std::pair<double, double>> clocks(v.size());
+  // A redescending loss can have a minimum near every outlier. Start at the
+  // satellite whose clock gives the lowest loss, and at the first one in a tie.
+  double start = 0.0, lowest = std::numeric_limits<double>::infinity();
   for (Eigen::Index i = 0; i < v.size(); ++i) {
-    clocks[i] = {rows(i) / v(i), v(i)};
+    const double clock = observed(i) / v(i);
+    double cost = 0.0;
+    for (Eigen::Index j = 0; j < v.size() && cost < lowest; ++j) {
+      const double value = observed(j) - v(j) * clock;
+      cost += robust_->loss(robustArgument(*robust_, value));
+    }
+    if (cost < (1.0 - 1e-6) * lowest) {
+      lowest = cost;
+      start = clock;
+    }
   }
-  std::sort(clocks.begin(), clocks.end());
-  double median = 0.0, below = 0.0;
-  for (const auto& [clock, weight] : clocks) {
-    median = clock;
-    below += weight;
-    if (2.0 * below >= v.sum()) break;
-  }
-  rows -= v * median;
+  Vector rows = observed - v * start;
 
+  // The start has a zero residual, where a weight written as phi(x) / x is
+  // undefined.
   const auto weights = [&](const Vector& residuals) -> Vector {
     return residuals.unaryExpr([&](double value) {
-      return robust_->weight(robustArgument(*robust_, value));
+      const double x = std::abs(value) < 1e-12 ? 1e-12 : value;
+      return robust_->weight(robustArgument(*robust_, x));
     });
   };
 
-  // Reweighted means usually converge within a few steps.
+  // Reweighted means usually converge within 10 to 20 steps.
   const double tolerance = 1e-10 / v.maxCoeff();
   double step = tolerance;
   for (int i = 0; i < 30 && std::abs(step) >= tolerance; ++i) {

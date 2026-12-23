@@ -126,6 +126,10 @@ virtual class SharedReferenceGaussian : gtsam::noiseModel::Gaussian {
   void serializable() const;
 };
 
+virtual class SharedClockRobust : gtsam::noiseModel::Robust {
+  void serializable() const;
+};
+
 class LeverArm {
   LeverArm(const gtsam::Point3& offset,
            const std::optional<gtsam::Pose3>& nav = std::nullopt);

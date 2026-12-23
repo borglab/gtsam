@@ -168,8 +168,8 @@ class GTSAM_EXPORT IndependentRobust final : public noiseModel::Robust {
  * The result matches an explicit clock that is local to the factor and has no
  * prior. An observation with zero weight adds no information.
  *
- * Projected rows may still contain the clock. Removing it beforehand only adds
- * rounding errors.
+ * Projected rows may still contain the clock. Removing it beforehand adds
+ * rounding errors, which leave a trace of every rejected observation.
  *
  * noise() is the Gaussian model of the same rows. Dimensions and unwhitened
  * errors therefore do not depend on the loss, and GNC can remove it.
