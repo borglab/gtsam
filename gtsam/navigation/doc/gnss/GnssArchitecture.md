@@ -392,6 +392,7 @@ $$
 
 The deprecated 4.3 scalar constructor likewise creates two `DifferencedCarrierPhase` rows and retains its caller-supplied scalar noise model for the single difference.
 Because each ambiguity is scaled by its own signal wavelength, each row carries derivative $+\lambda_j$ in the shared reference column and $-\lambda_i$ in its target column for both standard and `Arm` variants.
+Distinct wavelengths (GLONASS FDMA) are intended for float estimation; `AmbiguityGraph`'s `frequencyIndex` grouping assumes a common wavelength, so GLONASS FDMA ambiguities should be kept float rather than resolved with unweighted cycle differences.
 
 In projection mode, let $v_i=1/\sigma_i$; the factor whitens every single-difference residual and Jacobian row and applies
 

@@ -494,6 +494,11 @@ inline void checkDoubleDifferencePhase(
  * ambiguities in cycles. Only the ambiguity difference is observable from
  * this factor. Adding a common offset leaves the residual unchanged.
  *
+ * Distinct per-satellite wavelengths (e.g. GLONASS FDMA) are supported for
+ * float estimation; integer ambiguity resolution with AmbiguityGraph's
+ * frequencyIndex grouping assumes a common wavelength, so GLONASS FDMA
+ * ambiguities should be kept float.
+ *
  * @ingroup navigation
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
