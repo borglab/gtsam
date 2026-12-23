@@ -114,13 +114,14 @@ jobs:
           echo "CC=clang" >> "$GITHUB_ENV"
           echo "CXX=clang++" >> "$GITHUB_ENV"
 
-      # Use the default toolset installed on the runner in both Windows stages.
+      # Match develop's 14.4x series. An exact '14.40' excludes newer toolsets.
       - &setup-msvc
         name: Setup MSVC (Windows)
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x${{ matrix.platform }}
+          toolset: '14.4'
 
       - name: Install sccache
         uses: mozilla-actions/sccache-action@v0.0.11
@@ -196,10 +197,10 @@ jobs:
     steps: *compile-steps
 
   # Report a failed fast compile in its required check before any expensive setup.
-  # A skipped compile (e.g. a docs-only PR) skips the corresponding check too.
+  # Do not queue more work for a superseded run or a docs-only PR.
   build-linux:
     needs: fast-compile-linux
-    if: always() && needs.fast-compile-linux.result != 'skipped'
+    if: ${{ !cancelled() && needs.fast-compile-linux.result != 'skipped' }}
     name: &build-name ${{ matrix.name }} ${{ matrix.build_type }} Python ${{ matrix.python_version }}
     runs-on: ${{ matrix.os }}
     strategy: *linux
@@ -410,7 +411,7 @@ jobs:
 
   build-windows:
     needs: fast-compile-windows
-    if: always() && needs.fast-compile-windows.result != 'skipped'
+    if: ${{ !cancelled() && needs.fast-compile-windows.result != 'skipped' }}
     name: *build-name
     runs-on: ${{ matrix.os }}
     strategy: *windows
@@ -419,7 +420,7 @@ jobs:
 
   build-macos:
     needs: fast-compile-macos
-    if: always() && needs.fast-compile-macos.result != 'skipped'
+    if: ${{ !cancelled() && needs.fast-compile-macos.result != 'skipped' }}
     name: *build-name
     runs-on: ${{ matrix.os }}
     strategy: *macos
