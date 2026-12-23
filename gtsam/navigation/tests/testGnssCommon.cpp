@@ -26,6 +26,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <type_traits>
 
 using namespace gtsam;
@@ -423,9 +424,13 @@ TEST(SharedClockRobust, RejectsSatellites) {
       tukey, gnss::sharedReferenceNoise(sigmas(0), sigmas.tail(5), nullptr),
       sigmas);
 
-  std::vector<Matrix> information;
-  for (const double outlier : {1e3, 1e6}) {
-    const Vector6 b(outlier, 0.1, -0.2, 0.3, -outlier, -0.1);
+  // Reject the reference and one more, which can be the last satellite.
+  std::map<Eigen::Index, std::vector<Matrix>> results;
+  for (const auto& [other, outlier] :
+       {std::pair(4, 1e3), std::pair(4, 1e6), std::pair(5, 1e3)}) {
+    Vector6 b(outlier, 0.1, -0.2, 0.3, 0.2, -0.1);
+    b(other) = -outlier;
+    std::vector<Matrix>& information = results[other];
     Matrix A1 = sigmas.cwiseInverse().asDiagonal() * A;
     Vector b1 = b.cwiseQuotient(sigmas);
     const Vector inverse = sigmas.cwiseInverse();
@@ -440,10 +445,93 @@ TEST(SharedClockRobust, RejectsSatellites) {
       information.push_back(system.transpose() * system);
     }
   }
-  EXPECT(information.front().allFinite());
-  EXPECT(information.front()(0, 0) > 0.1);
-  for (const Matrix& other : information)
-    EXPECT(assert_equal(information.front(), other, 1e-6));
+  for (const auto& [other, information] : results) {
+    EXPECT(information.front().allFinite());
+    EXPECT(information.front()(0, 0) > 0.1);
+    for (const Matrix& result : information)
+      EXPECT(assert_equal(information.front(), result, 1e-6));
+  }
+}
+
+// One wrong satellite outweighs the seven others together. A redescending loss
+// still has its lowest minimum where these agree.
+TEST(SharedClockRobust, RejectsPreciseOutlier) {
+  const double k = 4.685;
+  const auto tukey = noiseModel::mEstimator::Tukey::Create(
+      k, noiseModel::mEstimator::Base::Scalar);
+  Vector sigmas = Vector::Ones(8), offsets(8);
+  sigmas(3) = 0.1;
+  offsets << 0.1, -0.1, 0.1, 30.0, -0.1, 0.1, -0.1, 0.0;
+  double expected = tukey->loss(300.0);
+  for (const Eigen::Index i : {0, 1, 2, 4, 5, 6, 7})
+    expected += tukey->loss(offsets(i));
+
+  const Vector inverse = sigmas.cwiseInverse();
+  Vector projected = offsets.cwiseProduct(inverse);
+  gnss::projectClock(projected, inverse);
+  const gnss::SharedClockRobust projection(tukey, noiseModel::Unit::Create(8),
+                                           sigmas);
+  EXPECT_DOUBLES_EQUAL(expected, projection.loss(projected), 1e-9);
+
+  const Vector differences = offsets(0) - offsets.tail(7).array();
+  const gnss::SharedClockRobust difference(
+      tukey, gnss::sharedReferenceNoise(sigmas(0), sigmas.tail(7), nullptr),
+      sigmas);
+  EXPECT_DOUBLES_EQUAL(expected, difference.loss(differences), 1e-9);
+}
+
+// The clock is fitted to convergence even where reweighted means cycle between
+// two satellites or barely move. The cost is then the minimum over the clock,
+// and the linearization has the slope of the cost for every observation.
+TEST(SharedClockRobust, ConvergedClock) {
+  using Robust = noiseModel::mEstimator::Base;
+  const auto check = [&](const Robust::shared_ptr& loss, const Vector& offsets,
+                         const Vector& sigmas, double minimum) {
+    const Eigen::Index n = offsets.size();
+    const Vector inverse = sigmas.cwiseInverse();
+    const auto projectedRows = [&](const Vector& values) -> Vector {
+      Vector rows = values.cwiseProduct(inverse);
+      gnss::projectClock(rows, inverse);
+      return rows;
+    };
+    const auto differences = [&](const Vector& values) -> Vector {
+      return values(0) - values.tail(n - 1).array();
+    };
+    const auto verify = [&](const gnss::SharedClockRobust& model,
+                            const auto& layout) {
+      EXPECT_DOUBLES_EQUAL(minimum, model.loss(layout(offsets)), 1e-6);
+      for (Eigen::Index i = 0; i < n; ++i) {
+        const Vector unit = Vector::Unit(n, i);
+        const double h = 1e-5;
+        const double slope = (model.loss(layout(offsets + h * unit)) -
+                              model.loss(layout(offsets - h * unit))) /
+                             (2.0 * h);
+        Matrix A = layout(unit);
+        Vector b = -layout(offsets);
+        model.WhitenSystem(A, b);
+        EXPECT_DOUBLES_EQUAL(slope, -A.col(0).dot(b), 1e-6);
+      }
+    };
+    verify({loss, noiseModel::Unit::Create(n), sigmas}, projectedRows);
+    verify({loss,
+            gnss::sharedReferenceNoise(sigmas(0), sigmas.tail(n - 1), nullptr),
+            sigmas},
+           differences);
+  };
+
+  // The best clock lies halfway, where both residuals are 0.5 past the zone.
+  check(noiseModel::mEstimator::L2WithDeadZone::Create(1.0, Robust::Scalar),
+        Vector2(0, 3), Vector2(1, 1), 0.25);
+  // Two precise satellites disagree and pull almost equally hard. The clock is
+  // 10 - 6.404762, where the third one balances the difference.
+  check(noiseModel::mEstimator::Huber::Create(1.345, Robust::Scalar),
+        Vector3(0, 10, 20), Vector3(1, 10, 1.05), 24.245394);
+  // This weight is undefined at the zero residual where the fit starts.
+  check(noiseModel::mEstimator::Custom::Create(
+            [](double x) { return std::tanh(x) / x; },
+            [](double x) { return std::log(std::cosh(x)); }, Robust::Scalar,
+            "LogCosh"),
+        Vector2(0, 2), Vector2(1, 1), 2.0 * std::log(std::cosh(1.0)));
 }
 
 // Every observation needs a positive sigma and a matching Gaussian model.

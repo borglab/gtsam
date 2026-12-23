@@ -21,7 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
-#include <optional>
+#include <limits>
 #include <stdexcept>
 
 namespace gtsam {
@@ -329,49 +329,60 @@ void IndependentRobust::WhitenSystem(Matrix& A1, Matrix& A2, Matrix& A3,
 }
 
 //*****************************************************************************
-// Whitens clock-eliminated rows with one robust weight per observation.
+// Whitens clock-eliminated rows with one robust weight per observation. An
+// observation with zero weight adds exactly no information.
 class SharedClockRobust::Elimination {
-  Vector sqrtWeights_, clock_;                         // For projected rows.
-  std::optional<SharedReferenceGaussian> difference_;  // For differences.
+  bool differenced_;
+  Vector scales_;  // One factor per row.
+  Vector clock_;   // Whitened clock column, for projected rows.
+  Vector gains_;   // Share of each target in the reference, for differences.
 
   template <class Rows>
-  void project(Rows& rows) const {
-    rows.array().colwise() *= sqrtWeights_.array();
-    if (clock_.squaredNorm() > 0.0) projectClock(rows, clock_);
+  void eliminate(Rows& rows) const {
+    if (!differenced_) {
+      rows.array().colwise() *= scales_.array();
+      if (clock_.squaredNorm() > 0.0) projectClock(rows, clock_);
+      return;
+    }
+    // As in SharedReferenceGaussian, compare each target with the weighted mean
+    // of the reference and all later targets.
+    for (Eigen::Index j = 0; j < rows.cols(); ++j) {
+      double mean = 0.0;
+      for (Eigen::Index i = rows.rows(); i-- > 0;) {
+        const double innovation = rows(i, j) - mean;
+        mean += gains_(i) * innovation;
+        rows(i, j) = scales_(i) * innovation;
+      }
+    }
   }
 
  public:
-  Elimination(const Vector& sigmas, const Vector& sqrtWeights,
-              bool differenced) {
-    if (differenced) {
-      // Sigmas must stay finite, so rejected rows keep a tiny weight.
-      const Vector weighted = sigmas.cwiseQuotient(sqrtWeights.cwiseMax(1e-10));
-      difference_.emplace(weighted(0), weighted.tail(weighted.size() - 1));
-    } else {
-      sqrtWeights_ = sqrtWeights;
-      clock_ = sqrtWeights.cwiseQuotient(sigmas);
+  Elimination(const Vector& sigmas, const Vector& weights, bool differenced)
+      : differenced_(differenced) {
+    if (!differenced) {
+      scales_ = weights.cwiseSqrt();
+      // A single satellite only determines the clock.
+      if ((weights.array() > 0.0).count() < 2) scales_.setZero();
+      clock_ = scales_.cwiseQuotient(sigmas);
+      return;
+    }
+    // If the reference is rejected, the last remaining target takes its place:
+    // its gain is one, and its own row vanishes.
+    const Vector information = weights.cwiseQuotient(sigmas.cwiseAbs2());
+    scales_.resize(sigmas.size() - 1);
+    gains_.resize(sigmas.size() - 1);
+    double reference = information(0);
+    for (Eigen::Index i = scales_.size(); i-- > 0;) {
+      const double total = reference + information(i + 1);
+      gains_(i) = total > 0.0 ? information(i + 1) / total : 0.0;
+      scales_(i) = std::sqrt(reference * gains_(i));
+      reference = total;
     }
   }
 
-  void operator()(Vector& rows) const {
-    if (difference_) {
-      difference_->whitenInPlace(rows);
-    } else {
-      project(rows);
-    }
-  }
-
-  void operator()(Eigen::Block<Matrix> rows) const {
-    if (difference_) {
-      difference_->WhitenInPlace(rows);
-    } else {
-      project(rows);
-    }
-  }
-
-  void operator()(Matrix& rows) const {
-    (*this)(rows.block(0, 0, rows.rows(), rows.cols()));
-  }
+  void operator()(Vector& rows) const { eliminate(rows); }
+  void operator()(Matrix& rows) const { eliminate(rows); }
+  void operator()(Eigen::Block<Matrix> rows) const { eliminate(rows); }
 };
 
 SharedClockRobust::SharedClockRobust(
@@ -389,52 +400,79 @@ SharedClockRobust::Fit SharedClockRobust::fit(const Vector& rhs) const {
   const Vector v = sigmas_.cwiseInverse();
   // Recover every observation up to the common clock. Projected rows are
   // already whitened. Differences are zero for the reference itself.
-  Vector rows = Vector::Zero(v.size());
+  Vector observed = Vector::Zero(v.size());
   if (rhs.size() == v.size()) {
-    rows = rhs;
+    observed = rhs;
   } else {
-    rows.tail(rhs.size()) = -rhs.cwiseProduct(v.tail(rhs.size()));
+    observed.tail(rhs.size()) = -rhs.cwiseProduct(v.tail(rhs.size()));
   }
 
-  // Start at the weighted median of the satellites' clocks. One bad satellite
-  // cannot move it far, and it picks the minimum of a redescending loss.
-  std::vector<std::pair<double, double>> clocks(v.size());
+  // A redescending loss can have a minimum near every outlier. Start at the
+  // satellite whose clock gives the lowest loss, and at the first one in a tie.
+  double start = 0.0, lowest = std::numeric_limits<double>::infinity();
   for (Eigen::Index i = 0; i < v.size(); ++i) {
-    clocks[i] = {rows(i) / v(i), v(i)};
+    const double clock = observed(i) / v(i);
+    double cost = 0.0;
+    for (Eigen::Index j = 0; j < v.size() && cost < lowest; ++j) {
+      const double value = observed(j) - v(j) * clock;
+      cost += robust_->loss(robustArgument(*robust_, value));
+    }
+    if (cost < (1.0 - 1e-6) * lowest) {
+      lowest = cost;
+      start = clock;
+    }
   }
-  std::sort(clocks.begin(), clocks.end());
-  double median = 0.0, below = 0.0;
-  for (const auto& [clock, weight] : clocks) {
-    median = clock;
-    below += weight;
-    if (2.0 * below >= v.sum()) break;
-  }
-  rows -= v * median;
+  Vector rows = observed - v * start;
 
-  // Iterate reweighted means. No step raises the loss, so the last clock is
-  // usable even if the iterations run out.
-  const auto weights = [&]() -> Vector {
-    return rows.unaryExpr([&](double value) {
-      return robust_->weight(robustArgument(*robust_, value));
+  // The start has a zero residual, where a weight written as phi(x) / x is
+  // undefined.
+  const auto weights = [&](const Vector& residuals) -> Vector {
+    return residuals.unaryExpr([&](double value) {
+      const double x = std::abs(value) < 1e-12 ? 1e-12 : value;
+      return robust_->weight(robustArgument(*robust_, x));
     });
   };
-  Vector w = weights();
-  for (int iteration = 0; iteration < 100; ++iteration) {
-    const Vector weighted = w.cwiseProduct(v);
+
+  // Reweighted means usually converge within 10 to 20 steps.
+  const double tolerance = 1e-10 / v.maxCoeff();
+  double step = tolerance;
+  for (int i = 0; i < 30 && std::abs(step) >= tolerance; ++i) {
+    const Vector weighted = weights(rows).cwiseProduct(v);
     const double information = weighted.dot(v);
-    if (!(information > 0.0)) break;  // Every row is rejected.
-    const double step = weighted.dot(rows) / information;
+    step = information > 0.0 ? weighted.dot(rows) / information : 0.0;
     rows -= v * step;
-    w = weights();
-    if (std::abs(step) * v.maxCoeff() < 1e-10) break;
   }
-  return {rows, w.cwiseSqrt()};
+
+  // They stall when satellites pull almost equally hard in opposite directions,
+  // and can cycle when the weight grows with the residual. Then follow the pull
+  // until it turns around, at the latest beyond the last satellite, and bisect.
+  // Only a converged clock gives the linearization the slope of the loss.
+  if (std::abs(step) >= tolerance) {
+    const auto pull = [&](double change) {
+      const Vector moved = rows - v * change;
+      return weights(moved).cwiseProduct(moved).dot(v);
+    };
+    const double direction = pull(0.0) > 0.0 ? 1.0 : -1.0;
+    const auto pullsOn = [&](double distance) {
+      return direction * pull(direction * distance) > 0.0;
+    };
+    double low = 0.0, high = std::abs(step);
+    for (int i = 0; i < 100 && pullsOn(high); ++i) {
+      low = high;
+      high *= 2.0;
+    }
+    for (int i = 0; i < 100 && high - low > tolerance; ++i) {
+      const double middle = 0.5 * (low + high);
+      (pullsOn(middle) ? low : high) = middle;
+    }
+    rows -= v * (direction * high);
+  }
+  return {rows, weights(rows)};
 }
 
 SharedClockRobust::Elimination SharedClockRobust::elimination(
     const Vector& rhs) const {
-  return Elimination(sigmas_, fit(rhs).sqrtWeights,
-                     rhs.size() < sigmas_.size());
+  return Elimination(sigmas_, fit(rhs).weights, rhs.size() < sigmas_.size());
 }
 
 bool SharedClockRobust::equals(const noiseModel::Base& expected,

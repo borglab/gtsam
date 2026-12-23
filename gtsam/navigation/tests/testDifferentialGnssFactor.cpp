@@ -1123,6 +1123,7 @@ TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
     f.add(B(i), N(i), {kLambdaL1, sats[i], 0.0}, z, sigma);
   };
 
+  double reach = 0.0;  // How far the best clock can be from the true one.
   const auto compare = [&](const auto& local, const auto& eliminated,
                            double scale, const auto& add) {
     Values withClock = values;
@@ -1144,9 +1145,10 @@ TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
     };
 
     const auto explicitClock = fill(local, false);
-    withClock.update(C(0), bisectClock(explicitClock, withClock, C(0),
-                                       (clock - scale) / gnss::C_LIGHT,
-                                       (clock + scale) / gnss::C_LIGHT));
+    withClock.update(C(0),
+                     bisectClock(explicitClock, withClock, C(0),
+                                 (clock - reach * scale) / gnss::C_LIGHT,
+                                 (clock + reach * scale) / gnss::C_LIGHT));
     GaussianFactorGraph graph;
     graph.push_back(explicitClock.linearize(withClock));
     const auto reduced =
@@ -1166,11 +1168,15 @@ TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
     }
   };
 
-  for (const Robust::shared_ptr& loss :
-       {Robust::shared_ptr(
-            noiseModel::mEstimator::Huber::Create(1.345, Robust::Scalar)),
-        Robust::shared_ptr(
-            noiseModel::mEstimator::Cauchy::Create(2.3849, Robust::Scalar))}) {
+  // The asymmetric loss is quadratic on one side, so an outlier there moves the
+  // clock far away. It also notices a flipped sign.
+  const std::vector<std::pair<Robust::shared_ptr, double>> losses{
+      {noiseModel::mEstimator::Huber::Create(1.345, Robust::Scalar), 1.0},
+      {noiseModel::mEstimator::Cauchy::Create(2.3849, Robust::Scalar), 1.0},
+      {noiseModel::mEstimator::AsymmetricCauchy::Create(2.3849, Robust::Scalar),
+       30.0}};
+  for (const auto& [loss, bound] : losses) {
+    reach = bound;
     for (const Mode mode : {Mode::DoubleDifference, Mode::Projection}) {
       compare(ReceiverDifferencePseudorangeFactor(X(0), C(0), loss),
               DoubleDifferencePseudorangeFactor(X(0), mode, loss), 1.0, code);
@@ -1195,6 +1201,56 @@ TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
       compare(DifferentialCarrierPhaseFactorArm(X(1), C(0), arm, loss),
               SatelliteDifferenceCarrierPhaseFactorArm(X(1), arm, mode, loss),
               0.01, rawPhase);
+    }
+  }
+}
+
+/* ************************************************************************* */
+// A rejected satellite adds exactly no information, whether it is the reference
+// or a target. A correction that only it observes stays undetermined, and the
+// other satellites give the information of a factor without it. With unequal
+// sigmas, this does not rely on rounding errors that happen to cancel.
+TEST(DifferentialGnssFactor, RejectedSatelliteLeavesItsKeyUndetermined) {
+  using Mode = gnss::ClockElimination;
+  const auto tukey = noiseModel::mEstimator::Tukey::Create(
+      4.685, noiseModel::mEstimator::Base::Scalar);
+  const std::vector<double> sigmas{0.7, 1.1, 0.3, 0.9};
+  const auto sats = makeSatelliteGeometry(sigmas.size());
+  const Point3 rover(1112012.0, -4840007.0, 3980004.0);
+  Values values;
+  values.insert(X(0), rover);
+  for (size_t i = 0; i < sats.size(); ++i) values.insert(B(i), 0.0);
+
+  for (const Mode mode : {Mode::DoubleDifference, Mode::Projection}) {
+    for (const size_t rejected : {0, 2}) {
+      SatelliteDifferencePseudorangeFactor all(X(0), mode, tukey);
+      SatelliteDifferencePseudorangeFactor good(X(0), mode, tukey);
+      NonlinearFactorGraph priors;
+      priors.addPrior(X(0), rover, noiseModel::Unit::Create(3));
+      for (size_t i = 0; i < sats.size(); ++i) {
+        const double error =
+            i == rejected ? 20.0 : 0.1 * static_cast<double>(i);
+        const double measured = gnss::geometricRange(sats[i], rover) + error;
+        all.add(B(i), {sats[i], 0.0}, measured, sigmas[i]);
+        if (i == rejected) continue;
+        good.add(B(i), {sats[i], 0.0}, measured, sigmas[i]);
+        priors.addPrior(B(i), 0.0, noiseModel::Unit::Create(1));
+      }
+
+      GaussianFactorGraph actual, expected;
+      actual.push_back(all.linearize(values));
+      expected.push_back(good.linearize(values));
+      gtsam::Ordering ordering(good.keys());
+      const auto [H1, g1] = expected.hessian(ordering);
+      ordering.push_back(B(rejected));
+      const auto [H2, g2] = actual.hessian(ordering);
+      const Eigen::Index n = g1.size();
+      EXPECT(assert_equal(H1, Matrix(H2.topLeftCorner(n, n)), 1e-9));
+      EXPECT(assert_equal(g1, Vector(g2.head(n)), 1e-9));
+      EXPECT(H2.bottomRows(1).isZero(0.0) && g2(n) == 0.0);
+
+      actual.push_back(*priors.linearize(values));
+      CHECK_EXCEPTION(actual.optimize(), gtsam::IndeterminateSystemException);
     }
   }
 }

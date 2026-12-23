@@ -166,15 +166,18 @@ class GTSAM_EXPORT IndependentRobust final : public noiseModel::Robust {
  * the common clock b. This model minimizes the summed loss of (r_i - b) /
  * sigma_i over b, and eliminates the clock again with the weights found there.
  * The result matches an explicit clock that is local to the factor and has no
- * prior.
+ * prior. An observation with zero weight adds no information.
+ *
+ * Projected rows may still contain the clock. Removing it beforehand adds
+ * rounding errors, which leave a trace of every rejected observation.
  *
  * noise() is the Gaussian model of the same rows. Dimensions and unwhitened
  * errors therefore do not depend on the loss, and GNC can remove it.
  */
 class GTSAM_EXPORT SharedClockRobust final : public noiseModel::Robust {
   struct Fit {
-    Vector rows;         // Negated whitened residuals at the fitted clock.
-    Vector sqrtWeights;  // One M-estimator weight per observation.
+    Vector rows;     // Negated whitened residuals at the fitted clock.
+    Vector weights;  // One M-estimator weight per observation.
   };
   class Elimination;
 

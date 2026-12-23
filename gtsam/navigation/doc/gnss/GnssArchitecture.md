@@ -412,7 +412,8 @@ $$
 $$
 
 It then eliminates the clock again with the weights found at that minimum. The result depends neither on the mode nor on the choice of reference, and matches an explicit clock that is local to the factor and has no prior.
-Huber has a single minimum. Cauchy and other redescending losses can have several, so the fit starts at the weighted median of the satellites' clocks.
+Huber has a single minimum. Cauchy and other redescending losses can have several, so the fit starts at the satellite whose clock gives the lowest loss.
+A loss that reaches zero weight, such as Tukey, removes a satellite completely. A correction or ambiguity that only this satellite observes then needs a prior or another factor.
 With a fixed reference ($\sigma_j=0$), each whitened row already corresponds to one target and gets its own weight.
 
 Keep the clock explicit with `ReceiverDifference*` or `Differential*` to share it between code and phase or to link it across epochs.
