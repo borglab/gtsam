@@ -462,15 +462,15 @@ inline void checkDoubleDifferencePhase(
  * This factor is a convenience wrapper that takes four raw (undifferenced)
  * carrier phase observations -- rover and base for both reference and target
  * satellites -- along with satellite positions at both rover and base
- * observation times, the base station position, and the wavelength.  The
- * factor forms the double-difference internally.
+ * observation times, the base station position, and the wavelength of each
+ * satellite's signal.  The factor forms the double-difference internally.
  *
  * @verbatim
  * ref = geometricRange(satRefRov, pos) - geometricRange(satRefBase, basePos)
  * target = geometricRange(satTargetRov, pos)
  *        - geometricRange(satTargetBase, basePos)
  * error = ref - target
- *       + lam * (ambRef - ambTarget)
+ *       + lamRef * ambRef - lamTarget * ambTarget
  *       - [(cpRovRefMeters - cpBaseRefMeters)
  *        - (cpRovTargetMeters - cpBaseTargetMeters)]
  * @endverbatim
@@ -482,21 +482,25 @@ inline void checkDoubleDifferencePhase(
  *     the DD. No clock keys are needed for this observation.
  *
  * The result is a small graph (only rover position + two ambiguities) that
- * is well-suited for fixed-baseline RTK post-processing and for use with an
- * external integer ambiguity resolver (e.g. LAMBDA).
+ * is well-suited for fixed-baseline RTK post-processing. If all satellites
+ * share one wavelength, an integer ambiguity resolver such as AmbiguityGraph
+ * (LAMBDA) can also fix the ambiguity differences to integers.
  *
  * For scenarios where receiver clock biases are also being
  * estimated, prefer composing several CarrierPhaseFactors instead.
  *
  * The keys are the rover antenna position and the reference and target
- * ambiguities in cycles. With a common wavelength, only the ambiguity
- * difference is observable from this factor, and adding a common offset
- * leaves the residual unchanged.
+ * ambiguities in cycles. Adding the same distance d to the phase of every
+ * satellite leaves all double differences unchanged. In cycles, this adds
+ * d / wavelength to the ambiguity of each satellite. If the rest of the graph
+ * leaves this direction unconstrained, anchor one reference ambiguity, for
+ * example with a prior.
  *
- * Distinct per-satellite wavelengths (e.g. GLONASS FDMA) are supported for
- * float estimation; integer ambiguity resolution with AmbiguityGraph's
- * frequencyIndex grouping assumes a common wavelength, so GLONASS FDMA
- * ambiguities should be kept float.
+ * With a common wavelength, the shift cancels in ambiguity differences, so
+ * they do not depend on the anchor. With distinct wavelengths, as on the
+ * frequency channels of GLONASS FDMA, they do. AmbiguityGraph resolves these
+ * differences and assumes one wavelength per frequencyIndex, so keep GLONASS
+ * ambiguities from different channels float.
  *
  * @ingroup navigation
  */
@@ -577,8 +581,8 @@ struct traits<DoubleDifferenceCarrierPhaseFactor>
  * Like DoubleDifferenceCarrierPhaseFactor but uses Pose3 (position + attitude)
  * with lever arm offset. Optional ecef_T_nav for local navigation frame.
  *
- * The ambiguity derivatives are the wavelength for the reference and its
- * negative for the target. Only the rover pose uses the antenna Jacobian.
+ * The derivatives with respect to the reference and target ambiguities are
+ * +lamRef and -lamTarget. Only the rover pose uses the antenna Jacobian.
  *
  * @ingroup navigation
  */

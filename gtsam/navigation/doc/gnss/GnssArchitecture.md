@@ -392,7 +392,10 @@ $$
 
 The deprecated 4.3 scalar constructor likewise creates two `DifferencedCarrierPhase` rows and retains its caller-supplied scalar noise model for the single difference.
 Because each ambiguity is scaled by its own signal wavelength, each row carries derivative $+\lambda_j$ in the shared reference column and $-\lambda_i$ in its target column for both standard and `Arm` variants.
-Distinct wavelengths (GLONASS FDMA) are intended for float estimation; `AmbiguityGraph`'s `frequencyIndex` grouping assumes a common wavelength, so GLONASS FDMA ambiguities should be kept float rather than resolved with unweighted cycle differences.
+Adding the same distance $d$ to every phase leaves all double differences unchanged and adds $d/\lambda_i$ cycles to each $\Delta N_i$.
+If the rest of the graph leaves this direction unconstrained, anchor one reference ambiguity.
+With a common wavelength, the shift cancels in the unweighted cycle differences that `AmbiguityGraph` resolves.
+With distinct wavelengths (GLONASS FDMA) it does not, so keep ambiguities from different channels float.
 
 In projection mode, let $v_i=1/\sigma_i$; the factor whitens every single-difference residual and Jacobian row and applies
 
