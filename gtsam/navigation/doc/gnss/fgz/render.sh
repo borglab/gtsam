@@ -46,3 +46,5 @@ render_guide SatelliteDifferenceCarrierPhaseFactor '\positionLegend\quad\correct
 render_guide DoubleDifferencePseudorangeFactor '\positionLegend\quad\gnssInputLegend'
 render_guide DoubleDifferenceCarrierPhaseFactor '\positionLegend\quad\ambiguityLegend\quad\gnssInputLegend'
 render_guide ReceiverBiases '\positionLegend\quad\clockLegend\quad\biasLegend'
+render_guide ReceiverBiasesKnownBase '\positionLegend\quad\biasLegend'
+render_guide ReceiverBiasesTwoClocks '\positionLegend\quad\clockLegend\quad\biasLegend'
