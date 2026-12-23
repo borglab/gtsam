@@ -135,6 +135,7 @@ project:
         - file: ./python/gtsam/examples/navigation/gnss/DopplerVelocityExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/SingleDifferenceDopplerExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/DifferentialPseudorangeExample.ipynb
+        - file: ./python/gtsam/examples/navigation/gnss/GnssBiasExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/GnssHybridAmbiguityExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/GnssAmbiguityTrackingExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/DualAntennaGnssExample.ipynb
