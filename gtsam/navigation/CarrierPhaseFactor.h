@@ -106,9 +106,9 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 3 && version != 4)
+    if (version != 4)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this, version >= 4);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -433,9 +433,9 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 3 && version != 4)
+    if (version != 4)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this, version >= 4);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -558,9 +558,9 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 6 && version != 7)
+    if (version != 7)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeClockBatch(ar, *this, version >= 7);
+    this->serializeClockBatch(ar, *this);
   }
 #endif
 };
@@ -672,9 +672,9 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 6 && version != 7)
+    if (version != 7)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeClockBatch(ar, *this, version >= 7);
+    this->serializeClockBatch(ar, *this);
   }
 #endif
 };
@@ -809,9 +809,9 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version > 1)
+    if (version != 1)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this, version >= 1);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -858,9 +858,9 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version > 1)
+    if (version != 1)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this, version >= 1);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };

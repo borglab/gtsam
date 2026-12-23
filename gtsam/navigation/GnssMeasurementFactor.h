@@ -346,8 +346,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   /// Store prepared observations in the receiver frame.
   template <class Archive>
-  void serializeObservations(Archive& ar, bool allowZeroFirst = false,
-                             bool serializeLinearBiases = false) {
+  void serializeObservations(Archive& ar, bool allowZeroFirst = false) {
     epoch_.serialize(ar, allowZeroFirst);
     std::vector<RowKeys> bindings;
     if constexpr (rowKeyCount != 0) {
@@ -359,7 +358,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
       ar& BOOST_SERIALIZATION_NVP(bindings);
     }
     std::vector<LinearBiasSlots::Binding> biasBindings;
-    if (serializeLinearBiases)
+    if constexpr (Policy::supportsLinearBias)
       biases_.serializeBindings(ar, this->keys_, biasStart(), biasBindings);
     if constexpr (Archive::is_loading::value) {
       biases_.clear();
@@ -392,10 +391,9 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 
   template <class Archive, class Derived>
-  void serializeBatch(Archive& ar, Derived& factor,
-                      bool serializeLinearBiases = false) {
+  void serializeBatch(Archive& ar, Derived& factor) {
     serializeBase(ar, factor);
-    serializeObservations(ar, false, serializeLinearBiases);
+    serializeObservations(ar);
     if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
   }
 #endif
@@ -864,13 +862,11 @@ class ClockEliminatingMeasurementFactor
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   template <class Archive, class Derived>
-  void serializeClockBatch(Archive& ar, Derived& derived,
-                           bool serializeLinearBiases = false) {
+  void serializeClockBatch(Archive& ar, Derived& derived) {
     ar.template register_type<SharedReferenceGaussian>();
     Base::serializeBase(ar, derived);
     ar& boost::serialization::make_nvp("mode", mode_);
-    this->serializeObservations(ar, doubleDifferenceMode(),
-                                serializeLinearBiases);
+    this->serializeObservations(ar, doubleDifferenceMode());
     if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
   }
 #endif
@@ -944,6 +940,7 @@ template <class Model, size_t ExtraKeys =
                            std::is_same_v<Model, CarrierPhase> ? 1 : 0>
 struct CorrectionPolicy : EpochPolicyBase<Model, 1 + ExtraKeys> {
   static constexpr size_t rowKeyCount = 1 + ExtraKeys;
+  static constexpr bool supportsLinearBias = ExtraKeys == 0;
 
   static auto clock(double bias) {
     return std::make_pair(bias, std::array{C_LIGHT});

@@ -137,10 +137,10 @@ class GTSAM_EXPORT PseudorangeFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version > 1)
+    if (version != 1)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
-    Base::serializeObservations(ar, false, version >= 1);
+    Base::serializeObservations(ar);
   }
 #endif
 };
@@ -450,11 +450,11 @@ class GTSAM_EXPORT PseudorangeFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version > 1)
+    if (version != 1)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
     ar& boost::serialization::make_nvp("arm_", arm_);
-    Base::serializeObservations(ar, false, version >= 1);
+    Base::serializeObservations(ar);
   }
 #endif
 };
@@ -568,9 +568,9 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 3 && version != 4)
+    if (version != 4)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    Base::serializeClockBatch(ar, *this, version >= 4);
+    Base::serializeClockBatch(ar, *this);
   }
 #endif
 };
@@ -675,9 +675,9 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 3 && version != 4)
+    if (version != 4)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    Base::serializeClockBatch(ar, *this, version >= 4);
+    Base::serializeClockBatch(ar, *this);
   }
 #endif
 };
@@ -728,9 +728,9 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 4 && version != 5)
+    if (version != 5)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this, version >= 5);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -806,9 +806,9 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 5 && version != 6)
+    if (version != 6)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this, version >= 6);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -845,9 +845,9 @@ class GTSAM_EXPORT ReceiverDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version > 1)
+    if (version != 1)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this, version >= 1);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -887,9 +887,9 @@ class GTSAM_EXPORT ReceiverDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version > 1)
+    if (version != 1)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this, version >= 1);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -938,9 +938,9 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version > 1)
+    if (version != 1)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeClockBatch(ar, *this, version >= 1);
+    this->serializeClockBatch(ar, *this);
   }
 #endif
 };
@@ -992,9 +992,9 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version > 1)
+    if (version != 1)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeClockBatch(ar, *this, version >= 1);
+    this->serializeClockBatch(ar, *this);
   }
 #endif
 };
