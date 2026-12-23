@@ -488,9 +488,7 @@ virtual class DopplerFactor : gtsam::NoiseModelFactor {
   const gtsam::Point3& lineOfSight() const;
 @GNSS_LEGACY_END@
 
-  void add(const gtsam::gnss::RangeRate& model, double measured,
-           double sigma = 1.0,
-           const std::optional<gtsam::gnss::LinearBias>& bias = std::nullopt);
+  void add(const gtsam::gnss::RangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::RangeRate>& epoch() const;
   @pybind_lambda
   gtsam::noiseModel::mEstimator::Base* robust() const;
@@ -518,9 +516,7 @@ virtual class DopplerFactorArm : gtsam::NoiseModelFactor {
   const gtsam::Point3& lineOfSight() const;
 @GNSS_LEGACY_END@
 
-  void add(const gtsam::gnss::RangeRate& model, double measured,
-           double sigma = 1.0,
-           const std::optional<gtsam::gnss::LinearBias>& bias = std::nullopt);
+  void add(const gtsam::gnss::RangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::RangeRate>& epoch() const;
   @pybind_lambda
   gtsam::noiseModel::mEstimator::Base* robust() const;
@@ -551,9 +547,7 @@ virtual class SingleDifferenceDopplerFactor : gtsam::NoiseModelFactor {
   const gtsam::Point3& velocityCoefficient() const;
 @GNSS_LEGACY_END@
 
-  void add(const gtsam::gnss::InterSatRangeRate& model, double measured,
-           double sigma = 1.0,
-           const std::optional<gtsam::gnss::LinearBias>& bias = std::nullopt);
+  void add(const gtsam::gnss::InterSatRangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::InterSatRangeRate>& epoch() const;
   @pybind_lambda
   gtsam::noiseModel::mEstimator::Base* robust() const;
@@ -582,9 +576,7 @@ virtual class SingleDifferenceDopplerFactorArm : gtsam::NoiseModelFactor {
   const gtsam::Point3& velocityCoefficient() const;
 @GNSS_LEGACY_END@
 
-  void add(const gtsam::gnss::InterSatRangeRate& model, double measured,
-           double sigma = 1.0,
-           const std::optional<gtsam::gnss::LinearBias>& bias = std::nullopt);
+  void add(const gtsam::gnss::InterSatRangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::InterSatRangeRate>& epoch() const;
   @pybind_lambda
   gtsam::noiseModel::mEstimator::Base* robust() const;

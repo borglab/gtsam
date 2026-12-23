@@ -47,6 +47,7 @@ template <class Model, size_t RowKeys = 0>
 struct EpochPolicyBase {
   static constexpr size_t rowKeyCount = RowKeys;
   static constexpr bool rowDependentSharedJacobian = false;
+  static constexpr bool supportsLinearBias = false;
 
   static void prepare(Model&, const LeverArm&) {}
 };
@@ -492,10 +493,20 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
 
   /// Append an observation to the same receiver epoch, with an optional linear
   /// bias term (bias.scale * values[bias.key]).
-  template <size_t Count = rowKeyCount, std::enable_if_t<Count == 0, int> = 0>
+  template <size_t Count = rowKeyCount,
+            bool HasBias = Policy::supportsLinearBias,
+            std::enable_if_t<Count == 0 && HasBias, int> = 0>
   void add(const Model& model, double measured, double sigma = 1.0,
            const std::optional<LinearBias>& bias = std::nullopt) {
     addIndependent({}, model, measured, sigma, bias);
+  }
+
+  /// Append an observation to the same receiver epoch.
+  template <size_t Count = rowKeyCount,
+            bool HasBias = Policy::supportsLinearBias,
+            std::enable_if_t<Count == 0 && !HasBias, int> = 0>
+  void add(const Model& model, double measured, double sigma = 1.0) {
+    addIndependent({}, model, measured, sigma);
   }
 
   /// Return the number of observations.
@@ -697,6 +708,8 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
 /// Policy for range and phase models with an explicit or eliminated clock.
 template <class Model, size_t KeyCount, bool ModelTakesClock>
 struct RangePolicy : EpochPolicyBase<Model, KeyCount> {
+  static constexpr bool supportsLinearBias = true;
+
   static auto clock(double bias) {
     return std::make_pair(bias, std::array{C_LIGHT});
   }
