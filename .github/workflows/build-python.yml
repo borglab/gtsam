@@ -43,7 +43,7 @@ jobs:
     # Nightly CI gates all its matrices together. Docs-only PRs and pushes
     # finish after the two quality checks.
     if: >-
-      !cancelled() &&
+      github.event_name != 'pull_request' && !cancelled() &&
       ((inputs.quality_checked && needs.code-quality.result == 'skipped') ||
        (needs.code-quality.result == 'success' &&
         (github.event_name == 'workflow_dispatch' || needs.code-quality.outputs.build_changes == 'true')))
@@ -66,24 +66,36 @@ jobs:
             echo 'build_matrix={"include":[{"name":"windows-2022-msvc","build_type":"Release","python_version":3,"os":"windows-2022","platform":64,"no_boost":false,"cpp_tests":false,"use_sccache":true}]}' >> "$GITHUB_OUTPUT"
           elif [ "$RUNNER_SELECTION" = "nightly-extra" ]; then
             echo 'build_matrix={"include":[{"name":"ubuntu-22.04-gcc-11-noboost","build_type":"Release","python_version":3,"os":"ubuntu-22.04","compiler":"gcc","version":"11","no_boost":true,"cpp_tests":false,"use_sccache":false},{"name":"ubuntu-22.04-clang-14","build_type":"Release","python_version":3,"os":"ubuntu-22.04","compiler":"clang","version":"14","no_boost":false,"cpp_tests":false,"use_sccache":false},{"name":"windows-2022-msvc","build_type":"Release","python_version":3,"os":"windows-2022","platform":64,"no_boost":false,"cpp_tests":false,"use_sccache":true}]}' >> "$GITHUB_OUTPUT"
-          elif [ "$EVENT_NAME" = "pull_request" ]; then
-            echo 'build_matrix={"include":[{"name":"ubuntu-22.04-gcc-11","build_type":"Release","python_version":3,"os":"ubuntu-22.04","compiler":"gcc","version":"11","no_boost":true,"cpp_tests":true,"use_sccache":true},{"name":"macos-15-xcode-16","build_type":"Release","python_version":3,"os":"macos-15","compiler":"xcode","version":"16","no_boost":true,"cpp_tests":true,"use_sccache":true},{"name":"windows-2022-msvc","build_type":"Release","python_version":3,"os":"windows-2022","platform":64,"no_boost":true,"cpp_tests":true,"use_sccache":true}]}' >> "$GITHUB_OUTPUT"
           else
             echo 'build_matrix={"include":[{"name":"ubuntu-22.04-gcc-11","build_type":"Release","python_version":3,"os":"ubuntu-22.04","compiler":"gcc","version":"11","no_boost":false,"cpp_tests":false,"use_sccache":false},{"name":"ubuntu-22.04-gcc-11-noboost","build_type":"Release","python_version":3,"os":"ubuntu-22.04","compiler":"gcc","version":"11","no_boost":true,"cpp_tests":false,"use_sccache":false},{"name":"ubuntu-22.04-clang-11","build_type":"Release","python_version":3,"os":"ubuntu-22.04","compiler":"clang","version":"11","no_boost":false,"cpp_tests":false,"use_sccache":false},{"name":"macos-15-xcode-16","build_type":"Release","python_version":3,"os":"macos-15","compiler":"xcode","version":"16","no_boost":false,"cpp_tests":false,"use_sccache":false},{"name":"windows-2022-msvc","build_type":"Release","python_version":3,"os":"windows-2022","platform":64,"no_boost":false,"cpp_tests":false,"use_sccache":true}]}' >> "$GITHUB_OUTPUT"
           fi
 
-  fast-compile:
-    name: Fast compile (${{ matrix.name }})
-    needs: select-matrix
-    if: github.event_name == 'pull_request'
+  # Use one matrix row per PR pipeline so the full build needs only its own
+  # fast compile. Both stages reuse the same runner and build settings.
+  fast-compile-linux:
+    name: &compile-name Fast compile (${{ matrix.name }})
+    needs: code-quality
+    if: &compile-pr >-
+      github.event_name == 'pull_request' && needs.code-quality.outputs.build_changes == 'true'
     runs-on: ${{ matrix.os }}
-    env:
+    env: &compile-env
       SCCACHE_BASEDIRS: ${{ github.workspace }}
       SCCACHE_GHA_ENABLED: ON
-    strategy:
-      fail-fast: true
-      matrix: ${{ fromJSON(needs.select-matrix.outputs.build_matrix) }}
-    steps:
+    strategy: &linux
+      fail-fast: false
+      matrix:
+        name: [ubuntu-22.04-gcc-11]
+        os: [ubuntu-22.04]
+        compiler: [gcc]
+        version: ['11']
+        include: &pr-settings
+          - platform: 64
+            build_type: Release
+            python_version: 3
+            no_boost: true
+            cpp_tests: true
+            use_sccache: true
+    steps: &compile-steps
       - name: Checkout
         uses: actions/checkout@v6
 
@@ -107,7 +119,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x${{ matrix.platform }}
-          toolset: 14.40
+          toolset: ${{ matrix.version }}
 
       - name: Install sccache
         uses: mozilla-actions/sccache-action@v0.0.11
@@ -150,16 +162,47 @@ jobs:
         shell: bash
         run: sccache --show-stats
 
-  build:
-    # On PRs, create all existing required contexts even if the fast gate fails.
-    # Their first step reports the gate failure; expensive setup never starts.
-    needs: [select-matrix, fast-compile]
-    if: always() && needs.select-matrix.result == 'success'
-
-    name: ${{ matrix.name }} ${{ matrix.build_type }} Python ${{ matrix.python_version }}
+  fast-compile-windows:
+    name: *compile-name
+    needs: code-quality
+    if: *compile-pr
     runs-on: ${{ matrix.os }}
+    env: *compile-env
+    strategy: &windows
+      fail-fast: false
+      matrix:
+        name: [windows-2022-msvc]
+        os: [windows-2022]
+        compiler: [msvc]
+        version: ['14.40']
+        include: *pr-settings
+    steps: *compile-steps
 
-    env:
+  fast-compile-macos:
+    name: *compile-name
+    needs: code-quality
+    if: *compile-pr
+    runs-on: ${{ matrix.os }}
+    env: *compile-env
+    strategy: &macos
+      fail-fast: false
+      matrix:
+        name: [macos-15-xcode-16]
+        os: [macos-15]
+        compiler: [xcode]
+        version: ['16']
+        include: *pr-settings
+    steps: *compile-steps
+
+  # Report a failed fast compile in its required check before any expensive setup.
+  # A skipped compile (e.g. a docs-only PR) skips the corresponding check too.
+  build-linux:
+    needs: fast-compile-linux
+    if: always() && needs.fast-compile-linux.result != 'skipped'
+    name: &build-name ${{ matrix.name }} ${{ matrix.build_type }} Python ${{ matrix.python_version }}
+    runs-on: ${{ matrix.os }}
+    strategy: *linux
+    env: &build-env
       CTEST_OUTPUT_ON_FAILURE: ON
       CTEST_PARALLEL_LEVEL: 2
       CMAKE_BUILD_TYPE: ${{ matrix.build_type }}
@@ -168,20 +211,13 @@ jobs:
       SCCACHE_BASEDIRS: ${{ github.workspace }}
       SCCACHE_GHA_ENABLED: ON
 
-    strategy:
-      # Preserve fail-fast for normal Python CI, but let every required context
-      # report a failed fast gate instead of being cancelled by a sibling.
-      fail-fast: >-
-        ${{ github.event_name != 'pull_request' ||
-            needs.fast-compile.result == 'success' }}
-      matrix: ${{ fromJSON(needs.select-matrix.outputs.build_matrix) }}
-
-    steps:
+    steps: &build-steps
+      # Each PR build has exactly one dependency, its own fast compile.
       - name: Require successful fast compilation
-        if: github.event_name == 'pull_request' && needs.fast-compile.result != 'success'
+        if: github.event_name == 'pull_request' && join(needs.*.result) != 'success'
         shell: bash
         run: |
-          echo "Fast compilation did not succeed (result: ${{ needs.fast-compile.result }})."
+          echo "Fast compilation did not succeed (result: ${{ join(needs.*.result) }})."
           exit 1
 
       - name: Checkout
@@ -210,12 +246,12 @@ jobs:
 
           if [ "${{ matrix.compiler }}" = "gcc" ]; then
             sudo apt-get install -y g++-${{ matrix.version }} g++-${{ matrix.version }}-multilib
-            echo "CC=gcc-${{ matrix.version }}" >> $GITHUB_ENV
-            echo "CXX=g++-${{ matrix.version }}" >> $GITHUB_ENV
+            echo "CC=gcc-${{ matrix.version }}" >> "$GITHUB_ENV"
+            echo "CXX=g++-${{ matrix.version }}" >> "$GITHUB_ENV"
           else
             sudo apt-get install -y clang-${{ matrix.version }} g++-multilib
-            echo "CC=clang-${{ matrix.version }}" >> $GITHUB_ENV
-            echo "CXX=clang++-${{ matrix.version }}" >> $GITHUB_ENV
+            echo "CC=clang-${{ matrix.version }}" >> "$GITHUB_ENV"
+            echo "CXX=clang++-${{ matrix.version }}" >> "$GITHUB_ENV"
           fi
 
       - name: Install (macOS)
@@ -227,8 +263,8 @@ jobs:
             brew list boost >/dev/null 2>&1 || brew install boost
           fi
           sudo xcode-select -switch /Applications/Xcode.app
-          echo "CC=clang" >> $GITHUB_ENV
-          echo "CXX=clang++" >> $GITHUB_ENV
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
 
       - name: Setup MSVC (Windows)
         if: runner.os == 'Windows'
@@ -318,12 +354,6 @@ jobs:
         with:
           version: "v0.17.0"
 
-      - name: Set GTSAM_WITH_TBB Flag
-        if: matrix.flag == 'tbb'
-        run: |
-          echo "GTSAM_WITH_TBB=ON" >> $GITHUB_ENV
-          echo "GTSAM Uses TBB"
-
       - name: Set Swap Space (Linux)
         if: runner.os == 'Linux'
         uses: pierotofy/set-swap-space@master
@@ -338,14 +368,15 @@ jobs:
       - name: Create virtual on MacOS
         if: runner.os == 'macOS'
         run: |
-          python$PYTHON_VERSION -m venv venv
+          "python$PYTHON_VERSION" -m venv venv
           source venv/bin/activate
-          echo "PATH=$(pwd)/venv/bin:$PATH" >> $GITHUB_ENV
+          echo "PATH=$(pwd)/venv/bin:$PATH" >> "$GITHUB_ENV"
           python -m pip install --upgrade pip
 
       - name: Install Python Dependencies
         shell: bash
-        run: python$PYTHON_VERSION -m pip install -r python/dev_requirements.txt
+        run: |
+          "python$PYTHON_VERSION" -m pip install -r python/dev_requirements.txt
 
       - name: Build
         shell: bash
@@ -380,3 +411,33 @@ jobs:
         if: matrix.use_sccache == true
         shell: bash
         run: sccache --show-stats
+
+  build-windows:
+    needs: fast-compile-windows
+    if: always() && needs.fast-compile-windows.result != 'skipped'
+    name: *build-name
+    runs-on: ${{ matrix.os }}
+    strategy: *windows
+    env: *build-env
+    steps: *build-steps
+
+  build-macos:
+    needs: fast-compile-macos
+    if: always() && needs.fast-compile-macos.result != 'skipped'
+    name: *build-name
+    runs-on: ${{ matrix.os }}
+    strategy: *macos
+    env: *build-env
+    steps: *build-steps
+
+  # Develop cache warming, manual runs and nightly extras have no fast compile.
+  build:
+    needs: select-matrix
+    if: ${{ !cancelled() && needs.select-matrix.result == 'success' }}
+    name: *build-name
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select-matrix.outputs.build_matrix) }}
+    env: *build-env
+    steps: *build-steps
