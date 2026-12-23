@@ -529,16 +529,9 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
 
   /// Append a satellite observation. The first row is the DD reference.
   void add(const gnss::DifferencedPseudorange& model, double measured,
-           double sigma = 1.0) {
-    this->addClockEliminated({}, model, measured, sigma);
-  }
-
-  /// Append a satellite observation with an optional linear bias term
-  /// (biasScale * bias), such as GLONASS FDMA code IFB or ISB.
-  void add(Key biasKey, const gnss::DifferencedPseudorange& model,
-           double measured, double sigma = 1.0, double biasScale = 1.0) {
-    this->addClockEliminated({}, model, measured, sigma,
-                             std::make_pair(biasKey, biasScale));
+           double sigma = 1.0,
+           const std::optional<gnss::LinearBias>& bias = std::nullopt) {
+    this->addClockEliminated({}, model, measured, sigma, bias);
   }
 
   typedef std::shared_ptr<DoubleDifferencePseudorangeFactor> shared_ptr;
@@ -621,16 +614,9 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
 
   /// Append a satellite observation. The first row is the DD reference.
   void add(const gnss::DifferencedPseudorange& model, double measured,
-           double sigma = 1.0) {
-    this->addClockEliminated({}, model, measured, sigma);
-  }
-
-  /// Append a satellite observation with an optional linear bias term
-  /// (biasScale * bias), such as GLONASS FDMA code IFB or ISB.
-  void add(Key biasKey, const gnss::DifferencedPseudorange& model,
-           double measured, double sigma = 1.0, double biasScale = 1.0) {
-    this->addClockEliminated({}, model, measured, sigma,
-                             std::make_pair(biasKey, biasScale));
+           double sigma = 1.0,
+           const std::optional<gnss::LinearBias>& bias = std::nullopt) {
+    this->addClockEliminated({}, model, measured, sigma, bias);
   }
 
   typedef std::shared_ptr<DoubleDifferencePseudorangeFactorArm> shared_ptr;
@@ -727,16 +713,10 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
 
   /// Append a code observation with an explicit satellite correction key.
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
-           double measured, double sigma = 1.0) {
-    this->addIndependent({differentialCorrectionKey}, model, measured, sigma);
-  }
-
-  /// Append a code observation with satellite correction and linear bias keys.
-  void add(Key differentialCorrectionKey, Key biasKey,
-           const gnss::Pseudorange& model, double measured, double sigma = 1.0,
-           double biasScale = 1.0) {
+           double measured, double sigma = 1.0,
+           const std::optional<gnss::LinearBias>& bias = std::nullopt) {
     this->addIndependent({differentialCorrectionKey}, model, measured, sigma,
-                         std::make_pair(biasKey, biasScale));
+                         bias);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
@@ -801,16 +781,10 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
 
   /// Append a code observation with an explicit satellite correction key.
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
-           double measured, double sigma = 1.0) {
-    this->addIndependent({differentialCorrectionKey}, model, measured, sigma);
-  }
-
-  /// Append a code observation with satellite correction and linear bias keys.
-  void add(Key differentialCorrectionKey, Key biasKey,
-           const gnss::Pseudorange& model, double measured, double sigma = 1.0,
-           double biasScale = 1.0) {
+           double measured, double sigma = 1.0,
+           const std::optional<gnss::LinearBias>& bias = std::nullopt) {
     this->addIndependent({differentialCorrectionKey}, model, measured, sigma,
-                         std::make_pair(biasKey, biasScale));
+                         bias);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
@@ -949,17 +923,10 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
 
   /// Append a code observation with an explicit satellite correction key.
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
-           double measured, double sigma = 1.0) {
+           double measured, double sigma = 1.0,
+           const std::optional<gnss::LinearBias>& bias = std::nullopt) {
     this->addClockEliminated({differentialCorrectionKey}, model, measured,
-                             sigma);
-  }
-
-  /// Append a code observation with satellite correction and linear bias keys.
-  void add(Key differentialCorrectionKey, Key biasKey,
-           const gnss::Pseudorange& model, double measured, double sigma = 1.0,
-           double biasScale = 1.0) {
-    this->addClockEliminated({differentialCorrectionKey}, model, measured,
-                             sigma, std::make_pair(biasKey, biasScale));
+                             sigma, bias);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
@@ -1007,17 +974,10 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
 
   /// Append a code observation with an explicit satellite correction key.
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
-           double measured, double sigma = 1.0) {
+           double measured, double sigma = 1.0,
+           const std::optional<gnss::LinearBias>& bias = std::nullopt) {
     this->addClockEliminated({differentialCorrectionKey}, model, measured,
-                             sigma);
-  }
-
-  /// Append a code observation with satellite correction and linear bias keys.
-  void add(Key differentialCorrectionKey, Key biasKey,
-           const gnss::Pseudorange& model, double measured, double sigma = 1.0,
-           double biasScale = 1.0) {
-    this->addClockEliminated({differentialCorrectionKey}, model, measured,
-                             sigma, std::make_pair(biasKey, biasScale));
+                             sigma, bias);
   }
 
   NonlinearFactor::shared_ptr clone() const override {

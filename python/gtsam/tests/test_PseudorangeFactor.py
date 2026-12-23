@@ -514,22 +514,23 @@ class TestPseudorangeFactor(GtsamTestCase):
         ddpr = gtsam.DoubleDifferencePseudorangeFactor(0)
         m_ref = gtsam.gnss.DifferencedPseudorange(base, sat_ref, sat_ref)
         m_tgt = gtsam.gnss.DifferencedPseudorange(base, sat_tgt, sat_tgt)
-        ddpr.add(10, m_ref, 0.0, 1.0, 3.0)
-        ddpr.add(10, m_tgt, 0.0, 1.0, -4.0)
+        ddpr.add(m_ref, 0.0, 1.0, gtsam.gnss.LinearBias(10, 3.0))
+        ddpr.add(m_tgt, 0.0, 1.0, gtsam.gnss.LinearBias(10, -4.0))
 
         # PseudorangeFactor with linear bias
         pr = gtsam.PseudorangeFactor(0, 1)
-        pr.add(10, gtsam.gnss.Pseudorange(sat_ref, 0.0), 2.0e7, 1.0, 3.0)
+        pr.add(gtsam.gnss.Pseudorange(sat_ref, 0.0), 2.0e7, 1.0,
+               gtsam.gnss.LinearBias(10, 3.0))
         pr.add(gtsam.gnss.Pseudorange(sat_tgt, 0.0), 2.2e7, 1.0)
 
         # Two-wavelength GLONASS DDCP + optional phase IFB
         lam_ref = 299792458.0 / (1602.0e6 + 3.0 * 0.5625e6)
         lam_tgt = 299792458.0 / (1602.0e6 - 4.0 * 0.5625e6)
         ddcp = gtsam.DoubleDifferenceCarrierPhaseFactor(0)
-        ddcp.add(2, 11, gtsam.gnss.DifferencedCarrierPhase(lam_ref, base, sat_ref, sat_ref),
-                 0.0, 1.0, 3.0)
-        ddcp.add(3, 11, gtsam.gnss.DifferencedCarrierPhase(lam_tgt, base, sat_tgt, sat_tgt),
-                 0.0, 1.0, -4.0)
+        ddcp.add(2, gtsam.gnss.DifferencedCarrierPhase(lam_ref, base, sat_ref, sat_ref),
+                 0.0, 1.0, gtsam.gnss.LinearBias(11, 3.0))
+        ddcp.add(3, gtsam.gnss.DifferencedCarrierPhase(lam_tgt, base, sat_tgt, sat_tgt),
+                 0.0, 1.0, gtsam.gnss.LinearBias(11, -4.0))
 
         values = gtsam.Values()
         values.insertPoint3(0, rover)
@@ -552,13 +553,15 @@ class TestPseudorangeFactor(GtsamTestCase):
         e1 = ddpr.unwhitenedError(values)[0]
         self.assertAlmostEqual(e1 - e0, (3.0 - (-4.0)) * 0.5, places=9)
 
-        # Smoke-check remaining factor families with linear bias overloads
+        # Smoke-check remaining factor families with linear bias
         rdpr = gtsam.ReceiverDifferencePseudorangeFactor(0, 1)
-        rdpr.add(10, m_ref, 0.0, 1.0, 3.0)
+        rdpr.add(m_ref, 0.0, 1.0, gtsam.gnss.LinearBias(10, 3.0))
         sdpr = gtsam.SatelliteDifferencePseudorangeFactor(0)
-        sdpr.add(2, 10, gtsam.gnss.Pseudorange(sat_ref, 0.0), 2.0e7, 1.0, 3.0)
+        sdpr.add(2, gtsam.gnss.Pseudorange(sat_ref, 0.0), 2.0e7, 1.0,
+                 gtsam.gnss.LinearBias(10, 3.0))
         dpr = gtsam.DifferentialPseudorangeFactor(0, 1)
-        dpr.add(2, 10, gtsam.gnss.Pseudorange(sat_ref, 0.0), 2.0e7, 1.0, 3.0)
+        dpr.add(2, gtsam.gnss.Pseudorange(sat_ref, 0.0), 2.0e7, 1.0,
+                gtsam.gnss.LinearBias(10, 3.0))
         self.assertEqual(rdpr.dim(), 1)
         self.assertEqual(sdpr.dim(), 0)
         self.assertEqual(dpr.dim(), 1)

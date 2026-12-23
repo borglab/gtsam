@@ -1416,8 +1416,8 @@ TEST(TestDoubleDifferencePseudorangeFactor, LinearBiasJacobians) {
   const double targetMeas = targetModel(dd::kTruePos) + chTarget * trueIfb;
 
   DoubleDifferencePseudorangeFactor factor(posKey);
-  factor.add(ifbKey, refModel, refMeas, 0.5, chRef);
-  factor.add(ifbKey, targetModel, targetMeas, 0.5, chTarget);
+  factor.add(refModel, refMeas, 0.5, gnss::LinearBias(ifbKey, chRef));
+  factor.add(targetModel, targetMeas, 0.5, gnss::LinearBias(ifbKey, chTarget));
 
   Values values;
   values.insert(posKey, dd::kTruePos);
@@ -1444,8 +1444,10 @@ TEST(TestDoubleDifferencePseudorangeFactor, LinearBiasProjectionAndMixed) {
   DoubleDifferencePseudorangeFactor factor(posKey,
                                            gnss::ClockElimination::Projection);
   factor.add(m0, m0(dd::kTruePos), 1.0);
-  factor.add(ifbKey, m1, m1(dd::kTruePos) + 2.0 * 0.3, 1.0, 2.0);
-  factor.add(ifbKey, m2, m2(dd::kTruePos) - 3.0 * 0.3, 1.5, -3.0);
+  factor.add(m1, m1(dd::kTruePos) + 2.0 * 0.3, 1.0,
+             gnss::LinearBias(ifbKey, 2.0));
+  factor.add(m2, m2(dd::kTruePos) - 3.0 * 0.3, 1.5,
+             gnss::LinearBias(ifbKey, -3.0));
 
   Values values;
   values.insert(posKey, dd::kTruePos + Point3(1.0, -2.0, 0.5));
@@ -1462,18 +1464,20 @@ TEST(TestPseudorangeFactor, LinearBiasAcrossFamilies) {
   const Key biasKey = 3;
 
   PseudorangeFactor pr(posKey, clkKey);
-  pr.add(biasKey, {sample::kSatPos, 0.0}, 2.0e7, 1.0, 4.0);
+  pr.add({sample::kSatPos, 0.0}, 2.0e7, 1.0, gnss::LinearBias(biasKey, 4.0));
   pr.add({dd::kSatTargetRov, 0.0}, 2.2e7, 1.0);
 
   ReceiverDifferencePseudorangeFactor rd(posKey, clkKey);
-  rd.add(biasKey, {dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 500.0, 1.0,
-         -2.0);
-  rd.add(biasKey, {dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, 200.0,
-         1.0, 5.0);
+  rd.add({dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 500.0, 1.0,
+         gnss::LinearBias(biasKey, -2.0));
+  rd.add({dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, 200.0, 1.0,
+         gnss::LinearBias(biasKey, 5.0));
 
   SatelliteDifferencePseudorangeFactor sd(posKey);
-  sd.add(corrKey, biasKey, {sample::kSatPos, 0.0}, 2.0e7, 0.5, 3.0);
-  sd.add(4, biasKey, {dd::kSatTargetRov, 0.0}, 2.2e7, 0.5, -1.0);
+  sd.add(corrKey, {sample::kSatPos, 0.0}, 2.0e7, 0.5,
+         gnss::LinearBias(biasKey, 3.0));
+  sd.add(4, {dd::kSatTargetRov, 0.0}, 2.2e7, 0.5,
+         gnss::LinearBias(biasKey, -1.0));
 
   Values values;
   values.insert(posKey, dd::kTruePos);
@@ -1489,19 +1493,22 @@ TEST(TestPseudorangeFactor, LinearBiasAcrossFamilies) {
   // Multiple distinct bias keys (e.g., ISB and IFB) in the same factor.
   const Key isbKey = 11;
   DoubleDifferencePseudorangeFactor multiBias(posKey);
-  multiBias.add(biasKey, {dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 500.0,
-                0.5, 3.0);
-  multiBias.add(isbKey, {dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
-                200.0, 0.5, 1.0);
+  multiBias.add({dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 500.0, 0.5,
+                gnss::LinearBias(biasKey, 3.0));
+  multiBias.add({dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, 200.0,
+                0.5, gnss::LinearBias(isbKey, 1.0));
   values.insert(isbKey, -0.3);
   EXPECT_CORRECT_FACTOR_JACOBIANS(multiBias, values, 1e-3, 1e-5);
 
   // Invalid bias scale and key collision checks.
-  CHECK_EXCEPTION(pr.add(biasKey, {sample::kSatPos, 0.0}, 2.0e7, 1.0,
-                         std::numeric_limits<double>::quiet_NaN()),
-                  std::invalid_argument);
-  CHECK_EXCEPTION(pr.add(posKey, {sample::kSatPos, 0.0}, 2.0e7, 1.0, 1.0),
-                  std::invalid_argument);
+  CHECK_EXCEPTION(
+      pr.add({sample::kSatPos, 0.0}, 2.0e7, 1.0,
+             gnss::LinearBias(biasKey,
+                              std::numeric_limits<double>::quiet_NaN())),
+      std::invalid_argument);
+  CHECK_EXCEPTION(
+      pr.add({sample::kSatPos, 0.0}, 2.0e7, 1.0, gnss::LinearBias(posKey, 1.0)),
+      std::invalid_argument);
 }
 
 }  // namespace glonass_ifb

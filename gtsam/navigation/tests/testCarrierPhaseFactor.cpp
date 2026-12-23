@@ -976,15 +976,14 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, GlonassPhaseIfbJacobians) {
   const Key ifbKey = 10;
 
   DoubleDifferenceCarrierPhaseFactor ddcp(0);
-  ddcp.add(1, ifbKey,
-           {lamRef, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 500.0,
-           1.0, 2.0);
-  ddcp.add(2, ifbKey,
-           {lamTarget, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
-           200.0, 1.0, -5.0);
+  ddcp.add(1, {lamRef, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 500.0,
+           1.0, gnss::LinearBias(ifbKey, 2.0));
+  ddcp.add(2, {lamTarget, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
+           200.0, 1.0, gnss::LinearBias(ifbKey, -5.0));
 
   CarrierPhaseFactor cp(0, 3);
-  cp.add(1, ifbKey, {lamRef, dd::kSatRefRov, 0.0}, 2.5e7, 1.0, 2.0);
+  cp.add(1, {lamRef, dd::kSatRefRov, 0.0}, 2.5e7, 1.0,
+         gnss::LinearBias(ifbKey, 2.0));
   cp.add(2, {lamTarget, dd::kSatTargetRov, 0.0}, 2.2e7, 1.0);
 
   Values values;

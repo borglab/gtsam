@@ -1199,8 +1199,8 @@ TEST(DoubleDifferencePseudorangeFactor, LinearBiasSerialization) {
   const Point3 satTgt(-1.5e7, 2.1e7, 0.8e7);
 
   DoubleDifferencePseudorangeFactor ddpr(0);
-  ddpr.add(10, {base, satRef, satRef}, 500.0, 0.5, 3.0);
-  ddpr.add(10, {base, satTgt, satTgt}, 200.0, 0.5, -4.0);
+  ddpr.add({base, satRef, satRef}, 500.0, 0.5, gnss::LinearBias(10, 3.0));
+  ddpr.add({base, satTgt, satTgt}, 200.0, 0.5, gnss::LinearBias(10, -4.0));
   EXPECT(equalsObj(ddpr));
   EXPECT(equalsXML(ddpr));
   EXPECT(equalsBinary(ddpr));
@@ -1208,15 +1208,17 @@ TEST(DoubleDifferencePseudorangeFactor, LinearBiasSerialization) {
   const double lamRef = gnss::C_LIGHT / (1602.0e6 + 3.0 * 0.5625e6);
   const double lamTgt = gnss::C_LIGHT / (1602.0e6 - 4.0 * 0.5625e6);
   DoubleDifferenceCarrierPhaseFactor ddcp(0);
-  ddcp.add(1, 11, {lamRef, base, satRef, satRef}, 500.0, 0.01, 3.0);
-  ddcp.add(2, 12, {lamTgt, base, satTgt, satTgt}, 200.0, 0.01, -4.0);
+  ddcp.add(1, {lamRef, base, satRef, satRef}, 500.0, 0.01,
+           gnss::LinearBias(11, 3.0));
+  ddcp.add(2, {lamTgt, base, satTgt, satTgt}, 200.0, 0.01,
+           gnss::LinearBias(12, -4.0));
   EXPECT(equalsObj(ddcp));
   EXPECT(equalsXML(ddcp));
   EXPECT(equalsBinary(ddcp));
 
   SatelliteDifferencePseudorangeFactor sd(0);
-  sd.add(2, 11, {satRef, 0.0}, 2.0e7, 0.5, 3.0);
-  sd.add(3, 12, {satTgt, 0.0}, 2.2e7, 0.5, 1.0);
+  sd.add(2, {satRef, 0.0}, 2.0e7, 0.5, gnss::LinearBias(11, 3.0));
+  sd.add(3, {satTgt, 0.0}, 2.2e7, 0.5, gnss::LinearBias(12, 1.0));
   EXPECT(equalsObj(sd));
   EXPECT(equalsXML(sd));
   EXPECT(equalsBinary(sd));

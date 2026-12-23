@@ -125,6 +125,133 @@ class BatchKeySlots<0> {
   static constexpr size_t totalCount() { return 0; }
 };
 
+/// Optional per-observation linear bias term (scale * values[key]), such as
+/// GLONASS FDMA inter-frequency bias (scale = channel) or ISB (scale = 1.0).
+struct GTSAM_EXPORT LinearBias {
+  Key key = 0;         ///< Scalar bias variable key.
+  double scale = 1.0;  ///< Linear coefficient multiplying the bias variable.
+
+  LinearBias() = default;
+  explicit LinearBias(Key key, double scale = 1.0) : key(key), scale(scale) {}
+};
+
+/// Optional per-row linear bias terms (scale * biasKey), stored at the end of
+/// keys_ right after shared and row keys. Empty when no row uses a bias.
+class LinearBiasSlots {
+  static constexpr size_t kNone = static_cast<size_t>(-1);
+  struct Slot {
+    size_t index = kNone;
+    double scale = 0.0;
+    explicit operator bool() const { return index != kNone; }
+  };
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  struct Binding {
+    size_t row = 0;
+    Key key = 0;
+    double scale = 0.0;
+    template <class Archive>
+    void serialize(Archive& ar, const unsigned int) {
+      ar& BOOST_SERIALIZATION_NVP(row);
+      ar& BOOST_SERIALIZATION_NVP(key);
+      ar& BOOST_SERIALIZATION_NVP(scale);
+    }
+  };
+#endif
+
+  std::vector<Slot> rows_;
+  size_t keyCount_ = 0;
+
+  Slot registerKey(KeyVector& keys, size_t biasStart, Key biasKey,
+                   double scale) {
+    const auto begin = keys.begin() + biasStart;
+    const auto it = std::find(begin, keys.end(), biasKey);
+    if (it != keys.end())
+      return Slot{static_cast<size_t>(std::distance(begin, it)), scale};
+    keys.push_back(biasKey);
+    return Slot{keyCount_++, scale};
+  }
+
+ public:
+  void clear() {
+    rows_.clear();
+    keyCount_ = 0;
+  }
+
+  /// Validate bias scale and check that biasKey does not collide with
+  /// non-bias keys in keys[0..biasStart).
+  static void validate(const KeyVector& keys, size_t biasStart, Key biasKey,
+                       double scale) {
+    if (!std::isfinite(scale))
+      throw std::invalid_argument("GNSS bias scale must be finite");
+    if (std::find(keys.begin(), keys.begin() + biasStart, biasKey) !=
+        keys.begin() + biasStart)
+      throw std::invalid_argument("GNSS key used for different variables");
+  }
+
+  /// Append a row's optional bias (or a blank entry if biases are already in
+  /// use). Call after row keys are appended.
+  void append(KeyVector& keys, size_t biasStart, size_t existingRows,
+              const std::optional<LinearBias>& bias) {
+    if (bias) {
+      rows_.resize(existingRows + 1);
+      rows_.back() = registerKey(keys, biasStart, bias->key, bias->scale);
+    } else if (!rows_.empty()) {
+      rows_.push_back({});
+    }
+  }
+
+  bool hasRow(size_t row) const { return row < rows_.size() && rows_[row]; }
+
+  size_t column(size_t biasStart, size_t row) const {
+    return biasStart + rows_[row].index;
+  }
+
+  double scale(size_t row) const { return rows_[row].scale; }
+
+  bool equals(const LinearBiasSlots& other, double tol) const {
+    if (keyCount_ != other.keyCount_ || rows_.size() != other.rows_.size())
+      return false;
+    for (size_t i = 0; i < rows_.size(); ++i) {
+      if (rows_[i].index != other.rows_[i].index ||
+          (rows_[i] &&
+           !traits<double>::Equals(rows_[i].scale, other.rows_[i].scale, tol)))
+        return false;
+    }
+    return true;
+  }
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  template <class Archive>
+  bool serializeBindings(Archive& ar, KeyVector& keys, size_t biasStart,
+                         size_t rowCount, std::vector<Binding>& out) const {
+    if constexpr (Archive::is_saving::value) {
+      for (size_t i = 0; i < rows_.size(); ++i) {
+        if (rows_[i])
+          out.push_back({i, keys[biasStart + rows_[i].index], rows_[i].scale});
+      }
+    }
+    ar& boost::serialization::make_nvp("biasBindings", out);
+    return !out.empty();
+  }
+
+  void restore(KeyVector& keys, size_t biasStart, size_t rowCount,
+               const std::vector<Binding>& bindings) {
+    clear();
+    if (bindings.empty()) return;
+    rows_.resize(rowCount);
+    for (const auto& entry : bindings) {
+      if (entry.row >= rowCount || rows_[entry.row])
+        throw std::invalid_argument("Invalid GNSS bias binding");
+      validate(keys, biasStart, entry.key, entry.scale);
+      rows_[entry.row] = registerKey(keys, biasStart, entry.key, entry.scale);
+    }
+  }
+
+  using SerializedBindings = std::vector<Binding>;
+#endif
+};
+
 /// Select how an epoch eliminates the common receiver clock.
 enum class ClockElimination { DoubleDifference, Projection };
 
@@ -162,17 +289,10 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   static constexpr size_t rowKeyCount = Policy::rowKeyCount;
   using Slots = BatchKeySlots<rowKeyCount>;
   using RowKeys = std::array<Key, rowKeyCount>;
-  struct LinearBiasSlot {
-    static constexpr size_t kNone = static_cast<size_t>(-1);
-    size_t slot = kNone;
-    double scale = 0.0;
-    explicit operator bool() const { return slot != kNone; }
-  };
-  using OptionalLinearBias = std::optional<std::pair<Key, double>>;
+  using OptionalLinearBias = std::optional<LinearBias>;
   Epoch<Model> epoch_;
   Policy policy_;
-  std::vector<LinearBiasSlot> rowBiases_;
-  size_t biasKeyCount_ = 0;
+  LinearBiasSlots biases_;
 
   MeasurementFactor() = default;
 
@@ -212,31 +332,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 #endif
 
-  size_t rowKeyTotal() const {
-    if constexpr (rowKeyCount == 0) {
-      return 0;
-    } else {
-      return Slots::totalCount();
-    }
-  }
-
-  size_t biasColumn(size_t slot) const {
-    return widths.size() + rowKeyTotal() + slot;
-  }
-
-  bool equalBiases(const MeasurementFactor& other, double tol) const {
-    if (biasKeyCount_ != other.biasKeyCount_ ||
-        rowBiases_.size() != other.rowBiases_.size())
-      return false;
-    for (size_t i = 0; i < rowBiases_.size(); ++i) {
-      if (rowBiases_[i].slot != other.rowBiases_[i].slot ||
-          (rowBiases_[i] &&
-           !traits<double>::Equals(rowBiases_[i].scale,
-                                   other.rowBiases_[i].scale, tol)))
-        return false;
-    }
-    return true;
-  }
+  size_t biasStart() const { return widths.size() + Slots::totalCount(); }
 
   Point3 antennaPosition(const PositionState<Arm>& state,
                          Matrix36* H = nullptr) const {
@@ -265,18 +361,6 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-  struct LinearBiasBinding {
-    size_t row = 0;
-    Key key = 0;
-    double scale = 0.0;
-    template <class Archive>
-    void serialize(Archive& ar, const unsigned int) {
-      ar& BOOST_SERIALIZATION_NVP(row);
-      ar& BOOST_SERIALIZATION_NVP(key);
-      ar& BOOST_SERIALIZATION_NVP(scale);
-    }
-  };
-
   /// Store prepared observations in the receiver frame.
   template <class Archive>
   void serializeObservations(Archive& ar, bool allowZeroFirst = false,
@@ -291,21 +375,12 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
       }
       ar& BOOST_SERIALIZATION_NVP(bindings);
     }
-    std::vector<LinearBiasBinding> biasBindings;
-    if (serializeLinearBiases) {
-      if constexpr (Archive::is_saving::value) {
-        for (size_t i = 0; i < rowBiases_.size(); ++i) {
-          if (rowBiases_[i])
-            biasBindings.push_back(
-                {i, this->keys_[biasColumn(rowBiases_[i].slot)],
-                 rowBiases_[i].scale});
-        }
-      }
-      ar& BOOST_SERIALIZATION_NVP(biasBindings);
-    }
+    LinearBiasSlots::SerializedBindings biasBindings;
+    if (serializeLinearBiases)
+      biases_.serializeBindings(ar, this->keys_, biasStart(), epoch_.size(),
+                                biasBindings);
     if constexpr (Archive::is_loading::value) {
-      rowBiases_.clear();
-      biasKeyCount_ = 0;
+      biases_.clear();
       if constexpr (rowKeyCount != 0) static_cast<Slots&>(*this) = Slots{};
       if (rowKeyCount == 0 && biasBindings.empty()) return;
       const auto expectedKeys = this->keys_;
@@ -320,15 +395,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
         for (const auto& rowKeys : bindings)
           Slots::append(this->keys_, widths.size(), rowKeys);
       }
-      if (!biasBindings.empty()) {
-        rowBiases_.resize(epoch_.size());
-        for (const auto& entry : biasBindings) {
-          if (entry.row >= epoch_.size() || rowBiases_[entry.row])
-            throw std::invalid_argument("Invalid GNSS bias binding");
-          validateBias(entry.key, entry.scale);
-          rowBiases_[entry.row] = registerBiasKey(entry.key, entry.scale);
-        }
-      }
+      biases_.restore(this->keys_, biasStart(), epoch_.size(), biasBindings);
       if (expectedKeys != this->keys_)
         throw std::invalid_argument("Invalid GNSS batch key order");
     }
@@ -351,34 +418,16 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 #endif
 
-  void validateBias(Key biasKey, double biasScale) const {
-    if (!std::isfinite(biasScale))
-      throw std::invalid_argument("GNSS bias scale must be finite");
-    const size_t biasStart = widths.size() + rowKeyTotal();
-    if (std::find(this->keys_.begin(), this->keys_.begin() + biasStart,
-                  biasKey) != this->keys_.begin() + biasStart)
-      throw std::invalid_argument("GNSS key used for different variables");
-  }
-
-  LinearBiasSlot registerBiasKey(Key biasKey, double biasScale) {
-    const auto begin = this->keys_.begin() + widths.size() + rowKeyTotal();
-    const auto it = std::find(begin, this->keys_.end(), biasKey);
-    if (it != this->keys_.end())
-      return LinearBiasSlot{static_cast<size_t>(std::distance(begin, it)),
-                            biasScale};
-    this->keys_.push_back(biasKey);
-    return LinearBiasSlot{biasKeyCount_++, biasScale};
-  }
-
   /// Append one observation and bind its satellite-specific graph keys.
   void appendObservation(const RowKeys& rowKeys, Model model, double measured,
                          double sigma, bool allowZero = false,
                          const OptionalLinearBias& bias = std::nullopt) {
     Epoch<Model>::checkedSigma(sigma, allowZero);
     if (bias) {
-      validateBias(bias->first, bias->second);
+      LinearBiasSlots::validate(this->keys_, biasStart(), bias->key,
+                                bias->scale);
       if constexpr (rowKeyCount != 0) {
-        if (std::find(rowKeys.begin(), rowKeys.end(), bias->first) !=
+        if (std::find(rowKeys.begin(), rowKeys.end(), bias->key) !=
             rowKeys.end())
           throw std::invalid_argument("GNSS key used for different variables");
       }
@@ -388,12 +437,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
       epoch_.reserveNext();
       Slots::append(this->keys_, widths.size(), rowKeys);
     }
-    if (bias) {
-      rowBiases_.resize(epoch_.size() + 1);
-      rowBiases_.back() = registerBiasKey(bias->first, bias->second);
-    } else if (!rowBiases_.empty()) {
-      rowBiases_.push_back({});
-    }
+    biases_.append(this->keys_, biasStart(), epoch_.size(), bias);
     epoch_.push(std::move(model), measured, sigma, allowZero);
   }
 
@@ -466,20 +510,12 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
  public:
   using NoiseModelFactor::unwhitenedError;
 
-  /// Append an observation to the same receiver epoch.
+  /// Append an observation to the same receiver epoch, with an optional linear
+  /// bias term (bias.scale * values[bias.key]).
   template <size_t Count = rowKeyCount, std::enable_if_t<Count == 0, int> = 0>
-  void add(const Model& model, double measured, double sigma = 1.0) {
-    addIndependent({}, model, measured, sigma);
-  }
-
-  /// Append an observation with an optional linear bias term: biasScale * bias.
-  /// For example, biasScale = channel models GLONASS FDMA code IFB [m/ch],
-  /// while biasScale = 1.0 models an inter-system or per-channel bias [m].
-  template <size_t Count = rowKeyCount, std::enable_if_t<Count == 0, int> = 0>
-  void add(Key biasKey, const Model& model, double measured,
-           double sigma = 1.0, double biasScale = 1.0) {
-    addIndependent({}, model, measured, sigma,
-                   std::make_pair(biasKey, biasScale));
+  void add(const Model& model, double measured, double sigma = 1.0,
+           const std::optional<LinearBias>& bias = std::nullopt) {
+    addIndependent({}, model, measured, sigma, bias);
   }
 
   /// Return the number of observations.
@@ -526,7 +562,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
             static_cast<const Slots&>(*other)))
         return false;
     }
-    if (!equalBiases(*other, tol)) return false;
+    if (!biases_.equals(other->biases_, tol)) return false;
     return epoch_.equals(other->epoch_, tol);
   }
 
@@ -637,10 +673,9 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
                            derivatives[role]);
               }
             }
-            if (i < static_cast<Eigen::Index>(rowBiases_.size()) &&
-                rowBiases_[i]) {
-              writeBlock(matrix, i, biasColumn(rowBiases_[i].slot),
-                         Matrix1::Constant(rowBiases_[i].scale));
+            if (biases_.hasRow(i)) {
+              writeBlock(matrix, i, biases_.column(biasStart(), i),
+                         Matrix1::Constant(biases_.scale(i)));
             }
           }
         },
@@ -670,10 +705,10 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
         policy_.predict(epoch_.model(index), antenna, clock, scalars, H,
                         derivatives) -
         epoch_.measured(index);
-    if (index < rowBiases_.size() && rowBiases_[index]) {
+    if (biases_.hasRow(index)) {
       residual +=
-          rowBiases_[index].scale *
-          values->at<double>(this->keys_[biasColumn(rowBiases_[index].slot)]);
+          biases_.scale(index) *
+          values->at<double>(this->keys_[biases_.column(biasStart(), index)]);
     }
     return residual;
   }
