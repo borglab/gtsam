@@ -333,8 +333,16 @@ PreparedConditioning prepareConditioning(
   Qdd = 0.5 * (Qdd + Qdd.transpose().eval());
   const Matrix SigmaXU = SigmaXN * cycleBasis.transpose();
 
-  // Shared Gaussian conditioning via linear solve.
-  const Eigen::LDLT<Matrix> ldltQdd(Qdd);
+  // Shared Gaussian conditioning via linear solve. Hard constraints can hold
+  // some combinations fixed, but the lattice needs a positive definite
+  // covariance. Then add a sigma of 1e-6 cycles, or more if the roundoff in
+  // large variances is larger.
+  Eigen::LDLT<Matrix> ldltQdd(Qdd);
+  const double tiny = 1e-12 + 1e-14 * Qdd.diagonal().maxCoeff();
+  if (ldltQdd.vectorD().minCoeff() < tiny) {
+    Qdd.diagonal().array() += tiny;
+    ldltQdd.compute(Qdd);
+  }
   const Matrix gain = ldltQdd.solve(SigmaXU.transpose()).transpose();
   Matrix condCov = SigmaXX - gain * SigmaXU.transpose();
   condCov = 0.5 * (condCov + condCov.transpose().eval());
@@ -424,9 +432,22 @@ void validateHybridTargetsAcyclic(const std::vector<AmbiguityEdge>& edges,
 
 /// Factor the shared conditional covariance once into upper-triangular R with
 /// R^T * R = Sigma_{x|u}^{-1}.
-Matrix computeSharedSquareRootInformation(const Matrix& condCov) {
+Matrix computeSharedSquareRootInformation(Matrix condCov,
+                                          const Vector& floatVariances) {
   const Eigen::Index dimX = condCov.rows();
-  const Eigen::LLT<Matrix> lltCov(condCov);
+  Eigen::LLT<Matrix> lltCov(condCov);
+  const auto pivots = lltCov.matrixLLT().diagonal().array().square();
+  if (lltCov.info() != Eigen::Success ||
+      (pivots < 1e-8 * condCov.diagonal().array()).any()) {
+    // Hard constraints can hold targets or combinations of them fixed, but a
+    // density needs a positive definite covariance. So add 1e-4 times the sigma
+    // of each target, or a sigma of 1e-6 if it has none. The roundoff can be
+    // larger, because it is that of the float covariance.
+    const Vector tiny =
+        1e-8 * condCov.diagonal().cwiseMax(0.0) + 1e-14 * floatVariances;
+    condCov.diagonal() += (tiny.array() > 1e-32).select(tiny, 1e-12);
+    lltCov.compute(condCov);
+  }
   if (lltCov.info() != Eigen::Success) {
     throw std::runtime_error(
         "AmbiguityGraph::resolveHybrid: conditional covariance is not positive "
@@ -511,7 +532,8 @@ GnssHybridAmbiguityResult solveHybridFromPrepared(
       prep.lattice.kClosestIntegers(prep.uHat, kBest);
   const DiscreteKey modeKey =
       makeCollisionFreeModeKey(floatValues, targetKeys, edges, kres.size());
-  const Matrix R = computeSharedSquareRootInformation(prep.condCov);
+  const Matrix R =
+      computeSharedSquareRootInformation(prep.condCov, prep.sigmaXX.diagonal());
   HybridBayesNet posterior =
       buildHybridPosterior(prep, R, kres, targetKeys, modeKey);
 

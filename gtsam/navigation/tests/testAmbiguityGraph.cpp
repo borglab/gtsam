@@ -262,6 +262,57 @@ TEST(AmbiguityGraph, BatchAndIsam2ResolveDoubleDifferenceRtk) {
 }
 
 /* ************************************************************************* */
+// Hard constraints can leave no variance for some ambiguities and targets, or
+// for combinations of them. All of them still resolve, also if the roundoff of
+// a large float covariance hides which combinations are held.
+TEST(AmbiguityGraph, ResolveWithHardConstraints) {
+  std::vector<AmbiguityEdge> edges;
+  for (size_t s = 0; s < 3; ++s) {
+    edges.emplace_back(0, s, 0, N(10 + s));
+    edges.emplace_back(1, s, 0, N(s));
+  }
+  const AmbiguityGraph ambiguityGraph(edges);
+  const auto hard = noiseModel::Constrained::All(1);
+  const auto noise = noiseModel::Isotropic::Sigma(1, 0.1);
+
+  for (const double floatSigma : {0.1, 3e3}) {
+    // Hold all ambiguities but N(0), which is 3. Then X(1) is N(0) + 0.5, X(2)
+    // is held as well, and X(3) is held at 0.4 * X(1).
+    NonlinearFactorGraph graph;
+    for (size_t s = 0; s < 3; ++s) graph.addPrior(N(10 + s), 0.0, hard);
+    graph.addPrior(N(0), 2.8, noiseModel::Isotropic::Sigma(1, floatSigma));
+    graph.addPrior(N(1), -7.0, hard);
+    graph.addPrior(N(2), 4.0, hard);
+    graph.addPrior(X(2), 1.0, hard);
+    graph.emplace_shared<BetweenFactor<double>>(N(0), X(1), 0.5, noise);
+    Values values;
+    for (const Key key : graph.keys()) values.insert(key, 0.0);
+    values.insert(X(3), 0.0);
+    graph.emplace_shared<LinearContainerFactor>(
+        JacobianFactor(X(1), Matrix{{0.4}}, X(3), Matrix{{-1.0}}, Vector1(0.0),
+                       hard),
+        values);
+    values = GaussNewtonOptimizer(graph, values).optimize();
+
+    const KeyVector targetKeys{X(1), X(2), X(3)};
+    const Matrix expectedCov{
+        {0.01, 0.0, 0.004}, {0.0, 0.0, 0.0}, {0.004, 0.0, 0.0016}};
+    const auto map = ambiguityGraph.resolve(graph, values, targetKeys);
+    EXPECT(assert_equal(Vector3(3.5, 1.0, 1.4), map.targetState, 1e-6));
+    EXPECT(assert_equal(expectedCov, map.targetCovariance, 1e-6));
+
+    // The hybrid posterior is a density, so it keeps a tiny variance.
+    const auto hybrid = ambiguityGraph.resolveHybrid(graph, values, targetKeys);
+    DiscreteValues mode;
+    mode[hybrid.modeKey.first] = 0;
+    const GaussianBayesNet best = hybrid.posterior.choose(mode);
+    EXPECT(assert_equal(Vector1(3.5), best.optimize().at(X(1)), 1e-6));
+    const Matrix U = best.matrix(Ordering(targetKeys)).first.inverse();
+    EXPECT(assert_equal(expectedCov, U * U.transpose(), 1e-5));
+  }
+}
+
+/* ************************************************************************* */
 // Regresses Defect #1: rejects duplicate edge/target keys and assembles exact
 // covariance blocks for overlapping target/edge keys and unsorted/high keys.
 TEST(AmbiguityGraph, DuplicateKeysRejectedAndOverlappingUnsortedKeysExact) {

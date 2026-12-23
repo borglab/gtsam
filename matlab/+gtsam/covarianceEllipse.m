@@ -11,8 +11,10 @@ function h = covarianceEllipse(x,P,color, k)
 hold on
 
 [e,s] = eig(P(1:2,1:2));
-s1 = s(1,1);
-s2 = s(2,2);
+% Hard constraints make the covariance singular. Roundoff can then give a
+% slightly negative eigenvalue.
+s1 = max(s(1,1), 0);
+s2 = max(s(2,2), 0);
 if nargin<4, k = 2.296; end;
 [ex,ey] = ellipse( sqrt(s1*k)*e(:,1), sqrt(s2*k)*e(:,2), x(1:2) );
 h = line(ex,ey,'color',color);

@@ -119,10 +119,12 @@ class GTSAM_EXPORT Marginals {
   /// Compute the marginal information matrix of a single variable.
   Matrix marginalInformation(Key variable) const;
 
-  /// Compute the marginal covariance of a single variable.
+  /** Compute the marginal covariance of a single variable. Directions that hard
+   * constraints fix have zero variance. */
   Matrix marginalCovariance(Key variable) const;
 
-  /// Compute joint marginal covariance with blocks in `variables` order.
+  /** Compute joint marginal covariance with blocks in `variables` order.
+   * Directions that hard constraints fix have zero variance. */
   JointMarginal jointMarginalCovariance(const KeyVector& variables) const;
 
   /// Compute joint marginal information with blocks in `variables` order.
