@@ -1,0 +1,36 @@
+fgz 1
+theme classic
+style node_size=9.5mm factor_size=3.2mm
+
+# Pure variable elimination of delta u^s:
+# Remaining variables are UNCHANGED (no Delta reparameterization)
+xA = x_A
+cA = c_A
+nA = \tilde{N}_A^s
+xB = x_B
+cB = c_B
+nB = \tilde{N}_B^s
+pS = p^s
+fSD = f_{\mathrm{SD}}^s
+lblTop = \mathrm{Eliminating}\ \delta u^s\ \mathrm{keeps\ all\ remaining\ variables\ unchanged}
+lblBot = \mathrm{Rank\text{-}1\ in}\ (c_A - c_B)\ \mathrm{and}\ (\tilde{N}_A^s - \tilde{N}_B^s)
+
+# Surviving Rover A unknowns
+variable xA (0, 3.0) color=blue!18
+variable cA (0, 1.5) color=orange!20
+variable nA (0, 0.0) color=violet!18
+
+# Surviving known satellite ephemeris box (dt_hat and I_hat, T_hat cancel)
+known pS (5.0, 3.6) color=gray!18
+
+# Surviving Base B nodes
+known xB (10.0, 3.0) color=gray!18
+variable cB (10.0, 1.5) color=orange!20
+variable nB (10.0, 0.0) color=violet!18
+
+# Single new rank-1 factor connecting all 5 original unknowns + 2 known boxes
+factor {xA, cA, nA, xB, cB, nB, pS} (5.0, 1.5) color=teal!80
+
+text fSD (5.7, 1.85) font=scriptsize color=teal!80!black
+text lblTop (5.0, 4.8) font=small
+text lblBot (5.0, -1.0) font=scriptsize color=teal!70!black

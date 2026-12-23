@@ -6,6 +6,7 @@ Author: Frank Dellaert
 import gc
 import math
 import unittest
+from unittest.mock import patch
 import numpy as np
 import gtsam
 from gtsam.symbol_shorthand import N, X
@@ -87,25 +88,36 @@ class TestAmbiguityGraph(unittest.TestCase):
             rr0 = geometricRange(sats[0], rover)
             p_s0 = gtsam.Point3(*sats[0])
             p_base = gtsam.Point3(*base)
+            f_pr = gtsam.DoubleDifferencePseudorangeFactor(X(1))
+            f_pr.add(gtsam.gnss.DifferencedPseudorange(p_base, p_s0, p_s0), rr0 - rb0, 0.0)
+            f_cp = gtsam.DoubleDifferenceCarrierPhaseFactor(X(1))
+            f_cp.add(
+                N(0),
+                gtsam.gnss.DifferencedCarrierPhase(lam_l1, p_base, p_s0, p_s0),
+                rr0 + lam_l1 * true_n[0] - rb0,
+                0.0,
+            )
             for s in range(1, S):
                 rbs = geometricRange(sats[s], base)
                 rrs = geometricRange(sats[s], rover)
                 p_ss = gtsam.Point3(*sats[s])
                 noise_c = 0.15 * np.sin(2.1 * s + 3.1 * t)
                 noise_p = 0.0015 * np.cos(1.7 * s + 2.3 * t)
-                f_pr = gtsam.DoubleDifferencePseudorangeFactor(
-                    X(1), rr0, rb0, rrs + noise_c, rbs, p_s0, p_ss, p_s0, p_ss,
-                    p_base, gtsam.noiseModel.Isotropic.Sigma(1, 0.5),
+                f_pr.add(
+                    gtsam.gnss.DifferencedPseudorange(p_base, p_ss, p_ss),
+                    rrs + noise_c - rbs,
+                    0.5,
                 )
-                f_cp = gtsam.DoubleDifferenceCarrierPhaseFactor(
-                    X(1), N(0), N(s), rr0 + lam_l1 * true_n[0], rb0,
-                    rrs + lam_l1 * true_n[s] + noise_p, rbs, p_s0, p_ss, p_s0,
-                    p_ss, p_base, lam_l1, gtsam.noiseModel.Isotropic.Sigma(1, 0.004),
+                f_cp.add(
+                    N(s),
+                    gtsam.gnss.DifferencedCarrierPhase(lam_l1, p_base, p_ss, p_ss),
+                    rrs + lam_l1 * true_n[s] + noise_p - rbs,
+                    0.004,
                 )
-                batch_graph.add(f_pr)
-                batch_graph.add(f_cp)
-                step_graph.add(f_pr)
-                step_graph.add(f_cp)
+            batch_graph.add(f_pr)
+            batch_graph.add(f_cp)
+            step_graph.add(f_pr)
+            step_graph.add(f_cp)
             isam.update(step_graph, step_init)
 
         batch_est = gtsam.GaussNewtonOptimizer(batch_graph, init).optimize()
@@ -210,9 +222,33 @@ class TestAmbiguityGraph(unittest.TestCase):
         # BIE differs from MAP because var(u) = 5.0 spreads mass over multiple integers.
         self.assertGreater(abs(float(hyb.bieState()[0]) - 0.12), 1e-2)
 
+    def test_ambiguity_signals(self):
+        """Only tracked, estimated signals above the mask enter their system and band."""
+        from gtsam.examples.navigation.gnss import gnss_frontend as frontend
+
+        def key(sat, band):
+            return N(2 * sat + band)
+
+        systems = {1: "G", 2: "E", 3: "G", 4: "R", 5: "E"}
+        elevations = np.deg2rad([15, 40, 14, 60, np.nan])
+        values = gtsam.Values()
+        seen = set()
+        for sat in systems:
+            for band in range(2):
+                if (sat, band) != (2, 1):
+                    values.insert(key(sat, band), 0.)
+                if (sat, band) != (2, 0):
+                    seen.add(key(sat, band))
+
+        # The optional RINEX decoder supplies the satellite numbering.
+        with patch.object(frontend, "sat2prn", lambda sat: (systems[sat], sat), create=True):
+            signals = list(frontend.ambiguity_signals(
+                values, key, systems, elevations, seen, 2, ("G", "E")))
+        self.assertEqual(signals, [(key(1, f), ("G", f), elevations[0]) for f in range(2)])
+
     def test_frontend_map_default_vs_opt_in_ratio_and_par(self):
         """Distinguishes MAP default from opt-in ratio validation, PAR singularity recovery, and ties."""
-        from gtsam.examples.navigation.gnss_frontend import _resolve_grouped_sd_lattice
+        from gtsam.examples.navigation.gnss.gnss_frontend import _resolve_grouped_sd_lattice
 
         x_float = np.zeros(3)
         p_xn = np.array([[1.0, 0.0, 0.0, 0.0],
@@ -343,9 +379,17 @@ class TestAmbiguityGraph(unittest.TestCase):
         self.assertEqual(par_batch.numTotal, 4)
         self.assertGreaterEqual(par_batch.successRate, 0.99)
         self.assertGreaterEqual(par_batch.ratio(), 2.0)
+        np.testing.assert_allclose(par_batch.fixedZ, par_batch.zTransform @ u_true, atol=1e-9)
         np.testing.assert_allclose(par_batch.targetState, par_isam.targetState, atol=1e-8)
         np.testing.assert_allclose(par_batch.targetCovariance, par_isam.targetCovariance, atol=1e-8)
         self.assertLess(np.trace(par_batch.targetCovariance), np.trace(isam.marginalCovariance(X(0))))
+
+        # Requiring all four combinations rules out the otherwise valid subset.
+        full_only = gtsam.GnssPartialAmbiguityParams(0.99, 2.0, 4)
+        rejected = amb_graph.resolvePartial(isam, isam_est, [X(0)], full_only)
+        self.assertFalse(rejected.fixed)
+        self.assertEqual((rejected.numFixed, rejected.numTotal), (0, 4))
+        np.testing.assert_allclose(rejected.targetState, isam_est.atPoint3(X(0)))
 
         # Python ratioThresholdFn callback (e.g. dimension-adaptive FFRT).
         called = []

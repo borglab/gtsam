@@ -1,0 +1,33 @@
+fgz 1
+style node_size=13mm factor_size=8mm label_sep=1pt
+
+# Physical layout and fixed alignment for the table panels.
+title = \text{\sffamily\bfseries DopplerFactor}
+pad = \phantom{.}
+rover = \gnssRover
+roverLabel = \text{\sffamily Rover}
+fR = \color{white}f_R
+s1 = \gnssSatelliteLabel{1}
+s2 = \gnssSatelliteLabel{2}
+s3 = \gnssSatelliteLabel{3}
+
+text pad (-1.92, 5.48)
+text pad (9.92, -2.6)
+text title (4, 5.15)
+known s1 (0, 3.98)
+known s2 (4, 3.98)
+known s3 (8, 3.98)
+
+# Satellite-indexed graph keys, or fixed measurement inputs.
+
+# Receiver state and epoch factors.
+vel = V(k)
+variable vel (2.45, 0) color=velocityFill font=small
+prevB = B(k-1)
+variable prevB (4, 0) color=clockFill font=small
+bR = B(k)
+variable bR (5.55, 0) color=clockFill font=small
+factor {vel, prevB, bR, s1, s2, s3} (4, 1.4) shape=square label=fR
+
+text rover (4, -1.22)
+text roverLabel (4, -1.91)

@@ -39,10 +39,16 @@
 
 #include <Eigen/Cholesky>
 #include <algorithm>
+#include <charconv>
+#include <clocale>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
+#include <initializer_list>
 #include <iostream>
+#include <limits>
 #include <locale>
 #include <optional>
 #include <stdexcept>
@@ -651,17 +657,90 @@ static void validatePoint3Information(const Matrix3 &information) {
 }
 
 /* ************************************************************************* */
+namespace internal {
+std::string shortestRoundTripFallback(double value) {
+  char buffer[64];
+  int length = 0;
+  for (int digits = 1; digits <= std::numeric_limits<double>::max_digits10;
+       ++digits) {
+    length = std::snprintf(buffer, sizeof(buffer), "%.*g", digits, value);
+    if (!std::isfinite(value) || std::strtod(buffer, nullptr) == value) {
+      break;
+    }
+  }
+  std::string text(buffer, length);
+  // snprintf and strtod follow the C locale, which may use a decimal comma;
+  // the g2o reader expects a decimal point.
+  const std::string point = std::localeconv()->decimal_point;
+  if (point != ".") {
+    const size_t position = text.find(point);
+    if (position != std::string::npos) text.replace(position, point.size(), ".");
+  }
+  return text;
+}
+}  // namespace internal
+
+/* ************************************************************************* */
+namespace {
+// Writes doubles with a fixed policy. `defaultDigits` is what the Default
+// policy means at the call site.
+class DoubleWriter {
+ public:
+  DoubleWriter(std::ostream &stream, DatasetPrecision precision,
+               int defaultDigits)
+      : stream_(stream), precision_(precision), defaultDigits_(defaultDigits) {}
+
+  void operator()(double value) const {
+    if (precision_ == DatasetPrecision::ShortestRoundTrip) {
+      writeShortest(value);
+      return;
+    }
+    const int digits = precision_ == DatasetPrecision::MaxDigits10
+                           ? std::numeric_limits<double>::max_digits10
+                           : defaultDigits_;
+    const std::streamsize previous = stream_.precision(digits);
+    stream_ << value;
+    stream_.precision(previous);
+  }
+
+ private:
+  void writeShortest(double value) const {
+#ifdef GTSAM_HAVE_FLOAT_TO_CHARS
+    char buffer[64];
+    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    stream_.write(buffer, result.ptr - buffer);
+#else
+    stream_ << internal::shortestRoundTripFallback(value);
+#endif
+  }
+
+  std::ostream &stream_;
+  DatasetPrecision precision_;
+  int defaultDigits_;
+};
+}  // namespace
+
+/* ************************************************************************* */
 void save2D(const NonlinearFactorGraph &graph, const Values &config,
             const noiseModel::Diagonal::shared_ptr model,
-            const std::string &filename) {
+            const std::string &filename, const DatasetWriteOptions &options) {
 
   std::fstream stream(filename.c_str(), std::fstream::out);
+  const int defaultDigits = static_cast<int>(stream.precision());
+  const DoubleWriter writeVertex(stream, options.vertexPrecision,
+                                 defaultDigits);
+  const DoubleWriter writeMeasurement(stream, options.measurementPrecision,
+                                      defaultDigits);
 
   // save poses
   for (const auto &key_pose : config.extract<Pose2>()) {
     const Pose2 &pose = key_pose.second;
-    stream << "VERTEX2 " << key_pose.first << " " << pose.x() << " " << pose.y()
-           << " " << pose.theta() << endl;
+    stream << "VERTEX2 " << key_pose.first;
+    for (const double value : {pose.x(), pose.y(), pose.theta()}) {
+      stream << " ";
+      writeVertex(value);
+    }
+    stream << endl;
   }
 
   // save edges
@@ -674,10 +753,14 @@ void save2D(const NonlinearFactorGraph &graph, const Values &config,
       continue;
 
     const Pose2 pose = factor->measured().inverse();
-    stream << "EDGE2 " << factor->key<2>() << " " << factor->key<1>() << " "
-           << pose.x() << " " << pose.y() << " " << pose.theta() << " "
-           << RR(0, 0) << " " << RR(0, 1) << " " << RR(1, 1) << " " << RR(2, 2)
-           << " " << RR(0, 2) << " " << RR(1, 2) << endl;
+    stream << "EDGE2 " << factor->key<2>() << " " << factor->key<1>();
+    for (const double value :
+         {pose.x(), pose.y(), pose.theta(), RR(0, 0), RR(0, 1), RR(1, 1),
+          RR(2, 2), RR(0, 2), RR(1, 2)}) {
+      stream << " ";
+      writeMeasurement(value);
+    }
+    stream << endl;
   }
 
   stream.close();
@@ -699,9 +782,38 @@ GraphAndValues readG2o(const std::string &g2oFile, const bool is3D,
 }
 
 /* ************************************************************************* */
+void save2D(const NonlinearFactorGraph &graph, const Values &config,
+            const noiseModel::Diagonal::shared_ptr model,
+            const std::string &filename) {
+  save2D(graph, config, model, filename, DatasetWriteOptions());
+}
+
+/* ************************************************************************* */
 void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
               const std::string &filename) {
+  writeG2o(graph, estimate, filename, DatasetWriteOptions());
+}
+
+/* ************************************************************************* */
+void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
+              const std::string &filename, const DatasetWriteOptions &options) {
   std::fstream stream(filename.c_str(), std::fstream::out);
+  const int defaultDigits = static_cast<int>(stream.precision());
+  const DoubleWriter writeVertex(stream, options.vertexPrecision,
+                                 defaultDigits);
+  const DoubleWriter writeMeasurement(stream, options.measurementPrecision,
+                                      defaultDigits);
+  // Tracked-landmark edges have always been written with twelve digits.
+  const DoubleWriter writeTrackMeasurement(stream, options.measurementPrecision,
+                                           12);
+  // Writes " v0 v1 ..." with the given writer.
+  auto writeValues = [&stream](const DoubleWriter &write,
+                               std::initializer_list<double> values) {
+    for (const double value : values) {
+      stream << " ";
+      write(value);
+    }
+  };
 
   // Use a lambda here to more easily modify behavior in future.
   auto index = [](gtsam::Key key) { return Symbol(key).index(); };
@@ -709,8 +821,9 @@ void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
   // save 2D poses
   for (const auto &pair : estimate.extract<Pose2>()) {
     const Pose2 &pose = pair.second;
-    stream << "VERTEX_SE2 " << index(pair.first) << " " << pose.x() << " "
-           << pose.y() << " " << pose.theta() << endl;
+    stream << "VERTEX_SE2 " << index(pair.first);
+    writeValues(writeVertex, {pose.x(), pose.y(), pose.theta()});
+    stream << endl;
   }
 
   // save 3D poses
@@ -718,23 +831,25 @@ void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
     const Pose3 &pose = pair.second;
     const Point3 t = pose.translation();
     const auto q = pose.rotation().toQuaternion();
-    stream << "VERTEX_SE3:QUAT " << index(pair.first) << " " << t.x() << " "
-           << t.y() << " " << t.z() << " " << q.x() << " " << q.y() << " "
-           << q.z() << " " << q.w() << endl;
+    stream << "VERTEX_SE3:QUAT " << index(pair.first);
+    writeValues(writeVertex, {t.x(), t.y(), t.z(), q.x(), q.y(), q.z(), q.w()});
+    stream << endl;
   }
 
   // save 2D landmarks
   for (const auto &pair : estimate.extract<Point2>()) {
     const Point2 &point = pair.second;
-    stream << "VERTEX_XY " << index(pair.first) << " " << point.x() << " "
-           << point.y() << endl;
+    stream << "VERTEX_XY " << index(pair.first);
+    writeValues(writeVertex, {point.x(), point.y()});
+    stream << endl;
   }
 
   // save 3D landmarks
   for (const auto &pair : estimate.extract<Point3>()) {
     const Point3 &point = pair.second;
-    stream << "VERTEX_TRACKXYZ " << index(pair.first) << " " << point.x()
-           << " " << point.y() << " " << point.z() << endl;
+    stream << "VERTEX_TRACKXYZ " << index(pair.first);
+    writeValues(writeVertex, {point.x(), point.y(), point.z()});
+    stream << endl;
   }
 
   const bool hasTrackMeasurement = std::any_of(
@@ -763,11 +878,11 @@ void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
       Matrix3 Info = gaussianModel->R().transpose() * gaussianModel->R();
       Pose2 pose = factor->measured(); //.inverse();
       stream << "EDGE_SE2 " << index(factor->key<1>()) << " "
-             << index(factor->key<2>()) << " " << pose.x() << " " << pose.y()
-             << " " << pose.theta();
+             << index(factor->key<2>());
+      writeValues(writeMeasurement, {pose.x(), pose.y(), pose.theta()});
       for (size_t i = 0; i < 3; i++) {
         for (size_t j = i; j < 3; j++) {
-          stream << " " << Info(i, j);
+          writeValues(writeMeasurement, {Info(i, j)});
         }
       }
       stream << endl;
@@ -789,9 +904,9 @@ void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
       const Point3 p = pose3D.translation();
       const auto q = pose3D.rotation().toQuaternion();
       stream << "EDGE_SE3:QUAT " << index(factor3D->key<1>()) << " "
-             << index(factor3D->key<2>()) << " " << p.x() << " " << p.y() << " "
-             << p.z() << " " << q.x() << " " << q.y() << " " << q.z() << " "
-             << q.w();
+             << index(factor3D->key<2>());
+      writeValues(writeMeasurement,
+                  {p.x(), p.y(), p.z(), q.x(), q.y(), q.z(), q.w()});
 
       // g2o's EDGE_SE3:QUAT stores information/precision of Pose3 in t,R order, unlike GTSAM:
       Matrix6 InfoG2o = I_6x6;
@@ -802,7 +917,7 @@ void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
 
       for (size_t i = 0; i < 6; i++) {
         for (size_t j = i; j < 6; j++) {
-          stream << " " << InfoG2o(i, j);
+          writeValues(writeMeasurement, {InfoG2o(i, j)});
         }
       }
       stream << endl;
@@ -847,19 +962,17 @@ void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
           Jinv.transpose() * gaussianModel->information() * Jinv;
       validatePoint3Information(pointInformation);
 
-      const std::streamsize previousPrecision = stream.precision();
-      // Twelve significant digits retain ample round-trip precision while
-      // suppressing platform-dependent last-bit differences from Eigen.
-      stream << std::setprecision(12) << "EDGE_SE3_TRACKXYZ "
-             << index(poseKey) << " " << index(landmarkKey) << " 0 " << kP.x()
-             << " " << kP.y() << " " << kP.z();
+      // By default twelve significant digits retain ample round-trip precision
+      // while suppressing platform-dependent last-bit differences from Eigen.
+      stream << "EDGE_SE3_TRACKXYZ " << index(poseKey) << " "
+             << index(landmarkKey) << " 0";
+      writeValues(writeTrackMeasurement, {kP.x(), kP.y(), kP.z()});
       for (size_t i = 0; i < 3; ++i) {
         for (size_t j = i; j < 3; ++j) {
-          stream << " " << pointInformation(i, j);
+          writeValues(writeTrackMeasurement, {pointInformation(i, j)});
         }
       }
       stream << endl;
-      stream.precision(previousPrecision);
     }
   }
   stream.close();

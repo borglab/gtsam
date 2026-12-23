@@ -1,0 +1,32 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=3.5mm label_font=small
+
+label0 = f_{\mathrm{prior}}
+label1 = f_{\mathrm{PR}}
+label2 = f_{\mathrm{CP}}
+label3 = f_0
+label4 = f_1
+label5 = f_2
+
+# Static rover, one double-difference code and phase batch per group.
+x = X_0
+n0 = N_{\mathrm{ref}}
+n1 = N_1
+n2 = N_2
+variable x (0,0) color=blue!18
+variable n0 (6,2.6) color=violet!18
+variable n1 (6,0) color=violet!18
+variable n2 (6,-2.6) color=violet!18
+factor {x} (-2,0) color=blue!70
+text label0 (-2,0.65) font=scriptsize color=blue!70
+factor {x} (0,-2) color=teal!75!black
+text label1 (-0.7,-2) font=scriptsize color=teal!75!black
+factor {x,n0,n1,n2} (3,0) color=teal!75!black
+text label2 (3,0.65) font=scriptsize color=teal!75!black
+factor {n0} (8.4,2.6) color=violet!75!black
+text label3 (8.4,3.25) font=scriptsize color=violet!75!black
+factor {n1} (8.4,0) color=violet!75!black
+text label4 (8.4,0.65) font=scriptsize color=violet!75!black
+factor {n2} (8.4,-2.6) color=violet!75!black
+text label5 (8.4,-1.95) font=scriptsize color=violet!75!black

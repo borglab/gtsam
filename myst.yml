@@ -7,6 +7,9 @@ project:
   github: https://github.com/borglab/gtsam
   static_files:
     - gtsam/constrained/doc/qp-plots
+    - gtsam/navigation/doc/gnss-hybrid-ambiguities
+    - gtsam/navigation/doc/gnss/fgz
+    - python/gtsam/examples/navigation/gnss/gnss-walkthrough
   toc:
     - file: README.md
     - file: INSTALL.md
@@ -47,11 +50,16 @@ project:
         children:
         - pattern: ./gtsam/navigation/doc/*.{md,ipynb}
         - file: ./gtsam/navigation/doc/gnss/GnssArchitecture.md
+        - file: ./gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb
         - file: ./gtsam/navigation/doc/gnss/GnssFactors.ipynb
         - file: ./gtsam/navigation/doc/gnss/UndifferencedGnssFactors.ipynb
         - file: ./gtsam/navigation/doc/gnss/DopplerFactors.ipynb
         - file: ./gtsam/navigation/doc/gnss/SingleDifferenceDopplerFactors.ipynb
         - file: ./gtsam/navigation/doc/gnss/DoubleDifferenceGnssFactors.ipynb
+        - file: ./gtsam/navigation/doc/gnss/ReceiverDifferenceGnssFactors.ipynb
+        - file: ./gtsam/navigation/doc/gnss/SatelliteDifferenceGnssFactors.ipynb
+        - file: ./gtsam/navigation/doc/gnss/DifferentialGnssFactors.ipynb
+        - file: ./gtsam/navigation/doc/gnss/ClockProjectionGnssFactors.ipynb
         - file: ./gtsam/navigation/doc/gnss/AmbiguityGraph.ipynb
       - file: ./gtsam/planning/doc/PlanningOverview.md
         title: Planning
@@ -117,6 +125,20 @@ project:
       - title: Navigation
         children:
         - pattern: ./python/gtsam/examples/navigation/*.ipynb
+      - title: GNSS
+        file: ./python/gtsam/examples/navigation/gnss/GnssExamples.md
+        children:
+        - file: ./python/gtsam/examples/navigation/gnss/GnssScenarioExample.ipynb
+        - file: ./python/gtsam/examples/navigation/gnss/SinglePointPositioningExample.ipynb
+        - file: ./python/gtsam/examples/navigation/gnss/GnssOdometryExample.ipynb
+        - file: ./python/gtsam/examples/navigation/gnss/RtkAndPppExample.ipynb
+        - file: ./python/gtsam/examples/navigation/gnss/DopplerVelocityExample.ipynb
+        - file: ./python/gtsam/examples/navigation/gnss/SingleDifferenceDopplerExample.ipynb
+        - file: ./python/gtsam/examples/navigation/gnss/DifferentialPseudorangeExample.ipynb
+        - file: ./python/gtsam/examples/navigation/gnss/GnssHybridAmbiguityExample.ipynb
+        - file: ./python/gtsam/examples/navigation/gnss/GnssAmbiguityTrackingExample.ipynb
+        - title: GNSS Hybrid Ambiguities (Interactive Showcase)
+          url: https://borglab.github.io/gtsam/gnss-hybrid-ambiguities/index.html
       - title: Planning
         file: ./gtsam_unstable/examples/mppi/README.md
         children:

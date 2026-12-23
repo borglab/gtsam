@@ -25,12 +25,58 @@
 namespace gtsam {
 namespace gnss {
 
+Point3 ecefFromLla(double latitudeDeg, double longitudeDeg, double height) {
+  constexpr double a = 6378137.0;  // WGS84 semi-major axis (m).
+  constexpr double f = 1.0 / 298.257223563;
+  constexpr double e2 = f * (2.0 - f);
+  const double lat = latitudeDeg * (M_PI / 180.0);
+  const double lon = longitudeDeg * (M_PI / 180.0);
+  const double sinLat = std::sin(lat);
+  const double N = a / std::sqrt(1.0 - e2 * sinLat * sinLat);
+  const double r = (N + height) * std::cos(lat);
+  return {r * std::cos(lon), r * std::sin(lon),
+          (N * (1.0 - e2) + height) * sinLat};
+}
+
+Rot3 enuRotationFromEcef(double latitudeDeg, double longitudeDeg) {
+  const double lat = latitudeDeg * (M_PI / 180.0);
+  const double lon = longitudeDeg * (M_PI / 180.0);
+  const double slat = std::sin(lat), clat = std::cos(lat);
+  const double slon = std::sin(lon), clon = std::cos(lon);
+  return Rot3(-slon, clon, 0.0, -slat * clon, -slat * slon, clat, clat * clon,
+              clat * slon, slat);
+}
+
+Point3 enuFromEcef(const Point3& ecef, const Point3& origin,
+                   const Rot3& enu_R_ecef) {
+  return enu_R_ecef.rotate(ecef - origin);
+}
+
+Point3 ecefFromEnu(const Point3& enu, const Point3& origin,
+                   const Rot3& enu_R_ecef) {
+  return origin + enu_R_ecef.unrotate(enu);
+}
+
+Matrix enuFromEcef(const Matrix& ecef, const Point3& origin,
+                   const Rot3& enu_R_ecef) {
+  if (ecef.cols() != 3)
+    throw std::invalid_argument("enuFromEcef expects an N x 3 trajectory");
+  return (ecef.rowwise() - origin.transpose()) * enu_R_ecef.transpose();
+}
+
+Matrix ecefFromEnu(const Matrix& enu, const Point3& origin,
+                   const Rot3& enu_R_ecef) {
+  if (enu.cols() != 3)
+    throw std::invalid_argument("ecefFromEnu expects an N x 3 trajectory");
+  return (enu * enu_R_ecef.matrix()).rowwise() + origin.transpose();
+}
+
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //*****************************************************************************
 double DoubleDifferenceData::model(const Point3& rcv,
                                    OptionalJacobian<1, 3> H_rcv) const {
-  const SingleDifference reference(satRefRov, satRefBase, basePos);
-  const SingleDifference target(satTargetRov, satTargetBase, basePos);
+  const DifferencedPseudorange reference{basePos, satRefBase, satRefRov};
+  const DifferencedPseudorange target{basePos, satTargetBase, satTargetRov};
   Matrix13 Href, Htarget;
   const double refRange = reference(rcv, H_rcv ? &Href : nullptr);
   const double targetRange = target(rcv, H_rcv ? &Htarget : nullptr);
@@ -90,57 +136,6 @@ bool LeverArm::equals(const LeverArm& other, double tol) const {
   if (ecef_T_nav.has_value() != other.ecef_T_nav.has_value()) return false;
   if (ecef_T_nav && !ecef_T_nav->equals(*other.ecef_T_nav, tol)) return false;
   return true;
-}
-
-//*****************************************************************************
-void extractScalarNoiseModel(const SharedNoiseModel& model, double& sigma,
-                             noiseModel::mEstimator::Base::shared_ptr& robust) {
-  robust.reset();
-  if (!model) {
-    sigma = 1.0;
-    return;
-  }
-  SharedNoiseModel inner = model;
-  if (const auto robustModel =
-          std::dynamic_pointer_cast<const noiseModel::Robust>(model)) {
-    robust = robustModel->robust();
-    inner = robustModel->noise();
-  }
-  if (const auto diag =
-          std::dynamic_pointer_cast<const noiseModel::Diagonal>(inner)) {
-    if (diag->dim() != 1) {
-      throw std::invalid_argument(
-          "GNSS scalar constructor requires a 1-D noise model");
-    }
-    sigma = diag->sigma(0);
-    return;
-  }
-  if (const auto gauss =
-          std::dynamic_pointer_cast<const noiseModel::Gaussian>(inner)) {
-    if (gauss->dim() != 1) {
-      throw std::invalid_argument(
-          "GNSS scalar constructor requires a 1-D noise model");
-    }
-    const double r = std::abs(gauss->R()(0, 0));
-    if (!(r > 0.0)) {
-      throw std::invalid_argument(
-          "GNSS scalar constructor requires a positive noise model precision");
-    }
-    sigma = 1.0 / r;
-    return;
-  }
-  throw std::invalid_argument(
-      "GNSS scalar constructor requires a 1-D Gaussian/Diagonal/Robust model");
-}
-
-//*****************************************************************************
-bool robustEquals(const noiseModel::mEstimator::Base::shared_ptr& lhs,
-                  const noiseModel::mEstimator::Base::shared_ptr& rhs,
-                  double tol) {
-  if (!lhs && !rhs) return true;
-  if (!lhs || !rhs) return false;
-  return lhs->reweightScheme() == rhs->reweightScheme() &&
-         lhs->equals(*rhs, tol);
 }
 
 }  // namespace gnss

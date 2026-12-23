@@ -1,16 +1,18 @@
 # GNSS factor architecture
 
-Use [`GPSFactor`](../GPSFactor.ipynb) for a position fix. With raw Global Navigation Satellite System (GNSS) observations, the graph can estimate receiver clocks and atmospheric delays alongside robot motion. The [navigation tables](../../navigation.md#gnss) guide factor selection by available data.
+Use [`GPSFactor`](../GPSFactor.ipynb) when a receiver provides a position fix directly.
+With raw [Global Navigation Satellite System (GNSS)](https://gssc.esa.int/navipedia/index.php/GNSS) observations, the factor graph can estimate receiver clocks and atmospheric delays alongside robot motion; the [navigation tables](../../navigation.md#gnss) map each data configuration to the matching factor family.
+This guide assumes familiarity with GNSS observables and factor-graph Jacobians, while the [pseudorange notebook](GnssFactors.ipynb) and [Doppler notebook](DopplerFactors.ipynb) serve as runnable introductions.
+The C++ excerpts belong to `gtsam::gnss` (public factors belong to `gtsam`), and eight concrete models distinguish pseudorange, carrier-phase, and range-rate observables by type.
+Section 6 summarizes how those models compose into the 14 public factor families.
 
-This guide assumes familiarity with GNSS observables and factor graph Jacobians. For an introduction, start with the [pseudorange notebook](GnssFactors.ipynb) and the [Doppler notebook](DopplerFactors.ipynb). Section 6 shows how each factor is built.
+## 1. Single-receiver models
 
-The C++ excerpts use `gtsam::gnss`. Public factors belong to `gtsam`.
+A [model](../../GnssModels.h) stores fixed per-observation inputs, and its `operator()` evaluates the scalar prediction $h(x)$ and optional Jacobians for the unknown state $x$.
+[Satellite ephemerides](https://gssc.esa.int/navipedia/index.php/GPS_Navigation_Message) supply positions and velocities, [clock products](https://gssc.esa.int/navipedia/index.php/Clock_Modelling) supply satellite biases and drifts, and the receiver supplies [code, carrier-phase, and Doppler measurements](https://gssc.esa.int/navipedia/index.php/GNSS_Basic_Observables) at each observation time (or **epoch**).
+Constructors generally place shared inputs before observation-specific data, while composed models take their constituent models directly; the abbreviated declarations below list the data constructors and all optional Jacobian arguments.
 
-## 1. Primitive models
-
-A [primitive model](../../GnssModels.h) stores fixed inputs. Its `operator()` takes the unknowns $x$ and returns a scalar prediction $h(x)$ with optional Jacobians. Satellite ephemerides supply positions and velocities. Clock products supply satellite biases and drifts. The receiver supplies code, carrier phase and Doppler measurements at each observation time, or **epoch**. Each model lists its fixed constructor inputs in `Parameters`. The abbreviated declarations show optional Jacobians for selected models.
-
-`geometricRange` takes the satellite position $s$ at transmission and antenna position $p$ at reception, both in Earth-centered, Earth-fixed (ECEF) coordinates. The first-order **Sagnac correction** accounts for Earth's rotation at rate $\Omega$ during signal travel at speed $c$.
+`geometricRange` takes the satellite position $s$ at transmission and the antenna position $p$ at reception, both in [Earth-centered, Earth-fixed (ECEF) coordinates](https://gssc.esa.int/navipedia/index.php/Transformations_between_ECEF_and_ENU_coordinates), and adds the first-order **[Sagnac correction](https://gssc.esa.int/navipedia/index.php/Satellite_Coordinates_Computation)** for Earth rotation at rate $\Omega$ during signal travel at speed $c$.
 
 $$
 \rho(s,p)=\lVert s-p\rVert+\frac{\Omega}{c}(s_xp_y-s_yp_x).
@@ -24,11 +26,12 @@ double geometricRange(const Point3& sat,                  // s
                       Point3* direction = nullptr);       // u
 ```
 
-The unit vector $u=(s-p)/\lVert s-p\rVert$ points toward the satellite. The corrected derivative is $\partial\rho/\partial p=-u^{\mathsf T}+(\Omega/c)[-s_y,\ s_x,\ 0]$.
+The unit vector $u=(s-p)/\lVert s-p\rVert$ points from the antenna toward the satellite, so the Sagnac-corrected position derivative is $\partial\rho/\partial p=-u^{\mathsf T}+(\Omega/c)[-s_y,\ s_x,\ 0]$.
 
 ### 1.1. `Pseudorange`
 
-The receiver aligns a local copy of the satellite's pseudorandom **ranging code** with the received sequence. Multiplying the time shift by $c$ gives an apparent distance, the **pseudorange**. Receiver and satellite clock biases $b_r$ and $b_s$ are in seconds.
+The receiver aligns a local replica of the satellite's pseudorandom **ranging code** with the incoming sequence, and multiplying the time shift by $c$ yields an apparent distance called the **[pseudorange](https://gssc.esa.int/navipedia/index.php/GNSS_Basic_Observables)**.
+Both receiver and satellite clock biases, $b_r$ and $b_s$, are stored in seconds.
 
 $$
 P(p,b_r)=\rho(s,p)+c(b_r-b_s).
@@ -36,12 +39,11 @@ $$
 
 ```cpp
 struct Pseudorange {
-  using Parameters = std::tuple<const Point3&, double>;
   Point3 satellitePosition;   // s
   double satelliteClockBias;  // b_s
 
-  Pseudorange(const Point3& satellitePosition,  // s
-              double satelliteClockBias);       // b_s
+  Pseudorange(const Point3& satellitePosition,   // s
+              double satelliteClockBias = 0.0);  // b_s
 
   // P(p, b_r)
   double operator()(const Point3& position,                     // p
@@ -51,11 +53,13 @@ struct Pseudorange {
 };
 ```
 
-Supply satellite coordinates with any orbit corrections applied. Account for the satellite clock once. If the measurement already includes the full correction, set $b_s=0$. Apply known signal and atmospheric corrections before construction, leaving any delays the graph estimates in the measurement.
+Supply satellite coordinates with any orbit corrections already applied, and account for the satellite clock bias exactly once (setting $b_s=0$ if the measurement already includes that correction).
+In other words, apply known signal and atmospheric corrections before constructing the model, leaving only the delays estimated by the graph inside the measurement.
 
 ### 1.2. `CarrierPhase`
 
-The unknown number of whole carrier cycles is the **ambiguity** $N$. The graph estimates it as a continuous `double` in cycles. The wavelength $\lambda$ converts cycles to meters, so $\partial L/\partial N=\lambda$.
+The unknown integer number of whole carrier cycles is the **[ambiguity](https://gssc.esa.int/navipedia/index.php/Carrier_Phase_Ambiguity_Fixing)** $N$, which the continuous graph estimates as a `double` in cycles.
+Multiplying by the wavelength $\lambda$ converts cycles to meters, so $\partial L/\partial N=\lambda$.
 
 $$
 L(p,b_r,N)=P(p,b_r)+\lambda N.
@@ -63,25 +67,30 @@ $$
 
 ```cpp
 struct CarrierPhase {
-  Pseudorange pseudorange;  // P(p, b_r)
-  double wavelength;        // λ
+  detail::ClockedRange range;  // P(p, b_r)
+  double wavelength;           // λ
 
-  CarrierPhase(const Point3& satellitePosition,  // s
-               double satelliteClockBias,        // b_s
-               double wavelength);               // λ
+  CarrierPhase(double wavelength,                    // λ
+               const Point3& satellitePosition,      // s
+               double satelliteClockBias = 0.0);     // b_s
 
   // L(p, b_r, N)
-  double operator()(const Point3& position,         // p
-                    double clockBias,               // b_r
-                    double ambiguityCycles) const;  // N
+  double operator()(const Point3& position,                         // p
+                    double clockBias,                               // b_r
+                    double ambiguity,                               // N
+                    OptionalJacobian<1, 3> Hposition = {},          // ∂L/∂p
+                    OptionalJacobian<1, 1> Hclock = {},             // ∂L/∂b_r = c
+                    OptionalJacobian<1, 1> Hambiguity = {}) const;  // ∂L/∂N = λ
 };
 ```
 
-`CarrierPhaseFactor` and its `Arm` variant take $\lambda$ at construction. Reuse the ambiguity key while a receiver tracks the same satellite and signal continuously. A cycle slip starts a new tracking arc with a new key. [Integer ambiguity resolution](AmbiguityGraph.ipynb) is a separate step.
+Because `CarrierPhase` stores $\lambda$ per observation, it supports [multi-frequency batches](https://gssc.esa.int/navipedia/index.php/GPS_Signal_Plan) directly.
+Reuse an ambiguity key while a receiver maintains continuous lock on the same satellite and signal; a [cycle slip](https://gssc.esa.int/navipedia/index.php/Carrier_Phase_Cycle-Slip_Detection) starts a new tracking arc with a fresh key, and [integer ambiguity resolution](AmbiguityGraph.ipynb) runs as a separate step.
 
 ### 1.3. `RangeRate`
 
-Positive range rate means increasing pseudorange (m/s). Clock drift $\dot b$ is in seconds per second. At the fixed nominal antenna position $p_0$, the satellite and receiver velocities $v_s$ and $v$ give
+A positive range rate indicates increasing pseudorange (m/s), and clock drift $\dot b$ is measured in seconds per second.
+Evaluated at the fixed nominal antenna position $p_0$, satellite velocity $v_s$ and receiver velocity $v$ yield
 
 $$
 \dot P(v,\dot b_r)=
@@ -95,75 +104,27 @@ struct RangeRate {
   double satelliteRate;      // q
   Point3 lineOfSight;        // u (ECEF)
 
-  RangeRate(const Point3& satellitePosition,   // s
-            const Vector3& satelliteVelocity,  // v_s
-            double satelliteClockDrift,        // ḃ_s
-            const Point3& receiverPosition);   // p_0
+  RangeRate(const Point3& satellitePosition,      // s
+            const Vector3& satelliteVelocity,     // v_s
+            const Point3& receiverPosition,       // p_0
+            double satelliteClockDrift = 0.0);    // ḃ_s
 
   // Ṗ(v, ḃ_r)
-  double operator()(const Vector3& velocity,   // v
-                    double clockDrift) const;  // ḃ_r
+  double operator()(const Vector3& velocity,                    // v
+                    double clockDrift,                          // ḃ_r
+                    OptionalJacobian<1, 3> Hvelocity = {},      // ∂Ṗ/∂v = aᵀ
+                    OptionalJacobian<1, 1> Hdrift = {}) const;  // ∂Ṗ/∂ḃ_r = c
 };
 ```
 
-Here $a^{\mathsf T}=\partial\rho/\partial p$ and $q=(\partial\rho/\partial s)v_s-c\dot b_s$. The constructor computes these coefficients at $(s,p_0)$. The fixed $p_0$ has no graph key or Jacobian.
+Here $a^{\mathsf T}=\partial\rho/\partial p$ and $q=(\partial\rho/\partial s)v_s-c\dot b_s$.
+The constructor precomputes both coefficients at $(s,p_0)$, so the fixed nominal position $p_0$ carries no graph key or Jacobian.
 
-### 1.4. `SingleDifference`
+### 1.4. Atmospheric models
 
-`SingleDifference` predicts **rover minus base** range for one satellite. The rover antenna position $p_R$ is unknown and the base position $p_B$ is fixed. Even for simultaneous reception, unequal travel times mean the same satellite transmitted the two signals at different positions $s_R$ and $s_B$.
-
-$$
-g_s(p_R)=\rho(s_R,p_R)-\rho(s_B,p_B).
-$$
-
-```cpp
-struct SingleDifference {
-  Point3 satelliteAtRover;  // s_R
-  double baseRange;         // ρ(s_B, p_B)
-
-  // g_s(p_R)
-  double operator()(const Point3& roverPosition,           // p_R
-                    OptionalJacobian<1, 3> H = {}) const;  // ∂g_s/∂p_R
-};
-```
-
-Code and phase share this term. The model caches the base range, so only the rover range contributes to the Jacobian.
-
-## 2. Model modifiers
-
-A [modifier](../../GnssModifiers.h) changes a model's arguments, adds terms or combines predictions. The result is another scalar model. A single-model modifier takes the original constructor inputs in order, followed by its own fixed parameters. `PseudorangeFactor` and `CarrierPhaseFactor` use their primitives directly.
-
-For a difference $a-b$, constructors take $a$ first and $b$ second. Between receivers the order is rover minus base. Between satellites it is reference minus target. Measurements, predictions and Jacobians use the same order.
-
-### 2.1. `ClockDifference`
-
-`DopplerFactor` can reuse the receiver clock biases of code and phase factors at consecutive epochs separated by $\Delta t$ seconds.
-
-$$
-\dot b_r=\frac{b_k-b_{k-1}}{\Delta t},\qquad
-h(v,b_{k-1},b_k)=\dot P(v,\dot b_r).
-$$
-
-```cpp
-template <class Model> struct ClockDifference;
-
-template <>
-struct ClockDifference<RangeRate> {
-  RangeRate rangeRate;  // Ṗ(v, ḃ_r)
-  double dt;            // Δt
-
-  // h(v, b_{k-1}, b_k)
-  double operator()(const Vector3& velocity,    // v
-                    double previousBias,        // b_{k-1}
-                    double currentBias) const;  // b_k
-};
-```
-
-Time differences are the exception. Clock keys and evaluation arguments remain chronological (previous, current), while drift uses current minus previous. The epoch caches $c/\Delta t$. The clock derivatives are $-c/\Delta t$ and $+c/\Delta t$ in key order.
-
-### 2.2. `Undifferenced`
-
-Both standalone and [precise point positioning (PPP)](UndifferencedGnssFactors.ipynb) factors use undifferenced observations. `Undifferenced` names the PPP modifier that estimates atmospheric delays. Apply satellite code and phase bias corrections before constructing the PPP factors. The wet mapping $m_w$ projects zenith wet delay $Z$ onto the signal path. The ionosphere delays code and advances phase.
+Both standalone and [precise point positioning (PPP)](https://gssc.esa.int/navipedia/index.php/Precise_Point_Positioning) factors operate on undifferenced observations, with `AtmosphericPseudorange` and `AtmosphericCarrierPhase` adding the atmospheric delays estimated by PPP.
+Apply satellite code and phase bias corrections before constructing these models. See the [undifferenced GNSS factor guide](UndifferencedGnssFactors.ipynb) for usage.
+The wet mapping $m_w$ projects the [zenith wet delay](https://gssc.esa.int/navipedia/index.php/Tropospheric_Delay) $Z$ onto the line of sight, while the [ionosphere](https://gssc.esa.int/navipedia/index.php/Ionospheric_Delay) delays code measurements and advances carrier phase.
 
 $$
 \begin{aligned}
@@ -173,152 +134,159 @@ h_L(p,b_r,Z,I,N) &= L(p,b_r,N)+m_w Z-\mu I.
 $$
 
 ```cpp
-template <class Model>
-struct Undifferenced {
-  Model model;             // P(p, b_r) or L(p, b_r, N)
+struct AtmosphericPseudorange {
+  Pseudorange model;       // P(p, b_r)
   double tropoMapping;     // m_w
   double ionoCoefficient;  // μ
 
-  // h_P(p, b_r, Z, I) or h_L(p, b_r, Z, I, N)
-  template <class... Ambiguities>
-  double operator()(const Point3& position,             // p
-                    double clockBias,                   // b_r
-                    double wetDelay,                    // Z
-                    double ionoDelay,                   // I
-                    Ambiguities... ambiguities) const;  // N for phase only
+  explicit AtmosphericPseudorange(const Pseudorange& model,     // P(p, b_r)
+                                  double tropoMapping = 1.0,     // m_w
+                                  double ionoCoefficient = 1.0);  // μ
+
+  // h_P(p, b_r, Z, I)
+  double operator()(const Point3& position,                    // p
+                    double clock,                              // b_r
+                    double wet,                                // Z
+                    double iono,                               // I
+                    OptionalJacobian<1, 3> Hposition = {},     // ∂h_P/∂p
+                    OptionalJacobian<1, 1> Hclock = {},        // ∂h_P/∂b_r = c
+                    OptionalJacobian<1, 1> Hwet = {},          // ∂h_P/∂Z = m_w
+                    OptionalJacobian<1, 1> Hiono = {}) const;  // ∂h_P/∂I = μ
+};
+
+struct AtmosphericCarrierPhase {
+  CarrierPhase model;      // L(p, b_r, N)
+  double tropoMapping;     // m_w
+  double ionoCoefficient;  // μ
+
+  explicit AtmosphericCarrierPhase(const CarrierPhase& model,     // L(p, b_r, N)
+                                   double tropoMapping = 1.0,       // m_w
+                                   double ionoCoefficient = 1.0);   // μ
+
+  // h_L(p, b_r, Z, I, N)
+  double operator()(const Point3& position,                         // p
+                    double clock,                                   // b_r
+                    double wet,                                     // Z
+                    double iono,                                    // I
+                    double cycles,                                  // N
+                    OptionalJacobian<1, 3> Hposition = {},          // ∂h_L/∂p
+                    OptionalJacobian<1, 1> Hclock = {},             // ∂h_L/∂b_r = c
+                    OptionalJacobian<1, 1> Hwet = {},               // ∂h_L/∂Z = m_w
+                    OptionalJacobian<1, 1> Hiono = {},              // ∂h_L/∂I = −μ
+                    OptionalJacobian<1, 1> Hambiguity = {}) const;  // ∂h_L/∂N = λ
 };
 ```
 
-At one epoch, observations on the same receiver clock can share $b_r$ and $Z$. Code and phase for the same satellite also share the slant ionospheric delay $I$ at reference frequency $f_{\mathrm{ref}}$. Both delays are in meters. Each observation fixes $m_w$ at the nominal elevation and $\mu=(f_{\mathrm{ref}}/f)^2$ for signal frequency $f$. Only phase adds $N$.
+At a single epoch, observations on the same receiver clock can share $b_r$ and $Z$, while code and phase rows from the same satellite also share the slant ionospheric delay $I$ at reference frequency $f_{\mathrm{ref}}$.
+Both atmospheric delays are in meters, with each row fixing $m_w$ at its nominal elevation and $\mu=(f_{\mathrm{ref}}/f)^2$ for signal frequency $f$.
+Both coefficients default to `1.0` (zenith and reference frequency), and only carrier phase appends the ambiguity variable $N$.
 
-### 2.3. `Differential`
+## 2. Differenced models
 
-Each `Differential<Pseudorange>` factor observes one receiver and one satellite. Base and rover factors share the correction key $\delta_s$ (meters) for satellite $s$ but have separate position and clock keys.
+Differenced constructors place the shared base position first (preceded by wavelength for phase), followed by the base satellite position and then the rover satellite position; for Doppler differences, the shared reference rate precedes its target.
+All measurements, predictions, and Jacobians follow the same sign convention, namely rover minus base between receivers and reference minus target between satellites.
+
+### 2.1. `DifferencedPseudorange`
+
+`DifferencedPseudorange` predicts the **[rover-minus-base](https://gssc.esa.int/navipedia/index.php/RTK_Fundamentals)** range for one satellite given an unknown rover antenna position $p_R$ and a fixed base position $p_B$.
+Even for simultaneous reception, unequal signal travel times mean the satellite transmitted the two signals from distinct positions $s_R$ and $s_B$.
 
 $$
-h(p,b_r,\delta_s)=P(p,b_r)-\delta_s.
+g_s(p_R)=\rho(s_R,p_R)-\rho(s_B,p_B).
 $$
 
 ```cpp
-template <class Model> struct Differential;
+struct DifferencedPseudorange {
+  Point3 satelliteAtRover;  // s_R
+  double baseRange;         // ρ(s_B, p_B)
 
-template <>
-struct Differential<Pseudorange> {
-  Pseudorange pseudorange;  // P(p, b_r)
+  DifferencedPseudorange(const Point3& basePosition,      // p_B
+                         const Point3& satelliteAtBase,   // s_B
+                         const Point3& satelliteAtRover); // s_R
 
-  // h(p, b_r, δ_s)
-  double operator()(const Point3& position,          // p
-                    double clockBias,                // b_r
-                    double correctionMeters) const;  // δ_s
+  // g_s(p_R)
+  double operator()(const Point3& roverPosition,                   // p_R
+                    OptionalJacobian<1, 3> Hposition = {}) const;  // ∂g_s/∂p_R
 };
 ```
 
-The base position is a graph variable and can carry a survey prior. A common clock shift can be absorbed by all $\delta_s$, so anchor one clock or constrain the corrections. `SingleDifference` uses a fixed base (Section 1.4). `DifferencedMeasurementFactor` subtracts across satellites (Section 4.3).
+Both differenced models share the internal `detail::DifferencedRange` helper, which caches the base range $\rho(s_B,p_B)$.
+This means only the rover term contributes to the position Jacobian, while the enclosing factor handles the receiver clock difference.
 
-### 2.4. `InterSat`
+### 2.2. `DifferencedCarrierPhase`
 
-`InterSat<RangeRate>` subtracts the range rates of two satellites at one receiver in **reference $j$ minus target $i$** order. The receiver clock drift cancels.
-
-$$
-h_i(v)=\dot P_j(v,0)-\dot P_i(v,0)=(a_j-a_i)^{\mathsf T}v+(q_j-q_i).
-$$
-
-```cpp
-template <class Model> struct InterSat;
-
-template <>
-struct InterSat<RangeRate> {
-  RangeRate difference;  // a_j - a_i, q_j - q_i
-
-  InterSat(const RangeRate& reference,         // Ṗ_j
-           const Point3& targetPosition,       // s_i
-           const Vector3& targetVelocity,      // v_i
-           double targetClockDrift,            // ḃ_i
-           const Point3& receiverPosition);    // p_0
-
-  InterSat(const Point3& referencePosition,    // s_j
-           const Vector3& referenceVelocity,   // v_j
-           double referenceClockDrift,         // ḃ_j
-           const Point3& targetPosition,       // s_i
-           const Vector3& targetVelocity,      // v_i
-           double targetClockDrift,            // ḃ_i
-           const Point3& receiverPosition);    // p_0
-
-  // h_i(v)
-  double operator()(const Vector3& velocity) const;  // v
-};
-```
-
-A batch can reuse one reference `RangeRate` across targets. It caches the affine coefficients, so supply the same nominal receiver position $p_0$ for each target. Convert each shift with its own wavelength before subtraction. Independent inputs give variance $\sigma_i^2+\sigma_j^2$. The independent batch ignores correlations from reusing a noisy reference. Section 4.3 handles shared noise jointly for code.
-
-### 2.5. `CycleAmbiguity`
-
-`CycleAmbiguity<SingleDifference>` adds the rover-minus-base ambiguity $\Delta N_s=N_{R,s}-N_{B,s}$ in cycles, scaled by wavelength $\lambda$.
+`DifferencedCarrierPhase` adds the rover-minus-base ambiguity $\Delta N_s=N_{R,s}-N_{B,s}$ in cycles, scaled by the wavelength $\lambda$.
 
 $$
 h_s(p_R,\Delta N_s)=g_s(p_R)+\lambda\Delta N_s.
 $$
 
 ```cpp
-template <class Model> struct CycleAmbiguity;
+struct DifferencedCarrierPhase {
+  detail::DifferencedRange range;  // g_s(p_R)
+  double wavelength;               // λ
 
-template <>
-struct CycleAmbiguity<SingleDifference> {
-  SingleDifference range;  // g_s(p_R)
-  double wavelength;       // λ
+  DifferencedCarrierPhase(double wavelength,                // λ
+                          const Point3& basePosition,       // p_B
+                          const Point3& satelliteAtBase,    // s_B
+                          const Point3& satelliteAtRover);  // s_R
 
   // h_s(p_R, ΔN_s)
-  double operator()(const Point3& roverPosition,                    // p_R
-                    double ambiguityCycles,                         // ΔN_s
+  double operator()(const Point3& position,                         // p_R
+                    double cycles,                                  // ΔN_s
                     OptionalJacobian<1, 3> Hposition = {},          // ∂h_s/∂p_R
                     OptionalJacobian<1, 1> Hambiguity = {}) const;  // ∂h_s/∂ΔN_s = λ
 };
 ```
 
-## 3. Observations
+### 2.3. `InterSatRangeRate`
 
-[`Observation<Model>`](../../GnssObservation.h) pairs a model containing the fixed satellite data with a measured value $z$ and standard deviation $\sigma$.
+`InterSatRangeRate` subtracts the range rates of two satellites at a single receiver in **reference $j$ minus target $i$** order, cancelling the common receiver clock drift.
+
+$$
+h_i(v)=\dot P_j(v,0)-\dot P_i(v,0)=(a_j-a_i)^{\mathsf T}v+(q_j-q_i).
+$$
 
 ```cpp
-template <class Model, class Inputs = typename Model::Parameters>
-struct Observation;
+struct InterSatRangeRate {
+  Vector3 velocityGradient;  // a_j − a_i
+  double satelliteRate;      // q_j − q_i
 
-template <class Model, class... Inputs>
-struct Observation<Model, std::tuple<Inputs...>> {
-  Model model;
-  double measured;
-  double sigma;
+  InterSatRangeRate(const RangeRate& reference,  // Ṗ_j
+                    const RangeRate& target);   // Ṗ_i
 
-  Observation(Inputs... inputs, double measured, double sigma = 1.0);
-
-  // Only for Observation<InterSat<RangeRate>>.
-  Observation(const RangeRate& reference, const Point3& targetPosition,
-              const Vector3& targetVelocity, double targetClockDrift,
-              const Point3& receiverPosition, double measured,
-              double sigma = 1.0);
-
-  template <class... Args>
-  double residual(Args&&... args) const {
-    return model(std::forward<Args>(args)...) - measured;
-  }
+  // h_i(v)
+  double operator()(const Vector3& velocity,                       // v
+                    OptionalJacobian<1, 3> Hvelocity = {}) const;  // ∂h_i/∂v = (a_j − a_i)ᵀ
 };
 ```
 
-C++, Python and MATLAB use the same argument order. Append `measured` and optional `sigma` (default 1) to the inputs below. Python and MATLAB expose the concrete models in `gtsam.gnss`. Prefix each name with `Observation` for its observation type.
+Construct one reference `RangeRate` at nominal position $p_0$ and reuse it across all targets at that epoch; the constructor simply differences the cached affine coefficients.
+Convert each raw Doppler shift with its own wavelength before subtraction.
+Note that for independent inputs the difference has variance $\sigma_i^2+\sigma_j^2$, and the independent batch does not model correlations induced by reusing a noisy reference (whereas Section 4.2 models shared-reference covariance jointly for code and phase).
 
-| Python and MATLAB model | Fixed inputs in constructor order |
-| --- | --- |
-| `Pseudorange`, `DifferentialPseudorange` | $s, b_s$ |
-| `CarrierPhase` | $s, b_s, \lambda$ |
-| `UndifferencedPseudorange` | $s, b_s, m_w, \mu$ |
-| `UndifferencedCarrierPhase` | $s, b_s, \lambda, m_w, \mu$ |
-| `SingleDifference` | $s_R, s_B, p_B$ |
-| `CycleAmbiguitySingleDifference` | $s_R, s_B, p_B, \lambda$ |
-| `RangeRate` | $s, v_s, \dot b_s, p_0$ |
-| `ClockDifferenceRangeRate` | $s, v_s, \dot b_s, p_0, \Delta t$ |
-| `InterSatRangeRate` | $s_j, v_j, \dot b_j, s_i, v_i, \dot b_i, p_0$ or a reference `RangeRate`, $s_i, v_i, \dot b_i, p_0$ |
+## 3. Observations
 
-`residual` returns $r=h(x)-z$ and forwards Jacobian arguments unchanged. Supply $z$ and $\sigma$ in the stored units below. For `ObservationInterSatRangeRate`, supply $z_j-z_i$ and the standard deviation of that difference (Section 2.4). The scalar Doppler factor constructors accept hertz and wavelength directly.
+Each factor's `add(...)` method takes a measurement model containing the fixed satellite inputs, followed directly by the scalar measurement $z$ and an optional standard deviation $\sigma$ (default `1.0`).
+Internally, [`Epoch<Model>`](../../GnssEpoch.h) stores these rows as a struct of arrays alongside the optional M-estimator, consolidating epoch storage, sigma validation, and batch noise helpers, while [`GnssModels.h`](../../GnssModels.h) defines Boost serialization for the models.
+
+```cpp
+template <class Model>
+class Epoch {
+  std::vector<Model> models_;
+  std::vector<double> measured_;
+  std::vector<double> sigmas_;
+  Robust robust_;
+
+ public:
+  void push(Model model, double measured, double sigma,
+            bool allowZero = false);
+};
+```
+
+In C++, Python, and MATLAB, pass any per-row keys first, followed by `model`, `measured`, and optional `sigma` (default `1.0`) to `factor.add(...)`.
+Python and MATLAB expose the concrete models under `gtsam.gnss`, where each model defines its own constructor defaults.
+Every row evaluates the residual $r=h(x)-z$ via `operator()` in the units listed below; for `InterSatRangeRate`, pass $z_j-z_i$ and the standard deviation of that difference (Section 2.3).
 
 | Receiver measurement | Input units | Stored value $z$ | Units of $z$, $\sigma$ and $r$ |
 | --- | --- | --- | --- |
@@ -326,113 +294,134 @@ C++, Python and MATLAB use the same argument order. Append `measured` and option
 | Carrier phase $\phi$ | cycles | $\lambda\phi$ | m |
 | Doppler shift $f_D$ | Hz | $-\lambda f_D$ | m/s |
 
-In the graph, **only ambiguity variables $N$ and $\Delta N$ are expressed in cycles**. The models convert them to meters.
+In the factor graph, **only ambiguity variables $N$ and $\Delta N$ are expressed in cycles**, and the models convert them to meters internally.
 
 ## 4. Measurement factors
 
-A **factor** owns the graph keys, observations and noise model. The first keys specify the antenna state directly or through a body pose and a fixed offset (`Arm = true`, Section 5). The remaining keys supply the model's other arguments. Key sharing and noise correlations determine the factor layout.
+[`MeasurementFactor`](../../GnssMeasurementFactor.h) derives directly from `NoiseModelFactor` and owns the stored epoch, graph keys, and raw residual and Jacobian evaluation.
+Its leading keys supply the antenna state either directly or through a body pose and fixed offset (`Arm = true`, Section 5), while the remaining keys bind the remaining model arguments.
 
-| Layout | When to use it |
-| --- | --- |
-| Scalar | One observation, often with a satellite-specific ionosphere, correction or ambiguity key |
-| Independent | Several independent observations with identical graph keys |
-| Differenced | One or more targets sharing a reference, possibly with satellite-specific keys |
-
-`evaluateError` assembles unweighted residuals and optional Jacobians. Each layout applies the chain rule only for `Arm` factors. `linearize` weights both using the observation standard deviations or the caller's noise model for the final residual.
-
-The declarations below show the shared storage and omit the GTSAM base classes and template arguments for the factor signatures.
-
-### 4.1. Scalar factors
-
-A [`MeasurementFactor`](../../GnssMeasurementFactor.h) stores one observation. The supplied scalar noise model controls weighting, so $\sigma$ never weights the residual a second time. PPP code factors for different satellites share the wet delay key but have distinct ionospheric keys.
+| Row layout | Storage and key binding | Weighting |
+| --- | --- | --- |
+| Epoch batch | Struct-of-arrays epoch (`Epoch<Model>`) with shared keys and optional per-row keys | Independent observation sigmas and optional robust weighting (`Diagonal` or `IndependentRobust`) |
+| Clock-eliminating epoch | The same raw rows, with a dedicated intermediate factor layer | Correlated double-difference covariance or weighted projection, with `SharedClockRobust` for per-satellite weights |
 
 ```cpp
-template <class Model, bool Arm = false>
-class MeasurementFactor : protected ArmStorage<Arm> {
- protected:
-  Observation<Model> observation_;
-};
+template <class Model, bool Arm, class States, class Clocks, class Policy>
+class MeasurementFactor;
 ```
 
-### 4.2. Independent batches
+`Policy` selects the row layout and epoch preparation, while every concrete GNSS factor exposes the uniform `NoiseModelFactor` interface (`unwhitenedError`, `whitenedError`, `error`, `linearize`, `noiseModel`, and `cloneWithNewNoiseModel`) so graph algorithms such as GNC can replace noise models consistently.
+Under `GTSAM_ALLOW_DEPRECATED_SINCE_V43`, single-observation 4.3 constructors populate a one-row batch with the caller-supplied `SharedNoiseModel`; calling `addIndependent()` appends rows and rebuilds the independent noise model for every non-eliminating batch.
 
-A [`BatchedMeasurementFactor`](../../GnssBatchedMeasurementFactor.h) groups observations at one epoch. Pseudoranges from satellites sharing the receiver clock depend on the same position and clock keys.
+### 4.1. Epoch batches
 
-```cpp
-template <class Model, bool Arm = false>
-class BatchedMeasurementFactor : protected ArmStorage<Arm> {
- protected:
-  using Input = typename Epoch<Model>::Input;
-  std::vector<Observation<Model>> observations_;
-  Epoch<Model> epoch_;
-
- public:
-  void add(const Input& observation);
-  const std::vector<Observation<Model>>& observations() const;
-};
-```
-
-`DopplerFactor` takes `Observation<RangeRate>` inputs. The epoch supplies $\Delta t$ once for the batch and stores each row as `Observation<ClockDifference<RangeRate>>`. Pseudorange and single-difference Doppler store their input observation types directly.
-
-The factor computes the antenna state and any clock drift once per batch. Weighting divides each $r_i$ by $\sigma_i$ and optionally applies a robust estimator per row.
-
-### 4.3. Reference differencing
-
-A [`DifferencedMeasurementFactor`](../../GnssDifferencedMeasurementFactor.h) stores one reference $j$ and $n$ targets. It subtracts each unweighted target residual from the reference residual before applying the joint noise model.
+`DopplerFactor` stores `RangeRate` rows in an internal `Epoch<RangeRate>` via `add(model, measured, sigma)`.
+The epoch stores the interval $\Delta t$ once and computes receiver clock drift from consecutive clock biases.
+This means the factor shares the exact same clock keys used by range and phase factors.
 
 $$
-e_i=r_j-r_i=(h_j-h_i)-(z_j-z_i).
+\dot b_r=\frac{b_k-b_{k-1}}{\Delta t}.
 $$
 
-```cpp
-template <class Model, bool Arm = false>
-class DifferencedMeasurementFactor;
+Clock keys are ordered chronologically (previous, then current), and the epoch caches $c/\Delta t$ with derivatives $-c/\Delta t$ and $+c/\Delta t$ so each `RangeRate` row shares the same drift.
+The factor evaluates the antenna state and clock drift once per batch; weighting divides each residual $r_i$ by $\sigma_i$ and applies an optional M-estimator independently per row.
 
-template <class Model, bool Arm, class Base>
-class DifferencedRows : public Base, protected ArmStorage<Arm> {
- protected:
-  using Row = Observation<Model>;
-  Row reference_;
-  std::vector<Row> targets_;
-};
+`CarrierPhaseFactor` shares the receiver and clock keys across rows, and each `add(ambiguityKey, model, measured, sigma)` binds one phase measurement in meters to an ambiguity key in cycles.
+The PPP factors additionally share a zenith wet delay key, with code calling `add(slantIonoKey, model, measured, sigma)` and phase calling `add(slantIonoKey, ambiguityKey, model, measured, sigma)`.
+Multiple signals from the same satellite can share one slant ionosphere key while each row stores its own wet mapping and ionospheric coefficient.
+
+All four differential families (`DoubleDifference`, `ReceiverDifference`, `SatelliteDifference`, and `Differential`) share this batch layout.
+The constructor takes the receiver key and any shared clock key, while each `add()` call appends the observation's correction or ambiguity keys followed by `model`, `measured`, and optional `sigma`.
+Repeated keys reuse their existing column, producing the key order receiver, optional clock, corrections, and ambiguities (each in first-seen order).
+For known-base models, the base-side range is cached at construction time.
+
+`Differential` and `SatelliteDifference` take ordinary `Pseudorange` and `CarrierPhase` models via `add(...)`, and `CorrectionPolicy<Model>` subtracts the satellite correction $\delta_s$ (meters) from each residual with constant derivative $-1$:
+
+$$
+r_P=P(p,b_r)-z_P-\delta_s,\qquad
+r_L=L(p,b_r,N_s)-z_L-\delta_s.
+$$
+
+Base and rover factors can share correction keys while keeping separate position and clock keys, with a survey prior optionally anchoring the base position.
+For `Differential*`, shifting every $\delta_s$ by a constant cancels a uniform receiver-clock shift, so anchor one clock or constrain the corrections.
+For `SatelliteDifference*`, each residual is evaluated at zero receiver clock and the clock is eliminated internally via `ClockElimination` (defaulting to `DoubleDifference`, with `Projection` also supported).
+By contrast, the `ReceiverDifference` epoch adds $c\Delta b$ directly to each single-difference prediction, where $\Delta b=b_r-b_B$ is in seconds.
+
+(gnss-clock-elimination)=
+### 4.2. Clock elimination
+
+`ClockEliminatingMeasurementFactor` extends the shared raw row evaluator with the clock-elimination mode, reference covariance, projection weights, and residual/Jacobian transforms.
+Both `DoubleDifference*` and `SatelliteDifference*` reuse this layer for code and phase, defaulting to `ClockElimination::DoubleDifference` with `ClockElimination::Projection` also supported.
+
+```cpp
+enum class ClockElimination { DoubleDifference, Projection };
 ```
 
-The [code specialization](../../PseudorangeFactor.h) accepts additional targets via `add()`. The [phase specialization](../../GnssDifferencedMeasurementFactor.h) has one target and separate reference and target ambiguity keys.
+Both modes store one row per satellite and evaluate the same raw residual and Jacobian rows.
+Require at least two observations per batch. For a single satellite, reference differencing produces zero rows and projection produces one zero row.
+Construct the factor with the receiver key (plus `LeverArm` for `Arm` variants), then append each `(model, measured, sigma)` row and, for phase, its ambiguity key; in reference-differencing mode, the first observation becomes the reference.
 
-Both specializations evaluate the reference once per call. A shared key contributes $J_j-J_i$ to the Jacobian. A satellite-specific key contributes $+J_j$ for the reference or $-J_i$ for the target.
+For **double differences**, group observations by epoch, constellation, and frequency, because inter-constellation biases introduce fractional cycles even at identical carrier frequencies.
+Each observation $z_s$ is **rover minus base** in meters, which cancels the common satellite clock term.
+Following [RTKLIB's sign convention](https://github.com/tomojitakasu/RTKLIB/blob/71db0ffa0d9735697c6adfd06fdf766d0e5ce807/src/rtkpos.c#L1032-L1055), both prediction and measurement take **reference $j$ minus target $i$** to cancel the receiver clock difference.
 
-For **double differences**, group observations by epoch, constellation and frequency. Even at the same frequency, biases between constellations can introduce fractional cycles. Each $z_s$ is **rover minus base** in meters, cancelling the common satellite clock term. Following [RTKLIB’s sign convention](https://github.com/tomojitakasu/RTKLIB/blob/71db0ffa0d9735697c6adfd06fdf766d0e5ce807/src/rtkpos.c#L1032-L1055), both prediction and observation use **reference $j$ minus target $i$** to cancel the receiver clock difference.
-
-`DoubleDifferencePseudorangeFactor` uses one `SingleDifference` per satellite (Section 1.4).
+`DoubleDifferencePseudorangeFactor` stores one `DifferencedPseudorange` per satellite (Section 2.1).
+The shared evaluator computes the receiver transformation once and evaluates all rows, after which the clock-eliminating layer subtracts each target from the first row and jointly whitens the result.
 
 $$
 e_i=g_j(p_R)-g_i(p_R)-(z_j-z_i).
 $$
 
-For independent single differences with standard deviations $\sigma_s$, the reference variance contributes to every covariance entry. Only a fixed reference may have $\sigma_j=0$.
+For independent single differences with standard deviations $\sigma_s$, the reference variance appears in every entry of the covariance matrix, and only a fixed reference may set $\sigma_j=0$.
 
 $$
 \Sigma=\operatorname{diag}(\sigma_1^2,\ldots,\sigma_n^2)
 +\sigma_j^2\mathbf{1}\mathbf{1}^{\mathsf T}.
 $$
 
-Whitening mixes rows when $\sigma_j>0$. For robust estimation, prefer `ReweightScheme::Block` for the correlated batch. With $\sigma_j=0$, `Scalar` can downweight individual targets.
+For $\sigma_j>0$, `SharedReferenceGaussian` applies the upper-triangular whitener by conditioning on targets in reverse order, tracking the reference estimate from subsequent rows and whitening each innovation in linear time and storage.
 
-`DoubleDifferenceCarrierPhaseFactor` uses two `CycleAmbiguity<SingleDifference>` models (Section 2.5). Four phase measurements in meters yield $z_j$ and $z_i$. The supplied noise model weights their difference directly.
-
-The keys are $p_R,\Delta N_j,\Delta N_i$. Each satellite has its own ambiguity. For a common wavelength,
+`DoubleDifferenceCarrierPhaseFactor` reuses the same shared-reference covariance.
+Each `add(ambiguityKey, model, measured, sigma)` appends a `DifferencedCarrierPhase` model, rover-minus-base phase in meters, and standard deviation on the same frequency, with the first call designating the reference ambiguity.
+For a common wavelength $\lambda$, each residual is
 
 $$
 e_i=g_j(p_R)-g_i(p_R)+\lambda(\Delta N_j-\Delta N_i)-(z_j-z_i).
 $$
 
-Only the ambiguity difference is observable. The residual derivatives with respect to the two ambiguity keys are $+\lambda$ and $-\lambda$ for both standard and `Arm` factors. Separate phase factors sharing a noisy reference omit the resulting cross-correlations.
+The deprecated 4.3 scalar constructor likewise creates two `DifferencedCarrierPhase` rows and retains its caller-supplied scalar noise model for the single difference.
+Because only ambiguity differences are observable, each row carries derivative $+\lambda$ in the shared reference column and $-\lambda$ in its target column for both standard and `Arm` variants.
+
+In projection mode, let $v_i=1/\sigma_i$; the factor whitens every single-difference residual and Jacobian row and applies
+
+$$
+P=I-\frac{vv^\mathsf{T}}{v^\mathsf{T}v}.
+$$
+
+Every $\sigma_i$ must be strictly positive in projection mode.
+For $M$ observations, reference differencing produces $M-1$ rows while projection produces $M$ rows of rank $M-1$, yet both modes yield identical Gaussian information and cost.
+
+**Robust weighting.** With `ReweightScheme::Block` (the default for Huber and Cauchy), `DoubleDifference*` and `SatelliteDifference*` eliminate the clock first. Both modes then compute one weight from the norm of the factor's whitened residual vector.
+A single outlier can therefore reduce the influence of every satellite in that batch while preserving their relative weights.
+
+`Scalar` gives each satellite its own weight. The eliminated rows mix satellites, so `SharedClockRobust` recovers each residual $r_i$ up to the common clock $b$ and minimizes
+
+$$
+\min_b\sum_i\rho\left(\frac{r_i-b}{\sigma_i}\right).
+$$
+
+It then eliminates the clock again with the weights found at that minimum. The result depends neither on the mode nor on the choice of reference, and matches an explicit clock that is local to the factor and has no prior.
+Huber has a single minimum. Cauchy and other redescending losses can have several, so the fit starts at the weighted median of the satellites' clocks.
+With a fixed reference ($\sigma_j=0$), each whitened row already corresponds to one target and gets its own weight.
+
+Keep the clock explicit with `ReceiverDifference*` or `Differential*` to share it between code and phase or to link it across epochs.
 
 ## 5. Antenna coordinates and derivatives
 
-Each of the three layouts inherits [`ArmStorage<Arm>`](../../GnssCommon.h). With `Arm = false` the first key is the antenna position (`Point3`) or velocity (`Vector3`) in ECEF. The empty base stores nothing. The factor writes the model gradient directly into the first Jacobian block.
-
-With `Arm = true` the first key is the body pose. Doppler factors also take the body origin's velocity as the second key. Each public `FactorArm` constructor takes a `const gnss::LeverArm& arm`. The factor stores one copy for all rows and exposes it through `const gnss::LeverArm& arm() const`. Its offset $b$ points from the body origin to the antenna phase center in body coordinates (m).
+`MeasurementFactor` inherits [`ArmStorage<Arm>`](../../GnssCommon.h).
+When `Arm = false`, the empty base adds no storage, the first key represents the ECEF antenna position (`Point3`) or velocity (`Vector3`), and the factor writes the model gradient directly into the first Jacobian block.
+When `Arm = true`, the first key holds the body pose (`Pose3`), Doppler factors add the body origin's velocity as the second key, and every `FactorArm` constructor stores one `gnss::LeverArm` (exposed via `arm()`) whose body-frame offset $b$ points from the body origin to the [antenna phase center](https://gssc.esa.int/navipedia/index.php/Receiver_Antenna_Phase_Centre) in meters.
 
 ```cpp
 template <bool Arm>
@@ -449,7 +438,8 @@ using PositionState = std::conditional_t<Arm, Pose3, Point3>;
 
 ### 5.1. Antenna position
 
-Let $T=(R,t)$ map the body frame into the navigation frame. The fixed transform `ecef_T_nav` maps navigation coordinates into ECEF with rotation $Q$ and translation $d$. Omitting it means $Q=I$ and $d=0$. The ECEF antenna position and its Jacobian in GTSAM's local pose coordinates are
+Let $T=(R,t)$ map the body frame into the navigation frame, and let the fixed transform `ecef_T_nav` map navigation coordinates into ECEF with rotation $Q$ and translation $d$ (omitting it sets $Q=I$ and $d=0$).
+In GTSAM's local pose coordinates, the ECEF antenna position and its Jacobian are
 
 $$
 p=Q(t+Rb)+d,\qquad
@@ -462,7 +452,7 @@ struct LeverArm {
   std::optional<Pose3> ecef_T_nav;  // (Q, d)
   Vector3 leverVelocity;            // ω × b
 
-  explicit LeverArm(const Point3& offset,             // b
+  explicit LeverArm(const Point3& offset,  // b
                     const std::optional<Pose3>& nav = std::nullopt);
   LeverArm(const Point3& offset, const Vector3& omega,  // b, ω
            const std::optional<Pose3>& nav = std::nullopt);
@@ -470,45 +460,58 @@ struct LeverArm {
   Point3 operator()(const Pose3& pose,                     // T
                     OptionalJacobian<3, 6> H = {}) const;  // D_T p
 
-  Vector3 operator()(const Pose3& pose, const Vector3& velocity,  // T, v_o
+  Vector3 operator()(const Pose3& pose, const Vector3& velocity,    // T, v_o
                      OptionalJacobian<3, 3> Hrotation = {}) const;  // D_R v_nav
-  Vector3 velocityGradient(const Vector3& gradient) const;  // Qᵀa
+  Vector3 velocityGradient(const Vector3& gradient) const;          // Qᵀa
 };
 ```
 
-The offset-only form sets `leverVelocity` to zero. The same `LeverArm` can serve code, phase and Doppler factors at one epoch. Position measurements use only $b$ and the optional transform.
-
-For a row gradient $g=\partial r/\partial p$, the pose block is $gD_Tp$. A double difference uses $g_j-g_i$ in place of $g$.
+The offset-only constructor sets `leverVelocity` to zero, so the same `LeverArm` can serve code, phase, and Doppler factors at one epoch (position measurements read only $b$ and `ecef_T_nav`).
+For a row position gradient $g=\partial r/\partial p$, the pose Jacobian block is $gD_Tp$; a double difference substitutes $g_j-g_i$ for $g$.
 
 ### 5.2. Antenna velocity
 
-For known body angular velocity $\omega$ (rad/s), `LeverArm` caches $w=\omega\times b$. Given the body origin's navigation-frame velocity $v_o$, the second overload returns the antenna velocity in the same frame and optionally its rotation derivative.
+Given a known body angular velocity $\omega$ (rad/s), `LeverArm` caches $w=\omega\times b$.
+From the body origin's navigation-frame velocity $v_o$, the second `operator()` overload returns the antenna velocity in the same frame and optionally its rotation derivative.
 
 $$
 v_{\mathrm{nav}}=v_o+Rw,\qquad D_Rv_{\mathrm{nav}}=-R[w]_\times.
 $$
 
-At insertion, `Epoch<Model>::prepare` rotates the fixed ECEF coefficient $a$ (Section 1.3) into the velocity key's frame. With $g=(Q^\mathsf{T}a)^\mathsf{T}$, the range-rate term is $g v_{\mathrm{nav}}$. The pose and velocity blocks are
+At insertion time, `Policy::prepare` rotates the fixed ECEF coefficient $a$ (Section 1.3) into the velocity key's frame.
+With $g=(Q^\mathsf{T}a)^\mathsf{T}$, the range-rate term equals $g v_{\mathrm{nav}}$, yielding the pose and velocity Jacobian blocks.
 
 $$
 H_T=\begin{bmatrix}gD_Rv_{\mathrm{nav}} & 0_{1\times3}\end{bmatrix},
 \qquad H_{v_o}=g.
 $$
 
-The [pseudorange epoch](../../PseudorangeFactor.h) declares `ArmStates = std::tuple<Pose3>`. Both [Doppler epochs](../../DopplerFactor.h) declare `ArmStates = std::tuple<Pose3, Vector3>`. These argument lists select the corresponding `LeverArm` overload once per batch.
-
-Section 6 omits the suffixes `Factor` and `FactorArm`. Start with the keys in the selected variant's column and append the **additional keys** in the order shown.
+The [pseudorange epoch](../../PseudorangeFactor.h) declares `ArmStates = std::tuple<Pose3>`, while both [Doppler epochs](../../DopplerFactor.h) declare `ArmStates = std::tuple<Pose3, Vector3>`, selecting the matching `LeverArm` overload once per batch.
+In Section 6, the table omits the `Factor` and `FactorArm` suffixes; start with the leading state keys in the selected variant's column and append the additional keys in the listed order.
 
 ## 6. Composition of the public factors
 
 | Factor family | Layout | Model | Additional keys | Standard keys | `Arm` keys |
 | --- | --- | --- | --- | --- | --- |
-| [`Pseudorange`](../../PseudorangeFactor.h) | Independent | `Pseudorange` | $b_r$ | `Point3` | `Pose3` |
-| [`CarrierPhase`](../../CarrierPhaseFactor.h) | Scalar | `CarrierPhase` | $b_r,N$ | `Point3` | `Pose3` |
-| [`UndifferencedPseudorange`](../../PseudorangeFactor.h) | Scalar | `Undifferenced<Pseudorange>` | $b_r,Z,I$ | `Point3` | `Pose3` |
-| [`UndifferencedCarrierPhase`](../../CarrierPhaseFactor.h) | Scalar | `Undifferenced<CarrierPhase>` | $b_r,Z,I,N$ | `Point3` | `Pose3` |
-| [`DifferentialPseudorange`](../../PseudorangeFactor.h) | Scalar | `Differential<Pseudorange>` | $b_r,\delta_s$ | `Point3` | `Pose3` |
-| [`Doppler`](../../DopplerFactor.h) | Independent | `ClockDifference<RangeRate>` | $b_{k-1},b_k$ | `Vector3` | `Pose3`, `Vector3` |
-| [`SingleDifferenceDoppler`](../../DopplerFactor.h) | Independent | `InterSat<RangeRate>` | None | `Vector3` | `Pose3`, `Vector3` |
-| [`DoubleDifferencePseudorange`](../../PseudorangeFactor.h) | Differenced | `SingleDifference` | None | `Point3` | `Pose3` |
-| [`DoubleDifferenceCarrierPhase`](../../CarrierPhaseFactor.h) | Differenced | `CycleAmbiguity<SingleDifference>` | $\Delta N_j,\Delta N_i$ | `Point3` | `Pose3` |
+| [`Pseudorange`](../../PseudorangeFactor.h) | Batched | `Pseudorange` | $b_r$ | `Point3` | `Pose3` |
+| [`CarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `CarrierPhase` | $b_r,N$ | `Point3` | `Pose3` |
+| [`UndifferencedPseudorange`](../../PseudorangeFactor.h) | Batched | `AtmosphericPseudorange` | $b_r,Z,I$ | `Point3` | `Pose3` |
+| [`UndifferencedCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `AtmosphericCarrierPhase` | $b_r,Z,I,N$ | `Point3` | `Pose3` |
+| [`Doppler`](../../DopplerFactor.h) | Batched | `RangeRate` | $b_{k-1},b_k$ | `Vector3` | `Pose3`, `Vector3` |
+| [`SingleDifferenceDoppler`](../../DopplerFactor.h) | Batched | `InterSatRangeRate` | None | `Vector3` | `Pose3`, `Vector3` |
+| [`DoubleDifferencePseudorange`](../../PseudorangeFactor.h) | Batched | `DifferencedPseudorange` | None | `Point3` | `Pose3` |
+| [`DoubleDifferenceCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `DifferencedCarrierPhase` | $\Delta N_s$ | `Point3` | `Pose3` |
+| [`ReceiverDifferencePseudorange`](../../PseudorangeFactor.h) | Batched | `DifferencedPseudorange` | $\Delta b$ | `Point3` | `Pose3` |
+| [`ReceiverDifferenceCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `DifferencedCarrierPhase` | $\Delta b,\Delta N_s$ | `Point3` | `Pose3` |
+| [`SatelliteDifferencePseudorange`](../../PseudorangeFactor.h) | Batched | `Pseudorange` | $\delta_s$ | `Point3` | `Pose3` |
+| [`SatelliteDifferenceCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `CarrierPhase` | $\delta_s,N_s$ | `Point3` | `Pose3` |
+| [`DifferentialPseudorange`](../../PseudorangeFactor.h) | Batched | `Pseudorange` | $b_r,\delta_s$ | `Point3` | `Pose3` |
+| [`DifferentialCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `CarrierPhase` | $b_r,\delta_s,N_s$ | `Point3` | `Pose3` |
+
+The [GNSS factor tables](../../navigation.md#gnss) link to runnable Python guides for constructing and adding observations to each factor family.
+
+## 7. Simulate measurements along a trajectory
+
+`GnssScenarioRunner` generates code, phase, and range-rate observations using the measurement models described above. A simulation combines nominal circular [GPS](https://gssc.esa.int/navipedia/index.php/GPS_Space_Segment) and [Galileo](https://gssc.esa.int/navipedia/index.php/Galileo_Space_Segment) orbits, a local ENU frame, and one or more antenna trajectories derived from `Scenario` objects. Each supported carrier band has its own ambiguity and frequency-dependent ionospheric delay. The same trajectory can supply IMU measurements through `ScenarioRunner`.
+
+The [GNSS scenario runner guide](GnssScenarioRunner.ipynb) explains how to set the local origin and read measurements and truth records. The [GNSS scenario example](../../../../python/gtsam/examples/navigation/gnss/GnssScenarioExample.ipynb) shows how a cycle slip and a tracking outage affect a moving antenna.

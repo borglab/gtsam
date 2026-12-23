@@ -1,0 +1,45 @@
+fgz 1
+theme classic
+style node_size=8.8mm factor_size=3.6mm
+
+# Part 2: PPP-RTK Undifferenced Factor Graph (single receiver + QZSS CLAS)
+x0 = x
+c0 = c_0
+c1 = c_1
+z0 = z_0
+z1 = z_1
+iS = i_s
+nS = N_s
+lblPrior = f_{\mathrm{prior}}
+lblRw = f_{\mathrm{rw}}
+lblClas = f_{\mathrm{CLAS}}
+lblPr = f_{\mathrm{PR}}
+lblCp = f_{\mathrm{CP}}
+
+# Left: Static ECEF position
+variable x0 (1.6, 2.4) color=blue!18
+factor {x0} (0.0, 2.4) color=blue!70
+
+# Middle-left: Per-epoch receiver clocks and ZTD (random walk)
+variable c0 (4.2, 4.4) color=orange!20
+variable c1 (4.2, 0.4) color=orange!20
+variable z0 (6.4, 4.4) color=green!18
+variable z1 (6.4, 0.4) color=green!18
+factor {z0, z1} (6.4, 2.4) color=green!65!black
+
+# Right: Per-satellite slant ionosphere (CLAS prior) and carrier ambiguity
+variable iS (11.2, 3.6) color=teal!18
+variable nS (11.2, 1.2) color=violet!18
+factor {iS} (13.0, 3.6) color=teal!75!black
+
+# Epoch 0 & 1 undifferenced pseudorange and carrier-phase factors
+factor {x0, c0, z0, iS} (8.6, 4.0) color=teal!75!black
+factor {x0, c0, z0, iS, nS} (8.6, 2.8) color=violet!75!black
+factor {x0, c1, z1, iS} (8.6, 1.6) color=teal!75!black
+factor {x0, c1, z1, iS, nS} (8.6, 0.4) color=violet!75!black
+
+text lblPrior (0.0, 1.65) font=scriptsize color=blue!70!black
+text lblRw (5.55, 2.4) font=scriptsize color=green!55!black
+text lblClas (13.0, 2.85) font=scriptsize color=teal!60!black
+text lblPr (8.6, 4.75) font=scriptsize color=teal!60!black
+text lblCp (8.6, -0.35) font=scriptsize color=violet!75!black

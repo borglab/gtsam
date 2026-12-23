@@ -38,8 +38,13 @@ useful API or infrastructure redesigns in separate PRs.
 
 * Document public functions at their declarations in API headers. Use `///`
   for single-line Doxygen comments and `/** ... */` for multiline comments.
-  There is no need for `@brief`, `@param`, or similar tags when the prose
-  is already clear.
+  For simple APIs, omit redundant tags when the prose is clear.
+* For public constructors with input assumptions, use a multiline Doxygen
+  block for each overload. Explain what the constructor builds, document
+  each argument with `@param`, and state assumptions such as units, frames,
+  ordering, size, and valid ranges where relevant. Use `@throws` for errors
+  the constructor checks. Distinguish those checks from assumptions the
+  caller must satisfy.
 * Use ordinary `//` or `/* ... */` comments for implementation details and
   throughout tests, examples, and timing benchmarks, including helper headers.
   Leave unrelated legacy Doxygen comments in place. Run
@@ -102,6 +107,14 @@ leave third-party and generated files alone.
 * **C++ headers and sources**, including tests, start with the copyright and
   license block from [GPSFactor.h](../gtsam/navigation/GPSFactor.h), before
   the file documentation or `#pragma once`.
+* In new public C++ API headers, put a multiline Doxygen block immediately
+  below the copyright block and before `#pragma once` or the include guard.
+  Include `@file` with the filename, `@brief` with the file's purpose, and
+  `@author` for the authors.
+* In new implementation files, tests, examples, and benchmarks, use an
+  ordinary `//` or `/* ... */` file comment in the same position, before
+  includes. Give the filename, purpose, and authors in plain text. Preserve
+  existing author credits when adding a co-author.
 * **Notebooks** use a copyright Markdown cell tagged `remove-cell` immediately
   after the opening cell. See the [notebook preamble](#notebooks).
 
@@ -351,7 +364,10 @@ Notebooks in `*/doc/*.ipynb` and `*/examples/*.ipynb` should use this preamble:
 1. Title, Colab badge, and introductory Overview Markdown cell.
 2. Copyright Markdown cell tagged `remove-cell`.
 3. Colab installation code cell tagged `remove-cell`.
-4. Imports and setup code cell (or combined with the first usage cell in short user guides).
+4. A dedicated imports-only code cell tagged `hide-input`, with metadata
+   `class: gtsam-imports` and `jupyter.source_hidden: true`. The MyST site
+   labels this collapsed cell **Imports**. Keep setup and usage code in the
+   following cells.
 
 Use the existing `remove-cell` metadata convention so documentation builds and
 Colab behavior stay consistent.
@@ -364,6 +380,10 @@ Colab behavior stay consistent.
 * **Examples (`python/gtsam/examples/*/*.ipynb`):** Put full end-to-end
   demonstrations, visual walkthroughs, and performance benchmarks here, and
   ensure new example subdirectories are registered in `myst.yml`.
+* **Plotting cells:** Keep plot construction in separate code cells tagged
+  `hide-input`, with metadata `class: gtsam-plot-code` and
+  `jupyter.source_hidden: true`. MyST labels the collapsed cell **Plot code**.
+  Keep the computations that produce the results visible in preceding cells.
 * **MyST outputs and metadata hygiene:** Execute notebooks before committing and
   preserve cell outputs so the MyST documentation site renders them cleanly.
   Strip volatile cell and notebook metadata (such as execution timestamps,

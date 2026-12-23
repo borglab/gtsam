@@ -1,0 +1,28 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=3.5mm label_font=small
+
+label0 = f_R
+label1 = f_B
+label2 = f_{P_B}
+label3 = f_{B_B}
+
+# Two code batches share a correction for each observed satellite.
+xr = P_R
+br = B_R
+xb = P_B
+bb = B_B
+c = C_s
+variable xr (0,2) color=blue!18
+variable br (0,-2) color=orange!20
+variable xb (8,2) color=blue!18
+variable bb (8,-2) color=orange!20
+variable c (4,0) color=teal!20
+factor {xr,br,c} (2,0) color=teal!75!black
+text label0 (2,0.65) font=scriptsize color=teal!75!black
+factor {xb,bb,c} (6,0) color=teal!75!black
+text label1 (6,0.65) font=scriptsize color=teal!75!black
+factor {xb} (10,2) color=blue!70
+text label2 (10,2.65) font=scriptsize color=blue!70
+factor {bb} (10,-2) color=orange!80!black
+text label3 (10,-1.35) font=scriptsize color=orange!80!black

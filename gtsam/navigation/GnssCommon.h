@@ -23,16 +23,16 @@
 #include <gtsam/dllexport.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
-#include <gtsam/navigation/GnssBatchNoise.h>
 #include <gtsam/navigation/GnssModels.h>
 
 #include <optional>
+#include <stdexcept>
 #include <type_traits>
 
 namespace gtsam {
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-/// @deprecated Use gnss::Observation with a Pseudorange or CarrierPhase model.
+/// @deprecated Use gnss::Pseudorange or gnss::CarrierPhase with add().
 struct GnssMeasurementBase {
   /// Measurement in meters (pseudorange, or carrier phase * wavelength).
   double measurement_;
@@ -45,9 +45,57 @@ struct GnssMeasurementBase {
 
 namespace gnss {
 
-// Expand one optional derivative per typed graph variable.
-template <class>
-using Jacobian = Matrix*;
+/// WGS84 geodetic latitude and longitude (degrees) and ellipsoid height (m)
+/// to Earth-centered, Earth-fixed (ECEF) position in meters.
+GTSAM_EXPORT Point3 ecefFromLla(double latitudeDeg, double longitudeDeg,
+                                double height = 0.0);
+
+/// Rotation from ECEF to local east, north, up at a geodetic origin (degrees).
+GTSAM_EXPORT Rot3 enuRotationFromEcef(double latitudeDeg, double longitudeDeg);
+
+/// Local ENU position (m) relative to an ECEF origin (m).
+GTSAM_EXPORT Point3 enuFromEcef(const Point3& ecef, const Point3& origin,
+                                const Rot3& enu_R_ecef);
+
+/// ECEF position (m) of a local ENU point (m) given the same origin and
+/// rotation.
+GTSAM_EXPORT Point3 ecefFromEnu(const Point3& enu, const Point3& origin,
+                                const Rot3& enu_R_ecef);
+
+/// Convert a trajectory from ECEF to ENU with one point per row (N x 3).
+GTSAM_EXPORT Matrix enuFromEcef(const Matrix& ecef, const Point3& origin,
+                                const Rot3& enu_R_ecef);
+
+/// Convert a trajectory from ENU to ECEF with one point per row (N x 3).
+GTSAM_EXPORT Matrix ecefFromEnu(const Matrix& enu, const Point3& origin,
+                                const Rot3& enu_R_ecef);
+
+/// Convert Eigen expressions, with column vectors representing single points
+/// and matrices representing trajectories with one point per row.
+template <typename Derived>
+auto enuFromEcef(const Eigen::MatrixBase<Derived>& ecef, const Point3& origin,
+                 const Rot3& enu_R_ecef) {
+  if constexpr (Derived::ColsAtCompileTime == 1) {
+    if (ecef.rows() != 3)
+      throw std::invalid_argument("enuFromEcef expects a three-element point");
+    return enuFromEcef(Point3(ecef), origin, enu_R_ecef);
+  } else {
+    return enuFromEcef(Matrix(ecef), origin, enu_R_ecef);
+  }
+}
+
+/// Convert Eigen expressions with the same convention as enuFromEcef.
+template <typename Derived>
+auto ecefFromEnu(const Eigen::MatrixBase<Derived>& enu, const Point3& origin,
+                 const Rot3& enu_R_ecef) {
+  if constexpr (Derived::ColsAtCompileTime == 1) {
+    if (enu.rows() != 3)
+      throw std::invalid_argument("ecefFromEnu expects a three-element point");
+    return ecefFromEnu(Point3(enu), origin, enu_R_ecef);
+  } else {
+    return ecefFromEnu(Matrix(enu), origin, enu_R_ecef);
+  }
+}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 /// @deprecated Use geometricRange(sat, rcv, H_rcv, &e) or omit unused outputs.
@@ -56,7 +104,8 @@ inline double geodist(const Point3& sat, const Point3& rcv, Point3& e,
   return geometricRange(sat, rcv, H_rcv, &e);
 }
 
-/// @deprecated Use reference and target observations of gnss::SingleDifference.
+/// @deprecated Use reference and target observations of
+/// gnss::DifferencedPseudorange.
 struct GTSAM_EXPORT DoubleDifferenceData {
   double rovRef = 0;      ///< Rover observation for ref satellite [m].
   double baseRef = 0;     ///< Base  observation for ref satellite [m].

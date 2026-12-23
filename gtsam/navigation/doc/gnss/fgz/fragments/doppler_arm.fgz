@@ -1,0 +1,17 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=3.5mm label_font=small
+
+label0 = f_{D}
+
+# DopplerFactorArm connects body pose, velocity, and two clock biases.
+pose = P_k
+vel = V_k
+b0 = B_{k-1}
+b1 = B_k
+variable pose (0,1.5) color=blue!18
+variable vel (0,-1.5) color=blue!18
+variable b0 (6,1.5) color=orange!20
+variable b1 (6,-1.5) color=orange!20
+factor {pose,vel,b0,b1} (3,0) color=teal!75!black
+text label0 (3,0.65) font=scriptsize color=teal!75!black

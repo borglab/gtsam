@@ -214,6 +214,8 @@ void GaussianISAM2::eliminateRegion(const GaussianFactorGraph& factors,
   // Merge the rebuilt roots and frontal lookup entries into the retained tree.
   roots_.insert(roots_.end(), result->roots().begin(), result->roots().end());
   nodes_.insert(result->nodes().begin(), result->nodes().end());
+  // This tree owns the cliques now, so spare the temporary one a teardown walk.
+  result->clear();
 }
 
 VectorValues GaussianISAM2::optimize() const {

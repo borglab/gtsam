@@ -148,9 +148,11 @@ class GTSAM_EXPORT PreintegrationBase {
   /// @{
 
   /**
-   * Subtract estimate and correct for sensor pose
-   * Compute the derivatives due to non-identity body_P_sensor (rotation and centrifugal acc)
-   * Ignore D_correctedOmega_measuredAcc as it is trivially zero
+   * Express bias-corrected measurements in the body frame and subtract
+   * centripetal acceleration due to sensor displacement. A single gyro
+   * sample cannot determine angular acceleration; tangential acceleration
+   * from a nonzero lever arm remains in the corrected accelerometer reading.
+   * Compute derivatives with respect to the unbiased sensor measurements.
    */
   std::pair<Vector3, Vector3> correctMeasurementsBySensorPose(
       const Vector3& unbiasedAcc, const Vector3& unbiasedOmega,

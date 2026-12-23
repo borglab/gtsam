@@ -159,6 +159,32 @@ if(QNX)
 # for more info, check PR#1968 https://github.com/borglab/gtsam/pull/1968
 set(QNX_TARGET_DATASET_DIR "/data/home/root/qnxuser/test" CACHE STRING "Path to your on-target testing folder.")
 endif()
+# Whether floating-point std::to_chars compiles and links with the configured
+# toolchain and deployment target. __cpp_lib_to_chars is not reliable: Apple's
+# libc++ omits it even where the call works.
+include(CheckCXXSourceCompiles)
+include(CMakePushCheckState)
+function(gtsam_check_float_to_chars)
+  # The actual GTSAM targets require C++17 through target_compile_features().
+  # The source check has no such target, so set the minimum standard locally.
+  if(NOT CMAKE_CXX_STANDARD OR CMAKE_CXX_STANDARD LESS 17)
+    set(CMAKE_CXX_STANDARD 17)
+  endif()
+  set(CMAKE_CXX_STANDARD_REQUIRED ON)
+  cmake_push_check_state(RESET)
+  check_cxx_source_compiles([[
+    #include <charconv>
+    int main() {
+      char buffer[64];
+      double value = 0.1;
+      auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+      return result.ec == std::errc() ? 0 : 1;
+    }
+  ]] GTSAM_CXX17_HAS_FLOAT_TO_CHARS)
+  cmake_pop_check_state()
+endfunction()
+gtsam_check_float_to_chars()
+set(GTSAM_HAVE_FLOAT_TO_CHARS "${GTSAM_CXX17_HAS_FLOAT_TO_CHARS}")
 configure_file(config.h.in config.h)
 set(library_name GTSAM) # For substitution in dllexport.h.in
 configure_file("${GTSAM_SOURCE_DIR}/cmake/dllexport.h.in" "dllexport.h")

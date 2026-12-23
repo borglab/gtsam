@@ -87,7 +87,8 @@ pair<Vector3, Vector3> PreintegrationBase::correctMeasurementsBySensorPose(
   if (correctedAcc_H_unbiasedOmega) *correctedAcc_H_unbiasedOmega = Z_3x3;
   if (correctedOmega_H_unbiasedOmega) *correctedOmega_H_unbiasedOmega = bRs;
 
-  // Centrifugal acceleration
+  // Centripetal acceleration. Tangential acceleration requires angular
+  // acceleration, which is unavailable from a single gyro sample.
   const Vector3 b_arm = body_P_sensor->translation();
   if (!b_arm.isZero()) {
     // Subtract out the the centripetal acceleration from the unbiased one

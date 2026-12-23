@@ -1,0 +1,22 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=3.5mm label_font=small
+
+label0 = f_{\phi,k}
+label1 = f_{\phi,k+1}
+
+# Two undifferenced phase batches share an uninterrupted ambiguity arc.
+p0 = P_k
+p1 = P_{k+1}
+b0 = B_k
+b1 = B_{k+1}
+n = N_s
+variable p0 (0,1.5) color=blue!18
+variable b0 (0,-1.5) color=orange!20
+variable p1 (8,1.5) color=blue!18
+variable b1 (8,-1.5) color=orange!20
+variable n (4,0) color=violet!18
+factor {p0,b0,n} (2,0) color=teal!75!black
+text label0 (2,0.65) font=scriptsize color=teal!75!black
+factor {p1,b1,n} (6,0) color=teal!75!black
+text label1 (6,0.65) font=scriptsize color=teal!75!black

@@ -1,0 +1,31 @@
+fgz 1
+style node_size=13mm factor_size=8mm label_sep=1pt
+
+# Physical layout and fixed alignment for the table panels.
+title = \text{\sffamily\bfseries SingleDifferenceDopplerFactor}
+pad = \phantom{.}
+rover = \gnssRover
+roverLabel = \text{\sffamily Rover}
+fR = \color{white}f_R
+subtitle = \text{\sffamily\footnotesize Reference minus target}
+s0 = \gnssSatelliteLabel{0}
+s1 = \gnssSatelliteLabel{1}
+s2 = \gnssSatelliteLabel{2}
+
+text pad (-1.92, 5.48)
+text pad (9.92, -2.6)
+text title (4, 5.15)
+text subtitle (4, 4.68)
+known s0 (0, 3.98)
+known s1 (4, 3.98)
+known s2 (8, 3.98)
+
+# Satellite-indexed graph keys, or fixed measurement inputs.
+
+# Receiver state and epoch factors.
+vel = V(k)
+variable vel (4, 0) color=velocityFill
+factor {vel, s0, s1, s2} (4, 1.4) shape=square label=fR
+
+text rover (4, -1.22)
+text roverLabel (4, -1.91)

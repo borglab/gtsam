@@ -1,0 +1,47 @@
+fgz 1
+theme classic
+style node_size=9.5mm factor_size=3mm
+
+# Single satellite s observed by Rover A and Base B
+# Known coarse/ephemeris/surveyed quantities in square boxes; unknowns in circles
+xA = x_A
+cA = c_A
+nA = \tilde{N}_A^s
+xB = x_B
+cB = c_B
+nB = \tilde{N}_B^s
+pS = p^s
+dtS = \hat{dt}^s
+atmS = \hat{I}^s,\hat{T}^s
+duS = \delta u^s
+fA = f_A^s
+fB = f_B^s
+lblRover = \mathrm{Rover}\ A
+lblSat = \mathrm{Satellite}\ s\ (\mathrm{shared})
+lblBase = \mathrm{Base}\ B
+
+# Rover A (unknowns)
+variable xA (0, 3.0) color=blue!18
+variable cA (0, 1.5) color=orange!20
+variable nA (0, 0.0) color=violet!18
+
+# Shared satellite column: 3 known boxes + 1 unknown residual latent
+known pS (5.0, 4.5) color=gray!18
+known dtS (5.0, 3.0) color=gray!18
+known atmS (5.0, 1.5) color=gray!18 size=12mm font=scriptsize
+variable duS (5.0, 0.0) color=teal!20
+
+# Base B (x_B is known; clock and ambiguity are unknown)
+known xB (10.0, 3.0) color=gray!18
+variable cB (10.0, 1.5) color=orange!20
+variable nB (10.0, 0.0) color=violet!18
+
+# Independent undifferenced measurement factors
+factor {xA, cA, nA, pS, dtS, atmS, duS} (2.5, 1.5)
+factor {xB, cB, nB, pS, dtS, atmS, duS} (7.5, 1.5)
+
+text fA (2.5, 2.0) font=scriptsize
+text fB (7.5, 2.0) font=scriptsize
+text lblRover (0, 4.1) font=small
+text lblSat (5.0, 5.6) font=small
+text lblBase (10.0, 4.1) font=small

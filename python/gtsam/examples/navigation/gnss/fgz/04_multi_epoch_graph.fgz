@@ -1,0 +1,43 @@
+fgz 1
+theme classic
+style node_size=8.8mm factor_size=3.6mm
+
+# Multi-epoch chain of clock-projected double-difference factors: shared SD ambiguities across epochs
+x1 = x(1)
+x2 = x(2)
+x3 = x(3)
+n1 = N_1
+n2 = N_2
+n3 = N_3
+lblOdom = f_{\mathrm{odom}}
+lblS1 = \mathrm{SmarterDGNSS}(1)
+lblS2 = \mathrm{SmarterDGNSS}(2)
+lblS3 = \mathrm{SmarterDGNSS}(3)
+lblCut = f_{\mathrm{cut}}
+
+# Left column: Rover trajectory with odometry/IMU factors
+variable x1 (0.0, 5.2) color=blue!18 font=scriptsize
+variable x2 (0.0, 2.6) color=blue!18 font=scriptsize
+variable x3 (0.0, 0.0) color=blue!18 font=scriptsize
+factor {x1, x2} (0.0, 3.9) color=blue!70
+factor {x2, x3} (0.0, 1.3) color=blue!70
+
+# Right column: Shared single-differenced ambiguities (constant across all epochs)
+variable n1 (8.2, 4.6) color=violet!18
+variable n2 (8.2, 2.6) color=violet!18
+variable n3 (8.2, 0.6) color=violet!18
+
+# Middle column: Per-epoch clock-projected double-difference factors (zero nuisance variables)
+factor {x1, n1, n2, n3} (4.1, 4.6) color=teal!75!black
+factor {x2, n1, n2, n3} (4.1, 2.6) color=teal!75!black
+factor {x3, n1, n2, n3} (4.1, 0.6) color=teal!75!black
+
+# Symmetric cut-space ambiguity gauge prior
+factor {n1, n2, n3} (10.4, 2.6) color=violet!75!black
+
+text lblOdom (-1.05, 3.9) font=scriptsize color=blue!70!black
+text lblOdom (-1.05, 1.3) font=scriptsize color=blue!70!black
+text lblS1 (4.1, 5.65) font=scriptsize color=teal!60!black
+text lblS2 (4.1, 3.35) font=scriptsize color=teal!60!black
+text lblS3 (4.1, -0.45) font=scriptsize color=teal!60!black
+text lblCut (11.25, 2.6) font=scriptsize color=violet!75!black

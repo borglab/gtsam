@@ -64,16 +64,18 @@ class GTSAM_EXPORT ScenarioRunner {
         gyroSampler_(Diagonal(p->gyroscopeCovariance), 10),
         accSampler_(Diagonal(p->accelerometerCovariance), 29284) {}
 
-  // NOTE(frank): hardcoded for now with Z up (gravity points in negative Z)
-  // also, uses g=10 for easy debugging
+  /// Constant gravity in navigation coordinates, excluding the centrifugal
+  /// term due to omegaCoriolis and position.
   const Vector3& gravity_n() const { return p_->n_gravity; }
 
   const Scenario& scenario() const { return scenario_; }
 
-  /// Ideal gyroscope measurement expressed in the sensor frame.
+  /// Ideal inertial angular velocity expressed in the sensor frame, including
+  /// navigation frame rotation when omegaCoriolis is set.
   Vector3 actualAngularVelocity(double t) const;
 
-  /// Ideal accelerometer measurement expressed in the sensor frame.
+  /// Ideal specific force expressed in the sensor frame, including Coriolis,
+  /// centrifugal, tangential and centripetal lever-arm effects as applicable.
   Vector3 actualSpecificForce(double t) const;
 
   // Angular velocity measured by gyroscope, corrupted by bias and noise

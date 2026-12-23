@@ -60,6 +60,39 @@ class TestScenarioRunner(GtsamTestCase):
             body_R_sensor.unrotate(expected_force_b),
             runner.actualSpecificForce(0.0))
 
+    def test_rotating_earth_with_angular_acceleration(self):
+        position = np.array([5.0, 0.0, 0.0])
+        zero = np.zeros(3)
+        samples = {
+            t: gtsam.NavState(gtsam.Rot3.Yaw(t * t), position, zero)
+            for t in (0.0, 0.4, 1.0)
+        }
+        scenario = gtsam.ChebyshevScenario(samples)
+        params = gtsam.PreintegrationParams.MakeSharedU(self.g)
+        params.setOmegaCoriolis(np.array([0.0, 0.0, 0.2]))
+        sensor_rotation = gtsam.Rot3.Yaw(math.pi / 2)
+        params.setBodyPSensor(gtsam.Pose3(sensor_rotation, np.array([1., 0., 0.])))
+        bias = gtsam.imuBias.ConstantBias()
+        runner = gtsam.ScenarioRunner(scenario, params, 0.015625, bias)
+        np.testing.assert_allclose(scenario.alpha_b(0), [0, 0, 2], atol=1e-10)
+        np.testing.assert_allclose(runner.actualAngularVelocity(0), [0, 0, 0.2])
+        np.testing.assert_allclose(
+            runner.actualSpecificForce(0),
+            sensor_rotation.unrotate(np.array([-0.24, 2, self.g])), atol=1e-10)
+
+        # A stationary receiver has zero tangential acceleration, so the
+        # preintegrator's lever-arm correction is complete.
+        stationary = gtsam.ConstantTwistScenario(
+            zero, zero, gtsam.Pose3(gtsam.Rot3(), position))
+        expected = stationary.navState(1)
+        errors = []
+        for dt in (1 / 8, 1 / 64):
+            runner = gtsam.ScenarioRunner(stationary, params, dt, bias)
+            predicted = runner.predict(runner.integrate(1))
+            errors.append(np.linalg.norm(expected.localCoordinates(predicted)))
+        self.assertLess(errors[1], max(errors[0] / 4, 1e-9))
+        self.assertLess(errors[1], 5e-4)
+
 
 if __name__ == '__main__':
     unittest.main()

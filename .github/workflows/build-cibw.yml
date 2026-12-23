@@ -132,6 +132,7 @@ jobs:
           cmake -B build -G Ninja -DGTSAM_BUILD_PYTHON=1 \
             -DGTSAM_BUILD_WITH_WERROR=ON \
             -DGTSAM_PYTHON_VERSION=${{ matrix.python_version }} \
+            -DGTSAM_PYTHON_BUNDLE_DATA=OFF \
             -DGTSAM_SLOW_BUT_CORRECT_BETWEENFACTOR=ON
 
       # If on macOS, we previously installed boost using homebrew for the first build.

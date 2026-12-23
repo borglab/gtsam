@@ -20,12 +20,85 @@
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/navigation/CarrierPhaseFactor.h>
 #include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/navigation/GnssEpoch.h>
 #include <gtsam/navigation/PseudorangeFactor.h>
 
+#include <array>
 #include <cmath>
+#include <limits>
 #include <type_traits>
 
 using namespace gtsam;
+
+// At the equator on the prime meridian, ENU axes are ECEF Y, Z, X.
+TEST(GnssCommon, EquatorialFrame) {
+  const Point3 origin = gnss::ecefFromLla(0, 0);
+  const Rot3 rotation = gnss::enuRotationFromEcef(0, 0);
+  EXPECT(assert_equal(Point3(6378137, 0, 0), origin));
+  EXPECT(assert_equal(Point3(6378140, 1, 2),
+                      gnss::ecefFromEnu(Point3(1, 2, 3), origin, rotation)));
+}
+
+// Compare with GeographicLib's DeKalb-Peachtree runway baseline.
+TEST(GnssCommon, RunwayBaseline) {
+  const Point3 origin = gnss::ecefFromLla(33.86998, -84.30626, 274);
+  const Rot3 rotation = gnss::enuRotationFromEcef(33.86998, -84.30626);
+  const Point3 runway = gnss::ecefFromLla(33.87071, -84.30482, 274);
+  const Point3 enu = gnss::enuFromEcef(runway, origin, rotation);
+  EXPECT(assert_equal(Point3(133.24, 80.98, 0), enu, 0.01));
+  EXPECT(assert_equal(runway, gnss::ecefFromEnu(enu, origin, rotation), 1e-8));
+}
+
+// Batched conversions preserve trajectory order and agree with single points.
+TEST(GnssCommon, Trajectory) {
+  const Point3 origin = gnss::ecefFromLla(33.7756, -84.3963, 290);
+  const Rot3 rotation = gnss::enuRotationFromEcef(33.7756, -84.3963);
+  const Matrix enu{{0, 0, 0}, {35, -15, 2}};
+  const Matrix ecef = gnss::ecefFromEnu(enu, origin, rotation);
+  EXPECT(assert_equal(origin, Point3(ecef.row(0).transpose())));
+  EXPECT(assert_equal(gnss::ecefFromEnu(Point3(35, -15, 2), origin, rotation),
+                      Point3(ecef.row(1).transpose()), 1e-8));
+  EXPECT(assert_equal(enu, gnss::enuFromEcef(ecef, origin, rotation), 1e-8));
+  CHECK_EXCEPTION(gnss::enuFromEcef(Matrix(enu.transpose()), origin, rotation),
+                  std::invalid_argument);
+}
+
+// Eigen point and trajectory expressions deduce the proper conversion
+// overload without casts at the call site.
+TEST(GnssCommon, CoordinateExpressions) {
+  const Point3 origin = gnss::ecefFromLla(33.7756, -84.3963, 290);
+  const Rot3 rotation = gnss::enuRotationFromEcef(33.7756, -84.3963);
+  const Point3 enu(35, -15, 2), offset(3, 4, 5);
+  const Point3 ecef = gnss::ecefFromEnu(enu, origin, rotation);
+  const auto local =
+      gnss::enuFromEcef(ecef + offset - offset, origin, rotation);
+  const auto global =
+      gnss::ecefFromEnu(enu - offset + offset, origin, rotation);
+  static_assert(std::is_same_v<decltype(local), const Point3>);
+  static_assert(std::is_same_v<decltype(global), const Point3>);
+  EXPECT(assert_equal(enu, local, 1e-8));
+  EXPECT(assert_equal(ecef, global, 1e-8));
+
+  const Matrix3 points{{0, 0, 0}, {35, -15, 2}, {10, 2, 1}};
+  const Matrix trajectory = points;
+  const auto transformed =
+      gnss::ecefFromEnu(points + Matrix3::Zero(), origin, rotation);
+  static_assert(std::is_same_v<decltype(transformed), const Matrix>);
+  EXPECT(assert_equal(gnss::ecefFromEnu(trajectory, origin, rotation),
+                      transformed, 1e-8));
+  EXPECT(assert_equal(
+      trajectory,
+      gnss::enuFromEcef(transformed + Matrix::Zero(3, 3), origin, rotation),
+      1e-8));
+
+  // A column of a dynamically-sized matrix is still a point.
+  const Matrix column = ecef;
+  EXPECT(assert_equal(enu, gnss::enuFromEcef(column.col(0), origin, rotation),
+                      1e-8));
+  const Vector invalid = Vector::Zero(2);
+  CHECK_EXCEPTION(gnss::ecefFromEnu(invalid, origin, rotation),
+                  std::invalid_argument);
+}
 
 // Representative ECEF positions for an Earth-surface receiver and a satellite.
 static const Point3 kReceiverEcef(-3961900.0, 3349000.0, 3698215.0);
@@ -174,7 +247,7 @@ TEST(TestGnssGeometricRange, LegacyGeodist) {
       gnss::geometricRange(kSatelliteEcef, kReceiverEcef, H, &direction);
   const double legacyRange =
       gnss::geodist(kSatelliteEcef, kReceiverEcef, legacyDirection, legacyH);
-  EXPECT_DOUBLES_EQUAL(range, legacyRange, 1e-9);
+  EXPECT_DOUBLES_EQUAL(range, legacyRange, 1e-15 * range);
   EXPECT(assert_equal(direction, legacyDirection, 1e-12));
   EXPECT(assert_equal(H, legacyH, 1e-12));
 }
@@ -193,6 +266,277 @@ TEST(TestGnssCommon, LegacyObservations) {
   EXPECT(data.equals(data, 1e-12));
 }
 #endif
+
+/* ************************************************************************* */
+namespace shared_reference {
+
+// Form the original triangular whitener to check its orientation as well as
+// its information matrix.
+Matrix denseWhitener(double referenceSigma, const Vector& sigmas) {
+  Matrix R = Matrix::Zero(sigmas.size(), sigmas.size());
+  for (Eigen::Index i = sigmas.size(); i-- > 0;) {
+    R(i, i) = 1.0 / std::hypot(referenceSigma, sigmas(i));
+    for (Eigen::Index j = i + 1; j < sigmas.size(); ++j) {
+      const double ratio = referenceSigma / sigmas(j);
+      R(i, j) = -R(i, i) * ratio * ratio;
+    }
+    referenceSigma = (referenceSigma * R(i, i)) * sigmas(i);
+  }
+  return R;
+}
+
+// The compact model applies the same triangular map in both directions.
+TEST(SharedReferenceGaussian, MatchesDenseTriangularWhitening) {
+  const Vector4 sigmas(0.15, 1.8, 0.4, 0.7);
+  const double referenceSigma = 0.8;
+  const Matrix R = denseWhitener(referenceSigma, sigmas);
+  const gnss::SharedReferenceGaussian noise(referenceSigma, sigmas);
+  const Vector residual = Vector4(2, -3, 0.5, 8);
+  const Matrix H{{-0.5, 2.0}, {1.3, 0.6}, {0.0, 1.9}, {-0.4, 0.2}};
+  const Matrix covariance =
+      sigmas.array().square().matrix().asDiagonal().toDenseMatrix() +
+      Matrix44::Constant(referenceSigma * referenceSigma);
+  EXPECT(assert_equal(R, noise.R(), 1e-12));
+  EXPECT(assert_equal(Vector(R * residual), noise.whiten(residual), 1e-12));
+  EXPECT(assert_equal(Matrix(R * H), noise.Whiten(H), 1e-12));
+  EXPECT(assert_equal(residual, noise.unwhiten(noise.whiten(residual)), 1e-12));
+  EXPECT(assert_equal(covariance, noise.covariance(), 1e-12));
+  EXPECT(assert_equal(Vector(covariance.diagonal().cwiseSqrt()), noise.sigmas(),
+                      1e-12));
+  EXPECT_DOUBLES_EQUAL((R * residual).squaredNorm(),
+                       noise.squaredMahalanobisDistance(residual), 1e-12);
+
+  Matrix blockTest = Matrix::Zero(6, 4);
+  blockTest.block(1, 1, 4, 2) = H;
+  noise.WhitenInPlace(blockTest.block(1, 1, 4, 2));
+  EXPECT(
+      assert_equal(Matrix(R * H), Matrix(blockTest.block(1, 1, 4, 2)), 1e-12));
+}
+
+// Check both receiver types and observables with Gaussian and robust losses.
+TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
+  const double refSigma = 0.8, wavelength = 0.19;
+  const Point3 base = kReceiverEcef + Point3(3, -5, 7);
+  const Pose3 pose(Rot3::Rx(0.3), Point3(5, 2, -1));
+  const gnss::LeverArm arm(Point3(0.1, 0.3, 0.4),
+                           Pose3(Rot3::Ry(-0.4), kReceiverEcef));
+  const Matrix R = denseWhitener(refSigma, Vector3(0.6, 1.2, 0.3));
+  const gnss::DifferencedPseudorange reference(base, kSatelliteEcef,
+                                               kSatelliteEcef);
+  const gnss::DifferencedCarrierPhase phaseRef(wavelength, base, kSatelliteEcef,
+                                               kSatelliteEcef);
+  Values values;
+  values.insert(0, kReceiverEcef);
+  values.insert(1, pose);
+  values.insert(2, 3.0);
+  values.insert(3, 1.5);
+  values.insert(4, -2.0);
+  values.insert(5, 4.0);
+  const auto gaussian = noiseModel::Gaussian::SqrtInformation(R, false);
+  using Robust = noiseModel::mEstimator::Base;
+  const std::array<Robust::shared_ptr, 3> estimators{
+      nullptr, noiseModel::mEstimator::Huber::Create(1.3),
+      noiseModel::mEstimator::AsymmetricTukey::Create(4.0, Robust::Block)};
+
+  for (const auto& robust : estimators) {
+    DoubleDifferencePseudorangeFactor code(
+        0, gnss::ClockElimination::DoubleDifference, robust);
+    DoubleDifferencePseudorangeFactorArm codeArm(
+        1, arm, gnss::ClockElimination::DoubleDifference, robust);
+    DoubleDifferenceCarrierPhaseFactor phase(
+        0, gnss::ClockElimination::DoubleDifference, robust);
+    DoubleDifferenceCarrierPhaseFactorArm phaseArm(
+        1, arm, gnss::ClockElimination::DoubleDifference, robust);
+    code.add(reference, 0.3, refSigma);
+    codeArm.add(reference, 0.3, refSigma);
+    phase.add(2, phaseRef, 0.3, refSigma);
+    phaseArm.add(2, phaseRef, 0.3, refSigma);
+    const Vector3 sigmas(0.6, 1.2, 0.3), measurements(0.5, -2.2, 1.3);
+    for (int i = 0; i < 3; ++i) {
+      const Point3 satellite = kSatelliteEcef + Point3(4e5 * i, 5e6, -8e6);
+      const gnss::DifferencedPseudorange target(base, satellite, satellite);
+      const gnss::DifferencedCarrierPhase phaseTarget(wavelength, base,
+                                                      satellite, satellite);
+      code.add(target, measurements(i), sigmas(i));
+      codeArm.add(target, measurements(i), sigmas(i));
+      phase.add(3 + i, phaseTarget, measurements(i), sigmas(i));
+      phaseArm.add(3 + i, phaseTarget, measurements(i), sigmas(i));
+    }
+    const SharedNoiseModel expected =
+        robust ? noiseModel::Robust::Create(robust, gaussian)
+               : SharedNoiseModel(gaussian);
+    for (const auto* factor : std::array<const NoiseModelFactor*, 4>{
+             &code, &codeArm, &phase, &phaseArm}) {
+      const auto dense = factor->cloneWithNewNoiseModel(expected);
+      EXPECT_DOUBLES_EQUAL(dense->error(values), factor->error(values), 1e-10);
+      EXPECT(assert_equal(dense->unweightedWhitenedError(values),
+                          factor->unweightedWhitenedError(values), 1e-12));
+      EXPECT(assert_equal(dense->linearize(values)->augmentedJacobian(),
+                          factor->linearize(values)->augmentedJacobian(),
+                          1e-10));
+    }
+  }
+}
+
+// The example in #3038: nine satellites agree and one is 10 sigmas off. A block
+// weight scales all ten alike. Here the nine keep full weight, and the outlier
+// moves the clock by k / 9 only.
+TEST(SharedClockRobust, IsolatesOneSatellite) {
+  using Robust = noiseModel::mEstimator::Base;
+  const double k = 1.345, clock = k / 9.0;
+  const auto huber = noiseModel::mEstimator::Huber::Create(k, Robust::Scalar);
+  const Vector sigmas = Vector::Ones(10);
+  Vector residual = Vector::Zero(10);
+  residual(9) = 10.0;
+  const double cost = 4.5 * clock * clock + k * (10.0 - clock - 0.5 * k);
+  const Vector weights =
+      (Vector(10) << Vector::Ones(9), k / (10.0 - clock)).finished();
+
+  const gnss::SharedClockRobust projected(huber, noiseModel::Unit::Create(10),
+                                          sigmas);
+  const Vector rows = residual.array() - residual.mean();
+  EXPECT_DOUBLES_EQUAL(cost, projected.loss(rows), 1e-9);
+  // At the fitted clock, whitening only scales the residuals.
+  const Vector expected =
+      weights.cwiseSqrt().array() * (residual.array() - clock);
+  EXPECT(assert_equal(expected, projected.whiten(rows), 1e-9));
+
+  const gnss::SharedClockRobust differenced(
+      huber, gnss::sharedReferenceNoise(1.0, sigmas.tail(9), nullptr), sigmas);
+  const Vector differences = residual(0) - residual.tail(9).array();
+  EXPECT_DOUBLES_EQUAL(cost, differenced.loss(differences), 1e-9);
+  EXPECT_DOUBLES_EQUAL(expected.squaredNorm(),
+                       differenced.whiten(differences).squaredNorm(), 1e-9);
+}
+
+// A redescending loss can reject satellites, including the reference. Both
+// layouts then keep the information of the others and stay finite.
+TEST(SharedClockRobust, RejectsSatellites) {
+  const auto tukey = noiseModel::mEstimator::Tukey::Create(
+      4.685, noiseModel::mEstimator::Base::Scalar);
+  const Vector6 sigmas(0.5, 0.8, 1.1, 0.7, 0.9, 0.6);
+  const Matrix A{{0.1, 0.9},  {-0.7, 0.4}, {0.5, 0.3},
+                 {0.2, -0.8}, {-0.4, 0.6}, {0.8, -0.2}};
+  const gnss::SharedClockRobust projected(tukey, noiseModel::Unit::Create(6),
+                                          sigmas);
+  const gnss::SharedClockRobust differenced(
+      tukey, gnss::sharedReferenceNoise(sigmas(0), sigmas.tail(5), nullptr),
+      sigmas);
+
+  std::vector<Matrix> information;
+  for (const double outlier : {1e3, 1e6}) {
+    const Vector6 b(outlier, 0.1, -0.2, 0.3, -outlier, -0.1);
+    Matrix A1 = sigmas.cwiseInverse().asDiagonal() * A;
+    Vector b1 = b.cwiseQuotient(sigmas);
+    const Vector inverse = sigmas.cwiseInverse();
+    gnss::projectClock(A1, inverse);
+    gnss::projectClock(b1, inverse);
+    projected.WhitenSystem(A1, b1);
+    Matrix A2 = -(A.bottomRows(5).rowwise() - A.row(0));
+    Vector b2 = b(0) - b.tail(5).array();
+    differenced.WhitenSystem(A2, b2);
+    for (const auto& [H, rhs] : {std::pair(A1, b1), std::pair(A2, b2)}) {
+      const Matrix system = (Matrix(H.rows(), 3) << H, rhs).finished();
+      information.push_back(system.transpose() * system);
+    }
+  }
+  EXPECT(information.front().allFinite());
+  EXPECT(information.front()(0, 0) > 0.1);
+  for (const Matrix& other : information)
+    EXPECT(assert_equal(information.front(), other, 1e-6));
+}
+
+// Every observation needs a positive sigma and a matching Gaussian model.
+TEST(SharedClockRobust, Validation) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+  const auto unit = noiseModel::Unit::Create(3);
+  CHECK_EXCEPTION(gnss::SharedClockRobust(huber, unit, Vector3(0, 1, 1)),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(gnss::SharedClockRobust(huber, unit, Vector2(1, 1)),
+                  std::invalid_argument);
+}
+
+}  // namespace shared_reference
+
+/* ************************************************************************* */
+// Rejects invalid reference or target sigmas even when the fast path applies.
+TEST(GnssEpoch, SharedReferenceNoiseValidation) {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  CHECK_EXCEPTION(gnss::sharedReferenceNoise(-0.1, Vector(0), nullptr),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(gnss::sharedReferenceNoise(nan, Vector(0), nullptr),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(gnss::sharedReferenceNoise(inf, Vector(0), nullptr),
+                  std::invalid_argument);
+  for (double bad : {0.0, -0.1, nan, inf}) {
+    CHECK_EXCEPTION(gnss::sharedReferenceNoise(0.0, Vector1(bad), nullptr),
+                    std::invalid_argument);
+    CHECK_EXCEPTION(
+        gnss::sharedReferenceNoise(0.0, Vector2(0.5, bad), nullptr),
+        std::invalid_argument);
+  }
+  EXPECT(gnss::sharedReferenceNoise(0.0, Vector(0), nullptr) != nullptr);
+  EXPECT(gnss::sharedReferenceNoise(0.5, Vector(0), nullptr) != nullptr);
+  EXPECT(gnss::sharedReferenceNoise(0.0, Vector2(0.5, 0.8), nullptr) !=
+         nullptr);
+}
+
+/* ************************************************************************* */
+// Keeps zero-dim DD unwhitenedError consistent without looking up Values.
+TEST(GnssEpoch, SingleObservationDoubleDifferenceUnwhitenedError) {
+  const Point3 base = kReceiverEcef + Point3(10.0, 0.0, 0.0);
+  const gnss::DifferencedPseudorange codeModel(
+      base, kSatelliteEcef, kSatelliteEcef);
+  const gnss::DifferencedCarrierPhase phaseModel(
+      0.19029367, base, kSatelliteEcef, kSatelliteEcef);
+
+  DoubleDifferencePseudorangeFactor code(0);
+  code.add(codeModel, 0.3, 0.5);
+  DoubleDifferenceCarrierPhaseFactor phase(0);
+  phase.add(2, phaseModel, 0.3, 0.01);
+
+  for (const NoiseModelFactor* factor :
+       std::array<const NoiseModelFactor*, 2>{&code, &phase}) {
+    EXPECT_LONGS_EQUAL(0, factor->dim());
+    std::vector<Matrix> H(factor->size(), Matrix::Ones(1, 1));
+    EXPECT_LONGS_EQUAL(0, factor->unwhitenedError(Values{}, &H).size());
+    EXPECT_LONGS_EQUAL(factor->size(), H.size());
+    EXPECT(H[0].rows() == 0 && H[0].cols() == 3);
+    if (factor == &phase) {
+      EXPECT(H[1].rows() == 0 && H[1].cols() == 1);
+    }
+    EXPECT_LONGS_EQUAL(0, factor->unwhitenedError(Values{}).size());
+    EXPECT_DOUBLES_EQUAL(0.0, factor->error(Values{}), 0.0);
+    EXPECT(factor->linearize(Values{})->empty());
+  }
+}
+
+/* ************************************************************************* */
+// Leaves epoch_, keys_, and noiseModel_ unchanged when add() throws.
+TEST(GnssEpoch, AddIndependentExceptionSafety) {
+  const gnss::Pseudorange model(kSatelliteEcef, 0.0);
+  DifferentialPseudorangeFactor factor(0, 1);
+  factor.add(2, model, 1.0, 0.5);
+  const size_t sizeBefore = factor.epoch().size();
+  const size_t keysBefore = factor.size();
+  const size_t dimBefore = factor.dim();
+  const size_t noiseDimBefore = factor.noiseModel()->dim();
+
+  // Invalid sigma must not mutate epoch_, keys_, or noiseModel_.
+  CHECK_EXCEPTION(factor.add(3, model, 2.0, 0.0), std::invalid_argument);
+  EXPECT_LONGS_EQUAL(sizeBefore, factor.epoch().size());
+  EXPECT_LONGS_EQUAL(keysBefore, factor.size());
+  EXPECT_LONGS_EQUAL(dimBefore, factor.dim());
+  EXPECT_LONGS_EQUAL(noiseDimBefore, factor.noiseModel()->dim());
+
+  // Duplicate/conflicting row key must also leave factor unchanged.
+  CHECK_EXCEPTION(factor.add(0, model, 2.0, 0.7), std::invalid_argument);
+  EXPECT_LONGS_EQUAL(sizeBefore, factor.epoch().size());
+  EXPECT_LONGS_EQUAL(keysBefore, factor.size());
+  EXPECT_LONGS_EQUAL(dimBefore, factor.dim());
+  EXPECT_LONGS_EQUAL(noiseDimBefore, factor.noiseModel()->dim());
+}
 
 /* ************************************************************************* */
 int main() {

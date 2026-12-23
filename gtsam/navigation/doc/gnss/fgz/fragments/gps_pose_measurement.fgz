@@ -1,0 +1,13 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=3.5mm label_font=small
+
+label0 = f_{\mathrm{prior}}
+label1 = f_{\mathrm{GPS}}
+
+# A position fix and an optional pose prior.
+variable X (0,0) color=blue!18
+factor {X} (-2.6,0) color=blue!70
+text label0 (-2.6,0.65) font=scriptsize color=blue!70
+factor {X} (2.6,0) color=teal!75!black
+text label1 (2.6,0.65) font=scriptsize color=teal!75!black

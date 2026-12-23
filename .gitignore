@@ -56,3 +56,7 @@ build-tbb/
 
 # benchmark
 mpc_benchmark_local/
+
+# External QZSS CLAS data downloaded by RtkAndPppExample.ipynb
+python/gtsam/examples/navigation/gnss_data/
+python/gtsam/examples/navigation/gnss/gnss_data/

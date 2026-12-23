@@ -48,14 +48,17 @@ flowchart TD
         SFM["sfm"] --> SLAM["slam"]
         NAV["navigation"] --> SLAM
         NAV --> HYB
+        NAV --> BASIS
         SLAM --> SAM["sam"]
     end
     SAM --> CON["constrained"]
     CERT["certifiable"] --> CON
     CON --> NL["nonlinear"]
     CON --> GEO["geometry"]
-    BP["basis, planning"] --> NL
-    BP --> GEO
+    BASIS["basis"] --> NL
+    BASIS --> GEO
+    PLAN["planning"] --> NL
+    PLAN --> GEO
     HYB["hybrid"] --> NL
     HYB --> GEO
     HYB --> DIS["discrete"]
@@ -79,13 +82,14 @@ flowchart TD
 | `certifiable`, `sam` | `constrained` |
 | `slam` | `sam` |
 | `sfm` | `slam` |
-| `navigation` | `slam`, `hybrid` |
+| `navigation` | `slam`, `hybrid`, `basis` |
 
 The graph captures GTSAM's intended layering. For example, camera sets use
 inference keys, range factors can construct constrained problems, and navigation
-factors can reuse SLAM's `BetweenFactor`. When a lower module needs behavior from
-a higher one, put the integration in the higher module or extract the shared
-operation into a lower module that both can use.
+factors can reuse SLAM's `BetweenFactor`. Navigation scenarios use the basis
+module for trajectory interpolation and differentiation. When a lower module
+needs behavior from a higher one, put the integration in the higher module or
+extract the shared operation into a lower module that both can use.
 
 Several existing includes cross this boundary. Compatibility headers in `base`,
 `nonlinear`, and `slam` forward to relocated implementations. Other exceptions
