@@ -158,6 +158,64 @@ class GTSAM_EXPORT IndependentRobust final : public noiseModel::Robust {
                     Vector& b) const override;
 };
 
+/**
+ * Robust noise that weights each satellite of a clock-eliminated epoch.
+ *
+ * Clock-eliminated rows mix satellites, so weighting the rows cannot isolate
+ * one of them. The rows still determine every observation's residual r_i up to
+ * the common clock b. This model minimizes the summed loss of (r_i - b) /
+ * sigma_i over b, and eliminates the clock again with the weights found there.
+ * The result matches an explicit clock that is local to the factor and has no
+ * prior.
+ *
+ * noise() is the Gaussian model of the same rows. Dimensions and unwhitened
+ * errors therefore do not depend on the loss, and GNC can remove it.
+ */
+class GTSAM_EXPORT SharedClockRobust final : public noiseModel::Robust {
+  struct Fit {
+    Vector rows;         // Negated whitened residuals at the fitted clock.
+    Vector sqrtWeights;  // One M-estimator weight per observation.
+  };
+  class Elimination;
+
+  Vector sigmas_;  // One per observation. A reference comes first.
+
+  Fit fit(const Vector& rhs) const;
+  Elimination elimination(const Vector& rhs) const;
+  friend GTSAM_EXPORT bool whitenAugmented(const noiseModel::Base& noise,
+                                           Eigen::Block<Matrix> augmented);
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int) {
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Robust);
+    ar& BOOST_SERIALIZATION_NVP(sigmas_);
+  }
+#endif
+
+ public:
+  SharedClockRobust() = default;
+
+  /// Construct from the observation sigmas, which must be positive, and the
+  /// Gaussian model of their clock-eliminated rows. That model has one row less
+  /// for differences from the first observation than for projected residuals.
+  SharedClockRobust(const noiseModel::mEstimator::Base::shared_ptr& robust,
+                    const SharedNoiseModel& eliminated, const Vector& sigmas);
+
+  bool equals(const noiseModel::Base& expected,
+              double tol = 1e-9) const override;
+  double loss(const Vector& residual) const override;
+  Vector whiten(const Vector& residual) const override;
+  void whitenInPlace(Vector& residual) const override;
+  void WhitenSystem(Vector& b) const override;
+  void WhitenSystem(std::vector<Matrix>& A, Vector& b) const override;
+  void WhitenSystem(Matrix& A, Vector& b) const override;
+  void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const override;
+  void WhitenSystem(Matrix& A1, Matrix& A2, Matrix& A3,
+                    Vector& b) const override;
+};
+
 /// Noise for independent observations, including per-row robust weights.
 GTSAM_EXPORT SharedNoiseModel
 independentNoise(const Vector& sigmas,
@@ -263,8 +321,22 @@ class Epoch {
   }
 
   /// Build the clock-eliminated noise model after appending one more sigma.
+  /// Scalar estimators weight each satellite. With a fixed reference, every
+  /// difference already holds a single satellite, so its rows are weighted.
   SharedNoiseModel clockEliminatedNoiseWith(double nextSigma,
                                             bool ddMode) const {
+    const double firstSigma = sigmas_.empty() ? nextSigma : sigmas_.front();
+    if (robust_ && firstSigma > 0.0 &&
+        robust_->reweightScheme() == noiseModel::mEstimator::Base::Scalar) {
+      Vector all(sigmas_.size() + 1);
+      std::copy(sigmas_.begin(), sigmas_.end(), all.data());
+      all(all.size() - 1) = nextSigma;
+      const SharedNoiseModel eliminated =
+          ddMode ? sharedReferenceNoise(firstSigma, all.tail(all.size() - 1),
+                                        nullptr)
+                 : SharedNoiseModel(noiseModel::Unit::Create(all.size()));
+      return std::make_shared<SharedClockRobust>(robust_, eliminated, all);
+    }
     if (!ddMode) {
       auto unit = noiseModel::Unit::Create(sigmas_.size() + 1);
       return robust_ ? noiseModel::Robust::Create(robust_, unit)

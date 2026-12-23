@@ -468,10 +468,9 @@ struct traits<PseudorangeFactorArm>
  * reference variance in every entry. To reproduce independent scalar factors,
  * use zero reference sigma and supply each DD sigma on its target.
  *
- * For robust estimation with nonzero reference sigma, prefer
- * ReweightScheme::Block because whitening mixes residuals across targets.
- * Use ReweightScheme::Scalar only with zero reference sigma, when each
- * whitened residual corresponds to a single target.
+ * For robust estimation, ReweightScheme::Block gives the whole batch one
+ * weight. ReweightScheme::Scalar gives each satellite its own, evaluated at the
+ * clock that minimizes the summed loss.
  *
  * Each row uses the same sign and observation times as the scalar constructor.
  * The factor computes geometric distances with Sagnac correction.
@@ -513,9 +512,8 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
  public:
   /**
    * Construct an empty epoch. In DD mode the first row is the reference.
-   * In either mode, a Block estimator gives the whole batch one weight.
-   * For per-satellite robust loss, use ReceiverDifferencePseudorangeFactor
-   * with an explicit clock difference.
+   * In either mode, a Block estimator gives the whole batch one weight, and a
+   * Scalar estimator gives each satellite its own.
    */
   explicit DoubleDifferencePseudorangeFactor(
       Key positionKey,
@@ -597,9 +595,8 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
  public:
   /**
    * Construct an empty epoch. In DD mode the first row is the reference.
-   * In either mode, a Block estimator gives the whole batch one weight.
-   * For per-satellite robust loss, use ReceiverDifferencePseudorangeFactorArm
-   * with an explicit clock difference.
+   * In either mode, a Block estimator gives the whole batch one weight, and a
+   * Scalar estimator gives each satellite its own.
    */
   explicit DoubleDifferencePseudorangeFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
@@ -897,9 +894,8 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
 
   /**
    * Construct an empty batch that eliminates the receiver clock internally.
-   * In either mode, a Block estimator gives the whole batch one weight.
-   * For per-satellite robust loss, use DifferentialPseudorangeFactor
-   * with an explicit receiver clock.
+   * In either mode, a Block estimator gives the whole batch one weight, and a
+   * Scalar estimator gives each satellite its own.
    */
   explicit SatelliteDifferencePseudorangeFactor(
       Key receiverPositionKey,
@@ -945,9 +941,8 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
 
   /**
    * Construct an empty batch that eliminates the receiver clock internally.
-   * In either mode, a Block estimator gives the whole batch one weight.
-   * For per-satellite robust loss, use DifferentialPseudorangeFactorArm
-   * with an explicit receiver clock.
+   * In either mode, a Block estimator gives the whole batch one weight, and a
+   * Scalar estimator gives each satellite its own.
    */
   SatelliteDifferencePseudorangeFactorArm(
       Key poseKey, const gnss::LeverArm& arm,

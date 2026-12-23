@@ -412,7 +412,7 @@ By default, `DoubleDifference` subtracts each target from the first observation 
 Both modes yield the same information matrix under Gaussian noise or `Block` robust weighting.
 
 **Satellite outliers.** If you supply Huber or Cauchy with its default `Block` setting, `DoubleDifference` and `SatelliteDifference` apply one weight to the entire batch. One bad satellite can downweight all the others.
-Switching to `Scalar` weights rows that can already mix satellites. For [per-satellite robust weighting](doc/gnss/GnssArchitecture.md#gnss-clock-elimination), keep the clock explicit with `ReceiverDifference` or `Differential`.
+`Scalar` gives each satellite its own weight, as an explicit clock in `ReceiverDifference` or `Differential` does. See [clock elimination](doc/gnss/GnssArchitecture.md#gnss-clock-elimination).
 
 For `DoubleDifference` and `SatelliteDifference`, check `factor.epoch().size() >= 2` before adding the factor to the graph.
 A single satellite gives zero residuals in reference mode (`dim() == 0`). Projection retains one row but removes all its information.
