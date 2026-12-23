@@ -114,12 +114,13 @@ jobs:
           echo "CC=clang" >> "$GITHUB_ENV"
           echo "CXX=clang++" >> "$GITHUB_ENV"
 
-      - name: Setup MSVC
+      # Use the default toolset installed on the runner in both Windows stages.
+      - &setup-msvc
+        name: Setup MSVC (Windows)
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x${{ matrix.platform }}
-          toolset: ${{ matrix.version }}
 
       - name: Install sccache
         uses: mozilla-actions/sccache-action@v0.0.11
@@ -174,7 +175,7 @@ jobs:
         name: [windows-2022-msvc]
         os: [windows-2022]
         compiler: [msvc]
-        version: ['14.40']
+        version: ['2022']
         include: *pr-settings
     steps: *compile-steps
 
@@ -266,12 +267,7 @@ jobs:
           echo "CC=clang" >> "$GITHUB_ENV"
           echo "CXX=clang++" >> "$GITHUB_ENV"
 
-      - name: Setup MSVC (Windows)
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x${{matrix.platform}}
-          toolset: 14.40
+      - *setup-msvc
 
       - name: cl version (Windows)
         if: runner.os == 'Windows'
