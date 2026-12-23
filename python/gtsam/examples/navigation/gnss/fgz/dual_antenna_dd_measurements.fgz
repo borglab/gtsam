@@ -1,0 +1,21 @@
+fgz 1
+theme classic
+style node_size=10mm factor_size=3.4mm
+p = P_k
+ap = N_{p,k}
+as = N_{s,k}
+cpp = f_{\mathrm{code},p}
+cps = f_{\mathrm{code},s}
+php = f_{\mathrm{phase},p}
+phs = f_{\mathrm{phase},s}
+variable p (0,0) color=blue!18
+variable ap (-3.1,-1.6) color=violet!18
+variable as (3.1,-1.6) color=violet!18
+factor {p} (-2,1.35) color=teal!75!black
+factor {p} (2,1.35) color=teal!75!black
+factor {p,ap} (-1.55,-0.8) color=teal!75!black
+factor {p,as} (1.55,-0.8) color=teal!75!black
+text cpp (-2,2.0) color=teal!65!black
+text cps (2,2.0) color=teal!65!black
+text php (-1.75,-0.15) color=teal!65!black
+text phs (1.75,-0.15) color=teal!65!black

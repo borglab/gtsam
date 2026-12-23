@@ -1,0 +1,19 @@
+fgz 1
+theme classic
+style node_size=10mm factor_size=3.4mm
+x = x_{r,k}
+c = c_{r,k}
+u = u_{sf,k}
+i = I_{s,k}
+a = a_{r,sf}
+code = f_{\mathrm{code}}
+phase = f_{\mathrm{phase}}
+variable x (0,2.5) color=blue!18
+variable c (0,0.8) color=orange!20
+variable u (0,-0.8) color=teal!20
+variable i (0,-2.5) color=teal!20
+variable a (4.6,0) color=violet!18 size=12mm
+factor {x,c,u,i} (-2.4,0) color=teal!75!black
+factor {x,c,u,i,a} (2.4,0) color=teal!75!black
+text code (-2.5,0.65) color=teal!65!black
+text phase (2.65,0.65) color=teal!65!black

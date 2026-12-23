@@ -137,6 +137,8 @@ project:
         - file: ./python/gtsam/examples/navigation/gnss/DifferentialPseudorangeExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/GnssHybridAmbiguityExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/GnssAmbiguityTrackingExample.ipynb
+        - file: ./python/gtsam/examples/navigation/gnss/DualAntennaGnssExample.ipynb
+        - file: ./python/gtsam/examples/navigation/gnss/MultiRoverGnssExample.ipynb
         - title: GNSS Hybrid Ambiguities (Interactive Showcase)
           url: https://borglab.github.io/gtsam/gnss-hybrid-ambiguities/index.html
       - title: Planning

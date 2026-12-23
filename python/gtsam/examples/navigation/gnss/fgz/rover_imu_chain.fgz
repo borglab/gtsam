@@ -1,0 +1,25 @@
+fgz 1
+theme classic
+style node_size=10mm factor_size=3.4mm
+p0 = P_{r,0}
+p1 = P_{r,1}
+v0 = v_{r,0}
+v1 = v_{r,1}
+b = b_r
+f = f_{\mathrm{IMU}}
+fr = f_R
+fv = f_v
+fb = f_b
+variable p0 (0,1.1) color=blue!18
+variable p1 (4.2,1.1) color=blue!18
+variable v0 (0,-0.8) color=blue!18
+variable v1 (4.2,-0.8) color=blue!18
+variable b (2.1,-2.25) color=orange!20
+factor {p0,v0,p1,v1,b} (2.1,0.15) color=blue!70
+text f (2.1,0.9) color=blue!70!black
+factor {p0} (-1.55,1.1) color=gray!65
+factor {v0} (-1.55,-0.8) color=gray!65
+factor {b} (3.65,-2.25) color=gray!65
+text fr (-1.55,1.75)
+text fv (-1.55,-0.15)
+text fb (3.65,-1.6)

@@ -49,7 +49,11 @@ jobs:
       - name: Install MyST Markdown
         run: npm install -g mystmd
       - name: Build HTML Assets
-        run: myst build --html
+        run: |
+          # MyST prefixes links with BASE_URL but leaves iframe sources literal.
+          sed -i "s|{iframe} /gnss-walkthrough/|{iframe} ${BASE_URL}/gnss-walkthrough/|" \
+            python/gtsam/examples/navigation/gnss/GnssExamples.md
+          myst build --html
       - name: Copy static site assets
         run: |
           cp gtsam_unstable/planning/doc/KurtzResults.html _build/html/

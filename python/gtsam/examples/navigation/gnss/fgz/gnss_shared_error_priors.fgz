@@ -1,0 +1,21 @@
+fgz 1
+theme classic
+style node_size=10mm factor_size=3.4mm
+u0 = u_{sf,0}
+u1 = u_{sf,1}
+i0 = I_{s,0}
+i1 = I_{s,1}
+p = f_{\mathrm{prior}}
+rw = f_{\mathrm{walk}}
+variable u0 (0,1.2) color=teal!20
+variable u1 (3.5,1.2) color=teal!20
+factor {u0} (-1.5,1.2) color=gray!70
+factor {u0,u1} color=teal!75!black
+text p (-1.35,1.85) color=gray!70!black
+text rw (1.75,1.85) color=teal!65!black
+variable i0 (0,-1.2) color=teal!20
+variable i1 (3.5,-1.2) color=teal!20
+factor {i0} (0,-2.45) color=gray!70
+factor {i1} (3.5,-2.45) color=gray!70
+text p (0,-3.05) color=gray!70!black
+text p (3.5,-3.05) color=gray!70!black
