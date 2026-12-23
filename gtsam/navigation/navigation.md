@@ -10,6 +10,7 @@ The `navigation` module in GTSAM provides specialized tools for inertial navigat
   - [Attitude Estimation](#attitude-estimation)
   - [IMU Preintegration](#imu-preintegration-see-also-below)
   - [GNSS Integration](#gnss-integration)
+  - [Body-Frame Velocity](#body-frame-velocity)
   - [Magnetic Field Integration](#magnetic-field-integration)
   - [Simulation Tools](#simulation-tools)
 - [AHRSFactor and Preintegration](#ahrsfactor-and-preintegration)
@@ -78,6 +79,20 @@ The constraints nest for a single direction: the heading is the azimuth part of 
 - [GNSS examples walkthrough](../../python/gtsam/examples/navigation/gnss/GnssExamples.md) maps all eight GNSS Python notebooks onto the three tables below.
 - **[GPSFactor](doc/GPSFactor.ipynb)**: Factor for incorporating GPS position measurements.
 - **[BarometricFactor](doc/BarometricFactor.ipynb)**: Incorporates barometric altitude measurements.
+
+### Body-Frame Velocity
+
+- **[BodyVelocityFactor](doc/BodyVelocityFactor.ipynb)**: Velocity over ground, measured by a body-fixed sensor such as a Doppler radar, a Doppler velocity log (DVL), or wheel odometry, with `BodyVelocityFactorCalib` for estimating the pose of the sensor and its scale.
+- **[NhcFactor](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/NhcFactor.h)**: Non-holonomic constraint of a wheeled vehicle, with `NhcFactorCalib` for estimating the pitch and yaw of its mounting.
+
+These factors connect a `Pose3` and a navigation-frame velocity, the variables of `ImuFactor`. They share one model, the velocity of a body-fixed point in a frame fixed to the body, and differ in what they measure and which constants they estimate:
+
+| Factor | Measurement | Also estimates |
+|---|---|---|
+| [`BodyVelocityFactor`](doc/BodyVelocityFactor.ipynb) | velocity; the noise model says which components | |
+| [`BodyVelocityFactorCalib`](doc/BodyVelocityFactor.ipynb) | the same | sensor pose and scale |
+| `NhcFactor` | zero lateral and vertical velocity | |
+| `NhcFactorCalib` | the same | mounting pitch and yaw |
 
 ### Magnetic Field Integration
 

@@ -1019,4 +1019,52 @@ virtual class NhcFactorCalib : gtsam::NoiseModelFactor {
   // enabling serialization functionality
   void serialize() const;
 };
+
+#include <gtsam/navigation/BodyVelocityFactor.h>
+virtual class BodyVelocityFactor : gtsam::NoiseModelFactor {
+  BodyVelocityFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
+                     const gtsam::Vector3& measured,
+                     const gtsam::noiseModel::Base* model);
+  BodyVelocityFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
+                     const gtsam::Vector3& measured,
+                     const gtsam::noiseModel::Base* model,
+                     const gtsam::Vector3& angularVelocity,
+                     const gtsam::Pose3& body_P_sensor);
+
+  static gtsam::Vector3 SensorVelocity(
+      const gtsam::Pose3& pose, const gtsam::Vector3& velocity,
+      const gtsam::Vector3& angularVelocity, const gtsam::Pose3& body_P_sensor,
+      gtsam::OptionalJacobian<3, 6> H_pose = nullptr,
+      gtsam::OptionalJacobian<3, 3> H_velocity = nullptr,
+      gtsam::OptionalJacobian<3, 6> H_body_P_sensor = nullptr);
+
+  // Standard Interface
+  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
+                              const gtsam::Vector3& velocity) const;
+  const gtsam::Vector3& measured() const;
+  const gtsam::Vector3& angularVelocity() const;
+  const gtsam::Pose3& body_P_sensor() const;
+
+  // enabling serialization functionality
+  void serialize() const;
+};
+
+virtual class BodyVelocityFactorCalib : gtsam::NoiseModelFactor {
+  BodyVelocityFactorCalib(gtsam::Key poseKey, gtsam::Key velocityKey,
+                          gtsam::Key sensorPoseKey, gtsam::Key scaleKey,
+                          const gtsam::Vector3& measured,
+                          const gtsam::noiseModel::Base* model,
+                          const gtsam::Vector3& angularVelocity);
+
+  // Standard Interface
+  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
+                              const gtsam::Vector3& velocity,
+                              const gtsam::Pose3& body_P_sensor,
+                              const double& scale) const;
+  const gtsam::Vector3& measured() const;
+  const gtsam::Vector3& angularVelocity() const;
+
+  // enabling serialization functionality
+  void serialize() const;
+};
 }
