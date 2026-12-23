@@ -26,6 +26,7 @@
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <numeric>
+#include <type_traits>
 #include <utility>
 
 namespace gtsam {
@@ -55,6 +56,15 @@ protected:
   Expression<T> expression_;  ///< the expression that is AD enabled
   FastVector<int> dims_;      ///< dimensions of the Jacobian matrices
 
+  /// Whether to include the Jacobian of Local. Vector spaces do not need it,
+  /// because there it equals -I at any error.
+#ifdef GTSAM_SLOW_BUT_CORRECT_BETWEENFACTOR
+  static constexpr bool kUseLocalJacobian =
+      internal::HasLocalJacobians<T>::value &&
+      !std::is_same_v<typename traits<T>::structure_category, vector_space_tag>;
+#else
+  static constexpr bool kUseLocalJacobian = false;
+#endif
 
  public:
 
@@ -107,6 +117,12 @@ protected:
       const T value = expression_.valueAndDerivatives(x, keys_, dims_, *H);
       // NOTE(hayk): Doing the reverse, AKA Local(measured_, value) is not correct here
       // because it would use the tangent space of the measurement instead of the value.
+      if constexpr (kUseLocalJacobian) {
+        typename traits<T>::ChartJacobian::Jacobian Hvalue;
+        const Vector error = -traits<T>::Local(value, measured_, Hvalue);
+        for (Matrix& Hi : *H) Hi = -Hvalue * Hi;
+        return error;
+      }
       return -traits<T>::Local(value, measured_);
     } else {
       const T value = expression_.value(x);
@@ -141,7 +157,14 @@ protected:
     T value = expression_.valueAndJacobianMap(x, jacobianMap); // <<< Reverse AD happens here !
 
     // Evaluate error and set RHS vector b
-    Ab(size()).col(0) = traits<T>::Local(value, measured_);
+    if constexpr (kUseLocalJacobian) {
+      typename traits<T>::ChartJacobian::Jacobian Hvalue;
+      const Vector b = traits<T>::Local(value, measured_, Hvalue);
+      Ab.matrix() = -Hvalue * Ab.matrix();
+      Ab(size()).col(0) = b;
+    } else {
+      Ab(size()).col(0) = traits<T>::Local(value, measured_);
+    }
 
     // Whiten the corresponding system, Ab already contains RHS
     if (noiseModel_) {
