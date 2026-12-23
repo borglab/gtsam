@@ -163,11 +163,11 @@ class GTSAM_EXPORT DopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 1)
+    if (version != 1 && version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
     policy_.serializeInterval(ar);
-    Base::serializeObservations(ar);
+    Base::serializeObservations(ar, false, version >= 2);
   }
 #endif
 };
@@ -274,14 +274,14 @@ class GTSAM_EXPORT DopplerFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 1)
+    if (version != 1 && version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
     policy_.serializeInterval(ar);
     ar& boost::serialization::make_nvp("bL_", arm_.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", arm_.ecef_T_nav);
     ar& boost::serialization::make_nvp("leverVel_", arm_.leverVelocity);
-    Base::serializeObservations(ar);
+    Base::serializeObservations(ar, false, version >= 2);
   }
 #endif
 };
@@ -384,10 +384,10 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 1)
+    if (version != 1 && version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
-    Base::serializeObservations(ar);
+    Base::serializeObservations(ar, false, version >= 2);
   }
 #endif
 };
@@ -464,11 +464,11 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 1)
+    if (version != 1 && version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
     ar& boost::serialization::make_nvp("arm_", arm_);
-    Base::serializeObservations(ar);
+    Base::serializeObservations(ar, false, version >= 2);
   }
 #endif
 };
@@ -481,8 +481,8 @@ struct traits<SingleDifferenceDopplerFactorArm>
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::DopplerFactor, 1)
-BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 1)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 1)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::DopplerFactor, 2)
+BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 2)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 2)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 2)
 #endif
