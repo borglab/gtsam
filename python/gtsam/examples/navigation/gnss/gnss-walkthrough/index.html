@@ -1029,7 +1029,7 @@
            data-slug="dualantennagnssexample"
            data-fallback="../DualAntennaGnssExample.ipynb"
            data-title="Example · Dual-Antenna GNSS and INS"
-           data-desc="Two antennas on a 1.0668 m rigid baseline share one trajectory with a 150 Hz IMU. Estimates position and heading, detects a corrupted integer fix, and recovers after an outage."
+           data-desc="Two antennas on a 1.0668 m rigid baseline share a 150 Hz IMU. A second antenna reduces the 95th-percentile yaw error from 3.13° to 0.18° on a simulated drive. The filter recovers from an injected phase fault in 0.4 s."
            data-guide-slug="gnssscenariorunner" data-guide-label="GNSS Simulator"
            data-guide-fallback="../../../../../../gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb"
            data-guide2-slug="doubledifferencegnssfactors" data-guide2-label="Double Difference"
@@ -1044,7 +1044,7 @@
               <img src="dual-antenna.png" data-preview alt="Vehicle trajectory and the two antenna paths through a turn" />
               <button class="zoom-btn" type="button" title="Zoom trajectory plot" aria-label="Zoom dual-antenna trajectory plot">&#x2922;</button>
             </div>
-            <div class="chips"><span class="chip">5 Hz GPS / 150 Hz IMU</span><span class="chip ok">0 wrong fixes</span></div>
+            <div class="chips"><span class="chip">5 Hz GPS / 150 Hz IMU</span><span class="chip ok">0.18° yaw p95</span></div>
           </div>
         </a>
 
@@ -1075,7 +1075,7 @@
            data-slug="multirovergnssexample"
            data-fallback="../MultiRoverGnssExample.ipynb"
            data-title="Example · Three Moving GNSS Rovers"
-           data-desc="Three independent moving receivers use iSAM2 to estimate positions, clocks and shared satellite errors without surveyed base observations. Across 10 paired one-minute drives at 5 Hz GNSS, dual-frequency GPS and Galileo with an IMU on each rover achieve 0.33 cm relative and 1.99 m absolute RMS. The example compares accuracy and ambiguity resolution with GNSS alone."
+           data-desc="Three independent moving receivers use iSAM2 to estimate positions, clocks and shared satellite errors without surveyed base observations. Across 10 paired one-minute drives at 5 Hz GNSS, dual-frequency GPS and Galileo with an IMU on each rover achieve 3.29 mm relative and 2.84 m absolute RMS. The example compares accuracy and ambiguity resolution with GNSS alone."
            data-guide-slug="gnssscenariorunner" data-guide-label="GNSS Simulator"
            data-guide-fallback="../../../../../../gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb"
            data-guide2-slug="ambiguitygraph" data-guide2-label="AmbiguityGraph"
@@ -1090,7 +1090,7 @@
               <img src="multi-rover.png" data-preview alt="Three independent vehicle trajectories and change in rover separation" />
               <button class="zoom-btn" type="button" title="Zoom rover trajectories" aria-label="Zoom multi-rover trajectory plot">&#x2922;</button>
             </div>
-            <div class="chips"><span class="chip ok">0.33 cm relative RMS</span><span class="chip">1.99 m absolute RMS</span></div>
+            <div class="chips"><span class="chip ok">3.29 mm relative RMS</span><span class="chip">2.84 m absolute RMS</span></div>
           </div>
         </a>
       </div>
