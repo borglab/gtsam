@@ -24,6 +24,7 @@
 #include <gtsam/navigation/AmbiguityGraph.h>
 #include <gtsam/navigation/CarrierPhaseFactor.h>
 #include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/navigation/GnssScenarioRunner.h>
 #include <gtsam/navigation/PseudorangeFactor.h>
 #include <gtsam/nonlinear/GaussNewtonOptimizer.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
@@ -56,29 +57,23 @@ using gtsam::symbol_shorthand::X;  // rover ECEF position [m]
 
 namespace {
 
-constexpr double kLambdaL1 = gnss::C_LIGHT / 1575.42e6;
-
-std::vector<Point3> makeConstellation(size_t numSats, double epochShift) {
-  std::vector<Point3> sats;
-  sats.reserve(numSats);
-  const double rOrb = 26560000.0;
-  for (size_t s = 0; s < numSats; ++s) {
-    const double az = 2.0 * M_PI * static_cast<double>(s) /
-                          static_cast<double>(numSats) +
-                      0.18 * epochShift;
-    const double el =
-        0.35 + 0.09 * static_cast<double>(s % 4) + 0.03 * epochShift;
-    const double rxy = rOrb * std::cos(el);
-    sats.emplace_back(rxy * std::cos(az), rxy * std::sin(az),
-                      rOrb * std::sin(el));
-  }
-  return sats;
-}
-
 void runHybridRtkDemo(size_t numEpochs, bool injectCycleSlip) {
-  const size_t S = 7;
-  const Point3 basePos(1112000.0, -4840000.0, 3980000.0);
-  const Point3 roverPos(1112140.2, -4840095.6, 3980052.4);
+  // A single position key is shared across epochs, so add a stationary rover.
+  constexpr auto band = gtsam::GnssBand::L1;
+  const double wavelength = gtsam::GnssConstellation::wavelength(band);
+  gtsam::GnssSimulationParams params;
+  params.minElevation = M_PI / 12;
+  auto runner =
+      gtsam::GnssScenarioRunner::Atlanta(numEpochs, 15, 17, params,
+                                         /*satellites=*/7, /*rovers=*/0);
+  const gtsam::ConstantTwistScenario stationary(Vector3::Zero(),
+                                                Vector3::Zero());
+  runner.addAntenna(stationary, Point3(140.2, -95.6, 52.4));
+  if (injectCycleSlip) runner.addSlip(1, runner.satelliteId(2), 2, 7);
+  const auto data = runner.simulate(17);
+  const Point3 basePos = data.receiver(0, 0).position;
+  const Point3 roverPos = data.receiver(1, 0).position;
+  const size_t S = runner.satelliteCount();
 
   // Single-differenced ambiguities ΔN_{1,s} = N_{1,s} - N_{0,s} modeled as
   // parallel edges (receiver=1, satellite=0): cycle space gives all (S-1) DD
@@ -86,15 +81,17 @@ void runHybridRtkDemo(size_t numEpochs, bool injectCycleSlip) {
   // zero-sum gauge prior sum_s ΔN_{1,s} = 0 (zero dummy base variables!).
   std::vector<AmbiguityEdge> edges;
   std::vector<int> trueInts;
+  std::vector<std::vector<size_t>> edgeIndex(S);
   for (size_t s = 0; s < S; ++s) {
-    edges.emplace_back(1, 0, 0, N(s));
-    trueInts.push_back(static_cast<int>(5 * s) - 11);
-  }
-  size_t slipEdgeIdx = 0;
-  if (injectCycleSlip) {
-    slipEdgeIdx = edges.size();
-    edges.emplace_back(1, 0, 0, N(99));  // parallel 2-cycle on sat 2
-    trueInts.push_back(trueInts[2] + 7);
+    const size_t id = runner.satelliteId(s);
+    for (size_t t = 0; t < numEpochs; ++t) {
+      const auto rover = data.truth(1, id, t, band);
+      if (rover.arc < edgeIndex[s].size()) continue;
+      edgeIndex[s].push_back(edges.size());
+      edges.emplace_back(1, 0, 0, N(edges.size()));
+      trueInts.push_back(rover.integerAmbiguity -
+                         data.truth(0, id, t, band).integerAmbiguity);
+    }
   }
 
   const AmbiguityGraph ambGraph(edges);
@@ -110,32 +107,21 @@ void runHybridRtkDemo(size_t numEpochs, bool injectCycleSlip) {
   graph.push_back(ambGraph.cutSpaceFactors(1.0));
 
   for (size_t t = 0; t < numEpochs; ++t) {
-    const auto sats = makeConstellation(S, static_cast<double>(t));
     DoubleDifferencePseudorangeFactor code(X(1),
                                            gnss::ClockElimination::Projection);
     DoubleDifferenceCarrierPhaseFactor phase(
         X(1), gnss::ClockElimination::Projection);
     for (size_t s = 0; s < S; ++s) {
-      const double bCode = 6.0 * static_cast<double>(s) - 2.0 * t;
-      const double bPhase = -3.0 * static_cast<double>(s) + 1.5 * t;
-      const double clkCode = 15.2 + 0.5 * t;
-      const double clkPhase = -8.4 - 0.3 * t;
-      const double rngBase = gnss::geometricRange(sats[s], basePos);
-      const double rngRov = gnss::geometricRange(sats[s], roverPos);
-      const double noiseC = 0.20 * std::sin(2.7 * s + 3.3 * t);
-      const double noiseP = 0.0015 * std::cos(1.1 * s + 2.9 * t);
-      const size_t eIdx =
-          (injectCycleSlip && s == 2 && t >= 2) ? slipEdgeIdx : s;
-
-      const double sigCodeSD = std::sqrt(2.0) * 0.6;
-      const double sigPhaseSD = std::sqrt(2.0) * 0.004;
-      code.add({basePos, sats[s], sats[s]},
-               rngRov + clkCode + bCode + noiseC - (rngBase + bCode),
-               sigCodeSD);
-      phase.add(edges[eIdx].key, {kLambdaL1, basePos, sats[s], sats[s]},
-                rngRov + clkPhase + bPhase + kLambdaL1 * trueInts[eIdx] +
-                    noiseP - (rngBase + bPhase),
-                sigPhaseSD);
+      const size_t id = runner.satelliteId(s);
+      const Point3 sat = data.satellite(id, t).position;
+      const auto base = data.observation(0, id, t, band);
+      const auto rover = data.observation(1, id, t, band);
+      const size_t arc = data.truth(1, id, t, band).arc;
+      const auto key = edges[edgeIndex[s][arc]].key;
+      code.add({basePos, sat, sat}, rover.code - base.code,
+               std::sqrt(2.0) * params.sigmaCode);
+      phase.add(key, {wavelength, basePos, sat, sat}, rover.phase - base.phase,
+                std::sqrt(2.0) * params.sigmaPhase);
     }
     graph.add(code);
     graph.add(phase);

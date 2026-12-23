@@ -1,0 +1,18 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=3.5mm label_font=small
+
+label0 = f_0
+label1 = f_1
+label2 = f_{\mathrm{lin}}
+
+# The minimal nonlinear graph used in the AmbiguityGraph guide.
+variable N_0 (0,0) color=violet!18
+variable N_1 (3,0) color=violet!18
+variable X_0 (6,0) color=blue!18
+factor {N_0} (0,1.8) color=violet!75!black
+text label0 (0,2.45) font=scriptsize color=violet!75!black
+factor {N_1} (3,1.8) color=violet!75!black
+text label1 (3,2.45) font=scriptsize color=violet!75!black
+factor {N_1,X_0} (4.5,0) color=teal!75!black
+text label2 (4.5,0.65) font=scriptsize color=teal!75!black

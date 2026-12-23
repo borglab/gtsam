@@ -364,7 +364,10 @@ Notebooks in `*/doc/*.ipynb` and `*/examples/*.ipynb` should use this preamble:
 1. Title, Colab badge, and introductory Overview Markdown cell.
 2. Copyright Markdown cell tagged `remove-cell`.
 3. Colab installation code cell tagged `remove-cell`.
-4. Imports and setup code cell (or combined with the first usage cell in short user guides).
+4. A dedicated imports-only code cell tagged `hide-input`, with metadata
+   `class: gtsam-imports` and `jupyter.source_hidden: true`. The MyST site
+   labels this collapsed cell **Imports**. Keep setup and usage code in the
+   following cells.
 
 Use the existing `remove-cell` metadata convention so documentation builds and
 Colab behavior stay consistent.
@@ -377,6 +380,10 @@ Colab behavior stay consistent.
 * **Examples (`python/gtsam/examples/*/*.ipynb`):** Put full end-to-end
   demonstrations, visual walkthroughs, and performance benchmarks here, and
   ensure new example subdirectories are registered in `myst.yml`.
+* **Plotting cells:** Keep plot construction in separate code cells tagged
+  `hide-input`, with metadata `class: gtsam-plot-code` and
+  `jupyter.source_hidden: true`. MyST labels the collapsed cell **Plot code**.
+  Keep the computations that produce the results visible in preceding cells.
 * **MyST outputs and metadata hygiene:** Execute notebooks before committing and
   preserve cell outputs so the MyST documentation site renders them cleanly.
   Strip volatile cell and notebook metadata (such as execution timestamps,

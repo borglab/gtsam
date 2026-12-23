@@ -20,9 +20,56 @@
 #include <gtsam/base/Testable.h>
 
 #include <cmath>
+#include <stdexcept>
 
 namespace gtsam {
 namespace gnss {
+
+Point3 ecefFromLla(double latitudeDeg, double longitudeDeg, double height) {
+  constexpr double a = 6378137.0;  // WGS84 semi-major axis (m).
+  constexpr double f = 1.0 / 298.257223563;
+  constexpr double e2 = f * (2.0 - f);
+  const double lat = latitudeDeg * (M_PI / 180.0);
+  const double lon = longitudeDeg * (M_PI / 180.0);
+  const double sinLat = std::sin(lat);
+  const double N = a / std::sqrt(1.0 - e2 * sinLat * sinLat);
+  const double r = (N + height) * std::cos(lat);
+  return {r * std::cos(lon), r * std::sin(lon),
+          (N * (1.0 - e2) + height) * sinLat};
+}
+
+Rot3 enuRotationFromEcef(double latitudeDeg, double longitudeDeg) {
+  const double lat = latitudeDeg * (M_PI / 180.0);
+  const double lon = longitudeDeg * (M_PI / 180.0);
+  const double slat = std::sin(lat), clat = std::cos(lat);
+  const double slon = std::sin(lon), clon = std::cos(lon);
+  return Rot3(-slon, clon, 0.0, -slat * clon, -slat * slon, clat, clat * clon,
+              clat * slon, slat);
+}
+
+Point3 enuFromEcef(const Point3& ecef, const Point3& origin,
+                   const Rot3& enu_R_ecef) {
+  return enu_R_ecef.rotate(ecef - origin);
+}
+
+Point3 ecefFromEnu(const Point3& enu, const Point3& origin,
+                   const Rot3& enu_R_ecef) {
+  return origin + enu_R_ecef.unrotate(enu);
+}
+
+Matrix enuFromEcef(const Matrix& ecef, const Point3& origin,
+                   const Rot3& enu_R_ecef) {
+  if (ecef.cols() != 3)
+    throw std::invalid_argument("enuFromEcef expects an N x 3 trajectory");
+  return (ecef.rowwise() - origin.transpose()) * enu_R_ecef.transpose();
+}
+
+Matrix ecefFromEnu(const Matrix& enu, const Point3& origin,
+                   const Rot3& enu_R_ecef) {
+  if (enu.cols() != 3)
+    throw std::invalid_argument("ecefFromEnu expects an N x 3 trajectory");
+  return (enu * enu_R_ecef.matrix()).rowwise() + origin.transpose();
+}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 //*****************************************************************************

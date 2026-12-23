@@ -1,0 +1,26 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=3.5mm label_font=small
+
+label0 = f_{\mathrm{TDCP}}
+label1 = f_{\mathrm{link}}
+
+# One time-differenced phase batch across adjacent epochs, plus slip model.
+p0 = P_k
+p1 = P_{k+1}
+b0 = B_k
+b1 = B_{k+1}
+n0 = N_{s,k}
+n1 = N_{s,k+1}
+m = m_{s,k+1}
+variable p0 (0,3) color=blue!18
+variable b0 (0,0) color=orange!20
+variable n0 (0,-3) color=violet!18
+variable p1 (8,3) color=blue!18
+variable b1 (8,0) color=orange!20
+variable n1 (8,-3) color=violet!18 size=11mm
+known m (4,-5) color=green!25 size=11mm
+factor {p0,b0,n0,p1,b1,n1} (4,0.8) color=teal!75!black
+text label0 (4,1.45) font=scriptsize color=teal!75!black
+factor {n0,n1,m} (4,-3) color=violet!75!black
+text label1 (4,-2.35) font=scriptsize color=violet!75!black

@@ -317,10 +317,10 @@
     <section id="ex1">
       <h2>Example 1: Single-Epoch Cold Start (Multi-Modal Posterior)</h2>
       <p class="section-lead">
-        A single L1 epoch (7 satellites, 0.75 m code noise, 4 mm phase noise) produces an ill-conditioned cycle-space covariance <em>Q<sub>DD</sub></em> with condition number 141,593.
-        Unimodular LLL decorrelation (<em>M = Z D</em>) cuts that condition number to 6.82.
+        A single L1 epoch (7 satellites, 0.75 m code noise, 4 mm phase noise) produces an ill-conditioned cycle-space covariance <em>Q<sub>DD</sub></em> with condition number 107,312.
+        Unimodular LLL decorrelation (<em>M = Z D</em>) cuts that condition number to 9.52.
         In other words, the transformed lattice basis is nearly orthogonal before sphere decoding begins.
-        K-best Schnorr-Euchner search then maps out the competing 2D East-North integer modes, though one epoch cannot separate them yet; single-epoch MAP error remains 155.7 cm (compared with 153.6 cm for the float estimate).
+        K-best Schnorr-Euchner search then maps out the competing 2D East-North integer modes. The single-epoch MAP error is 1.67 cm (compared with 259.4 cm for the float estimate).
       </p>
       <div class="card">
         <div class="fg-inline">
@@ -340,8 +340,8 @@
       <h2>Example 2: Multi-Epoch Continuous Lock</h2>
       <p class="section-lead">
         Across 10 epochs, ambiguities <em>N&#771;<sub>r</sub><sup>s</sup></em> stay shared while satellites move along MEO orbits and odometry links consecutive rover poses; the ambiguity gauge dimension remains fixed at <em>R + S - 1</em> regardless of <em>T</em>.
-        At <em>T = 1</em>, the leading mode carries only weight <em>w<sub>0</sub> = 0.14</em> and MAP error is 544.7 cm.
-        By <em>T = 10</em>, the posterior concentrates on the true integers (<em>w<sub>0</sub> = 1.00</em>), cutting 3D error from 30.4 cm (float) to 0.68 cm for both MAP and BIE.
+        At <em>T = 1</em>, the leading mode carries only weight <em>w<sub>0</sub> = 0.15</em> and MAP error is 1.67 cm.
+        By <em>T = 10</em>, the posterior concentrates on the true integers (<em>w<sub>0</sub> = 1.00</em>), cutting 3D error from 16.8 cm (float) to 3.16 cm for both MAP and BIE.
         Drag the epoch slider to inspect the collapse.
       </p>
       <div class="card">
@@ -367,8 +367,8 @@
       <p class="section-lead">
         Injecting a +7-cycle slip on Rover A, Satellite 2 at epoch 4 splits <em>N&#771;<sub>A</sub><sup>2</sup></em> into two nodes.
         This adds one parallel edge to the bipartite multigraph <em>K<sub>2,7</sub></em> and creates one extra integer 2-cycle (<em>N&#771;<sub>A</sub><sup>2'</sup> - N&#771;<sub>A</sub><sup>2</sup> = +7 &isin; &#8484;</em>).
-        Fractional hardware biases cancel automatically, so the slip-aware graph estimates a float jump of +6.987 cycles, fixes the exact +7 jump, and reaches 0.68 cm 3D error at epoch 9.
-        By contrast, an unmodeled-slip graph stays between 22.0 m and 22.1 m (2,204 to 2,212 cm) across all 10 epochs.
+        Fractional hardware biases cancel automatically, so the slip-aware graph estimates a float jump of +6.983 cycles, fixes the exact +7 jump, and reaches 3.16 cm 3D error at epoch 9.
+        Sharing one ambiguity across the slip gives errors between 9.01 m and 9.19 m across all 10 epochs.
       </p>
       <div class="card">
         <div class="fg-inline">
@@ -389,7 +389,7 @@
         Surveyed Base B and Rovers A<sub>1</sub> and A<sub>2</sub> share 8 satellites with a weak 8 cm cooperative baseline factor <em>f<sub>base</sub></em>.
         Each rover keeps its own decoupled IMU and odometry backbone, pairs it with independent <code>DoubleDifference*</code> projection factors against known <em>x<sub>B</sub></em>, and carries its own zero-sum <code>AmbiguityCutSpaceFactor</code> prior.
         <code>AmbiguityGraph</code> resolves all (3 - 1)(8 - 1) = 14 integer cycles jointly with weight <em>w<sub>0</sub> = 1.0</em>.
-        This reduces 3D position error from 48.0 to 51.3 cm (float) down to 0.55 to 2.35 cm across both rovers.
+        At the final epoch, the 3D position errors decrease from 1.88 cm and 5.31 cm (float) to 0.50 cm and 1.19 cm.
       </p>
       <div class="card">
         <div class="fg-inline">
@@ -408,9 +408,9 @@
       <h2>Example 5: Dual-Frequency (L1 + L2) Urban Canyon Dropout and Re-Acquisition</h2>
       <p class="section-lead">
         A 16-epoch dual-frequency (L1 + L2) kinematic trajectory enters an urban canyon during epochs 5 to 10.
-        Three of eight satellites drop out and receive fresh ambiguity variables upon re-acquisition, while two tracked satellites suffer simultaneous cycle slips (+11 and -5 cycles).
-        This is because each tracking arc maps to one edge in <code>AmbiguityGraph</code>, yielding 42 edges and 24 integer cycles in total without pivot handoffs.
-        Across all 16 epochs, 3D MAP error stays between 0.27 cm and 2.67 cm, whereas the float estimate sits between 20.3 cm and 25.5 cm.
+        Three of eight satellites drop out and receive fresh ambiguity variables upon re-acquisition, while two tracked satellites slip by +11 cycles at epoch 6 and -5 cycles at epoch 10, respectively.
+        Each tracking arc maps to one edge in <code>AmbiguityGraph</code>, yielding 42 edges and 24 integer cycles in total without pivot handoffs.
+        Across all 16 epochs, 3D MAP error stays between 0.42 cm and 2.07 cm, whereas the float estimate sits between 21.91 cm and 23.81 cm.
       </p>
       <div class="card">
         <div class="grid-2">

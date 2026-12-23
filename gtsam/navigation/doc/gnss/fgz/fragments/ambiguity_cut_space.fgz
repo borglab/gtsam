@@ -1,0 +1,12 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=3.5mm label_font=small
+
+label0 = f_{\mathrm{cut}}
+
+# One zero-sum cut-space constraint on a group of ambiguity keys.
+variable N_1 (0,0) color=violet!18
+variable N_2 (3,0) color=violet!18
+variable N_3 (6,0) color=violet!18
+factor {N_1,N_2,N_3} (3,2) color=violet!75!black
+text label0 (3,2.65) font=scriptsize color=violet!75!black

@@ -50,6 +50,7 @@ project:
         children:
         - pattern: ./gtsam/navigation/doc/*.{md,ipynb}
         - file: ./gtsam/navigation/doc/gnss/GnssArchitecture.md
+        - file: ./gtsam/navigation/doc/gnss/GnssScenarioRunner.ipynb
         - file: ./gtsam/navigation/doc/gnss/GnssFactors.ipynb
         - file: ./gtsam/navigation/doc/gnss/UndifferencedGnssFactors.ipynb
         - file: ./gtsam/navigation/doc/gnss/DopplerFactors.ipynb
@@ -127,6 +128,7 @@ project:
       - title: GNSS
         file: ./python/gtsam/examples/navigation/gnss/GnssExamples.md
         children:
+        - file: ./python/gtsam/examples/navigation/gnss/GnssScenarioExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/SinglePointPositioningExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/GnssOdometryExample.ipynb
         - file: ./python/gtsam/examples/navigation/gnss/RtkAndPppExample.ipynb

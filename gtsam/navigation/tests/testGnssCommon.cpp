@@ -30,6 +30,76 @@
 
 using namespace gtsam;
 
+// At the equator on the prime meridian, ENU axes are ECEF Y, Z, X.
+TEST(GnssCommon, EquatorialFrame) {
+  const Point3 origin = gnss::ecefFromLla(0, 0);
+  const Rot3 rotation = gnss::enuRotationFromEcef(0, 0);
+  EXPECT(assert_equal(Point3(6378137, 0, 0), origin));
+  EXPECT(assert_equal(Point3(6378140, 1, 2),
+                      gnss::ecefFromEnu(Point3(1, 2, 3), origin, rotation)));
+}
+
+// Compare with GeographicLib's DeKalb-Peachtree runway baseline.
+TEST(GnssCommon, RunwayBaseline) {
+  const Point3 origin = gnss::ecefFromLla(33.86998, -84.30626, 274);
+  const Rot3 rotation = gnss::enuRotationFromEcef(33.86998, -84.30626);
+  const Point3 runway = gnss::ecefFromLla(33.87071, -84.30482, 274);
+  const Point3 enu = gnss::enuFromEcef(runway, origin, rotation);
+  EXPECT(assert_equal(Point3(133.24, 80.98, 0), enu, 0.01));
+  EXPECT(assert_equal(runway, gnss::ecefFromEnu(enu, origin, rotation), 1e-8));
+}
+
+// Batched conversions preserve trajectory order and agree with single points.
+TEST(GnssCommon, Trajectory) {
+  const Point3 origin = gnss::ecefFromLla(33.7756, -84.3963, 290);
+  const Rot3 rotation = gnss::enuRotationFromEcef(33.7756, -84.3963);
+  const Matrix enu{{0, 0, 0}, {35, -15, 2}};
+  const Matrix ecef = gnss::ecefFromEnu(enu, origin, rotation);
+  EXPECT(assert_equal(origin, Point3(ecef.row(0).transpose())));
+  EXPECT(assert_equal(gnss::ecefFromEnu(Point3(35, -15, 2), origin, rotation),
+                      Point3(ecef.row(1).transpose()), 1e-8));
+  EXPECT(assert_equal(enu, gnss::enuFromEcef(ecef, origin, rotation), 1e-8));
+  CHECK_EXCEPTION(gnss::enuFromEcef(Matrix(enu.transpose()), origin, rotation),
+                  std::invalid_argument);
+}
+
+// Eigen point and trajectory expressions deduce the proper conversion
+// overload without casts at the call site.
+TEST(GnssCommon, CoordinateExpressions) {
+  const Point3 origin = gnss::ecefFromLla(33.7756, -84.3963, 290);
+  const Rot3 rotation = gnss::enuRotationFromEcef(33.7756, -84.3963);
+  const Point3 enu(35, -15, 2), offset(3, 4, 5);
+  const Point3 ecef = gnss::ecefFromEnu(enu, origin, rotation);
+  const auto local =
+      gnss::enuFromEcef(ecef + offset - offset, origin, rotation);
+  const auto global =
+      gnss::ecefFromEnu(enu - offset + offset, origin, rotation);
+  static_assert(std::is_same_v<decltype(local), const Point3>);
+  static_assert(std::is_same_v<decltype(global), const Point3>);
+  EXPECT(assert_equal(enu, local, 1e-8));
+  EXPECT(assert_equal(ecef, global, 1e-8));
+
+  const Matrix3 points{{0, 0, 0}, {35, -15, 2}, {10, 2, 1}};
+  const Matrix trajectory = points;
+  const auto transformed =
+      gnss::ecefFromEnu(points + Matrix3::Zero(), origin, rotation);
+  static_assert(std::is_same_v<decltype(transformed), const Matrix>);
+  EXPECT(assert_equal(gnss::ecefFromEnu(trajectory, origin, rotation),
+                      transformed, 1e-8));
+  EXPECT(assert_equal(
+      trajectory,
+      gnss::enuFromEcef(transformed + Matrix::Zero(3, 3), origin, rotation),
+      1e-8));
+
+  // A column of a dynamically-sized matrix is still a point.
+  const Matrix column = ecef;
+  EXPECT(assert_equal(enu, gnss::enuFromEcef(column.col(0), origin, rotation),
+                      1e-8));
+  const Vector invalid = Vector::Zero(2);
+  CHECK_EXCEPTION(gnss::ecefFromEnu(invalid, origin, rotation),
+                  std::invalid_argument);
+}
+
 // Representative ECEF positions for an Earth-surface receiver and a satellite.
 static const Point3 kReceiverEcef(-3961900.0, 3349000.0, 3698215.0);
 static const Point3 kSatelliteEcef(15525000.0, 12000000.0, 19050000.0);

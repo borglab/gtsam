@@ -1,0 +1,11 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=3.5mm label_font=small
+
+label0 = f_{\mathrm{SD}}
+
+# SingleDifferenceDopplerFactorArm has pose and velocity keys only.
+variable P_k (0,0) color=blue!18
+variable V_k (4,0) color=blue!18
+factor {P_k,V_k} (2,0) color=teal!75!black
+text label0 (2,0.65) font=scriptsize color=teal!75!black

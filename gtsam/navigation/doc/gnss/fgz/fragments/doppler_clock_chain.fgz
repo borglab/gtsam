@@ -1,0 +1,20 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=3.5mm label_font=small
+
+label0 = f_{\mathrm{prior}}
+label1 = f_{D,1}
+label2 = f_{D,2}
+
+# Consecutive undifferenced Doppler batches share a clock key.
+variable B_0 (0,2) color=orange!20
+variable B_1 (4,2) color=orange!20
+variable B_2 (8,2) color=orange!20
+variable V_1 (2,-1) color=blue!18
+variable V_2 (6,-1) color=blue!18
+factor {B_0} (-1.8,2) color=orange!80!black
+text label0 (-1.8,2.65) font=scriptsize color=orange!80!black
+factor {B_0,B_1,V_1} (2,0.8) color=teal!75!black
+text label1 (2,1.45) font=scriptsize color=teal!75!black
+factor {B_1,B_2,V_2} (6,0.8) color=teal!75!black
+text label2 (6,1.45) font=scriptsize color=teal!75!black
