@@ -28,13 +28,22 @@ namespace gtsam {
 
 namespace internal {
 
+/// Row of a type's D=1 QCQP vector where its Euclidean coordinates start.
+/// Defaults to 0; types with extra lifted rows define QcqpCoordinateOffset.
+template <typename T, typename = void>
+struct QcqpCoordinateOffset : std::integral_constant<int, 0> {};
+
+template <typename T>
+struct QcqpCoordinateOffset<
+    T, std::void_t<decltype(traits<T>::QcqpCoordinateOffset)>>
+    : std::integral_constant<int, traits<T>::QcqpCoordinateOffset> {};
+
 /// True for vector-space poses whose D=1 QCQP vector holds their coordinates.
 template <typename Pose>
 inline constexpr bool kWnoaQcqpSupported =
     std::is_same_v<typename traits<Pose>::structure_category,
                    vector_space_tag> &&
-    HasQcqpVariableTraits<Pose, 1>::value &&
-    HasQcqpVectorDim<Pose>::value &&
+    HasQcqpVariableTraits<Pose, 1>::value && HasQcqpVectorDim<Pose>::value &&
     HasQcqpVariableTraits<typename traits<Pose>::TangentVector, 1>::value;
 
 }  // namespace internal
@@ -76,21 +85,18 @@ class WnoaQcqpMotionFactor : public WnoaMotionFactor<Pose> {
   /**
    * Append this factor's exact D=1 QCQP cost.
    *
-   * The motion residual is [p2 - p1 - dt*v1; v2 - v1]. For QCQP pose
-   * vectors X1 and X2, it equals B*[X1; v1; X2; v2], where
+   * For vector-space poses, the WNOA residual is
+   * [p2 - p1 - dt*v1; v2 - v1] = B*[X1; v1; X2; v2],
+   * where B = [[-S, -dt*I, S, 0], [0, -I, 0, I]] and S selects
+   * the Euclidean coordinates from each lifted pose.
    *
-   *   B = [[-S, -dt*I, S, 0],
-   *        [ 0,     -I, 0, I]]
+   * The whitened cost is represented directly as a JacobianFactor
+   * with zero right-hand side to reduce numerical cancellation.
+   * No additional QCQP constraints are required.
    *
-   * and S selects entries 0 through dim-1. For AugmentedPoint's [x; u]
-   * representation, S = [I 0].
-   *
-   * The cost is stored as a whitened JacobianFactor to avoid forming the
-   * normal equations. Variable constraints are collected separately.
-   *
-   * @throws std::invalid_argument if columnDimension is not 1.
-   * @throws std::runtime_error if Pose is not a supported vector-space type
-   * with QCQP traits.
+   * Only vector-space poses with QCQP traits are supported.
+   * @throws std::invalid_argument for columnDimension other than 1.
+   * @throws std::runtime_error for unsupported pose types.
    */
   void qcqpFactors(NonlinearFactorGraph& costs,
                    NonlinearEqualityConstraints& constraints,
@@ -106,6 +112,7 @@ class WnoaQcqpMotionFactor : public WnoaMotionFactor<Pose> {
             "WnoaQcqpMotionFactor::qcqpFactors only supports D=1.");
       }
       constexpr int poseDim = traits<Pose>::QcqpVectorDim;
+      constexpr int offset = internal::QcqpCoordinateOffset<Pose>::value;
       constexpr int liftedDim = 2 * (poseDim + dim);
       // Columns: [X1 (poseDim) | v1 | X2 (poseDim) | v2 | constant slot].
       constexpr int pose1 = 0, vel1 = poseDim, pose2 = poseDim + dim,
@@ -113,9 +120,9 @@ class WnoaQcqpMotionFactor : public WnoaMotionFactor<Pose> {
 
       const auto kIdentity = Eigen::Matrix<double, dim, dim>::Identity();
       Matrix B = Matrix::Zero(2 * dim, liftedDim + 1);
-      B.block<dim, dim>(0, pose1) = -kIdentity;
+      B.block<dim, dim>(0, pose1 + offset) = -kIdentity;
       B.block<dim, dim>(0, vel1) = -deltaT_ * kIdentity;
-      B.block<dim, dim>(0, pose2) = kIdentity;
+      B.block<dim, dim>(0, pose2 + offset) = kIdentity;
       B.block<dim, dim>(dim, vel1) = -kIdentity;
       B.block<dim, dim>(dim, vel2) = kIdentity;
 

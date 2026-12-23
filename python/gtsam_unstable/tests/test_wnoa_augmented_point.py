@@ -529,28 +529,48 @@ class TestWnoaFullGp(unittest.TestCase):
         self.assertAlmostEqual(eq, 0.0, delta=1e-10)
         self.assertAlmostEqual(ineq, 0.0, delta=1e-10)
 
+        # The QCQP objective at the zero lift is its constant term.
+        zero = gtsam.Values()
+        for state in self.all_states:
+            insert_state(zero, state, np.zeros(3), np.zeros(3))
+        constant_term = problem.evaluate(self.lift(zero))[0]
+        solver_tolerance = 1e-10  # GTSAM's default MOSEK tolerances.
+
         for sdp in (
             gtsam.MosekMonolithicSDP(problem),
             gtsam.MosekChordalSDP(
                 problem, gtsam.ChordalOrderingType.Colamd),
         ):
             with self.subTest(solver=type(sdp).__name__):
-                # Tight convergence tolerances are needed for the objective check.
-                self.assertTrue(sdp.solve({
-                    "intpntCoTolRelGap": 1e-12,
-                    "intpntCoTolDfeas": 1e-12,
-                    "intpntCoTolPfeas": 1e-12,
-                    "intpntCoTolInfeas": 1e-10,
-                }))
-                self.assertLessEqual(
-                    sdp.objectiveValue(), nonlinear_cost * (1 + 1e-6) + 1e-9)
+                self.assertTrue(sdp.solve())
+                self.assertEqual(
+                    sdp.problemStatus(),
+                    "ProblemStatus::PrimalAndDualFeasible")
+
+                # Account for numerical errors amplified by the objective constant.
+                self.assertAlmostEqual(
+                    sdp.objectiveValue(), nonlinear_cost,
+                    delta=1e-6 * nonlinear_cost
+                    + 10 * solver_tolerance * constant_term)
+
                 # Each position block holds [x, u]; each velocity block holds v.
                 dims = sdp.orderedKeyDims()
                 solution = sdp.qcqpValues()
+                recovered = gtsam.Values()
                 for state in self.all_states:
                     self.assertEqual(dims[state.pose], 4)
                     self.assertEqual(dims[state.velocity], 3)
                     self.assertEqual(solution.atMatrix(state.pose).shape, (4, 1))
+
+                    position = gtsam_unstable.fromQcqpValue3(
+                        solution.atMatrix(state.pose)).vector().reshape(3)
+                    velocity = solution.atMatrix(state.velocity).reshape(3)
+                    insert_state(recovered, state, position, velocity)
+
+                # Check the physical trajectory independently of the
+                # SDP objective's numerical accuracy.
+                self.assertLessEqual(
+                    full_gp.error(recovered), nonlinear_cost * (1 + 1e-6))
 
 
 if __name__ == "__main__":
