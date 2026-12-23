@@ -73,7 +73,6 @@ currentBias = imuBias.ConstantBias(zeros(3,1), zeros(3,1));
 sigma_init_v = noiseModel.Isotropic.Sigma(3, 1.0);
 sigma_init_b = noiseModel.Isotropic.Sigmas([ 0.100; 0.100; 0.100; 5.00e-05; 5.00e-05; 5.00e-05 ]);
 sigma_between_b = [ IMU_metadata.AccelerometerBiasSigma * ones(3,1); IMU_metadata.GyroscopeBiasSigma * ones(3,1) ];
-w_coriolis = [0;0;0];
 
 %% generate trajectory and landmarks
 trajectory = flight_trajectory();
@@ -209,29 +208,21 @@ for i=1:size(trajectory)-1
         
         %% IMU
         deltaT = 1;
-        logmap = Pose3.Logmap(step);
+        logmap = Pose3.Logmap(step) / deltaT;
         omega = logmap(1:3);
         velocity = logmap(4:6);
-       
-        % Simulate IMU measurements, considering Coriolis effect 
-        % (in this simple example we neglect gravity and there are no other forces acting on the body)
-        acc_omega = imuSimulator.calculateIMUMeas_coriolis( ...
-        omega, omega, velocity, velocity, deltaT);
-    
-%         [ currentIMUPoseGlobal, currentVelocityGlobal ] = imuSimulator.integrateTrajectory( ...
-%     currentIMUPoseGlobal, omega, velocity, velocity, deltaT);
 
-        currentSummarizedMeasurement = PreintegratedImuMeasurements(IMU_params,currentBias);
-    
-        accMeas = acc_omega(1:3)-n_gravity;
-        omegaMeas = acc_omega(4:6);
-        currentSummarizedMeasurement.integrateMeasurement(accMeas, omegaMeas, deltaT);
+        % Interpolate the ground-truth poses with a constant body twist.
+        % The runner generates ideal body-frame readings including gravity.
+        scenario = ConstantTwistScenario(omega, velocity, pose_prev);
+        runner = ScenarioRunner(scenario, IMU_params, deltaT / 100, imuBias.ConstantBias());
+        currentSummarizedMeasurement = runner.integrate(deltaT, currentBias, false);
 
         %% create IMU factor
         fg.add(ImuFactor( ...
         xKey_prev, currentVelKey-1, ...
         xKey, currentVelKey, ...
-        currentBiasKey, currentSummarizedMeasurement));
+        currentBiasKey-1, currentSummarizedMeasurement));
     
         % Bias evolution as given in the IMU metadata
         fg.add(BetweenFactorConstantBias(currentBiasKey-1, currentBiasKey, imuBias.ConstantBias(zeros(3,1), zeros(3,1)), ...

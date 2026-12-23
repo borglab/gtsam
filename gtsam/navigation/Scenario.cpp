@@ -17,6 +17,8 @@
 
 #include <gtsam/navigation/Scenario.h>
 
+#include <cmath>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <fstream>
@@ -47,6 +49,20 @@ Vector3 Scenario::velocity_b(double t) const {
 Vector3 Scenario::acceleration_b(double t) const {
   const Rot3 nRb = rotation(t);
   return nRb.transpose() * acceleration_n(t);
+}
+
+Vector3 Scenario::alpha_b(double t) const {
+  constexpr double halfStep = 1e-5;
+  double before = t - halfStep;
+  double after = t + halfStep;
+  // At large timestamps a nominal step can round back to t.
+  if (before == t) {
+    before = std::nextafter(t, std::numeric_limits<double>::lowest());
+  }
+  if (after == t) {
+    after = std::nextafter(t, std::numeric_limits<double>::max());
+  }
+  return (omega_b(after) - omega_b(before)) / (after - before);
 }
 
 Pose3 ConstantTwistScenario::pose(double t) const {
@@ -87,6 +103,20 @@ Pose3 DiscreteScenario::pose(double t) const {
 
 Vector3 DiscreteScenario::omega_b(double t) const {
   return interpolate(angularVelocities_b_, t);
+}
+
+Vector3 DiscreteScenario::alpha_b(double t) const {
+  const auto& samples = angularVelocities_b_;
+  if (samples.size() == 1 || t < samples.begin()->first ||
+      t > samples.rbegin()->first) {
+    return Vector3::Zero();
+  }
+  auto upper = samples.upper_bound(t);
+  if (upper == samples.end()) --upper;
+  const auto lower = std::prev(upper);
+  const double dt = upper->first - lower->first;
+  if (dt < 1e-9) return Vector3::Zero();  // Match interpolate().
+  return (upper->second - lower->second) / dt;
 }
 
 Vector3 DiscreteScenario::velocity_n(double t) const {

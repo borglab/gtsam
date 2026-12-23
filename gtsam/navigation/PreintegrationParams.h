@@ -48,7 +48,9 @@ struct GTSAM_EXPORT PreintegrationParams: PreintegratedRotationParams {
   bool use2ndOrderCoriolis;
 
  public:
-  Vector3 n_gravity; ///< Gravity vector in nav frame
+  /// Constant gravity vector in the navigation frame. With omegaCoriolis
+  /// set, the centrifugal acceleration due to position is modeled separately.
+  Vector3 n_gravity;
 
  private:
   ImuFactorErrorMode imuFactorErrorMode_;

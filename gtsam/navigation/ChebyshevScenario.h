@@ -79,6 +79,10 @@ class GTSAM_EXPORT ChebyshevScenario : public Scenario {
   /// Angular velocity in the body frame, in radians per second.
   Vector3 omega_b(double t) const override;
 
+  /// Analytical angular acceleration in the body frame (rad/s²).
+  /// Queries outside the interval use the nearest endpoint's rate derivative.
+  Vector3 alpha_b(double t) const override;
+
   /// Interpolated velocity in the navigation frame.
   Vector3 velocity_n(double t) const override;
 

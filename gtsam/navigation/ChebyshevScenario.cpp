@@ -128,6 +128,32 @@ Vector3 ChebyshevScenario::omega_b(double t) const {
   return bodyRate.head<3>();
 }
 
+Vector3 ChebyshevScenario::alpha_b(double t) const {
+  if (!std::isfinite(t)) {
+    throw std::invalid_argument("Expected a finite scenario time");
+  }
+  const double dt = std::clamp(t, origin_.time(), end_) - origin_.time();
+  const size_t n = parameters_.cols();
+  const auto weights = Chebyshev2::CalculateWeights(n, dt, 0.0, duration());
+  const auto derivativeWeights =
+      Chebyshev2::DerivativeWeights(n, dt, 0.0, duration());
+  const auto angularRates = derivatives_.topRows<3>();
+  const Vector3 phi = parameters_.topRows<3>() * weights.transpose();
+  const Vector3 phiDot = angularRates * weights.transpose();
+  // Center the rates at the nearest node, as in the nodal differentiation.
+  Eigen::Index nearest;
+  (parameters_.row(9).array() - dt).abs().minCoeff(&nearest);
+  const Vector3 phiDdot =
+      (angularRates.colwise() - angularRates.col(nearest)) *
+      derivativeWeights.transpose();
+
+  // Differentiate omega_b = J_r(phi) * phiDot using the SO(3) kernel.
+  const so3::DexpFunctor rotation(phi);
+  Matrix3 D_phi, D_phiDot;
+  rotation.Jacobian().applyRight(phiDot, D_phi, D_phiDot);
+  return D_phi * phiDot + D_phiDot * phiDdot;
+}
+
 Vector3 ChebyshevScenario::velocity_n(double t) const {
   return evaluate(t).velocity();
 }

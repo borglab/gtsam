@@ -242,13 +242,39 @@ TEST(ChebyshevScenario, BodyRates) {
   }
   const ChebyshevScenario motion(samples);
   const auto velocity = [&](double t) { return motion.velocity_n(t); };
+  const auto omega = [&](double t) { return motion.omega_b(t); };
   for (double t : {0.25, 1.0, 1.75}) {
     EXPECT(assert_equal(rotation(t), motion.rotation(t), 1e-10));
     EXPECT(assert_equal(numericalDerivative11<Rot3, double>(rotation, t),
                         motion.omega_b(t), 1e-9));
     EXPECT(assert_equal(numericalDerivative11<Vector3, double>(velocity, t),
                         motion.acceleration_n(t), 1e-9));
+    EXPECT(assert_equal(numericalDerivative11<Vector3, double>(omega, t),
+                        motion.alpha_b(t), 1e-9));
   }
+  EXPECT(assert_equal(motion.alpha_b(0), motion.alpha_b(-1)));
+  EXPECT(assert_equal(motion.alpha_b(2), motion.alpha_b(3)));
+}
+
+// Piecewise-linear angular velocity has one-sided slopes at the knots.
+TEST(DiscreteScenario, AngularAcceleration) {
+  const std::map<double, Pose3> poses{{0.0, Pose3()}};
+  const std::map<double, Vector3> zero{{0.0, Vector3::Zero()}};
+  const std::map<double, Vector3> rates{
+      {0.0, Vector3::Zero()}, {1.0, Vector3(0, 0, 2)},
+      {3.0, Vector3(0, 0, 4)}};
+  const DiscreteScenario motion(poses, rates, zero, zero);
+  for (double t : {0.0, 0.5}) {
+    EXPECT(assert_equal(Vector3(0, 0, 2), motion.alpha_b(t)));
+  }
+  for (double t : {1.0, 2.0, 3.0}) {
+    EXPECT(assert_equal(Vector3(0, 0, 1), motion.alpha_b(t)));
+  }
+  for (double t : {-1.0, 4.0}) {
+    EXPECT(assert_equal(Vector3(0, 0, 0), motion.alpha_b(t)));
+  }
+  const DiscreteScenario single(poses, zero, zero, zero);
+  EXPECT(assert_equal(Vector3(0, 0, 0), single.alpha_b(0)));
 }
 
 // Two endpoints suffice for a constant body rate and body acceleration.
