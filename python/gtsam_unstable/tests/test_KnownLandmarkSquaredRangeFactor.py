@@ -115,9 +115,10 @@ class TestKnownLandmarkSquaredRangeFactor(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "AugmentedPoint"):
                     gtsam.QcqpProblem(ordinary_graph)
 
-    def test_qcqp_rejects_negative_homogeneous_coordinate(self):
-        """The negated lift of an exact solution has zero cost but is infeasible."""
-        model = gtsam.noiseModel.Unit.Create(1)
+    def test_qcqp_weighted_cost_and_lift_constraint(self):
+        """Weighted costs with C = d^2 - |L|^2 < 0, = 0, > 0 match the nonlinear
+        graph on the [x, u] lift, and one equality detects an inconsistent u."""
+        model = gtsam.noiseModel.Isotropic.Sigma(1, 0.5)
         for dimension in (2, 3):
             with self.subTest(dimension=dimension):
                 coordinates = np.arange(1.0, dimension + 1)
@@ -125,22 +126,29 @@ class TestKnownLandmarkSquaredRangeFactor(unittest.TestCase):
                 factor_type = getattr(
                     gtsam_unstable, f"KnownLandmarkSquaredRangeFactorAugmentedPoint{dimension}"
                 )
+                landmark = np.full(dimension, 2.0)
                 graph = gtsam.NonlinearFactorGraph()
-                for landmark in np.eye(dimension + 1, dimension) * 4.0:
-                    graph.add(factor_type(
-                        0, landmark, np.linalg.norm(coordinates - landmark), model
-                    ))
-                problem = gtsam.QcqpProblem(graph)  # No h = 1 constraint is added.
+                for constant in (-3.0, 0.0, 5.0):
+                    measured = np.sqrt(landmark @ landmark + constant)
+                    graph.add(factor_type(0, landmark, measured, model))
+                problem = gtsam.QcqpProblem(graph)
+                self.assertEqual(problem.dim()[1:], (1, 0))
+
+                values = gtsam.Values()
+                getattr(gtsam_unstable, f"insertAugmentedPoint{dimension}")(0, point, values)
                 lift = getattr(gtsam_unstable, f"qcqpValue{dimension}")(point)
-                for sign, feasible in ((1.0, True), (-1.0, False)):
-                    lifted = gtsam.Values()
-                    lifted.insert(0, sign * lift)
-                    cost, equalities, _ = problem.evaluate(lifted)
-                    self.assertAlmostEqual(cost, 0.0, places=10)
-                    if feasible:
-                        self.assertAlmostEqual(equalities, 0.0, places=10)
-                    else:
-                        self.assertGreater(equalities, 1.0)
+                lifted = gtsam.Values()
+                lifted.insert(0, lift)
+                cost, equalities, _ = problem.evaluate(lifted)
+                self.assertGreater(cost, 1.0)
+                self.assertAlmostEqual(cost / graph.error(values), 1.0, places=12)
+                self.assertAlmostEqual(equalities, 0.0, places=12)
+
+                inconsistent = lift.copy()
+                inconsistent[-1, 0] += 1.0
+                broken = gtsam.Values()
+                broken.insert(0, inconsistent)
+                self.assertAlmostEqual(problem.evaluate(broken)[1], 1.0, places=12)
 
 
 if __name__ == "__main__":

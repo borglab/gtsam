@@ -19,7 +19,6 @@
 #include <gtsam/constrained/QcqpProblem.h>
 
 #include <Eigen/Core>
-#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -42,8 +41,8 @@ namespace gtsam {
  * when QCQP conversion is required.
  *
  * Its tangent space has dimension N. For D=1, its lifted representation is
- * X = [h, x.transpose(), u].transpose(), where the canonical lift has h = 1
- * and u = x.dot(x). The N+2 QCQP coordinates are not tangent coordinates.
+ * X = [x.transpose(), u].transpose(); the canonical lift has u = x.dot(x).
+ * The N+1 QCQP coordinates are not tangent coordinates.
  *
  * @tparam N Number of Euclidean coordinates (strictly positive).
  * @ingroup geometry
@@ -146,10 +145,8 @@ using AugmentedPoint3 = AugmentedPoint<3>;
 /**
  * GTSAM vector-space traits and D=1 QCQP lift for AugmentedPoint<N>.
  *
- * The lifted variable X = [h, x.transpose(), u].transpose() satisfies
- * x.dot(x) - h*u = 0, h*h = 1, and h = 1. Fixing h = 1 makes x the Euclidean
- * coordinates in every lifted variable, so costs that read x directly agree
- * with the recovered point x/h.
+ * The lifted variable X = [x.transpose(), u].transpose() satisfies
+ * x.dot(x) - u = 0.
  *
  * @tparam N Euclidean point dimension.
  */
@@ -160,13 +157,10 @@ struct traits<AugmentedPoint<N>>
   using VectorType = typename Point::VectorType;
 
   /// Number of rows in the D=1 lifted QCQP variable.
-  static constexpr int QcqpVectorDim = N + 2;
-
-  /// Row of the lifted variable [h, x, u] where the coordinates x start.
-  static constexpr int QcqpCoordinateOffset = 1;
+  static constexpr int QcqpVectorDim = N + 1;
 
   /**
-   * Lift a point to [1, x.transpose(), x.dot(x)].transpose().
+   * Lift a point to [x.transpose(), x.dot(x)].transpose().
    *
    * @tparam D Number of QCQP columns; only D=1 is supported.
    * @throws std::invalid_argument for D other than 1.
@@ -175,9 +169,8 @@ struct traits<AugmentedPoint<N>>
   static Matrix QcqpValue(const Point& value) {
     if constexpr (D == 1) {
       Eigen::Matrix<double, QcqpVectorDim, 1> X;
-      X(0) = 1.0;
-      X.template segment<N>(1) = value.vector();
-      X(N + 1) = value.dot(value);
+      X.template head<N>() = value.vector();
+      X(N) = value.dot(value);
       return X;
     } else {
       throw std::invalid_argument(
@@ -186,38 +179,28 @@ struct traits<AugmentedPoint<N>>
   }
 
   /**
-   * Return the three equalities as (A, a, b) triples.
+   * Return the D=1 lift equality as an (A, a, b) triple.
    *
-   * Each tuple represents X.transpose()*A*X + 2*a.dot(X) = b. The first
-   * equality enforces x.dot(x) = h*u and the second h*h = 1; both use an empty
-   * linear term a. The third, with A = 0, enforces h = 1, which excludes the
-   * h = -1 solutions that h*h = 1 alone admits. h*h = 1 is kept because an SDP
-   * relaxation lowers it to a constraint on the second moments, which h = 1
-   * alone does not constrain.
+   * The equality X.transpose() * A * X + 2 * a.dot(X) = b enforces
+   * x.dot(x) - u = 0 for X = [x.transpose(), u].transpose().
    *
-   * @tparam D Number of QCQP columns; only D=1 is supported.
-   * @throws std::invalid_argument for D other than 1.
+   * Only D=1 is supported; other values throw std::invalid_argument.
    */
   template <int D = 1>
   static std::vector<std::tuple<Matrix, Vector, double>> QcqpConstraints() {
     if constexpr (D == 1) {
       std::vector<std::tuple<Matrix, Vector, double>> constraints;
-      constraints.reserve(3);
+      constraints.reserve(1);
 
-      Matrix liftConstraint = Matrix::Zero(QcqpVectorDim, QcqpVectorDim);
-      liftConstraint.block(1, 1, N, N).setIdentity();
-      liftConstraint(0, N + 1) = -0.5;
-      liftConstraint(N + 1, 0) = -0.5;
-      constraints.emplace_back(liftConstraint, Vector(), 0.0);
+      Matrix quadraticLiftConstraint =
+          Matrix::Zero(QcqpVectorDim, QcqpVectorDim);
+      quadraticLiftConstraint.block(0, 0, N, N).setIdentity();
 
-      Matrix normalization = Matrix::Zero(QcqpVectorDim, QcqpVectorDim);
-      normalization(0, 0) = 1.0;
-      constraints.emplace_back(normalization, Vector(), 1.0);
+      Vector linearLiftConstraint = Vector::Zero(QcqpVectorDim);
+      linearLiftConstraint(N) = -0.5;  // 2 * a.dot(X) = -u.
 
-      Vector homogeneous = Vector::Zero(QcqpVectorDim);
-      homogeneous(0) = 0.5;  // 2 * a.dot(X) = h.
-      constraints.emplace_back(Matrix::Zero(QcqpVectorDim, QcqpVectorDim),
-                               homogeneous, 1.0);
+      constraints.emplace_back(quadraticLiftConstraint, linearLiftConstraint,
+                               0.0);
       return constraints;
     } else {
       throw std::invalid_argument(
@@ -226,14 +209,12 @@ struct traits<AugmentedPoint<N>>
   }
 
   /**
-   * Recover an AugmentedPoint from a D=1 QCQP column.
+   * Recover an AugmentedPoint from a D=1 QCQP column [x, u].
    *
-   * The recovered Euclidean coordinates are x/h. This removes the global
-   * sign ambiguity in the homogeneous representation, provided h is nonzero.
+   * Returns the first N entries as the point coordinates. This does not
+   * check whether u equals x.dot(x) or whether the entries are finite.
    *
-   * @param X Lifted (N+2)-by-1 column.
-   * @throws std::invalid_argument for unsupported D, invalid dimensions,
-   *         or a non-finite or near-zero homogenization coordinate.
+   * Throws std::invalid_argument for unsupported D or invalid dimensions.
    */
   template <int D = 1>
   static Point FromQcqpValue(const Matrix& X) {
@@ -245,13 +226,7 @@ struct traits<AugmentedPoint<N>>
             std::to_string(QcqpVectorDim) + "-by-1 vector.");
       }
 
-      const double h = X(0, 0);
-      if (!std::isfinite(h) || std::abs(h) < 1e-9) {
-        throw std::invalid_argument(
-            "traits<AugmentedPoint>::FromQcqpValue requires a finite, "
-            "nonzero homogenization coordinate.");
-      }
-      const VectorType coordinates = X.col(0).segment<N>(1) / h;
+      const VectorType coordinates = X.col(0).segment<N>(0);
       return Point(coordinates);
     } else {
       throw std::invalid_argument(

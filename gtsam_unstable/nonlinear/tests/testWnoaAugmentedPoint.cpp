@@ -574,8 +574,8 @@ Values lift(const Values& typed) {
   return lifted;
 }
 
-// Verifies that the motion cost is exact on the canonical lift and that only
-// the pose keys add lift constraints.
+// Verifies that the motion cost is exact on the canonical lift and that each
+// pose key adds its single lift constraint while velocities add none.
 TEST(WnoaAugmentedPointQcqp, MotionCostMatchesNonlinear) {
   const Vector3 psd = Vector3::Constant(0.2);
   const Values values = knotValues();
@@ -594,15 +594,94 @@ TEST(WnoaAugmentedPointQcqp, MotionCostMatchesNonlinear) {
   EXPECT_DOUBLES_EQUAL(graph.error(values), problem.costs().error(lifted),
                        1e-9);
   EXPECT_LONGS_EQUAL(1, problem.costs().size());
-  EXPECT_LONGS_EQUAL(6, problem.eConstraints().size());
+  EXPECT_LONGS_EQUAL(2, problem.eConstraints().size());
+  KeySet constrainedKeys;
   for (const auto& constraint : problem.eConstraints()) {
     EXPECT_LONGS_EQUAL(1, constraint->size());
+    constrainedKeys.insert(constraint->front());
   }
+  EXPECT_LONGS_EQUAL(2, constrainedKeys.size());
+  EXPECT(constrainedKeys.count(fixtureLeft().pose) == 1);
+  EXPECT(constrainedKeys.count(fixtureRight().pose) == 1);
   EXPECT_DOUBLES_EQUAL(0.0, problem.eConstraints().violationNorm(lifted),
                        1e-12);
 }
 
-// Verifies the coordinate offset: plain Point3 poses have no lifted rows.
+// Verifies that the motion cost reads the coordinates x from rows 0..2 of the
+// lifted poses [x, u] and never reads u, so changing u alone leaves the cost
+// unchanged while violating the lift constraint.
+TEST(WnoaAugmentedPointQcqp, MotionCostSelectsPoseCoordinates) {
+  const Values values = knotValues();
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<WnoaQcqpMotionFactor<Point>>(
+      fixtureLeft(), fixtureRight(), fixturePsd());
+  const QcqpProblem problem(graph);
+  const auto cost = std::dynamic_pointer_cast<QpCost>(problem.costs().at(0));
+  CHECK(cost);
+
+  // Hessian blocks: [X1 (4) | v1 (3) | X2 (4) | v2 (3)], u at rows 3 and 10.
+  const HessianFactor& hessian = cost->hessianFactor();
+  const Matrix information = hessian.information();
+  EXPECT_LONGS_EQUAL(14, information.rows());
+  EXPECT_LONGS_EQUAL(4, hessian.getDim(hessian.begin()));
+  for (const int u : {3, 10}) {
+    EXPECT(information.row(u).isZero(0.0));
+    EXPECT(information.col(u).isZero(0.0));
+  }
+  EXPECT(hessian.linearTerm().isZero(0.0));
+  EXPECT_DOUBLES_EQUAL(0.0, hessian.constantTerm(), 0.0);
+
+  const Values lifted = lift(values);
+  Values changedU = lifted;
+  Matrix pose = changedU.at<Matrix>(fixtureLeft().pose);
+  pose(3, 0) += 2.0;
+  changedU.update(fixtureLeft().pose, pose);
+  EXPECT_DOUBLES_EQUAL(problem.costs().error(lifted),
+                       problem.costs().error(changedU), 1e-12);
+  EXPECT_DOUBLES_EQUAL(2.0, problem.eConstraints().violationNorm(changedU),
+                       1e-12);
+
+  // Moving the coordinates in the lift moves the cost like the nonlinear one.
+  const Vector3 shift(0.1, -0.2, 0.05);
+  Values shiftedValues = values;
+  shiftedValues.update(fixtureRight().pose, Point(fixtureP1() + shift));
+  EXPECT_DOUBLES_EQUAL(graph.error(shiftedValues),
+                       problem.costs().error(lift(shiftedValues)), 1e-9);
+  CHECK(std::abs(graph.error(shiftedValues) - graph.error(values)) > 1e-3);
+}
+
+// Verifies the exact motion cost and constraint count for 2D augmented poses,
+// whose lifts [x, u] have three rows and whose velocities have two.
+TEST(WnoaAugmentedPointQcqp, MotionCostMatchesNonlinear2D) {
+  using Point2D = AugmentedPoint<2>;
+  Values values;
+  values.insert(fixtureLeft().pose, Point2D(Vector2(1.0, -2.0)));
+  values.insert(fixtureLeft().velocity, Vector2(0.5, -0.25));
+  values.insert(fixtureRight().pose, Point2D(Vector2(1.3, -1.7)));
+  values.insert(fixtureRight().velocity, Vector2(0.25, 0.1));
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<WnoaQcqpMotionFactor<Point2D>>(
+      fixtureLeft(), fixtureRight(), Vector2(0.2, 0.5));
+  const QcqpProblem problem(graph);
+
+  Values lifted;
+  for (const auto& [key, point] : values.extract<Point2D>()) {
+    insertQcqpValue(key, point, lifted);
+  }
+  for (const auto& [key, velocity] : values.extract<Vector2>()) {
+    insertQcqpValue(key, velocity, lifted);
+  }
+  EXPECT_LONGS_EQUAL(3, lifted.at<Matrix>(fixtureLeft().pose).rows());
+  CHECK(graph.error(values) > 1.0);
+  EXPECT_DOUBLES_EQUAL(graph.error(values), problem.costs().error(lifted),
+                       1e-9);
+  EXPECT_LONGS_EQUAL(2, problem.eConstraints().size());
+  EXPECT_DOUBLES_EQUAL(0.0, problem.eConstraints().violationNorm(lifted),
+                       1e-12);
+}
+
+// Plain Point3 poses lift to themselves: the motion cost is exact and adds no
+// lift constraints.
 TEST(WnoaAugmentedPointQcqp, MotionCostWithPlainPoint3) {
   Values values;
   values.insert(fixtureLeft().pose, fixtureP0());
@@ -822,6 +901,40 @@ TEST(WnoaAugmentedPointFullGp, ConditionalMeanMatchesFixedNoiseInterpolation) {
   CHECK(knotPrior.error(initialKnots) > 1e-3);
   EXPECT_DOUBLES_EQUAL(knotPrior.error(initialKnots),
                        chainPrior.error(conditionalMean), 1e-9);
+}
+
+// Verifies that the full Gaussian process QCQP has exactly one unary lift
+// equality per position state, none for velocities, and an exact objective.
+TEST(WnoaAugmentedPointFullGp, QcqpConstraintsAndCost) {
+  const NonlinearFactorGraph measurements = measurementGraph();
+  const NonlinearFactorGraph fullGp = interpolateFactorGraph<Point>(
+      measurements, allStates(), {}, fixturePsd());
+  const QcqpProblem problem(qcqpFullGp(measurements));
+
+  KeySet expectedKeys, constrainedKeys;
+  for (const StateData& state : allStates()) expectedKeys.insert(state.pose);
+  EXPECT_LONGS_EQUAL(7, expectedKeys.size());
+  EXPECT_LONGS_EQUAL(expectedKeys.size(), problem.eConstraints().size());
+  for (const auto& constraint : problem.eConstraints()) {
+    EXPECT_LONGS_EQUAL(1, constraint->size());
+    constrainedKeys.insert(constraint->front());
+  }
+  EXPECT(constrainedKeys == expectedKeys);
+  EXPECT_LONGS_EQUAL(0, problem.iConstraints().size());
+
+  Values values;
+  for (const StateData& state : allStates()) {
+    values.insert(state.pose, Point(truePosition(state.time) +
+                                    Vector3(0.05 * state.time, -0.04, 0.03)));
+    values.insert(state.velocity, Vector3(0.3, 0.1 * state.time, -0.2));
+  }
+  const Values lifted = lift(values);
+  const double expected = fullGp.error(values);
+  CHECK(expected > 1.0);
+  EXPECT_DOUBLES_EQUAL(expected, problem.costs().error(lifted),
+                       1e-10 * expected);
+  EXPECT_DOUBLES_EQUAL(0.0, problem.eConstraints().violationNorm(lifted),
+                       1e-12);
 }
 
 // Verifies that the full Gaussian process QCQP, solved locally with an

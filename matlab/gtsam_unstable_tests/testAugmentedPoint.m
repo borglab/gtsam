@@ -68,17 +68,23 @@ coordinates = (1:dimension)';
 point = feval(sprintf('gtsam.AugmentedPoint%d', dimension), coordinates);
 key = bitshift(uint64(1), 40) + uint64(dimension);
 lift = feval(sprintf('gtsam.qcqpValue%d', dimension), point);
-expected = [1; coordinates; coordinates' * coordinates];
+expected = [coordinates; coordinates' * coordinates];
 assert(isequal(lift, expected));
 recover = str2func(sprintf('gtsam.fromQcqpValue%d', dimension));
 recovered = recover(lift);
-negative = recover(-lift);
 assert(recovered.equals(point));
-assert(negative.equals(point));
-assertThrows(@() recover(zeros(dimension + 1, 1)), ...
-    sprintf('requires a %d-by-1', dimension + 2));
-assertThrows(@() recover(zeros(dimension + 2, 1)), ...
-    'nonzero homogenization coordinate');
+% Recovery reads x directly: no sign removal and no projection of u.
+negative = recover(-lift);
+assert(isequal(negative.vector(), -coordinates));
+inconsistent = lift;
+inconsistent(end) = inconsistent(end) + 1;
+assert(recover(inconsistent).equals(point));
+origin = recover(zeros(dimension + 1, 1));
+assert(isequal(origin.vector(), zeros(dimension, 1)));
+for liftSize = [dimension, dimension + 2]
+    assertThrows(@() recover(zeros(liftSize, 1)), ...
+        sprintf('requires a %d-by-1', dimension + 1));
+end
 lifted = gtsam.Values();
 insert = str2func(sprintf('gtsam.insertQcqpValue%d', dimension));
 insert(key, point, lifted);

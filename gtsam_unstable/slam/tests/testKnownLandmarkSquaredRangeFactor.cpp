@@ -22,6 +22,8 @@
 #include <gtsam_unstable/slam/KnownLandmarkSquaredRangeFactor.h>
 
 #include <Eigen/Core>
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -190,7 +192,8 @@ TEST(KnownLandmarkSquaredRangeFactor, AugmentedPoint1D) {
   Values lifted;
   insertQcqpValue<1>(kKey, point, lifted);
   EXPECT_LONGS_EQUAL(1, qcqp.costs().size());
-  EXPECT_LONGS_EQUAL(3, qcqp.eConstraints().size());
+  EXPECT_LONGS_EQUAL(1, qcqp.eConstraints().size());
+  EXPECT_LONGS_EQUAL(2, lifted.at<Matrix>(kKey).rows());
   EXPECT_DOUBLES_EQUAL(graph.error(values), qcqp.costs().error(lifted), 1e-12);
   EXPECT_DOUBLES_EQUAL(0.0, qcqp.eConstraints().violationNorm(lifted), 1e-12);
 }
@@ -247,43 +250,73 @@ TEST(KnownLandmarkSquaredRangeFactor, AugmentedLandmarkConstructor2D) {
                       fromAugmented.evaluateError(point)));
 }
 
-// The whitened lifted quadratic cost must match the nonlinear information-
-// weighted least-squares cost. The cost is invariant to negating the lift, but
-// the variable constraints fix h = 1 and so reject the negated lift.
+// The whitened lifted cost must match the nonlinear information-weighted
+// least-squares cost when the measurement constant C = d^2 - |L|^2 is
+// negative, zero, or positive, at the canonical lifts of several points.
 TEST(KnownLandmarkSquaredRangeFactor, AugmentedPoint2DWeightedQcqpCost) {
-  const Point point(VectorType(1.0, 2.0));
-  const VectorType landmark(4.0, 6.0);
+  const VectorType landmark(4.0, 6.0);  // |L|^2 = 52.
   Matrix information(1, 1);
   information << 4.0;
   const auto model = noiseModel::Gaussian::Information(information);
 
+  for (const double measuredRange : {4.0, std::sqrt(52.0), 9.0}) {
+    NonlinearFactorGraph graph;
+    graph.emplace_shared<Factor>(kKey, landmark, measuredRange, model);
+    const QcqpProblem qcqp(graph);
+    EXPECT_LONGS_EQUAL(1, qcqp.costs().size());
+    EXPECT_LONGS_EQUAL(1, qcqp.eConstraints().size());
+
+    for (const VectorType& coordinates :
+         {VectorType(1.0, 2.0), VectorType(-3.0, 0.5), VectorType(4.0, 6.0)}) {
+      const Point point(coordinates);
+      Values nonlinearValues, liftedValues;
+      nonlinearValues.insert(kKey, point);
+      insertQcqpValue<2>(kKey, point, liftedValues);
+      const double expected = graph.error(nonlinearValues);
+      EXPECT_DOUBLES_EQUAL(expected, qcqp.costs().error(liftedValues),
+                           1e-10 * std::max(1.0, expected));
+      EXPECT_DOUBLES_EQUAL(0.0, qcqp.eConstraints().violationNorm(liftedValues),
+                           1e-12);
+    }
+  }
+
+  // Value from the original fixture: 0.5 * 4 * (25 - 16)^2.
   NonlinearFactorGraph graph;
   graph.emplace_shared<Factor>(kKey, landmark, 4.0, model);
-
   Values nonlinearValues;
-  nonlinearValues.insert(kKey, point);
-  const QcqpProblem qcqp(graph);
-  Values liftedValues;
-  insertQcqpValue<2>(kKey, point, liftedValues);
-
-  EXPECT_LONGS_EQUAL(1, qcqp.costs().size());
-  EXPECT_LONGS_EQUAL(3, qcqp.eConstraints().size());
+  nonlinearValues.insert(kKey, Point(VectorType(1.0, 2.0)));
   EXPECT_DOUBLES_EQUAL(162.0, graph.error(nonlinearValues), 1e-12);
-  EXPECT_DOUBLES_EQUAL(graph.error(nonlinearValues),
-                       qcqp.costs().error(liftedValues), 1e-10);
-  EXPECT_DOUBLES_EQUAL(0.0, qcqp.eConstraints().violationNorm(liftedValues),
-                       1e-12);
+}
 
-  // X and -X have the same quadratic cost, but only X is feasible.
-  const Matrix negativeLift = -traits<Point>::QcqpValue<1>(point);
-  Values negativeValues;
-  negativeValues.insert(kKey, negativeLift);
-  EXPECT_DOUBLES_EQUAL(qcqp.costs().error(liftedValues),
-                       qcqp.costs().error(negativeValues), 1e-10);
-  EXPECT(qcqp.eConstraints().violationNorm(negativeValues) > 1.0);
+// The cost is affine-quadratic in X = [x, u] with HessianFactor terms
+// G = A^T A, g = A^T c, f = c^2 for the whitened row A = [-2 L^T, 1] / sigma
+// and c = (d^2 - |L|^2) / sigma, so that 0.5 (X^T G X - 2 X^T g + f) equals
+// 0.5 (A X - c)^2 for every X, not only on the lift manifold.
+TEST(KnownLandmarkSquaredRangeFactor, AugmentedPoint2DAffineCostTerms) {
+  const VectorType landmark(4.0, 6.0);
+  const double sigma = 0.5, measuredRange = 4.0;
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<Factor>(kKey, landmark, measuredRange,
+                               noiseModel::Isotropic::Sigma(1, sigma));
+  const QcqpProblem qcqp(graph);
+  const auto cost = std::dynamic_pointer_cast<QpCost>(qcqp.costs().at(0));
+  CHECK(cost);
 
-  const Values recovered = extractQcqpValues<2>(negativeValues);
-  EXPECT(recovered.at<Point>(kKey).equals(point));
+  const Vector A = (Vector(3) << -16.0, -24.0, 2.0).finished();  // Row / sigma.
+  const double c = (16.0 - 52.0) / sigma;                        // -72.
+  const HessianFactor& hessian = cost->hessianFactor();
+  EXPECT(assert_equal(Matrix(A * A.transpose()), hessian.information(), 1e-12));
+  EXPECT(assert_equal(Vector(c * A), Vector(hessian.linearTerm()), 1e-12));
+  EXPECT_DOUBLES_EQUAL(c * c, hessian.constantTerm(), 1e-12);
+
+  // An infeasible column: its u is not x^T x.
+  const Vector X = (Vector(3) << 0.5, -1.0, 3.0).finished();
+  Values lifted;
+  lifted.insert(kKey, Matrix(X));
+  EXPECT_DOUBLES_EQUAL(0.5 * std::pow(A.dot(X) - c, 2), cost->error(lifted),
+                       1e-9);
+  EXPECT_DOUBLES_EQUAL(std::abs(X.head<2>().squaredNorm() - X(2)),
+                       qcqp.eConstraints().violationNorm(lifted), 1e-12);
 }
 
 // The Eigen-state factor remains usable for nonlinear optimization, while
@@ -331,7 +364,7 @@ TEST(KnownLandmarkSquaredRangeFactor, AugmentedPoint3DResidualAndJacobian) {
 }
 
 // Multiple measurements on the same state must contribute separate costs but
-// must not duplicate the three shared point-lift constraints, with or without
+// must not duplicate the shared point-lift constraint, with or without
 // redundant constraints enabled.
 TEST(KnownLandmarkSquaredRangeFactor, MultipleAugmentedQcqpFactors3D) {
   const Point point(VectorType(1.0, 2.0, 3.0));
@@ -349,7 +382,7 @@ TEST(KnownLandmarkSquaredRangeFactor, MultipleAugmentedQcqpFactors3D) {
   for (const bool useRedundantConstraints : {false, true}) {
     const QcqpProblem qcqp(graph, 1, useRedundantConstraints);
     EXPECT_LONGS_EQUAL(2, qcqp.costs().size());
-    EXPECT_LONGS_EQUAL(3, qcqp.eConstraints().size());
+    EXPECT_LONGS_EQUAL(1, qcqp.eConstraints().size());
     EXPECT_DOUBLES_EQUAL(graph.error(nonlinearValues),
                          qcqp.costs().error(qcqpValues), 1e-10);
     EXPECT_DOUBLES_EQUAL(0.0, qcqp.eConstraints().violationNorm(qcqpValues),
@@ -375,7 +408,10 @@ TEST(KnownLandmarkSquaredRangeFactor, CollectsVariableConstraintsByKey) {
   }
   EXPECT_LONGS_EQUAL(3, costs.size());
   EXPECT_LONGS_EQUAL(0, constraints.size());
-  EXPECT_LONGS_EQUAL(6, variableConstraints.constraints().size());
+  EXPECT_LONGS_EQUAL(2, variableConstraints.constraints().size());
+  for (const auto& constraint : variableConstraints.constraints()) {
+    EXPECT_LONGS_EQUAL(1, constraint->size());
+  }
 
   Values nonlinearValues, liftedValues;
   for (const Key key : {kKey, kKey + 1}) {
@@ -387,10 +423,14 @@ TEST(KnownLandmarkSquaredRangeFactor, CollectsVariableConstraintsByKey) {
   EXPECT_DOUBLES_EQUAL(
       0.0, variableConstraints.constraints().violationNorm(liftedValues), 1e-12);
 
+  // Changing u on one key violates only that key's x^T x - u = 0.
   Matrix invalidLift = liftedValues.at<Matrix>(kKey + 1);
-  invalidLift(4, 0) += 1.0;
+  EXPECT_LONGS_EQUAL(4, invalidLift.rows());
+  invalidLift(3, 0) += 1.0;
   liftedValues.update(kKey + 1, invalidLift);
-  EXPECT(variableConstraints.constraints().violationNorm(liftedValues) > 0.0);
+  EXPECT_DOUBLES_EQUAL(
+      1.0, variableConstraints.constraints().violationNorm(liftedValues),
+      1e-12);
 }
 
 // Validate qcqpFactors error handling without an SDP solve.

@@ -213,16 +213,16 @@ fprintf('  QCQP conversion and rejected configurations: passed\n');
 end
 
 function testQcqpLiftedValues()
-% The lifted position [h; x; u] used by the squared-range QCQP round-trips.
+% The lifted position [x; u] used by the squared-range QCQP round-trips.
 point = gtsam.AugmentedPoint3([1; -2; 3]);
 lifted = gtsam.qcqpValue3(point);
-assert(isequal(size(lifted), [5, 1]), 'Lifted position must have 5 rows.');
-assert(norm(lifted - [1; 1; -2; 3; 14]) < 1e-12, 'Unexpected lifted position.');
+assert(isequal(size(lifted), [4, 1]), 'Lifted position must have 4 rows.');
+assert(norm(lifted - [1; -2; 3; 14]) < 1e-12, 'Unexpected lifted position.');
 recovered = gtsam.fromQcqpValue3(lifted);
 assert(norm(recovered.vector() - [1; -2; 3]) < 1e-12, 'Lift round trip failed.');
-% Recovery also handles a sign-flipped column, although h = -1 is not feasible.
+% Recovery reads x directly, so a negated column recovers the negated point.
 flipped = gtsam.fromQcqpValue3(-lifted);
-assert(norm(flipped.vector() - [1; -2; 3]) < 1e-12, 'Sign-flipped lift not recovered.');
+assert(norm(flipped.vector() + [1; -2; 3]) < 1e-12, 'Negated lift not read directly.');
 
 values = gtsam.Values();
 gtsam.insertQcqpValue3(uint64(7), point, values);
