@@ -934,6 +934,77 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, equals) {
   CHECK(f2.equals(f2));
 }
 
+/* ************************************************************************* */
+namespace glonass_fdma {
+
+// Verifies GLONASS FDMA two-wavelength DD carrier phase residual and Jacobians.
+TEST(TestDoubleDifferenceCarrierPhaseFactor, GlonassTwoWavelength) {
+  const double lamRef = gnss::C_LIGHT / (1602.0e6 + 3.0 * 0.5625e6);
+  const double lamTarget = gnss::C_LIGHT / (1602.0e6 - 4.0 * 0.5625e6);
+
+  const gnss::DifferencedCarrierPhase refModel(lamRef, dd::kBasePos,
+                                               dd::kSatRefBase, dd::kSatRefRov);
+  const gnss::DifferencedCarrierPhase targetModel(
+      lamTarget, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov);
+
+  const double ambRef = 120.0;
+  const double ambTarget = -45.0;
+  const double refMeas = refModel(dd::kTruePos, ambRef);
+  const double targetMeas = targetModel(dd::kTruePos, ambTarget);
+
+  DoubleDifferenceCarrierPhaseFactor factor(0);
+  factor.add(1, refModel, refMeas, 1.0);
+  factor.add(2, targetModel, targetMeas, 1.0);
+
+  Values values;
+  values.insert(0, dd::kTruePos);
+  values.insert(1, ambRef);
+  values.insert(2, ambTarget);
+  EXPECT_DOUBLES_EQUAL(0.0, factor.unwhitenedError(values)[0], 1e-9);
+
+  values.update(0, dd::kTruePos + Point3(0.5, -0.3, 0.2));
+  values.update(1, ambRef + 1.5);
+  values.update(2, ambTarget - 2.0);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-3, 1e-5);
+}
+
+// The same distance in every phase cancels in the double difference, although
+// it adds a different number of cycles to each ambiguity.
+TEST(TestDoubleDifferenceCarrierPhaseFactorArm, GlonassCommonDistance) {
+  const double lamRef = gnss::C_LIGHT / (1602.0e6 + 3.0 * 0.5625e6);
+  const double lamTarget = gnss::C_LIGHT / (1602.0e6 - 4.0 * 0.5625e6);
+  DoubleDifferenceCarrierPhaseFactorArm factor(
+      0, gnss::LeverArm(Point3(0.1, 0.0, -0.5)));
+  factor.add(1, {lamRef, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 0.0);
+  factor.add(
+      2, {lamTarget, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, 0.0);
+
+  const double ambRef = 120.0, ambTarget = -45.0;
+  Values values;
+  values.insert(0, Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), dd::kTruePos));
+  values.insert(1, ambRef);
+  values.insert(2, ambTarget);
+  std::vector<Matrix> H(factor.size());
+  const double error = factor.unwhitenedError(values, H)[0];
+  EXPECT_DOUBLES_EQUAL(lamRef, H[1](0, 0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(-lamTarget, H[2](0, 0), 1e-12);
+
+  const double distance = 25.0;
+  values.update(1, ambRef + distance / lamRef);
+  values.update(2, ambTarget + distance / lamTarget);
+  EXPECT_DOUBLES_EQUAL(error, factor.unwhitenedError(values)[0], 1e-6);
+
+  // The same number of cycles only cancels with a common wavelength.
+  const double cycles = 100.0;
+  values.update(1, ambRef + cycles);
+  values.update(2, ambTarget + cycles);
+  EXPECT_DOUBLES_EQUAL(error + cycles * (lamRef - lamTarget),
+                       factor.unwhitenedError(values)[0], 1e-6);
+}
+
+}  // namespace glonass_fdma
+/* ************************************************************************* */
+
 // *************************************************************************
 int main() {
   TestResult tr;

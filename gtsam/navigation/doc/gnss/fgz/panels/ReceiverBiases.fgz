@@ -1,0 +1,53 @@
+fgz 1
+style node_size=13mm factor_size=8mm label_sep=1pt
+
+gps = \color{white}\text{\sffamily\scriptsize GPS}
+gal = \color{white}\text{\sffamily\scriptsize GAL}
+glo = \color{white}\text{\sffamily\scriptsize GLO}
+
+# One receiver clock per epoch.
+c0 = C(0)
+variable c0 (0, 0) color=clockFill
+c1 = C(1)
+variable c1 (10, 0) color=clockFill
+epoch0 = \text{\sffamily\footnotesize epoch 0}
+text epoch0 (0, -0.95) color=iconInk
+epoch1 = \text{\sffamily\footnotesize epoch 1}
+text epoch1 (10, -0.95) color=iconInk
+
+# The surveyed position and the biases are shared by all epochs.
+x = X(0)
+variable x (5, 0) color=positionFill
+factor {x} (5, -1.15) size=3mm
+survey = \text{\sffamily\footnotesize surveyed}
+text survey (5.95, -1.15) color=iconInk
+
+b0 = B(0)
+variable b0 (5, 2.35) color=correctionFill
+galileo = \text{\sffamily\footnotesize Galileo}
+text galileo (5, 1.4) color=iconInk
+
+b1 = B(1)
+variable b1 (2.4, -3.15) color=correctionFill
+first = \text{\sffamily\footnotesize channel $-$7}
+text first (2.4, -4.1) color=iconInk
+b5 = B(5)
+variable b5 (7.6, -3.15) color=correctionFill
+last = \text{\sffamily\footnotesize channel 6}
+text last (7.6, -4.1) color=iconInk
+
+# Linear relations tie the bias of each GLONASS channel to an offset and a slope.
+d = \shortstack{$D(0)$\\[1pt]$D(1)$}
+variable d (5, -3.15) color=correctionFill font=footnotesize
+factor {b1, d} size=3mm
+factor {b5, d} size=3mm
+line = \text{\sffamily\footnotesize offset, slope}
+text line (5, -4.1) color=iconInk
+
+# Per epoch, one batch of code measurements for each constellation.
+factor {c0, x} (2.4, 0) shape=square label=gps
+factor {c0, x, b0} (2.4, 1.4) shape=square label=gal
+factor {c0, x, b1, b5} (2.4, -1.4) shape=square label=glo
+factor {c1, x} (7.6, 0) shape=square label=gps
+factor {c1, x, b0} (7.6, 1.4) shape=square label=gal
+factor {c1, x, b1, b5} (7.6, -1.4) shape=square label=glo

@@ -403,6 +403,7 @@ When the receiver clock difference $\Delta b = b_r - b_B$ is estimated explicitl
 
 `Differential` and `SatelliteDifference` batch raw observations per receiver and epoch and subtract $\delta_s$ in meters.
 This means base and rover factors share each satellite correction key and can link those corrections across epochs, as demonstrated in the [differential code example](../../python/gtsam/examples/navigation/gnss/DifferentialPseudorangeExample.ipynb).
+Several satellites can also share one correction key to estimate a receiver bias, such as the offset between Galileo and GPS, as shown in the [receiver bias example](../../python/gtsam/examples/navigation/gnss/GnssBiasExample.ipynb).
 `Differential` keeps each receiver clock explicit, whereas `SatelliteDifference` eliminates the receiver clock internally per observable.
 Like `DoubleDifference`, it defaults to reference differencing (row 0 as reference), with weighted clock projection selectable via `ClockElimination`.
 
@@ -418,5 +419,5 @@ For `DoubleDifference` and `SatelliteDifference`, check `factor.epoch().size() >
 A single satellite gives zero residuals in reference mode (`dim() == 0`). Projection retains one row but removes all its information.
 
 Every carrier-phase family estimates one ambiguity in cycles per signal or tracking arc.
-For known-base factors, those ambiguities represent between-receiver differences, and `DoubleDifference` contributes $\lambda(N_{\mathrm{ref}} - N_{\mathrm{target}})$ per target row.
+For known-base factors, those ambiguities represent between-receiver differences, and `DoubleDifference` contributes $\lambda_{\mathrm{ref}} N_{\mathrm{ref}} - \lambda_{\mathrm{target}} N_{\mathrm{target}}$ per target row.
 For integer ambiguity resolution and complete multi-epoch graphs, see [AmbiguityGraph](doc/gnss/AmbiguityGraph.ipynb), the [RTK and PPP example](../../python/gtsam/examples/navigation/gnss/RtkAndPppExample.ipynb), the [multi-epoch ambiguity tracking example](../../python/gtsam/examples/navigation/gnss/GnssAmbiguityTrackingExample.ipynb) (comparing all four Table 3 families with temporal links and a cycle slip), and the [GNSS hybrid ambiguity example](../../python/gtsam/examples/navigation/gnss/GnssHybridAmbiguityExample.ipynb).

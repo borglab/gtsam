@@ -383,15 +383,19 @@ $$
 For $\sigma_j>0$, `SharedReferenceGaussian` applies the upper-triangular whitener by conditioning on targets in reverse order, tracking the reference estimate from subsequent rows and whitening each innovation in linear time and storage.
 
 `DoubleDifferenceCarrierPhaseFactor` reuses the same shared-reference covariance.
-Each `add(ambiguityKey, model, measured, sigma)` appends a `DifferencedCarrierPhase` model, rover-minus-base phase in meters, and standard deviation on the same frequency, with the first call designating the reference ambiguity.
-For a common wavelength $\lambda$, each residual is
+Each `add(ambiguityKey, model, measured, sigma)` appends a `DifferencedCarrierPhase` model, rover-minus-base phase in meters, and standard deviation, with the first call designating the reference ambiguity.
+With per-observation wavelength $\lambda_i$ (identical for CDMA signals in the same band, and distinct per frequency channel for GLONASS FDMA), each residual is
 
 $$
-e_i=g_j(p_R)-g_i(p_R)+\lambda(\Delta N_j-\Delta N_i)-(z_j-z_i).
+e_i=g_j(p_R)-g_i(p_R)+\lambda_j\Delta N_j-\lambda_i\Delta N_i-(z_j-z_i).
 $$
 
 The deprecated 4.3 scalar constructor likewise creates two `DifferencedCarrierPhase` rows and retains its caller-supplied scalar noise model for the single difference.
-Because only ambiguity differences are observable, each row carries derivative $+\lambda$ in the shared reference column and $-\lambda$ in its target column for both standard and `Arm` variants.
+Because each ambiguity is scaled by its own signal wavelength, each row carries derivative $+\lambda_j$ in the shared reference column and $-\lambda_i$ in its target column for both standard and `Arm` variants.
+Adding the same distance $d$ to every phase leaves all double differences unchanged and adds $d/\lambda_i$ cycles to each $\Delta N_i$.
+If the rest of the graph leaves this direction unconstrained, anchor one reference ambiguity.
+With a common wavelength, the shift cancels in the unweighted cycle differences that `AmbiguityGraph` resolves.
+With distinct wavelengths (GLONASS FDMA) it does not, so keep ambiguities from different channels float.
 
 In projection mode, let $v_i=1/\sigma_i$; the factor whitens every single-difference residual and Jacobian row and applies
 

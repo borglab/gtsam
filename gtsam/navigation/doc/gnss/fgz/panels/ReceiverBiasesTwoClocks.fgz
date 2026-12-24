@@ -1,0 +1,40 @@
+fgz 1
+style node_size=13mm factor_size=8mm label_sep=1pt
+
+gps = \color{white}\text{\sffamily\scriptsize GPS}
+gal = \color{white}\text{\sffamily\scriptsize GAL}
+
+# The surveyed position and the bias are shared by all epochs.
+x = X(0)
+variable x (5, -0.9) color=positionFill
+factor {x} (5, -2.05) size=3mm
+survey = \text{\sffamily\footnotesize surveyed}
+text survey (5.95, -2.05) color=iconInk
+b0 = B(0)
+variable b0 (5, 3.1) color=correctionFill
+galileo = \text{\sffamily\footnotesize Galileo}
+text galileo (5, 2.15) color=iconInk
+
+# Each epoch has a clock for GPS and a clock for Galileo.
+c0 = C(0)
+variable c0 (0, 1.7) color=clockFill
+e0 = E(0)
+variable e0 (2.9, 1.7) color=clockFill
+c1 = C(1)
+variable c1 (10, 1.7) color=clockFill
+e1 = E(1)
+variable e1 (7.1, 1.7) color=clockFill
+epoch0 = \text{\sffamily\footnotesize epoch 0}
+text epoch0 (0, 0.75) color=iconInk
+epoch1 = \text{\sffamily\footnotesize epoch 1}
+text epoch1 (10, 0.75) color=iconInk
+
+# Per epoch, one batch of code measurements for each constellation.
+factor {c0, x} (2.5, 0.4) shape=square label=gps
+factor {e0, x} (3.95, 0.4) shape=square label=gal
+factor {c1, x} (7.5, 0.4) shape=square label=gps
+factor {e1, x} (6.05, 0.4) shape=square label=gal
+
+# A linear relation per epoch links the two clocks through the bias.
+factor {b0, e0, c0} (1.45, 3.1) size=3mm
+factor {b0, e1, c1} (8.55, 3.1) size=3mm
