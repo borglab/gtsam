@@ -45,10 +45,10 @@ namespace gtsam {
  *     radar must use returns from static objects.
  *
  * The noise model says which components were measured: a component with zero
- * precision, as in noiseModel::Diagonal::Precisions, adds no information. If
- * the noise of the other components is correlated, use
- * noiseModel::Gaussian::SqrtInformation with the square root of their
- * information, and zeros in the row and the column of the component to leave
+ * precision, as in noiseModel::Diagonal::Precisions, adds no information, but
+ * its value must be finite. If the noise of the other components is correlated,
+ * use noiseModel::Gaussian::SqrtInformation(R), where R^T * R is their
+ * information, with zeros in the row and the column of the component to leave
  * out. Typical measurements are:
  *   - all three: a radar or DVL that reports its velocity, or a zero-velocity
  *     update;
@@ -66,9 +66,10 @@ namespace gtsam {
  * are independent. Let D hold the directions in sensor axes as rows, and L be
  * the information matrix of b. The information is then D^T * L * D, and the
  * measurement is the weighted least-squares velocity
- * (D^T * L * D)^-1 * D^T * L * b. For fewer directions, or for a robust loss on
- * each of them, use one BodyVelocityFactor per direction: a sensor pose whose
- * x-axis points along it, and a noise model that measures only x.
+ * (D^T * L * D)^-1 * D^T * L * b. For fewer directions with independent noise,
+ * or for a robust loss on each of them, use one BodyVelocityFactor per
+ * direction: a sensor pose whose x-axis points along it, and a noise model that
+ * measures only x.
  *
  * The sensor pose is a fixed constant here. Use BodyVelocityFactorCalib to
  * estimate it together with a scale.
@@ -204,20 +205,27 @@ struct traits<BodyVelocityFactor> : public Testable<BodyVelocityFactor> {};
  * linked by BetweenFactor<double>.
  *
  * Give both variables a prior that states what is known about them, e.g., a
- * lever arm to a centimeter and the angles to a degree. A single measurement
+ * lever arm to a centimeter and the angles to a degree. The measurements alone
  * cannot tell them apart from the motion: a scale trades off against the speed,
- * and the mounting against the attitude. What the measurements add depends on
- * how the sensor moves:
- *   - The scale needs an independent speed, e.g., from GNSS.
- *   - The two mounting angles across the direction of motion also need an
- *     independent attitude. An IMU supplies both the speed and the attitude if
- *     the speed varies.
- *   - The mounting angle about the direction of motion needs motion in a second
- *     direction.
- *   - The lever arm needs rotation about at least two axes. It is usually
- *     measured more accurately than it can be estimated.
- * In forward motion, a sensor that measures only its forward speed determines
- * the scale, but none of the angles.
+ * and the mounting against the attitude. If the velocity of the sensor in body
+ * axes is known, e.g., from GNSS and an IMU, a measurement of all three
+ * components gives the scale and two mounting angles. The angle about the
+ * direction of motion needs motion in a second direction of the body, e.g.,
+ * sideways, and the lever arm needs rotation about at least two axes. With an
+ * IMU alone, the acceleration has to vary, because a constant one looks like a
+ * tilt.
+ *
+ * A forward speed alone, such as a wheel speed, says less. While the sensor
+ * moves in one direction of the body, it only determines
+ * scale * speed * cos(angle), with the angle between that direction and the
+ * sensor axis. So it gives the scale only if speed * cos(angle) is known
+ * independently and not zero. Otherwise the scale depends on the priors. A
+ * planar radar has the same ambiguity with the angle between the motion and its
+ * plane.
+ *
+ * Do not use this factor if all measured velocities are zero by assumption,
+ * because they pull the scale toward zero. For the non-holonomic constraint,
+ * use NhcFactorCalib.
  *
  * To leave a part out of the estimation, such as the scale or the lever arm,
  * hold it at its prior value with a small sigma, e.g., 1e-6.
@@ -259,8 +267,8 @@ class GTSAM_EXPORT BodyVelocityFactorCalib
    * @param measured        velocity of the sensor in the sensor frame [m/s].
    * @param model           3-D noise model in the sensor frame.
    * @param angularVelocity bias-corrected body-frame angular velocity [rad/s].
-   *                        Without it, the mounting angles would absorb the
-   *                        effect of the lever arm.
+   *                        Without it, the effect of the lever arm would bias
+   *                        the calibration.
    */
   BodyVelocityFactorCalib(Key poseKey, Key velocityKey, Key sensorPoseKey,
                           Key scaleKey, const Vector3& measured,

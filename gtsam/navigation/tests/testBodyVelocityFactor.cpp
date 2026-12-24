@@ -28,6 +28,7 @@
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/nonlinear/factorTesting.h>
 
+#include <cmath>
 #include <vector>
 
 using namespace gtsam;
@@ -250,8 +251,9 @@ Matrix anglesAndScaleJacobian(const std::vector<Vector3>& velocities) {
   return jacobian;
 }
 
-// Motion in one direction determines the scale and two mounting angles, but not
-// the angle about that direction. A second direction determines all four.
+// If all three components are measured, known motion in one direction gives the
+// scale and two mounting angles, but not the angle about that direction. A
+// second direction gives all four, for a positive scale.
 TEST(BodyVelocityFactorCalib, OneDirectionLeavesOneAngleFree) {
   const Vector3 forward{20.0, 0.0, 0.0}, sideways{0.0, 5.0, 0.0};
   const auto rank = [](const Matrix& jacobian) {
@@ -262,6 +264,36 @@ TEST(BodyVelocityFactorCalib, OneDirectionLeavesOneAngleFree) {
   EXPECT_LONGS_EQUAL(3, rank(forwardOnly));
   EXPECT(assert_equal(Vector(Vector::Zero(9)), Vector(forwardOnly.col(0))));
   EXPECT_LONGS_EQUAL(4, rank(anglesAndScaleJacobian({forward, sideways})));
+}
+
+// In forward motion, a forward speed alone only determines the product
+// scale * speed * cos(yaw). A yawed sensor with a larger scale then fits as
+// well as an aligned one, unless the lateral velocity is measured too.
+TEST(BodyVelocityFactorCalib, ForwardSpeedLeavesScaleAndYawAmbiguous) {
+  const auto cost = [](double yaw, double scale, double lateralPrecision) {
+    const auto model =
+        noiseModel::Diagonal::Precisions(Vector3{100.0, lateralPrecision, 0.0});
+    double sum = 0.0;
+    for (const double speed : {5.0, 10.0, 20.0}) {
+      const BodyVelocityFactorCalib factor(X(0), V(0), P(0), S(0),
+                                           Vector3{1.02 * speed, 0.0, 0.0},
+                                           model, Vector3::Zero());
+      Values values;
+      values.insert(X(0), Pose3());
+      values.insert(V(0), Vector3{speed, 0.0, 0.0});
+      values.insert(P(0), Pose3(Rot3::Yaw(yaw), Point3::Zero()));
+      values.insert(S(0), scale);
+      sum += factor.error(values);
+    }
+    return sum;
+  };
+  const double yaw = M_PI / 6.0, scale = 1.0 / std::cos(yaw);
+  EXPECT_DOUBLES_EQUAL(cost(0.0, 1.0, 0.0), cost(yaw, scale, 0.0), 1e-9);
+  // The yawed sensor should have measured a lateral speed of speed * tan(yaw).
+  const double lateralCost =
+      50.0 * (25.0 + 100.0 + 400.0) * std::pow(std::tan(yaw), 2);
+  EXPECT_DOUBLES_EQUAL(cost(0.0, 1.0, 100.0) + lateralCost,
+                       cost(yaw, scale, 100.0), 1e-6);
 }
 
 // Measurements during known motion that turns and accelerates about all axes.
