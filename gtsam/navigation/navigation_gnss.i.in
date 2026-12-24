@@ -145,14 +145,17 @@ class Pseudorange {
 };
 class CarrierPhase {
   CarrierPhase(double wavelength, const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  template <F = {gtsam::gnss::GpsL1, gtsam::gnss::GpsL2, gtsam::gnss::GpsL5, gtsam::gnss::GalileoE1,
-                 gtsam::gnss::GalileoE5a, gtsam::gnss::GalileoE5b, gtsam::gnss::GalileoE5,
-                 gtsam::gnss::GalileoE6, gtsam::gnss::BeidouB1I, gtsam::gnss::BeidouB1C,
-                 gtsam::gnss::BeidouB2a, gtsam::gnss::BeidouB2b, gtsam::gnss::BeidouB3I,
-                 gtsam::gnss::QzssL1, gtsam::gnss::QzssL2, gtsam::gnss::QzssL5}>
+  template <S = {gtsam::gnss::FixedSignal::GpsL1, gtsam::gnss::FixedSignal::GpsL2,
+                 gtsam::gnss::FixedSignal::GpsL5, gtsam::gnss::FixedSignal::GalileoE1,
+                 gtsam::gnss::FixedSignal::GalileoE5a, gtsam::gnss::FixedSignal::GalileoE5b,
+                 gtsam::gnss::FixedSignal::GalileoE5, gtsam::gnss::FixedSignal::GalileoE6,
+                 gtsam::gnss::FixedSignal::BeidouB1I, gtsam::gnss::FixedSignal::BeidouB1C,
+                 gtsam::gnss::FixedSignal::BeidouB2a, gtsam::gnss::FixedSignal::BeidouB2b,
+                 gtsam::gnss::FixedSignal::BeidouB3I, gtsam::gnss::FixedSignal::QzssL1,
+                 gtsam::gnss::FixedSignal::QzssL2, gtsam::gnss::FixedSignal::QzssL5}>
   static gtsam::gnss::CarrierPhase With(
       const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  template <F = {gtsam::gnss::glonassG1, gtsam::gnss::glonassG2}>
+  template <S = {gtsam::gnss::FdmaSignal::GlonassG1, gtsam::gnss::FdmaSignal::GlonassG2}>
   static gtsam::gnss::CarrierPhase With(
       int channel, const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
   const double wavelength;
@@ -185,15 +188,18 @@ class DifferencedCarrierPhase {
   DifferencedCarrierPhase(double wavelength, const gtsam::Point3& basePosition,
                           const gtsam::Point3& satelliteAtBase,
                           const gtsam::Point3& satelliteAtRover);
-  template <F = {gtsam::gnss::GpsL1, gtsam::gnss::GpsL2, gtsam::gnss::GpsL5, gtsam::gnss::GalileoE1,
-                 gtsam::gnss::GalileoE5a, gtsam::gnss::GalileoE5b, gtsam::gnss::GalileoE5,
-                 gtsam::gnss::GalileoE6, gtsam::gnss::BeidouB1I, gtsam::gnss::BeidouB1C,
-                 gtsam::gnss::BeidouB2a, gtsam::gnss::BeidouB2b, gtsam::gnss::BeidouB3I,
-                 gtsam::gnss::QzssL1, gtsam::gnss::QzssL2, gtsam::gnss::QzssL5}>
+  template <S = {gtsam::gnss::FixedSignal::GpsL1, gtsam::gnss::FixedSignal::GpsL2,
+                 gtsam::gnss::FixedSignal::GpsL5, gtsam::gnss::FixedSignal::GalileoE1,
+                 gtsam::gnss::FixedSignal::GalileoE5a, gtsam::gnss::FixedSignal::GalileoE5b,
+                 gtsam::gnss::FixedSignal::GalileoE5, gtsam::gnss::FixedSignal::GalileoE6,
+                 gtsam::gnss::FixedSignal::BeidouB1I, gtsam::gnss::FixedSignal::BeidouB1C,
+                 gtsam::gnss::FixedSignal::BeidouB2a, gtsam::gnss::FixedSignal::BeidouB2b,
+                 gtsam::gnss::FixedSignal::BeidouB3I, gtsam::gnss::FixedSignal::QzssL1,
+                 gtsam::gnss::FixedSignal::QzssL2, gtsam::gnss::FixedSignal::QzssL5}>
   static gtsam::gnss::DifferencedCarrierPhase With(
       const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
       const gtsam::Point3& satelliteAtRover);
-  template <F = {gtsam::gnss::glonassG1, gtsam::gnss::glonassG2}>
+  template <S = {gtsam::gnss::FdmaSignal::GlonassG1, gtsam::gnss::FdmaSignal::GlonassG2}>
   static gtsam::gnss::DifferencedCarrierPhase With(
       int channel, const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
       const gtsam::Point3& satelliteAtRover);

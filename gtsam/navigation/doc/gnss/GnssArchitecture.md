@@ -74,16 +74,12 @@ struct CarrierPhase {
                const Point3& satellitePosition,      // s
                double satelliteClockBias = 0.0);     // b_s
 
-  // With<GpsL1>(s, b_s): λ = c / f for a fixed carrier frequency f
-  template <const double& Hz>
-  static CarrierPhase With(const Point3& satellitePosition,   // s
-                           double satelliteClockBias = 0.0);  // b_s
-
-  // With<glonassG1>(k, s, b_s): the frequency depends on the channel k
-  template <double (*Hz)(int)>
-  static CarrierPhase With(int channel,                       // k
-                           const Point3& satellitePosition,   // s
-                           double satelliteClockBias = 0.0);  // b_s
+  CarrierPhase(FixedSignal signal,
+               const Point3& satellitePosition,
+               double satelliteClockBias = 0.0);
+  CarrierPhase(FdmaSignal signal, int channel,
+               const Point3& satellitePosition,
+               double satelliteClockBias = 0.0);
 
   // L(p, b_r, N)
   double operator()(const Point3& position,                         // p
@@ -96,9 +92,21 @@ struct CarrierPhase {
 ```
 
 Because `CarrierPhase` stores $\lambda$ per observation, it supports [multi-frequency batches](https://gssc.esa.int/navipedia/index.php/GPS_Signal_Plan) directly.
-The named constructors `With` compute it from the carrier frequency, `CarrierPhase::With<GpsL1>(s)` in C++ and `CarrierPhase.WithGpsL1(s)` in Python and MATLAB.
-There are frequencies for GPS L1, L2 and L5, Galileo E1, E5a, E5b, E5 and E6, BeiDou B1I, B1C, B2a, B2b (also B2I) and B3I, QZSS L1, L2 and L5, and GLONASS G1 and G2.
-For GLONASS, `With` also takes the satellite's [signed frequency channel](https://gssc.esa.int/navipedia/index.php/GLONASS_Signal_Plan) $k$, because each satellite transmits at $1602+0.5625k$ MHz in G1 and $1246+0.4375k$ MHz in G2.
+In C++, a signal identifier selects the carrier frequency $f$ and the model computes $\lambda=c/f$. A numeric argument supplies the wavelength directly in meters per cycle.
+
+```cpp
+// Choose one form for each observation.
+phase.add(key, {FixedSignal::GpsL1, sat}, measured, sigma);
+phase.add(key, {FdmaSignal::GlonassG1, channel, sat}, measured, sigma);
+phase.add(key, {wavelength, sat}, measured, sigma);
+```
+
+`FixedSignal` covers GPS L1, L2 and L5, Galileo E1, E5a, E5b, E5 and E6, BeiDou B1I, B1C, B2a, B2b (also B2I) and B3I, and QZSS L1, L2 and L5.
+`FdmaSignal` requires the satellite's [signed frequency channel](https://gssc.esa.int/navipedia/index.php/GLONASS_Signal_Plan) $k$ from −7 to 6 because each satellite transmits at $1602+0.5625k$ MHz in G1 and $1246+0.4375k$ MHz in G2.
+The scoped enums prevent accidental conversion to a numeric wavelength and let the compiler check when a channel is required.
+
+Python and MATLAB expose the `With` templates as named constructors. For example, `CarrierPhase::With<FixedSignal::GpsL1>(sat)` becomes `CarrierPhase.WithGpsL1(sat)`, and `CarrierPhase::With<FdmaSignal::GlonassG1>(channel, sat)` becomes `CarrierPhase.WithGlonassG1(channel, sat)`.
+
 Reuse an ambiguity key while a receiver maintains continuous lock on the same satellite and signal; a [cycle slip](https://gssc.esa.int/navipedia/index.php/Carrier_Phase_Cycle-Slip_Detection) starts a new tracking arc with a fresh key, and [integer ambiguity resolution](AmbiguityGraph.ipynb) runs as a separate step.
 
 ### 1.3. `RangeRate`
@@ -197,7 +205,8 @@ Both coefficients default to `1.0` (zenith and reference frequency), and only ca
 
 ## 2. Differenced models
 
-Differenced constructors place the shared base position first (preceded for phase by the wavelength, or by the channel in the GLONASS named constructors), followed by the base satellite position and then the rover satellite position; for Doppler differences, the shared reference rate precedes its target.
+Differenced range and phase models take the base position, the satellite position at the base time and the satellite position at the rover time, in that order.
+Phase models take the signal and any required channel, or the wavelength, before these positions. For Doppler differences, the shared reference rate precedes its target.
 All measurements, predictions, and Jacobians follow the same sign convention, namely rover minus base between receivers and reference minus target between satellites.
 
 ### 2.1. `DifferencedPseudorange`
@@ -230,7 +239,7 @@ This means only the rover term contributes to the position Jacobian, while the e
 ### 2.2. `DifferencedCarrierPhase`
 
 `DifferencedCarrierPhase` adds the rover-minus-base ambiguity $\Delta N_s=N_{R,s}-N_{B,s}$ in cycles, scaled by the wavelength $\lambda$.
-It has the same named constructors as `CarrierPhase`, for example `DifferencedCarrierPhase::With<GpsL1>(basePosition, satelliteAtBase, satelliteAtRover)`.
+For GPS L1, use `{FixedSignal::GpsL1, basePosition, satelliteAtBase, satelliteAtRover}` in a C++ factor's `add` call or `DifferencedCarrierPhase.WithGpsL1(basePosition, satelliteAtBase, satelliteAtRover)` in Python and MATLAB.
 
 $$
 h_s(p_R,\Delta N_s)=g_s(p_R)+\lambda\Delta N_s.
