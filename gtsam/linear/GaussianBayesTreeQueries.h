@@ -103,9 +103,16 @@ inline Matrix covarianceColumns(const GaussianBayesNet& bayesNet,
                                 const std::vector<size_t>& dims) {
   const KeyVector factorKeys = bayesNet.ordering();
   const std::vector<size_t> factorDims = dimsFromBayesNet(bayesNet, factorKeys);
-  const GaussianFactorGraph conditionals(bayesNet);
-  const JacobianFactor combined(conditionals, Ordering(factorKeys));
-  const Matrix R = combined.jacobian().first;
+
+  // The combined factor is as large as R, so release it before the solves.
+  Matrix R;
+  SharedDiagonal model;
+  {
+    const GaussianFactorGraph conditionals(bayesNet);
+    const JacobianFactor combined(conditionals, Ordering(factorKeys));
+    R = combined.jacobian().first;
+    model = combined.get_model();
+  }
 
   const std::vector<size_t> factorOffsets = blockOffsets(factorDims);
   const std::vector<size_t> outputOffsets = blockOffsets(dims);
@@ -130,11 +137,11 @@ inline Matrix covarianceColumns(const GaussianBayesNet& bayesNet,
   }
 
   R.transpose().triangularView<Eigen::Lower>().solveInPlace(selectors);
-  if (combined.isConstrained()) {
+  if (model && model->isConstrained()) {
     // Whitening leaves the row of a hard constraint as it is, with unit weight,
     // but such a row has no noise that could contribute to the covariance. The
     // product keeps variances from becoming negative through roundoff.
-    const Vector sigmas = combined.get_model()->sigmas();
+    const Vector sigmas = model->sigmas();
     for (size_t row = 0; row < totalDim; ++row) {
       if (sigmas(row) == 0.0) selectors.row(row).setZero();
     }

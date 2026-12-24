@@ -308,8 +308,86 @@ TEST(AmbiguityGraph, ResolveWithHardConstraints) {
     const GaussianBayesNet best = hybrid.posterior.choose(mode);
     EXPECT(assert_equal(Vector1(3.5), best.optimize().at(X(1)), 1e-6));
     const Matrix U = best.matrix(Ordering(targetKeys)).first.inverse();
-    EXPECT(assert_equal(expectedCov, U * U.transpose(), 1e-5));
+    EXPECT(assert_equal(expectedCov, U * U.transpose(), 1e-7));
   }
+
+  // The roundoff of large ambiguities does not add to the squared distance.
+  const std::vector<AmbiguityEdge> parallel = {
+      AmbiguityEdge(0, 0, 0, N(0)),
+      AmbiguityEdge(0, 0, 0, N(1)),
+  };
+  const double difference = 98765432.0;
+  NonlinearFactorGraph graph;
+  graph.addPrior(N(0), 123456789.3, noise);
+  graph.emplace_shared<BetweenFactor<double>>(N(0), N(1), difference, hard);
+  Values values;
+  values.insert(N(0), 123456789.3);
+  values.insert(N(1), 123456789.3 + difference);
+  const auto map =
+      AmbiguityGraph(parallel).resolve(graph, values, KeyVector{N(0)});
+  DOUBLES_EQUAL(difference, std::abs(map.integerCycles(0)), 0.0);
+  DOUBLES_EQUAL(0.0, map.squaredDistance, 1e-3);
+}
+
+/* ************************************************************************* */
+// Hard constraints can tie a target to the ambiguities. Then the integers leave
+// no variance for it, also if weak priors cause a large roundoff.
+TEST(AmbiguityGraph, HybridWithTargetHeldByAmbiguities) {
+  const std::vector<AmbiguityEdge> edges = {
+      AmbiguityEdge(0, 0, 0, N(0)),
+      AmbiguityEdge(0, 0, 0, N(1)),
+  };
+  const auto weak = noiseModel::Isotropic::Sigma(1, 3e3);
+  NonlinearFactorGraph graph;
+  graph.addPrior(N(0), 0.0, weak);
+  graph.addPrior(N(1), 0.0, weak);
+  graph.addPrior(X(1), 0.0, noiseModel::Isotropic::Sigma(1, 0.01));
+  Values values;
+  for (const Key key : graph.keys()) values.insert(key, 0.0);
+  // X(1) = 0.19 * (N(1) - N(0))
+  graph.emplace_shared<LinearContainerFactor>(
+      JacobianFactor(X(1), Matrix{{1.0}}, N(0), Matrix{{0.19}}, N(1),
+                     Matrix{{-0.19}}, Vector1(0.0),
+                     noiseModel::Constrained::All(1)),
+      values);
+
+  const KeyVector targetKeys{X(1)};
+  const auto hybrid =
+      AmbiguityGraph(edges).resolveHybrid(graph, values, targetKeys, 1);
+  DiscreteValues mode;
+  mode[hybrid.modeKey.first] = 0;
+  const Matrix R =
+      hybrid.posterior.choose(mode).matrix(Ordering(targetKeys)).first;
+  DOUBLES_EQUAL(0.0, 1.0 / R(0, 0), 1e-4);
+}
+
+/* ************************************************************************* */
+// A small variance is not a hard constraint. So a precise relation between two
+// uncertain targets keeps its variance in the hybrid posterior.
+TEST(AmbiguityGraph, HybridKeepsPreciseRelation) {
+  const std::vector<AmbiguityEdge> edges = {
+      AmbiguityEdge(0, 0, 0, N(0)),
+      AmbiguityEdge(0, 0, 0, N(1)),
+  };
+  const auto unit = noiseModel::Unit::Create(1);
+  NonlinearFactorGraph graph;
+  for (const Key key : {N(0), N(1), X(1)}) graph.addPrior(key, 0.0, unit);
+  graph.emplace_shared<BetweenFactor<double>>(
+      X(1), X(2), 0.0, noiseModel::Isotropic::Sigma(1, 1e-5));
+  Values values;
+  for (const Key key : graph.keys()) values.insert(key, 0.0);
+
+  const KeyVector targetKeys{X(1), X(2)};
+  const auto hybrid =
+      AmbiguityGraph(edges).resolveHybrid(graph, values, targetKeys, 1);
+  DiscreteValues mode;
+  mode[hybrid.modeKey.first] = 0;
+  const Matrix R =
+      hybrid.posterior.choose(mode).matrix(Ordering(targetKeys)).first;
+
+  // The variance of X(2) - X(1) is |R^{-T} * (-1, 1)^T|^2.
+  const Vector whitened = R.transpose().lu().solve(Vector2(-1.0, 1.0));
+  DOUBLES_EQUAL(1.0, 1e10 * whitened.squaredNorm(), 1e-4);
 }
 
 /* ************************************************************************* */
@@ -405,6 +483,23 @@ TEST(AmbiguityGraph, DuplicateKeysRejectedAndOverlappingUnsortedKeysExact) {
   expectedCov(2, 2) = 0.0625;
   EXPECT(assert_equal(expectedCov, resUnsortedBatch.targetCovariance, 1e-12));
   EXPECT(assert_equal(expectedCov, resUnsortedIsam.targetCovariance, 1e-12));
+
+  // Ambiguities that are known to 5e-7 cycles are not mistaken for fixed ones.
+  // Their difference of 1e-6 has the variance 5e-13, so its square is 2.
+  const auto precise = noiseModel::Isotropic::Sigma(1, 5e-7);
+  NonlinearFactorGraph preciseGraph;
+  preciseGraph.addPrior(N(0), 0.0, precise);
+  preciseGraph.addPrior(N(1), 1e-6, precise);
+  Values preciseValues;
+  preciseValues.insert(N(0), 0.0);
+  preciseValues.insert(N(1), 1e-6);
+  const GnssAmbiguityResult resPrecise =
+      ambGraph.resolve(preciseGraph, preciseValues, KeyVector{N(0), N(1)});
+  DOUBLES_EQUAL(0.0, resPrecise.integerCycles(0), 1e-12);
+  DOUBLES_EQUAL(2.0, resPrecise.squaredDistance, 1e-9);
+  EXPECT(assert_equal(Vector2(5e-7, 5e-7), resPrecise.targetState, 1e-20));
+  EXPECT(assert_equal(1.25e-13 * Matrix22::Ones(), resPrecise.targetCovariance,
+                      1e-26));
 }
 
 /* ************************************************************************* */

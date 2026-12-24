@@ -24,9 +24,11 @@
 #include <gtsam/navigation/AmbiguityGraph.h>
 #include <gtsam/nonlinear/Marginals.h>
 
-#include <Eigen/Cholesky>
+#include <Eigen/QR>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <queue>
 #include <set>
@@ -262,6 +264,69 @@ KeyVector buildUniqueQueryKeys(const std::vector<AmbiguityEdge>& edges,
   return uniqueKeys;
 }
 
+// The combinations z = W * x of variables x are uncorrelated.
+struct CovarianceFactor {
+  Matrix W;
+  Vector variances;  // of z
+
+  // Return S with S^T * S = covariance(x)^{-1}.
+  Matrix squareRootInformation() const {
+    return variances.cwiseSqrt().cwiseInverse().asDiagonal() * W;
+  }
+};
+
+// Factor a positive semidefinite covariance.
+//
+// Hard constraints can leave some variables, or combinations of them, without
+// variance, but a lattice or a density needs a positive definite covariance.
+// This Cholesky factorization always continues with the variable that has the
+// most variance left, so those without any come last.
+//
+// The covariance was computed from the float variances. If no more than their
+// roundoff is left of a variance, it cannot be told from zero. Then the size of
+// the roundoff takes its place. A negative variance shows how large that is.
+// The roundoff can also be positive, and larger with more variables. So up to
+// 4 * n machine epsilons, a variance becomes at least `minimum`.
+CovarianceFactor factorCovariance(const Matrix& covariance,
+                                  const Vector& floatVariances,
+                                  double minimum) {
+  const Eigen::Index n = covariance.rows();
+  const Vector scale =
+      (floatVariances.array() > 0.0).select(floatVariances, 1.0);
+  const Vector roundoff = std::numeric_limits<double>::epsilon() * scale;
+
+  Matrix L = Matrix::Zero(n, n);  // covariance = L * diag(variances) * L^T
+  Vector variances(n);
+  Vector rest = covariance.diagonal();  // given the variables factored so far
+  Eigen::PermutationMatrix<Eigen::Dynamic> order(n);
+  for (Eigen::Index k = 0, j = 0; k < n; ++k) {
+    rest.cwiseQuotient(scale).maxCoeff(&j);
+    if (!(rest(j) > -1e-3 * scale(j))) {  // also catches NaN
+      throw std::runtime_error(
+          "AmbiguityGraph: covariance is not positive semidefinite");
+    }
+    variances(k) = std::max(std::abs(rest(j)), roundoff(j));
+    if (rest(j) <= 4.0 * static_cast<double>(n) * roundoff(j)) {
+      variances(k) = std::max(variances(k), minimum);
+    }
+    if (rest(j) > roundoff(j)) {
+      const Vector explained =
+          L.leftCols(k) *
+          variances.head(k).cwiseProduct(L.row(j).head(k).transpose());
+      L.col(k) = (covariance.col(j) - explained) / variances(k);
+      rest -= variances(k) * L.col(k).cwiseAbs2();
+    }
+    L(j, k) = 1.0;
+    rest(j) = -std::numeric_limits<double>::infinity();  // done
+    order.indices()(j) = static_cast<int>(k);
+  }
+
+  L = (order * L).eval();  // now unit lower-triangular
+  const Matrix inverse =
+      L.triangularView<Eigen::UnitLower>().solve(Matrix::Identity(n, n));
+  return {inverse * order, variances};
+}
+
 /// Explicitly assemble covariance blocks by key (handles unsorted keys and
 /// target/edge overlap without corruption) and prepare shared conditioning.
 PreparedConditioning prepareConditioning(
@@ -333,21 +398,20 @@ PreparedConditioning prepareConditioning(
   Qdd = 0.5 * (Qdd + Qdd.transpose().eval());
   const Matrix SigmaXU = SigmaXN * cycleBasis.transpose();
 
-  // Shared Gaussian conditioning via linear solve. Hard constraints can hold
-  // some combinations fixed, but the lattice needs a positive definite
-  // covariance. Then add a sigma of 1e-6 cycles, or more if the roundoff in
-  // large variances is larger.
-  Eigen::LDLT<Matrix> ldltQdd(Qdd);
-  const double tiny = 1e-12 + 1e-14 * Qdd.diagonal().maxCoeff();
-  if (ldltQdd.vectorD().minCoeff() < tiny) {
-    Qdd.diagonal().array() += tiny;
-    ldltQdd.compute(Qdd);
-  }
-  const Matrix gain = ldltQdd.solve(SigmaXU.transpose()).transpose();
-  Matrix condCov = SigmaXX - gain * SigmaXU.transpose();
+  // Shared Gaussian conditioning on uncorrelated combinations z of the cycles.
+  // The float solution has a roundoff, too, for example 1e-8 cycles in 1e8. So
+  // cycles that hard constraints hold get a sigma of at least 1e-6.
+  const CovarianceFactor factor =
+      factorCovariance(Qdd, cycleBasis.cwiseAbs2() * QN.diagonal(), 1e-12);
+  const Matrix SigmaXZ = SigmaXU * factor.W.transpose();
+  const Matrix gainZ =
+      SigmaXZ.array().rowwise() / factor.variances.transpose().array();
+  const Matrix gain = gainZ * factor.W;
+  Matrix condCov = SigmaXX - gainZ * SigmaXZ.transpose();
   condCov = 0.5 * (condCov + condCov.transpose().eval());
 
-  Lattice lattice = Lattice::FromCovariance(Qdd, reduction);
+  // The generator matrix G satisfies G * G^T = Q^{-1}.
+  Lattice lattice(factor.squareRootInformation().transpose(), reduction);
 
   return PreparedConditioning{std::move(xHat),    std::move(targetDims),
                               uHat,               std::move(SigmaXX),
@@ -432,36 +496,12 @@ void validateHybridTargetsAcyclic(const std::vector<AmbiguityEdge>& edges,
 
 /// Factor the shared conditional covariance once into upper-triangular R with
 /// R^T * R = Sigma_{x|u}^{-1}.
-Matrix computeSharedSquareRootInformation(Matrix condCov,
+Matrix computeSharedSquareRootInformation(const Matrix& condCov,
                                           const Vector& floatVariances) {
-  const Eigen::Index dimX = condCov.rows();
-  Eigen::LLT<Matrix> lltCov(condCov);
-  const auto pivots = lltCov.matrixLLT().diagonal().array().square();
-  if (lltCov.info() != Eigen::Success ||
-      (pivots < 1e-8 * condCov.diagonal().array()).any()) {
-    // Hard constraints can hold targets or combinations of them fixed, but a
-    // density needs a positive definite covariance. So add 1e-4 times the sigma
-    // of each target, or a sigma of 1e-6 if it has none. The roundoff can be
-    // larger, because it is that of the float covariance.
-    const Vector tiny =
-        1e-8 * condCov.diagonal().cwiseMax(0.0) + 1e-14 * floatVariances;
-    condCov.diagonal() += (tiny.array() > 1e-32).select(tiny, 1e-12);
-    lltCov.compute(condCov);
-  }
-  if (lltCov.info() != Eigen::Success) {
-    throw std::runtime_error(
-        "AmbiguityGraph::resolveHybrid: conditional covariance is not positive "
-        "definite");
-  }
-  Matrix invCov = lltCov.solve(Matrix::Identity(dimX, dimX));
-  invCov = 0.5 * (invCov + invCov.transpose().eval());
-  const Eigen::LLT<Matrix> lltInfo(invCov);
-  if (lltInfo.info() != Eigen::Success) {
-    throw std::runtime_error(
-        "AmbiguityGraph::resolveHybrid: conditional information is not "
-        "positive definite");
-  }
-  return lltInfo.matrixU();
+  const Matrix S =
+      factorCovariance(condCov, floatVariances, 0.0).squareRootInformation();
+  const Matrix R = S.householderQr().matrixQR().triangularView<Eigen::Upper>();
+  return R.diagonal().cwiseSign().asDiagonal() * R;
 }
 
 /// Construct P(x, m | Z) = P(x | m, Z) P(m | Z) as a HybridBayesNet using the

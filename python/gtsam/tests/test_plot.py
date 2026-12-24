@@ -57,6 +57,16 @@ class TestPlot(unittest.TestCase):
         for ellipse in axes.patches:
             self.assertTrue(np.isfinite([ellipse.width, ellipse.height]).all())
 
+    def test_covariance_ellipse_of_invalid_covariance(self):
+        """A clearly negative eigenvalue is not mistaken for roundoff."""
+        _, axes = self.make_figure()
+        for negative in (-1.0, -1e-9):
+            with self.assertWarns(RuntimeWarning):
+                plot.plot_covariance_ellipse_2d(
+                    axes, np.zeros(2), np.diag([negative, 4.0])
+                )
+            self.assertTrue(np.isnan(axes.patches[-1].width))
+
     def test_covariance_ellipse_on_3d_axes(self):
         figure, axes = self.make_figure(projection="3d")
         plot.plot_covariance_ellipse_2d(
