@@ -155,11 +155,6 @@ class RangeRate {
             const gtsam::Point3& receiverPosition, double satelliteClockDrift = 0.0);
 };
 
-class InterSatRangeRate {
-  InterSatRangeRate(const gtsam::gnss::RangeRate& reference,
-                    const gtsam::gnss::RangeRate& target);
-};
-
 class AtmosphericPseudorange {
   AtmosphericPseudorange(const gtsam::gnss::Pseudorange& model,
                          double tropoMapping = 1.0, double ionoCoefficient = 1.0);
@@ -180,7 +175,7 @@ class DifferencedCarrierPhase {
 template<Model = {gtsam::gnss::Pseudorange, gtsam::gnss::CarrierPhase,
                   gtsam::gnss::DifferencedPseudorange, gtsam::gnss::DifferencedCarrierPhase,
                   gtsam::gnss::AtmosphericPseudorange, gtsam::gnss::AtmosphericCarrierPhase,
-                  gtsam::gnss::RangeRate, gtsam::gnss::InterSatRangeRate}>
+                  gtsam::gnss::RangeRate}>
 class Epoch {
   size_t size() const;
   bool empty() const;

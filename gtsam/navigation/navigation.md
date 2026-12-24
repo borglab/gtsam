@@ -371,8 +371,9 @@ For a real-data comparison of five single-receiver trajectory estimators on GPS 
 
 Two factor families (four classes including `Arm` variants) batch epoch observations to estimate receiver velocity in m/s.
 For `DopplerFactor`, construct a `RangeRate` model from the satellite position, velocity, and clock drift together with the nominal receiver position, then pass it with the measured range rate $-\lambda D$ (m/s) and optional `sigma` to `DopplerFactor.add(...)`, where $D$ is the Doppler shift in Hz.
-For `SingleDifferenceDopplerFactor`, construct an `InterSatRangeRate` from the reference and target `RangeRate` models at the same nominal receiver position and pass the reference-minus-target measurement to `add(...)`.
-The reference model can be reused across pairs, as shown in the [single-difference velocity example](../../python/gtsam/examples/navigation/gnss/SingleDifferenceDopplerExample.ipynb).
+For `SingleDifferenceDopplerFactor`, pass the same per-satellite models, measured rates and sigmas to `add(...)`.
+The factor eliminates receiver drift by differencing against the first satellite or by weighted projection.
+See the [single-difference velocity example](../../python/gtsam/examples/navigation/gnss/SingleDifferenceDopplerExample.ipynb).
 
 ![Factor graphs for standalone and single-difference Doppler.](doc/gnss/fgz/table-2-velocity-from-doppler.svg)
 

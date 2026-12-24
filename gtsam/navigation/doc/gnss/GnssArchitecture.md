@@ -239,29 +239,14 @@ struct DifferencedCarrierPhase {
 };
 ```
 
-### 2.3. `InterSatRangeRate`
+### 2.3. Satellite differencing for Doppler
 
-`InterSatRangeRate` subtracts the range rates of two satellites at a single receiver in **reference $j$ minus target $i$** order, cancelling the common receiver clock drift.
+In its default mode, `SingleDifferenceDopplerFactor` subtracts the range rates of two satellites at a single receiver in **reference $j$ minus target $i$** order, cancelling the common receiver clock drift.
 
 $$
 h_i(v)=\dot P_j(v,0)-\dot P_i(v,0)=(a_j-a_i)^{\mathsf T}v+(q_j-q_i).
 $$
 
-```cpp
-struct InterSatRangeRate {
-  Vector3 velocityGradient;  // a_j − a_i
-  double satelliteRate;      // q_j − q_i
-
-  InterSatRangeRate(const RangeRate& reference,  // Ṗ_j
-                    const RangeRate& target);   // Ṗ_i
-
-  // h_i(v)
-  double operator()(const Vector3& velocity,                       // v
-                    OptionalJacobian<1, 3> Hvelocity = {}) const;  // ∂h_i/∂v = (a_j − a_i)ᵀ
-};
-```
-
-For a standalone satellite pair, `InterSatRangeRate` differences two cached models.
 For `SingleDifferenceDopplerFactor` and its `Arm` variant, call
 `add(rangeRate, measured, sigma)` once per satellite. Convert each Doppler
 shift using its own wavelength and supply its own standard deviation in m/s.
@@ -292,7 +277,7 @@ class Epoch {
 
 In C++, Python, and MATLAB, pass any per-row keys first, followed by `model`, `measured`, and optional `sigma` (default `1.0`) to `factor.add(...)`.
 Python and MATLAB expose the concrete models under `gtsam.gnss`, where each model defines its own constructor defaults.
-Every row evaluates the residual $r=h(x)-z$ via `operator()` in the units listed below; for `InterSatRangeRate`, pass $z_j-z_i$ and the standard deviation of that difference (Section 2.3).
+Every row evaluates the residual $r=h(x)-z$ via `operator()` in the units listed below.
 
 | Receiver measurement | Input units | Stored value $z$ | Units of $z$, $\sigma$ and $r$ |
 | --- | --- | --- | --- |

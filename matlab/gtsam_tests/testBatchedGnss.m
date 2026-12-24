@@ -100,7 +100,6 @@ cases = {
     'DifferencedPseudorange', {origin, satellite, satellite}
     'AtmosphericPseudorange', {rangeModel, 2, 1}
     'AtmosphericCarrierPhase', {phaseModel, 2, 1}
-    'InterSatRangeRate', {rateModel, rateModel}
     'DifferencedCarrierPhase', {0.25, origin, satellite, satellite}
 };
 assert(isa(gtsam.gnss.AtmosphericPseudorange(rangeModel), 'gtsam.gnss.AtmosphericPseudorange'));

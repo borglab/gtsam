@@ -679,6 +679,28 @@ TEST(TestDopplerFactor, SatelliteDifferenceProjection) {
   EXPECT_CORRECT_FACTOR_JACOBIANS(projected, values, 1e-3, 1e-5);
 }
 
+// A rejected satellite must not bias the projected clock or velocity update.
+TEST(TestDopplerFactor, RobustProjectionRejectsOutlier) {
+  const Vector3 velocity(1.0, 2.0, -1.0);
+  const Values values{{0, genericValue(velocity)}};
+  const auto mode = gnss::ClockElimination::Projection;
+  const auto tukey = noiseModel::mEstimator::Tukey::Create(
+      4.685, noiseModel::mEstimator::Base::Scalar);
+  SingleDifferenceDopplerFactor clean(0, mode, tukey), noisy(0, mode, tukey);
+  const auto data = sampleDopplerData(sample::kReceiverPos, velocity, 2e-8);
+  for (size_t i = 0; i < data.size(); ++i) {
+    const auto& d = data[i];
+    const gnss::RangeRate model(d.satPos, d.satVel, sample::kReceiverPos,
+                                d.satClkDrift);
+    const double rate = -kLambdaL1 * d.measDoppler;
+    if (i) clean.add(model, rate, d.sigma);
+    noisy.add(model, rate + (i == 0 ? 20.0 : 0.0), d.sigma);
+  }
+  EXPECT(matricesRelativelyClose(
+      clean.linearize(values)->augmentedInformation(),
+      noisy.linearize(values)->augmentedInformation()));
+}
+
 // Check the projected pose and velocity derivatives in a navigation frame.
 TEST(TestDopplerFactorArm, SatelliteDifferenceProjection) {
   const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3::Zero());
@@ -885,18 +907,19 @@ TEST(InterSatObservation, SharedReference) {
                                  f.kReceiverPos, kSatClkDriftTarget);
     const double targetMeasured = -wavelength * kDopplerTarget;
     const double targetSigma = 0.03;
-    const double measured = referenceMeasured - targetMeasured;
-    const double sigma = std::hypot(referenceSigma, targetSigma);
-    const gnss::InterSatRangeRate pair(reference, target);
+    SingleDifferenceDopplerFactor factor(0);
+    factor.add(reference, referenceMeasured, referenceSigma);
+    factor.add(target, targetMeasured, targetSigma);
     const Vector3 velocity(3.0, -1.0, 2.0);
-    Matrix13 Href, Htarget, Hpair;
-    const double expected = (reference(velocity, 0.0, Href) - referenceMeasured) -
-                            (target(velocity, 0.0, Htarget) - targetMeasured);
-    EXPECT_DOUBLES_EQUAL(expected, pair(velocity, Hpair) - measured, 1e-12);
-    EXPECT(assert_equal(Matrix13(Href - Htarget), Hpair, 1e-12));
-    gnss::Epoch<gnss::InterSatRangeRate> epoch;
-    CHECK_EXCEPTION(epoch.push(pair, measured, 0.0), std::invalid_argument);
-    EXPECT_DOUBLES_EQUAL(0.05, sigma, 1e-12);
+    const Values values{{0, genericValue(velocity)}};
+    Matrix13 Href, Htarget;
+    const double expected = (reference(velocity, 1e-8, Href) - referenceMeasured) -
+                            (target(velocity, 1e-8, Htarget) - targetMeasured);
+    std::vector<Matrix> H(1);
+    EXPECT_DOUBLES_EQUAL(expected, factor.unwhitenedError(values, H)(0), 1e-10);
+    EXPECT(assert_equal(Matrix13(Href - Htarget), Matrix13(H[0]), 1e-12));
+    EXPECT_DOUBLES_EQUAL(expected / std::hypot(referenceSigma, targetSigma),
+                         factor.whitenedError(values)(0), 1e-9);
   }
 }
 
