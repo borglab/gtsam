@@ -500,6 +500,115 @@ TEST(NoiseModel, ConstrainedQRPropagatesFiniteColumnScale) {
                       augmented, 1e-12));
 }
 
+// Substituting finite rows with weak pivots must not turn the roundoff in the
+// exact row into large coefficients, also not in two steps. It says y = 1.
+TEST(NoiseModel, ConstrainedQRKeepsExactRowNextToWeakPivots) {
+  for (const double weak : {1e-15, 1e-5}) {
+    Matrix augmented{{weak, 1.0, 0.0, 0.0, 2.0},
+                     {0.0, weak, 1.0, 0.0, 3.0},
+                     {1e-16, 0.0, 0.0, 1.0, 1.0}};
+    const auto model =
+        noiseModel::Constrained::MixedSigmas(Vector3{1.0, 1.0, 0.0});
+
+    const auto result = model->QR(augmented);
+    LONGS_EQUAL(3, result->dim());
+    EXPECT_DOUBLES_EQUAL(0.0, result->sigma(2), 0.0);
+    EXPECT(assert_equal(Matrix{{0.0, 0.0, 0.0, 1.0, 1.0}},
+                        Matrix(augmented.row(2)), 1e-9));
+  }
+}
+
+// Solve A * x = b with constrained QR. Return nothing if it finds another rank.
+static Vector solveConstrained(const Matrix& A, const Vector& b,
+                               const Vector& sigmas) {
+  Matrix augmented(A.rows(), A.cols() + 1);
+  augmented << A, b;
+  const auto result =
+      noiseModel::Constrained::MixedSigmas(sigmas)->QR(augmented);
+  const Eigen::Index n = A.cols();
+  if (result->dim() != static_cast<size_t>(n)) return Vector();
+  return augmented.topLeftCorner(n, n).triangularView<Eigen::Upper>().solve(
+      augmented.col(n).head(n));
+}
+
+// A coefficient below the cutoff for exact pivots counts if its variable is
+// large. The finite rows say x + arm * t = 1e6 + 2 * arm and t = 2, so x = 1e6,
+// and the exact row 1e-10 * x + y = 1 says y = 0.9999. This also holds in other
+// units and next to many other measurements.
+TEST(NoiseModel, ConstrainedQRSubstitutesSmallCoefficient) {
+  const Vector3 expected(1e6, 2.0, 0.9999);
+  for (const Eigen::Index rows : {3, 20000}) {
+    for (const double arm : {0.0, 1e4}) {
+      for (const double unit : {1.0, 1e-3}) {
+        Matrix A = Matrix::Zero(rows, 3);
+        A.topRows(3) =
+            Matrix{{1.0, arm, 0.0}, {0.0, 1.0, 0.0}, {1e-10 * unit, 0.0, unit}};
+        Vector sigmas = Vector::Ones(rows);
+        sigmas(2) = 0.0;
+        EXPECT(assert_equal(Vector(expected),
+                            solveConstrained(A, A * expected, sigmas), 1e-6));
+      }
+    }
+  }
+}
+
+// An exact row that depends on the others must not leave roundoff that counts
+// as one more exact equation. Here, a polynomial in time gives the position on
+// a line, and this position is known exactly in two dimensions.
+TEST(NoiseModel, ConstrainedQRDropsDependentExactRow) {
+  const auto powers = [](Eigen::Index size, double time) {
+    Eigen::RowVectorXd result(size);
+    for (Eigen::Index i = 0; i < size; ++i) result(i) = std::pow(time, i);
+    return result;
+  };
+  for (const Eigen::Index size : {4, 6}) {
+    const double duration = size == 4 ? 300.0 : 1000.0;
+    Matrix A(22, size);
+    for (int i = 0; i < 20; ++i) A.row(i) = powers(size, duration * i / 19);
+    A.row(20) = std::cos(0.576) * powers(size, 0.6 * duration);
+    A.row(21) = std::sin(0.576) * powers(size, 0.6 * duration);
+    Vector sigmas = Vector::Constant(22, 0.1);
+    sigmas.tail<2>().setZero();
+    const Vector expected = 10.0 * powers(size, 1 / duration).transpose();
+    const Vector actual = solveConstrained(A, A * expected, sigmas);
+    LONGS_EQUAL(size, actual.size());
+    EXPECT(assert_equal(Vector(A * expected), Vector(A * actual), 1e-6));
+  }
+}
+
+// The same for exact rows of very different sizes. The third one is the sum of
+// the first two, and the fourth one is small, but still exact.
+TEST(NoiseModel, ConstrainedQRKeepsExactRowsOfDifferentSizes) {
+  const Matrix A{{1.0, 1e8, std::sqrt(2.0) * 1e8, 0.0},
+                 {1.0, 1.0, std::sqrt(3.0), 0.0},
+                 {2.0, 1e8 + 1.0, std::sqrt(2.0) * 1e8 + std::sqrt(3.0), 0.0},
+                 {0.0, 0.0, 0.0, 1e-7},
+                 {0.0, 0.0, 1.0, 0.0},
+                 {0.0, 0.0, 0.0, 1.0}};
+  Vector sigmas = Vector::Zero(6);
+  sigmas.tail<2>().setOnes();
+  const Vector4 expected(1.0, 2.0, 3.0, 4.0);
+  Vector b = A * expected;
+  b(5) = 5.0;  // disagrees with the exact row
+  EXPECT(assert_equal(Vector(expected), solveConstrained(A, b, sigmas), 1e-6));
+}
+
+// The same if the first two rows are nearly dependent. The second pivot is only
+// about 1e-4, so the roundoff in the third row, which depends on them, grows.
+TEST(NoiseModel, ConstrainedQRDropsDependentExactRowAfterCancellation) {
+  Matrix A = Matrix::Zero(8, 5);
+  A.row(0) << -0.8349, 1.9535, 291500.0, -704000.0, 805600.0;
+  A.row(1) << -0.4587, 1.0733, 74100.0, -303000.0, 430300.0;
+  A.row(2) = 0.9 * A.row(0) + 1.78 * A.row(1);
+  A.bottomRows(5).diagonal() << 1.0, 1.0, 1e6, 1e6, 1e6;
+  Vector sigmas = Vector::Ones(8);
+  sigmas.head<3>().setZero();
+  const Vector expected = A.bottomRows(5).diagonal().cwiseInverse();
+  const Vector actual = solveConstrained(A, A * expected, sigmas);
+  LONGS_EQUAL(5, actual.size());
+  EXPECT(assert_equal(Vector(A * expected), Vector(A * actual), 1e-6));
+}
+
 // A truly absent direction must still be rejected by the local rank test.
 TEST(NoiseModel, ConstrainedQRRejectsNullDirection) {
   Matrix augmented = Matrix::Zero(2, 3);
