@@ -652,6 +652,48 @@ TEST(TestDopplerFactor, EmptyAndValidation) {
                   std::invalid_argument);
 }
 
+// Projection removes a common drift and preserves shared-reference information.
+TEST(TestDopplerFactor, SatelliteDifferenceProjection) {
+  const Vector3 velocity(1.0, 2.0, -1.0);
+  const Values values{{0, genericValue(velocity)}};
+  SatelliteDifferenceDopplerFactor projected(0), shifted(0);
+  SatelliteDifferenceDopplerFactor differenced(
+      0, gnss::ClockElimination::DoubleDifference);
+  const auto data = sampleDopplerData(sample::kReceiverPos, velocity, 2e-8);
+  for (const auto& d : data) {
+    const gnss::RangeRate model(d.satPos, d.satVel, sample::kReceiverPos,
+                                d.satClkDrift);
+    const double measured = -kLambdaL1 * d.measDoppler;
+    projected.add(model, measured, d.sigma);
+    shifted.add(model, measured + 15.0, d.sigma);
+    differenced.add(model, measured, d.sigma);
+  }
+  EXPECT(projected.dim() == data.size());
+  EXPECT(differenced.dim() == data.size() - 1);
+  EXPECT(projected.error(values) > 0.0);
+  DOUBLES_EQUAL(projected.error(values), shifted.error(values), 1e-9);
+  DOUBLES_EQUAL(projected.error(values), differenced.error(values), 1e-9);
+  EXPECT(matricesRelativelyClose(
+      projected.linearize(values)->augmentedInformation(),
+      differenced.linearize(values)->augmentedInformation()));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(projected, values, 1e-3, 1e-5);
+}
+
+// Check the projected pose and velocity derivatives in a navigation frame.
+TEST(TestDopplerFactorArm, SatelliteDifferenceProjection) {
+  const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3::Zero());
+  const Vector3 velocity(1.0, 2.0, -1.0);
+  const Values values{{0, genericValue(pose)}, {1, genericValue(velocity)}};
+  SatelliteDifferenceDopplerFactorArm factor(
+      0, 1,
+      gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5), tokyo::ecefTnav()));
+  for (const auto& d : sampleDopplerData(sample::kReceiverPos, velocity, 0.0)) {
+    factor.add({d.satPos, d.satVel, sample::kReceiverPos, d.satClkDrift},
+               -kLambdaL1 * d.measDoppler, d.sigma);
+  }
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
+}
+
 }  // namespace batched_doppler
 /* ************************************************************************* */
 

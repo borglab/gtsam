@@ -508,6 +508,38 @@ virtual class DopplerFactorArm : gtsam::NoiseModelFactor {
 };
 
 
+virtual class SatelliteDifferenceDopplerFactor : gtsam::NoiseModelFactor {
+  SatelliteDifferenceDopplerFactor(
+      gtsam::Key velocityKey,
+      gtsam::ClockElimination mode = gtsam::ClockElimination::Projection,
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  gtsam::ClockElimination clockElimination() const;
+  void add(const gtsam::gnss::RangeRate& model, double measured,
+           double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::RangeRate>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
+  size_t dim() const;
+  void serialize() const;
+};
+
+virtual class SatelliteDifferenceDopplerFactorArm : gtsam::NoiseModelFactor {
+  SatelliteDifferenceDopplerFactorArm(
+      gtsam::Key poseKey, gtsam::Key velocityKey,
+      const gtsam::gnss::LeverArm& arm,
+      gtsam::ClockElimination mode = gtsam::ClockElimination::Projection,
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  gtsam::ClockElimination clockElimination() const;
+  void add(const gtsam::gnss::RangeRate& model, double measured,
+           double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::RangeRate>& epoch() const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
+  size_t dim() const;
+  const gtsam::gnss::LeverArm& arm() const;
+  void serialize() const;
+};
+
 virtual class SingleDifferenceDopplerFactor : gtsam::NoiseModelFactor {
   SingleDifferenceDopplerFactor(
       gtsam::Key velocityKey,

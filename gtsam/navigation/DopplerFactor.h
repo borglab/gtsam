@@ -478,6 +478,125 @@ template <>
 struct traits<SingleDifferenceDopplerFactorArm>
     : public Testable<SingleDifferenceDopplerFactorArm> {};
 
+namespace gnss {
+
+/// Evaluate range rates at zero receiver drift before eliminating the common term.
+struct SatelliteDifferenceDopplerPolicy : RangePolicy<RangeRate, 0, true> {
+  static void prepare(RangeRate& model, const LeverArm& arm) {
+    EpochPolicy<RangeRate>::prepare(model, arm);
+  }
+};
+
+template <bool Arm>
+using SatelliteDifferenceDopplerBatch = ClockEliminatingMeasurementFactor<
+    RangeRate, Arm, 0, SatelliteDifferenceDopplerPolicy,
+    std::conditional_t<Arm, EpochPolicy<RangeRate>::ArmStates,
+                       std::tuple<Vector3>>>;
+
+}  // namespace gnss
+
+/**
+ * Estimate ECEF velocity from one epoch of satellite range rates.
+ * Projection removes one common receiver drift after whitening. DoubleDifference
+ * uses the first satellite as reference with shared-reference covariance.
+ * Satellite clock drifts remain part of each RangeRate prediction.
+ */
+class GTSAM_EXPORT SatelliteDifferenceDopplerFactor
+    : public gnss::SatelliteDifferenceDopplerBatch<false> {
+  using Base = gnss::SatelliteDifferenceDopplerBatch<false>;
+
+ public:
+  using This = SatelliteDifferenceDopplerFactor;
+  using shared_ptr = std::shared_ptr<This>;
+
+  SatelliteDifferenceDopplerFactor() = default;
+
+  /**
+   * Construct an empty batch that eliminates the receiver clock drift.
+   * In either mode, a Block estimator gives the whole batch one weight, and a
+   * Scalar estimator gives each satellite its own.
+   */
+  explicit SatelliteDifferenceDopplerFactor(
+      Key velocityKey,
+      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base(velocityKey, mode, robust) {}
+
+  /// Append one satellite's measured range rate and standard deviation (m/s).
+  void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
+    this->addClockEliminated({}, model, measured, sigma);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeClockBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<SatelliteDifferenceDopplerFactor>
+    : public Testable<SatelliteDifferenceDopplerFactor> {};
+
+/// Eliminate common drift using body pose, velocity and antenna lever arm.
+class GTSAM_EXPORT SatelliteDifferenceDopplerFactorArm
+    : public gnss::SatelliteDifferenceDopplerBatch<true> {
+  using Base = gnss::SatelliteDifferenceDopplerBatch<true>;
+
+ public:
+  using This = SatelliteDifferenceDopplerFactorArm;
+  using shared_ptr = std::shared_ptr<This>;
+
+  SatelliteDifferenceDopplerFactorArm() = default;
+
+  /**
+   * Construct an empty batch that eliminates the receiver clock drift.
+   * In either mode, a Block estimator gives the whole batch one weight, and a
+   * Scalar estimator gives each satellite its own.
+   */
+  SatelliteDifferenceDopplerFactorArm(
+      Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
+      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey, velocityKey}, mode, robust, {arm}) {}
+
+  /// Append one satellite's measured range rate and standard deviation (m/s).
+  void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
+    this->addClockEliminated({}, model, measured, sigma);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
+  }
+
+  /// Antenna configuration shared by all rows.
+  const gnss::LeverArm& arm() const { return this->arm_; }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeClockBatch(ar, *this);
+  }
+#endif
+};
+
+template <>
+struct traits<SatelliteDifferenceDopplerFactorArm>
+    : public Testable<SatelliteDifferenceDopplerFactorArm> {};
+
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -485,4 +604,6 @@ BOOST_CLASS_VERSION(gtsam::DopplerFactor, 1)
 BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 1)
 BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 1)
 BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceDopplerFactor, 1)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceDopplerFactorArm, 1)
 #endif

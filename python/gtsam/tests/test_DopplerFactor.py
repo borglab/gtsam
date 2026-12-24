@@ -356,6 +356,24 @@ LAMBDA = 0.190293672798365
 SIGMA = 0.05
 
 
+class TestSatelliteDifferenceDopplerFactor(GtsamTestCase):
+    def test_common_drift(self):
+        arm = gtsam.gnss.LeverArm(np.zeros(3), np.zeros(3))
+        plain = gtsam.SatelliteDifferenceDopplerFactor(1)
+        mounted = gtsam.SatelliteDifferenceDopplerFactorArm(
+            0, 1, arm, gtsam.ClockElimination.Projection)
+        values = gtsam.Values()
+        values.insert(0, gtsam.Pose3())
+        values.insert(1, np.array([1., 2., 3.]))
+        for sign in (-1, 1):
+            model = gtsam.gnss.RangeRate(
+                sign * SAT_POS, np.zeros(3), RCV_POS, sign * 1e-9)
+            plain.add(model, sign * 2., 0.1)
+            mounted.add(model, sign * 2. + 7., 0.1)
+        self.assertEqual(plain.clockElimination(), gtsam.ClockElimination.Projection)
+        self.assertAlmostEqual(plain.error(values), mounted.error(values))
+
+
 class TestSingleDifferenceDopplerFactor(GtsamTestCase):
     """Calls the wrapped single-difference Doppler factors through Python."""
 
