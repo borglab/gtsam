@@ -108,7 +108,7 @@ void overloadedGlobalFunction_5(int nargout, mxArray *out[], int nargin, const m
 void MultiTemplatedFunctionStringSize_tDouble_6(int nargout, mxArray *out[], int nargin, const mxArray *in[])
 {
   checkArguments("MultiTemplatedFunctionStringSize_tDouble",nargout,nargin,2);
-  string& x = *unwrap_shared_ptr< string >(in[0], "ptr_string");
+  string x = unwrap< string >(in[0]);
   size_t y = unwrap< size_t >(in[1]);
   out[0] = wrap< double >(MultiTemplatedFunction<string,size_t,double>(x,y));
 }
@@ -140,14 +140,14 @@ void DefaultFuncInt_10(int nargout, mxArray *out[], int nargin, const mxArray *i
 void DefaultFuncString_11(int nargout, mxArray *out[], int nargin, const mxArray *in[])
 {
   checkArguments("DefaultFuncString",nargout,nargin,2);
-  string& s = *unwrap_shared_ptr< string >(in[0], "ptr_string");
-  string& name = *unwrap_shared_ptr< string >(in[1], "ptr_string");
+  string s = unwrap< string >(in[0]);
+  string name = unwrap< string >(in[1]);
   DefaultFuncString(s,name);
 }
 void DefaultFuncString_12(int nargout, mxArray *out[], int nargin, const mxArray *in[])
 {
   checkArguments("DefaultFuncString",nargout,nargin,1);
-  string& s = *unwrap_shared_ptr< string >(in[0], "ptr_string");
+  string s = unwrap< string >(in[0]);
   DefaultFuncString(s,"");
 }
 void DefaultFuncString_13(int nargout, mxArray *out[], int nargin, const mxArray *in[])
