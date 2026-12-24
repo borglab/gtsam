@@ -509,21 +509,6 @@ virtual class SingleDifferenceDopplerFactor : gtsam::NoiseModelFactor {
       gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   gtsam::ClockElimination clockElimination() const;
-@GNSS_LEGACY_BEGIN@
-  SingleDifferenceDopplerFactor(
-      gtsam::Key velocityKey, double measuredDopplerRef,
-      double measuredDopplerTarget, double wavelengthRef,
-      double wavelengthTarget,
-      const gtsam::Point3& satellitePosRef,
-      const gtsam::Point3& satelliteVelRef,
-      const gtsam::Point3& satellitePosTarget,
-      const gtsam::Point3& satelliteVelTarget,
-      const gtsam::Point3& receiverPosition,
-      double satelliteClkDriftRef, double satelliteClkDriftTarget,
-      const gtsam::noiseModel::Base* model);
-  double offset() const;
-  gtsam::Point3 velocityCoefficient() const;
-@GNSS_LEGACY_END@
 
   void add(const gtsam::gnss::RangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::RangeRate>& epoch() const;
@@ -540,21 +525,6 @@ virtual class SingleDifferenceDopplerFactorArm : gtsam::NoiseModelFactor {
       gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
   gtsam::ClockElimination clockElimination() const;
-@GNSS_LEGACY_BEGIN@
-  SingleDifferenceDopplerFactorArm(
-      gtsam::Key poseKey, gtsam::Key velocityKey, double measuredDopplerRef,
-      double measuredDopplerTarget, double wavelengthRef,
-      double wavelengthTarget,
-      const gtsam::Point3& satellitePosRef,
-      const gtsam::Point3& satelliteVelRef,
-      const gtsam::Point3& satellitePosTarget,
-      const gtsam::Point3& satelliteVelTarget,
-      const gtsam::Point3& receiverPosition, const gtsam::gnss::LeverArm& arm,
-      double satelliteClkDriftRef, double satelliteClkDriftTarget,
-       const gtsam::noiseModel::Base* model);
-  double offset() const;
-  gtsam::Point3 velocityCoefficient() const;
-@GNSS_LEGACY_END@
 
   void add(const gtsam::gnss::RangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::RangeRate>& epoch() const;

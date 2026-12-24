@@ -1237,50 +1237,6 @@ TEST(TestDopplerFactorArm, DeprecatedV43ScalarApi) {
   THROWS_EXCEPTION(empty.lineOfSight());
 }
 
-// Verifies the deprecated 4.3 single-difference Doppler scalar constructors
-// and first-row getters.
-TEST(SingleDifferenceDopplerFactor, DeprecatedV43ScalarApi) {
-  const single_difference_doppler::SingleDiffTestFixture f;
-  const auto model = noiseModel::Isotropic::Sigma(1, f.kSigma);
-  const auto g = f.expectedGeometry();
-
-  const SingleDifferenceDopplerFactor legacy(
-      Key{0}, single_difference_doppler::kDopplerRef,
-      single_difference_doppler::kDopplerTarget, kLambdaL1, kLambdaL1,
-      f.kSatPosRef, f.kSatVelRef, f.kSatPosTarget, f.kSatVelTarget,
-      f.kReceiverPos, single_difference_doppler::kSatClkDriftRef,
-      single_difference_doppler::kSatClkDriftTarget, model);
-  const auto obs = f.sampleObservation();
-  SingleDifferenceDopplerFactor batched(Key{0});
-  obs.appendTo(batched);
-  EXPECT(batched.equals(legacy, 1e-12));
-  EXPECT_DOUBLES_EQUAL(g.offset, legacy.offset(), 1e-9);
-  EXPECT(assert_equal(Vector(g.velCoeff), Vector(legacy.velocityCoefficient()),
-                      1e-9));
-
-  const SingleDifferenceDopplerFactor empty(Key{0});
-  THROWS_EXCEPTION(empty.offset());
-  THROWS_EXCEPTION(empty.velocityCoefficient());
-
-  const gnss::LeverArm arm(f.kLeverArm, f.kAngularVelocity);
-  const SingleDifferenceDopplerFactorArm legacyArm(
-      Key{1}, Key{2}, single_difference_doppler::kDopplerRef,
-      single_difference_doppler::kDopplerTarget, kLambdaL1, kLambdaL1,
-      f.kSatPosRef, f.kSatVelRef, f.kSatPosTarget, f.kSatVelTarget,
-      f.kReceiverPos, arm, single_difference_doppler::kSatClkDriftRef,
-      single_difference_doppler::kSatClkDriftTarget, model);
-  SingleDifferenceDopplerFactorArm batchedArm(Key{1}, Key{2}, arm);
-  obs.appendTo(batchedArm);
-  EXPECT(batchedArm.equals(legacyArm, 1e-12));
-  EXPECT_DOUBLES_EQUAL(g.offset, legacyArm.offset(), 1e-9);
-  EXPECT(assert_equal(Vector(g.velCoeff),
-                      Vector(legacyArm.velocityCoefficient()), 1e-9));
-
-  const SingleDifferenceDopplerFactorArm emptyArm(Key{1}, Key{2}, arm);
-  THROWS_EXCEPTION(emptyArm.offset());
-  THROWS_EXCEPTION(emptyArm.velocityCoefficient());
-}
-
 }  // namespace deprecated_v43
 /* ************************************************************************* */
 #endif

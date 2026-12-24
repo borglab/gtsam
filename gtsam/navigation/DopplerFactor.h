@@ -340,29 +340,10 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
     this->addClockEliminated({}, model, measured, sigma);
   }
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Use the batched constructor and add().
-  SingleDifferenceDopplerFactor(
-      Key velocityKey, double measuredDopplerRef, double measuredDopplerTarget,
-      double wavelengthRef, double wavelengthTarget,
-      const Point3& satellitePosRef, const Point3& satelliteVelRef,
-      const Point3& satellitePosTarget, const Point3& satelliteVelTarget,
-      const Point3& receiverPosition, double satelliteClkDriftRef = 0.0,
-      double satelliteClkDriftTarget = 0.0,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-#endif
-
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         std::make_shared<This>(*this));
   }
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Inspect epoch() instead.
-  double offset() const;
-  /// @deprecated Inspect epoch() instead.
-  Point3 velocityCoefficient() const;
-#endif
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -422,30 +403,11 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
     this->addClockEliminated({}, model, measured, sigma);
   }
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Use the batched constructor and add().
-  SingleDifferenceDopplerFactorArm(
-      Key poseKey, Key velocityKey, double measuredDopplerRef,
-      double measuredDopplerTarget, double wavelengthRef,
-      double wavelengthTarget, const Point3& satellitePosRef,
-      const Point3& satelliteVelRef, const Point3& satellitePosTarget,
-      const Point3& satelliteVelTarget, const Point3& receiverPosition,
-      const gnss::LeverArm& arm, double satelliteClkDriftRef = 0.0,
-      double satelliteClkDriftTarget = 0.0,
-      const SharedNoiseModel& model = noiseModel::Unit::Create(1));
-#endif
-
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
         std::make_shared<This>(*this));
   }
 
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  /// @deprecated Inspect epoch() instead.
-  double offset() const;
-  /// @deprecated Inspect epoch() instead.
-  Point3 velocityCoefficient() const;
-#endif
   /// Antenna configuration shared by all observations in this factor.
   const gnss::LeverArm& arm() const { return arm_; }
 
