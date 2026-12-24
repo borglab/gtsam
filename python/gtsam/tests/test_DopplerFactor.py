@@ -356,12 +356,14 @@ LAMBDA = 0.190293672798365
 SIGMA = 0.05
 
 
-class TestSatelliteDifferenceDopplerFactor(GtsamTestCase):
-    def test_common_drift(self):
+class TestSingleDifferenceDopplerFactor(GtsamTestCase):
+    """Calls the wrapped single-difference Doppler factors through Python."""
+
+    def test_projected_common_drift(self):
         arm = gtsam.gnss.LeverArm(np.zeros(3), np.zeros(3))
-        plain = gtsam.SatelliteDifferenceDopplerFactor(1)
-        mounted = gtsam.SatelliteDifferenceDopplerFactorArm(
-            0, 1, arm, gtsam.ClockElimination.Projection)
+        mode = gtsam.ClockElimination.Projection
+        plain = gtsam.SingleDifferenceDopplerFactor(1, mode)
+        mounted = gtsam.SingleDifferenceDopplerFactorArm(0, 1, arm, mode)
         values = gtsam.Values()
         values.insert(0, gtsam.Pose3())
         values.insert(1, np.array([1., 2., 3.]))
@@ -370,12 +372,12 @@ class TestSatelliteDifferenceDopplerFactor(GtsamTestCase):
                 sign * SAT_POS, np.zeros(3), RCV_POS, sign * 1e-9)
             plain.add(model, sign * 2., 0.1)
             mounted.add(model, sign * 2. + 7., 0.1)
-        self.assertEqual(plain.clockElimination(), gtsam.ClockElimination.Projection)
+        with self.assertRaises(ValueError):
+            gtsam.SingleDifferenceDopplerFactor(1).add(model, 1.)
         self.assertAlmostEqual(plain.error(values), mounted.error(values))
-
-
-class TestSingleDifferenceDopplerFactor(GtsamTestCase):
-    """Calls the wrapped single-difference Doppler factors through Python."""
+        if hasattr(plain, "serialize"):
+            for factor in (plain, mounted):
+                self.assertTrue(factor.equals(pickle.loads(pickle.dumps(factor)), 1e-9))
 
     def _pair(self, sigma=SIGMA):
         ref = gtsam.gnss.RangeRate(SAT_POS_REF, SAT_VEL_REF, RECEIVER_POS, 0.8e-9)

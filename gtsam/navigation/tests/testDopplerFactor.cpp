@@ -656,8 +656,9 @@ TEST(TestDopplerFactor, EmptyAndValidation) {
 TEST(TestDopplerFactor, SatelliteDifferenceProjection) {
   const Vector3 velocity(1.0, 2.0, -1.0);
   const Values values{{0, genericValue(velocity)}};
-  SatelliteDifferenceDopplerFactor projected(0), shifted(0);
-  SatelliteDifferenceDopplerFactor differenced(
+  const auto mode = gnss::ClockElimination::Projection;
+  SingleDifferenceDopplerFactor projected(0, mode), shifted(0, mode);
+  SingleDifferenceDopplerFactor differenced(
       0, gnss::ClockElimination::DoubleDifference);
   const auto data = sampleDopplerData(sample::kReceiverPos, velocity, 2e-8);
   for (const auto& d : data) {
@@ -668,6 +669,8 @@ TEST(TestDopplerFactor, SatelliteDifferenceProjection) {
     shifted.add(model, measured + 15.0, d.sigma);
     differenced.add(model, measured, d.sigma);
   }
+  CHECK_EXCEPTION(projected.add(gnss::InterSatRangeRate{}, 0.0),
+                  std::invalid_argument);
   EXPECT(projected.dim() == data.size());
   EXPECT(differenced.dim() == data.size() - 1);
   EXPECT(projected.error(values) > 0.0);
@@ -684,9 +687,10 @@ TEST(TestDopplerFactorArm, SatelliteDifferenceProjection) {
   const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3::Zero());
   const Vector3 velocity(1.0, 2.0, -1.0);
   const Values values{{0, genericValue(pose)}, {1, genericValue(velocity)}};
-  SatelliteDifferenceDopplerFactorArm factor(
+  SingleDifferenceDopplerFactorArm factor(
       0, 1,
-      gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5), tokyo::ecefTnav()));
+      gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5), tokyo::ecefTnav()),
+      gnss::ClockElimination::Projection);
   for (const auto& d : sampleDopplerData(sample::kReceiverPos, velocity, 0.0)) {
     factor.add({d.satPos, d.satVel, sample::kReceiverPos, d.satClkDrift},
                -kLambdaL1 * d.measDoppler, d.sigma);

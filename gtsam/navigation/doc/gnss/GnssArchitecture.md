@@ -265,13 +265,13 @@ Construct one reference `RangeRate` at nominal position $p_0$ and reuse it acros
 Convert each raw Doppler shift with its own wavelength before subtraction.
 Note that for independent inputs the difference has variance $\sigma_i^2+\sigma_j^2$, and the independent batch does not model correlations induced by reusing a noisy reference (whereas Section 4.2 models shared-reference covariance jointly for code and phase).
 
-With individual observations, use `SatelliteDifferenceDopplerFactor` or
-`SatelliteDifferenceDopplerFactorArm` and call `add(model, measured, sigma)`
-once per satellite with a `RangeRate` model and rates in m/s.
-The default `Projection` mode whitens the rows and removes one receiver
-clock drift shared by the epoch. Each model still needs its own satellite
-clock drift correction. `DoubleDifference` uses the first satellite as
-reference and accounts for its shared noise. Neither mode needs base station data.
+For individual satellites, construct `SingleDifferenceDopplerFactor` or its
+`Arm` variant with `ClockElimination::Projection` and call
+`add(rangeRate, measured, sigma)` once per satellite (m/s). Projection removes
+one common receiver drift after whitening. Satellite clock corrections remain
+in each `RangeRate`. Alternatively, `DoubleDifference` uses the first row as
+reference with shared noise. Omit the mode for independent `InterSatRangeRate`
+pairs. The two input types cannot be mixed in one factor.
 
 ## 3. Observations
 
@@ -507,7 +507,6 @@ In Section 6, the table omits the `Factor` and `FactorArm` suffixes; start with 
 | [`UndifferencedPseudorange`](../../PseudorangeFactor.h) | Batched | `AtmosphericPseudorange` | $b_r,Z,I$ | `Point3` | `Pose3` |
 | [`UndifferencedCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `AtmosphericCarrierPhase` | $b_r,Z,I,N$ | `Point3` | `Pose3` |
 | [`Doppler`](../../DopplerFactor.h) | Batched | `RangeRate` | $b_{k-1},b_k$ | `Vector3` | `Pose3`, `Vector3` |
-| [`SatelliteDifferenceDoppler`](../../DopplerFactor.h) | Batched | `RangeRate` | Eliminated | `Vector3` | `Pose3`, `Vector3` |
 | [`SingleDifferenceDoppler`](../../DopplerFactor.h) | Batched | `InterSatRangeRate` | None | `Vector3` | `Pose3`, `Vector3` |
 | [`DoubleDifferencePseudorange`](../../PseudorangeFactor.h) | Batched | `DifferencedPseudorange` | None | `Point3` | `Pose3` |
 | [`DoubleDifferenceCarrierPhase`](../../CarrierPhaseFactor.h) | Batched | `DifferencedCarrierPhase` | $\Delta N_s$ | `Point3` | `Pose3` |
