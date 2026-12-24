@@ -17,8 +17,10 @@
 
 #include <gtsam/constrained/internal/SparseQpSolver.h>
 #include <gtsam/linear/GaussianISAM2.h>
+#include <gtsam/linear/HessianFactor.h>
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/linear/linearAlgorithms-inst.h>
+#include <gtsam/linear/linearExceptions.h>
 
 #include <algorithm>
 #include <cmath>
@@ -56,11 +58,28 @@ Vector compensatedResidual(const JacobianFactor& factor,
 
 }  // namespace
 
+GaussianFactorGraph::EliminationResult eliminateQpFactors(
+    const GaussianFactorGraph& factors, const Ordering& keys) {
+  try {
+    return EliminatePreferCholesky(factors, keys);
+  } catch (const IndeterminateSystemException&) {
+    GaussianFactorGraph curvature = factors;
+    for (auto& factor : curvature) {
+      const auto hessian = std::dynamic_pointer_cast<HessianFactor>(factor);
+      if (!hessian) continue;
+      const auto copy = std::make_shared<HessianFactor>(*hessian);
+      copy->linearTerm().setZero();
+      factor = copy;
+    }
+    return EliminatePreferCholesky(curvature, keys);
+  }
+}
+
 struct SparseQpSolver::Impl {
   const SparseQpData data;
   KeySet keys;
   Ordering ordering;
-  GaussianFactorGraph::Eliminate eliminate = EliminatePreferCholesky;
+  GaussianFactorGraph::Eliminate eliminate = eliminateQpFactors;
   std::unique_ptr<GaussianISAM2> tree;
   std::vector<std::optional<FactorIndex>> inequalityFactors;
   VectorValues referenceCenter;
