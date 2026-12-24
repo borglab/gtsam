@@ -120,8 +120,10 @@ void runHybridRtkDemo(size_t numEpochs, bool injectCycleSlip) {
       const auto key = edges[edgeIndex[s][arc]].key;
       code.add({basePos, sat, sat}, rover.code - base.code,
                std::sqrt(2.0) * params.sigmaCode);
-      phase.add(key, gnss::DifferencedCarrierPhase::GpsL1(basePos, sat, sat),
-                rover.phase - base.phase, std::sqrt(2.0) * params.sigmaPhase);
+      phase.add(
+          key,
+          gnss::DifferencedCarrierPhase::With<gnss::GpsL1>(basePos, sat, sat),
+          rover.phase - base.phase, std::sqrt(2.0) * params.sigmaPhase);
     }
     graph.add(code);
     graph.add(phase);

@@ -113,15 +113,15 @@ end
 
 % Named constructors supply the wavelength of their signal.
 lightSpeed = 299792458;
-phaseL1 = gtsam.gnss.CarrierPhase.GpsL1(satellite);
-phaseG1 = gtsam.gnss.CarrierPhase.GlonassG1(-7, satellite, 0);
-differencedG2 = gtsam.gnss.DifferencedCarrierPhase.GlonassG2(6, origin, satellite, satellite);
+phaseL1 = gtsam.gnss.CarrierPhase.WithGpsL1(satellite);
+phaseG1 = gtsam.gnss.CarrierPhase.WithGlonassG1(-7, satellite, 0);
+differencedG2 = gtsam.gnss.DifferencedCarrierPhase.WithGlonassG2(6, origin, satellite, satellite);
 assert(abs(phaseL1.wavelength - lightSpeed / 1575.42e6) < 1e-12);
 assert(abs(phaseG1.wavelength - lightSpeed / 1598.0625e6) < 1e-12);
 assert(abs(differencedG2.wavelength - lightSpeed / 1248.625e6) < 1e-12);
 threw = false;
 try
-    gtsam.gnss.CarrierPhase.GlonassG1(7, satellite);
+    gtsam.gnss.CarrierPhase.WithGlonassG1(7, satellite);
 catch
     threw = true;
 end

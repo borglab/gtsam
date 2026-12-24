@@ -315,7 +315,7 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
                 return float(pf_tmp.unwhitenedError(v_tmp)[0])
 
             dp_model = gtsam.gnss.DifferencedPseudorange(base_pt, gtsam.Point3(*sp_b), gtsam.Point3(*sp_r))
-            cp_model = gtsam.gnss.DifferencedCarrierPhase.GpsL1(base_pt, gtsam.Point3(*sp_b), gtsam.Point3(*sp_r))
+            cp_model = gtsam.gnss.DifferencedCarrierPhase.WithGpsL1(base_pt, gtsam.Point3(*sp_b), gtsam.Point3(*sp_r))
             pr_b = raw_range(sp_b, base_rx) + rre.C_LIGHT * (b_rx_base - sb)
             pr_r = raw_range(sp_r, rover_rx) + rre.C_LIGHT * (b_rx_rover - sr)
             cp_b = raw_range(sp_b, base_rx) + rre.C_LIGHT * (b_rx_base - sb) + cp_model.wavelength * nb

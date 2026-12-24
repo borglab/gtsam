@@ -272,8 +272,8 @@ def run_real_cors_example(rinex_dir: str = "/tmp/cors_rinex", n_epochs: int = 12
     S = len(kept_prns)
     T = len(common_tows)
     freqs = ("L1", "L2")
-    phase_models = (gtsam.gnss.DifferencedCarrierPhase.GpsL1,
-                    gtsam.gnss.DifferencedCarrierPhase.GpsL2)
+    phase_models = (gtsam.gnss.DifferencedCarrierPhase.WithGpsL1,
+                    gtsam.gnss.DifferencedCarrierPhase.WithGpsL2)
     code_keys = ("C1", "P2")
     phase_keys = ("L1", "L2")
 

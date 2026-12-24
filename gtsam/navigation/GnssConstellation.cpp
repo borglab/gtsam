@@ -127,10 +127,8 @@ GnssBand GnssConstellation::band(size_t id, size_t index) const {
 
 double GnssConstellation::frequency(GnssBand band) {
   constexpr std::array<double, 8> frequencies = {
-      gnss::frequency::GpsL1,      gnss::frequency::GpsL2,
-      gnss::frequency::GpsL5,      gnss::frequency::GalileoE1,
-      gnss::frequency::GalileoE5a, gnss::frequency::GalileoE5b,
-      gnss::frequency::GalileoE5,  gnss::frequency::GalileoE6};
+      gnss::GpsL1,      gnss::GpsL2,      gnss::GpsL5,     gnss::GalileoE1,
+      gnss::GalileoE5a, gnss::GalileoE5b, gnss::GalileoE5, gnss::GalileoE6};
   return frequencies.at(static_cast<size_t>(band));
 }
 

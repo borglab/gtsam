@@ -145,41 +145,15 @@ class Pseudorange {
 };
 class CarrierPhase {
   CarrierPhase(double wavelength, const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase GpsL1(
+  template <F = {gtsam::gnss::GpsL1, gtsam::gnss::GpsL2, gtsam::gnss::GpsL5, gtsam::gnss::GalileoE1,
+                 gtsam::gnss::GalileoE5a, gtsam::gnss::GalileoE5b, gtsam::gnss::GalileoE5,
+                 gtsam::gnss::GalileoE6, gtsam::gnss::BeidouB1I, gtsam::gnss::BeidouB1C,
+                 gtsam::gnss::BeidouB2a, gtsam::gnss::BeidouB2b, gtsam::gnss::BeidouB3I,
+                 gtsam::gnss::QzssL1, gtsam::gnss::QzssL2, gtsam::gnss::QzssL5}>
+  static gtsam::gnss::CarrierPhase With(
       const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase GpsL2(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase GpsL5(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase GalileoE1(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase GalileoE5a(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase GalileoE5b(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase GalileoE5(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase GalileoE6(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase BeidouB1I(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase BeidouB1C(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase BeidouB2a(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase BeidouB2b(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase BeidouB3I(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase QzssL1(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase QzssL2(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase QzssL5(
-      const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase GlonassG1(
-      int channel, const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
-  static gtsam::gnss::CarrierPhase GlonassG2(
+  template <F = {gtsam::gnss::glonassG1, gtsam::gnss::glonassG2}>
+  static gtsam::gnss::CarrierPhase With(
       int channel, const gtsam::Point3& satellitePosition, double satelliteClockBias = 0.0);
   const double wavelength;
 };
@@ -211,58 +185,16 @@ class DifferencedCarrierPhase {
   DifferencedCarrierPhase(double wavelength, const gtsam::Point3& basePosition,
                           const gtsam::Point3& satelliteAtBase,
                           const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase GpsL1(
+  template <F = {gtsam::gnss::GpsL1, gtsam::gnss::GpsL2, gtsam::gnss::GpsL5, gtsam::gnss::GalileoE1,
+                 gtsam::gnss::GalileoE5a, gtsam::gnss::GalileoE5b, gtsam::gnss::GalileoE5,
+                 gtsam::gnss::GalileoE6, gtsam::gnss::BeidouB1I, gtsam::gnss::BeidouB1C,
+                 gtsam::gnss::BeidouB2a, gtsam::gnss::BeidouB2b, gtsam::gnss::BeidouB3I,
+                 gtsam::gnss::QzssL1, gtsam::gnss::QzssL2, gtsam::gnss::QzssL5}>
+  static gtsam::gnss::DifferencedCarrierPhase With(
       const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
       const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase GpsL2(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase GpsL5(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase GalileoE1(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase GalileoE5a(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase GalileoE5b(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase GalileoE5(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase GalileoE6(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase BeidouB1I(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase BeidouB1C(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase BeidouB2a(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase BeidouB2b(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase BeidouB3I(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase QzssL1(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase QzssL2(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase QzssL5(
-      const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase GlonassG1(
-      int channel, const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
-      const gtsam::Point3& satelliteAtRover);
-  static gtsam::gnss::DifferencedCarrierPhase GlonassG2(
+  template <F = {gtsam::gnss::glonassG1, gtsam::gnss::glonassG2}>
+  static gtsam::gnss::DifferencedCarrierPhase With(
       int channel, const gtsam::Point3& basePosition, const gtsam::Point3& satelliteAtBase,
       const gtsam::Point3& satelliteAtRover);
   const double wavelength;

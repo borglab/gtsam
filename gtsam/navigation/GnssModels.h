@@ -106,8 +106,8 @@ inline int checkedGlonassChannel(int channel) {
   return channel;
 }
 
-/// Carrier frequencies (Hz).
-namespace frequency {
+/// @name Carrier frequencies (Hz), for the named constructors `With`.
+/// @{
 
 inline constexpr double GpsL1 = 1575.42e6;
 inline constexpr double GpsL2 = 1227.60e6;
@@ -136,7 +136,7 @@ inline double glonassG2(int channel) {
   return 1246.0e6 + 437.5e3 * checkedGlonassChannel(channel);
 }
 
-}  // namespace frequency
+/// @}
 
 namespace detail {
 
@@ -203,132 +203,37 @@ struct CarrierPhase {
   /// @name Named constructors, which supply the wavelength of the signal.
   /// @{
 
-  /// GPS L1 phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase GpsL1(const Point3& satellitePosition,
-                            double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::GpsL1, satellitePosition, satelliteClockBias};
-  }
-
-  /// GPS L2 phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase GpsL2(const Point3& satellitePosition,
-                            double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::GpsL2, satellitePosition, satelliteClockBias};
-  }
-
-  /// GPS L5 phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase GpsL5(const Point3& satellitePosition,
-                            double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::GpsL5, satellitePosition, satelliteClockBias};
-  }
-
-  /// Galileo E1 phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase GalileoE1(const Point3& satellitePosition,
-                                double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::GalileoE1, satellitePosition,
-            satelliteClockBias};
-  }
-
-  /// Galileo E5a phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase GalileoE5a(const Point3& satellitePosition,
-                                 double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::GalileoE5a, satellitePosition,
-            satelliteClockBias};
-  }
-
-  /// Galileo E5b phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase GalileoE5b(const Point3& satellitePosition,
-                                 double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::GalileoE5b, satellitePosition,
-            satelliteClockBias};
-  }
-
-  /// Galileo combined E5 phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase GalileoE5(const Point3& satellitePosition,
-                                double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::GalileoE5, satellitePosition,
-            satelliteClockBias};
-  }
-
-  /// Galileo E6 phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase GalileoE6(const Point3& satellitePosition,
-                                double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::GalileoE6, satellitePosition,
-            satelliteClockBias};
-  }
-
-  /// BeiDou B1I phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase BeidouB1I(const Point3& satellitePosition,
-                                double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::BeidouB1I, satellitePosition,
-            satelliteClockBias};
-  }
-
-  /// BeiDou B1C phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase BeidouB1C(const Point3& satellitePosition,
-                                double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::BeidouB1C, satellitePosition,
-            satelliteClockBias};
-  }
-
-  /// BeiDou B2a phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase BeidouB2a(const Point3& satellitePosition,
-                                double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::BeidouB2a, satellitePosition,
-            satelliteClockBias};
-  }
-
-  /// BeiDou B2b or B2I phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase BeidouB2b(const Point3& satellitePosition,
-                                double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::BeidouB2b, satellitePosition,
-            satelliteClockBias};
-  }
-
-  /// BeiDou B3I phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase BeidouB3I(const Point3& satellitePosition,
-                                double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::BeidouB3I, satellitePosition,
-            satelliteClockBias};
-  }
-
-  /// QZSS L1 phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase QzssL1(const Point3& satellitePosition,
-                             double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::QzssL1, satellitePosition, satelliteClockBias};
-  }
-
-  /// QZSS L2 phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase QzssL2(const Point3& satellitePosition,
-                             double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::QzssL2, satellitePosition, satelliteClockBias};
-  }
-
-  /// QZSS L5 phase. Position in ECEF meters, clock bias in seconds.
-  static CarrierPhase QzssL5(const Point3& satellitePosition,
-                             double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::QzssL5, satellitePosition, satelliteClockBias};
+  /**
+   * Phase of a signal with a fixed frequency.
+   *
+   * In C++, write `CarrierPhase::With<GpsL1>(satellite)`. In Python and MATLAB,
+   * the signal is part of the name, as in `CarrierPhase.WithGpsL1(satellite)`.
+   *
+   * @tparam Hz Carrier frequency (Hz), such as GpsL1.
+   * @param satellitePosition Satellite position (ECEF, m).
+   * @param satelliteClockBias Satellite clock bias (s).
+   */
+  template <const double& Hz>
+  static CarrierPhase With(const Point3& satellitePosition,
+                           double satelliteClockBias = 0.0) {
+    return {C_LIGHT / Hz, satellitePosition, satelliteClockBias};
   }
 
   /**
-   * GLONASS G1 phase.
+   * GLONASS phase.
    *
-   * @param channel Signed frequency channel from -7 to 6, not the slot number
-   * in the satellite's ID. Some receivers report it plus 7 or 8.
-   * @param satellitePosition Satellite ECEF position (m).
+   * @tparam Hz Carrier frequency (Hz) on a channel, glonassG1 or glonassG2.
+   * @param channel Signed frequency channel, from -7 to 6. It is not the slot
+   * number in the satellite's ID, and some receivers report the channel plus 7
+   * or 8.
+   * @param satellitePosition Satellite position (ECEF, m).
    * @param satelliteClockBias Satellite clock bias (s).
    * @throws std::invalid_argument if the channel is outside that range.
    */
-  static CarrierPhase GlonassG1(int channel, const Point3& satellitePosition,
-                                double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::glonassG1(channel), satellitePosition,
-            satelliteClockBias};
-  }
-
-  /// GLONASS G2 phase, with the same arguments as GlonassG1.
-  static CarrierPhase GlonassG2(int channel, const Point3& satellitePosition,
-                                double satelliteClockBias = 0.0) {
-    return {C_LIGHT / frequency::glonassG2(channel), satellitePosition,
-            satelliteClockBias};
+  template <double (*Hz)(int)>
+  static CarrierPhase With(int channel, const Point3& satellitePosition,
+                           double satelliteClockBias = 0.0) {
+    return {C_LIGHT / Hz(channel), satellitePosition, satelliteClockBias};
   }
 
   /// @}
@@ -552,159 +457,39 @@ struct DifferencedCarrierPhase {
   /// @name Named constructors, which supply the wavelength of the signal.
   /// @{
 
-  /// Rover-minus-base GPS L1 phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase GpsL1(const Point3& basePosition,
-                                       const Point3& satelliteAtBase,
-                                       const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::GpsL1, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base GPS L2 phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase GpsL2(const Point3& basePosition,
-                                       const Point3& satelliteAtBase,
-                                       const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::GpsL2, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base GPS L5 phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase GpsL5(const Point3& basePosition,
-                                       const Point3& satelliteAtBase,
-                                       const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::GpsL5, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base Galileo E1 phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase GalileoE1(const Point3& basePosition,
-                                           const Point3& satelliteAtBase,
-                                           const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::GalileoE1, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base Galileo E5a phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase GalileoE5a(const Point3& basePosition,
-                                            const Point3& satelliteAtBase,
-                                            const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::GalileoE5a, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base Galileo E5b phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase GalileoE5b(const Point3& basePosition,
-                                            const Point3& satelliteAtBase,
-                                            const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::GalileoE5b, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base Galileo combined E5 phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase GalileoE5(const Point3& basePosition,
-                                           const Point3& satelliteAtBase,
-                                           const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::GalileoE5, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base Galileo E6 phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase GalileoE6(const Point3& basePosition,
-                                           const Point3& satelliteAtBase,
-                                           const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::GalileoE6, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base BeiDou B1I phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase BeidouB1I(const Point3& basePosition,
-                                           const Point3& satelliteAtBase,
-                                           const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::BeidouB1I, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base BeiDou B1C phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase BeidouB1C(const Point3& basePosition,
-                                           const Point3& satelliteAtBase,
-                                           const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::BeidouB1C, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base BeiDou B2a phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase BeidouB2a(const Point3& basePosition,
-                                           const Point3& satelliteAtBase,
-                                           const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::BeidouB2a, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base BeiDou B2b or B2I phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase BeidouB2b(const Point3& basePosition,
-                                           const Point3& satelliteAtBase,
-                                           const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::BeidouB2b, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base BeiDou B3I phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase BeidouB3I(const Point3& basePosition,
-                                           const Point3& satelliteAtBase,
-                                           const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::BeidouB3I, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base QZSS L1 phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase QzssL1(const Point3& basePosition,
-                                        const Point3& satelliteAtBase,
-                                        const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::QzssL1, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base QZSS L2 phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase QzssL2(const Point3& basePosition,
-                                        const Point3& satelliteAtBase,
-                                        const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::QzssL2, basePosition, satelliteAtBase,
-            satelliteAtRover};
-  }
-
-  /// Rover-minus-base QZSS L5 phase. Positions in ECEF meters.
-  static DifferencedCarrierPhase QzssL5(const Point3& basePosition,
-                                        const Point3& satelliteAtBase,
-                                        const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::QzssL5, basePosition, satelliteAtBase,
-            satelliteAtRover};
+  /**
+   * Rover-minus-base phase of a signal with a fixed frequency.
+   *
+   * @tparam Hz Carrier frequency (Hz), such as GpsL1.
+   * @param basePosition Base position (ECEF, m).
+   * @param satelliteAtBase Satellite position for the base (ECEF, m).
+   * @param satelliteAtRover Satellite position for the rover (ECEF, m).
+   */
+  template <const double& Hz>
+  static DifferencedCarrierPhase With(const Point3& basePosition,
+                                      const Point3& satelliteAtBase,
+                                      const Point3& satelliteAtRover) {
+    return {C_LIGHT / Hz, basePosition, satelliteAtBase, satelliteAtRover};
   }
 
   /**
-   * Rover-minus-base GLONASS G1 phase.
+   * Rover-minus-base GLONASS phase.
    *
-   * @param channel Signed frequency channel from -7 to 6, not the slot number
-   * in the satellite's ID. Some receivers report it plus 7 or 8.
-   * @param basePosition Base antenna ECEF position (m).
-   * @param satelliteAtBase Satellite ECEF position for the base (m).
-   * @param satelliteAtRover Satellite ECEF position for the rover (m).
+   * @tparam Hz Carrier frequency (Hz) on a channel, glonassG1 or glonassG2.
+   * @param channel Signed frequency channel, from -7 to 6. It is not the slot
+   * number in the satellite's ID, and some receivers report the channel plus 7
+   * or 8.
+   * @param basePosition Base position (ECEF, m).
+   * @param satelliteAtBase Satellite position for the base (ECEF, m).
+   * @param satelliteAtRover Satellite position for the rover (ECEF, m).
    * @throws std::invalid_argument if the channel is outside that range.
    */
-  static DifferencedCarrierPhase GlonassG1(int channel,
-                                           const Point3& basePosition,
-                                           const Point3& satelliteAtBase,
-                                           const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::glonassG1(channel), basePosition,
-            satelliteAtBase, satelliteAtRover};
-  }
-
-  /// Rover-minus-base GLONASS G2 phase, with the same arguments as GlonassG1.
-  static DifferencedCarrierPhase GlonassG2(int channel,
-                                           const Point3& basePosition,
-                                           const Point3& satelliteAtBase,
-                                           const Point3& satelliteAtRover) {
-    return {C_LIGHT / frequency::glonassG2(channel), basePosition,
-            satelliteAtBase, satelliteAtRover};
+  template <double (*Hz)(int)>
+  static DifferencedCarrierPhase With(int channel, const Point3& basePosition,
+                                      const Point3& satelliteAtBase,
+                                      const Point3& satelliteAtRover) {
+    return {C_LIGHT / Hz(channel), basePosition, satelliteAtBase,
+            satelliteAtRover};
   }
 
   /// @}

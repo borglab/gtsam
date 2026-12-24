@@ -96,8 +96,9 @@ class TestCarrierPhaseFactor(unittest.TestCase):
                 ("GlonassG1", (-7,), 1598.0625e6),
                 ("GlonassG2", (6,), 1248.625e6)]:
             with self.subTest(signal=name):
-                phase = getattr(gtsam.gnss.CarrierPhase, name)
-                difference = getattr(gtsam.gnss.DifferencedCarrierPhase, name)
+                phase = getattr(gtsam.gnss.CarrierPhase, "With" + name)
+                difference = getattr(
+                    gtsam.gnss.DifferencedCarrierPhase, "With" + name)
                 for model in (phase(*channel, satellite), difference(
                         *channel, origin, satellite, satellite)):
                     self.assertAlmostEqual(
@@ -108,7 +109,7 @@ class TestCarrierPhaseFactor(unittest.TestCase):
                 np.testing.assert_allclose(
                     factor.unwhitenedError(values), [299792458. / frequency])
         with self.assertRaises(ValueError):
-            gtsam.gnss.CarrierPhase.GlonassG1(7, satellite)
+            gtsam.gnss.CarrierPhase.WithGlonassG1(7, satellite)
 
 
 if __name__ == "__main__":
