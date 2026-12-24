@@ -27,33 +27,33 @@ jobs:
         # Github Actions requires a single row to be added to the build matrix.
         # See https://help.github.com/en/articles/workflow-syntax-for-github-actions.
         name: [
-          macos-15-xcode-16,
-          macos-15-xcode-16-boost,
-          macos-15-xcode-16-geographiclib,
+          macos-26-xcode-26,
+          macos-26-xcode-26-boost,
+          macos-26-xcode-26-geographiclib,
         ]
 
         build_type: [Debug, Release]
         build_unstable: [ON]
         include:
-          - name: macos-15-xcode-16
-            os: macos-15
+          - name: macos-26-xcode-26
+            os: macos-26
             compiler: xcode
-            version: "16"
+            version: "26"
 
-          - name: macos-15-xcode-16-boost
-            os: macos-15
+          - name: macos-26-xcode-26-boost
+            os: macos-26
             compiler: xcode
-            version: "16"
+            version: "26"
 
-          - name: macos-15-xcode-16-geographiclib
-            os: macos-15
+          - name: macos-26-xcode-26-geographiclib
+            os: macos-26
             compiler: xcode
-            version: "16"
+            version: "26"
 
         exclude:
-          - name: macos-15-xcode-16-boost
+          - name: macos-26-xcode-26-boost
             build_type: Debug
-          - name: macos-15-xcode-16-geographiclib
+          - name: macos-26-xcode-26-geographiclib
             build_type: Debug
 
     steps:

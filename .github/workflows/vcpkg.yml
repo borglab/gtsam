@@ -30,7 +30,7 @@ jobs:
             build_type: Release
             test_target: test
             python: python3
-          - os: macos-latest
+          - os: macos-26
             triplet: arm64-osx-release
             build_type: Release
             test_target: test
