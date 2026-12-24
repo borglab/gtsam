@@ -575,11 +575,7 @@ TEST(TestDopplerFactorArm, SelectiveJacobiansAcrossClockModels) {
                     -kLambdaL1 * d.measDoppler,
                     d.sigma});
     raw.add(rows.back().model, rows.back().measured, rows.back().sigma);
-    if (raw.dim() > 1) {
-      differences.add({rows.back().model, rows.front().model},
-                      rows.back().measured - rows.front().measured,
-                      std::hypot(rows.back().sigma, rows.front().sigma));
-    }
+    differences.add(rows.back().model, rows.back().measured, rows.back().sigma);
   }
 
   Values values;
@@ -597,7 +593,7 @@ TEST(TestDopplerFactorArm, SelectiveJacobiansAcrossClockModels) {
                               ecef_T_nav.rotation().matrix();
     EXPECT(assert_equal(expected, Matrix13(Hraw[1].row(i)), 1e-12));
   }
-  EXPECT(assert_equal(Vector(errors.tail(pairs.size()).array() - errors(0)),
+  EXPECT(assert_equal(Vector(errors(0) - errors.tail(pairs.size()).array()),
                       pairs, 1e-10));
   EXPECT(
       assert_equal(Matrix::Zero(pairs.size(), 3), Matrix(Hdiff[0].rightCols(3))));
@@ -666,10 +662,11 @@ TEST(TestDopplerFactor, SatelliteDifferenceProjection) {
                                 d.satClkDrift);
     const double measured = -kLambdaL1 * d.measDoppler;
     projected.add(model, measured, d.sigma);
+    EXPECT(projected.epoch().model(projected.dim() - 1).equals(model));
     shifted.add(model, measured + 15.0, d.sigma);
     differenced.add(model, measured, d.sigma);
   }
-  CHECK_EXCEPTION(projected.add(gnss::InterSatRangeRate{}, 0.0),
+  CHECK_EXCEPTION(projected.add(gnss::RangeRate{}, 0.0, 0.0),
                   std::invalid_argument);
   EXPECT(projected.dim() == data.size());
   EXPECT(differenced.dim() == data.size() - 1);
@@ -715,9 +712,15 @@ struct Geometry {
 };
 
 struct Sample {
-  gnss::InterSatRangeRate model;
-  double measured;
-  double sigma = 1.0;
+  gnss::RangeRate reference, target;
+  double refRate, targetRate, sigma;
+
+  // A noiseless reference reproduces independent pair noise.
+  template <class Factor>
+  void appendTo(Factor& factor) const {
+    if (factor.epoch().empty()) factor.add(reference, refRate, 0.0);
+    factor.add(target, targetRate, sigma);
+  }
 };
 
 struct SingleDiffTestFixture {
@@ -733,9 +736,9 @@ struct SingleDiffTestFixture {
 
   Sample sampleObservation(double clkDriftRef = kSatClkDriftRef,
                            double clkDriftTarget = kSatClkDriftTarget) const {
-    return {{{kSatPosRef, kSatVelRef, kReceiverPos, clkDriftRef},
-             {kSatPosTarget, kSatVelTarget, kReceiverPos, clkDriftTarget}},
-            -kLambdaL1 * kDopplerRef + kLambdaL1 * kDopplerTarget,
+    return {{kSatPosRef, kSatVelRef, kReceiverPos, clkDriftRef},
+             {kSatPosTarget, kSatVelTarget, kReceiverPos, clkDriftTarget},
+            -kLambdaL1 * kDopplerRef, -kLambdaL1 * kDopplerTarget,
             kSigma};
   }
 
@@ -784,10 +787,9 @@ struct SyntheticSdPair {
 Sample difference(const SyntheticSdPair& p, const Point3& receiver) {
   const double reference = -p.wavelengthRef * p.dopplerRef;
   const double target = -p.wavelengthTarget * p.dopplerTarget;
-  return {{{p.satPosRef, p.satVelRef, receiver, p.satClkDriftRef},
-           {p.satPosTarget, p.satVelTarget, receiver, p.satClkDriftTarget}},
-          reference - target,
-          p.sigma};
+  return {{p.satPosRef, p.satVelRef, receiver, p.satClkDriftRef},
+           {p.satPosTarget, p.satVelTarget, receiver, p.satClkDriftTarget},
+          reference, target, p.sigma};
 }
 
 std::vector<SyntheticSdPair> sampleSingleDiffPairs(
@@ -815,7 +817,7 @@ TEST(SingleDifferenceDopplerFactor, Model) {
   const SingleDiffTestFixture f;
   const auto obs = f.sampleObservation();
   SingleDifferenceDopplerFactor factor(Key{0});
-  factor.add(obs.model, obs.measured, obs.sigma);
+  obs.appendTo(factor);
 
   const Geometry g = f.expectedGeometry();
   const double expected = g.offset + g.velCoeff.dot(f.kVelocity);
@@ -827,9 +829,10 @@ TEST(SingleDifferenceDopplerFactor, Model) {
 
   const auto& epoch = factor.epoch();
   EXPECT_DOUBLES_EQUAL(g.offset,
-                       epoch.model(0).satelliteRate - epoch.measured(0), 1e-9);
+                       (epoch.model(0).satelliteRate - epoch.measured(0)) -
+                           (epoch.model(1).satelliteRate - epoch.measured(1)), 1e-9);
   EXPECT(assert_equal(Vector(g.velCoeff),
-                      Vector(epoch.model(0).velocityGradient), 1e-9));
+                      Vector(epoch.model(0).velocityGradient - epoch.model(1).velocityGradient), 1e-9));
 }
 
 // Verifies SingleDifferenceDopplerFactor equals reference minus target
@@ -863,9 +866,8 @@ TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
   const double expectedSD = refError(0) - targetError(0);
 
   SingleDifferenceDopplerFactor sdFactor(Key{0});
-  sdFactor.add({refRate, targetRate},
-               -kLambdaL5 * measDopplerRef + kLambdaL1 * measDopplerTarget,
-               f.kSigma);
+  sdFactor.add(refRate, -kLambdaL5 * measDopplerRef, f.kSigma);
+  sdFactor.add(targetRate, -kLambdaL1 * measDopplerTarget, f.kSigma);
 
   const Vector sdError = sdFactor.unwhitenedError(values);
   EXPECT_DOUBLES_EQUAL(expectedSD, sdError(0), 1e-9);
@@ -904,10 +906,10 @@ TEST(SingleDifferenceDopplerFactorArm, ReducesWithoutRotation) {
   const auto obs = f.sampleObservation(0.0, 0.0);
   SingleDifferenceDopplerFactorArm arm(
       Key{1}, Key{2}, gnss::LeverArm(f.kLeverArm, Point3(0, 0, 0)));
-  arm.add(obs.model, obs.measured, obs.sigma);
+  obs.appendTo(arm);
 
   SingleDifferenceDopplerFactor plain(Key{2});
-  plain.add(obs.model, obs.measured, obs.sigma);
+  obs.appendTo(plain);
 
   Values values;
   values.insert(1, Pose3());
@@ -923,7 +925,7 @@ TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansEcef) {
   const Pose3 pose(Rot3::Ypr(0.1, -0.2, 0.3), Point3(1, 2, 3));
   SingleDifferenceDopplerFactorArm factor(
       Key{1}, Key{2}, gnss::LeverArm(f.kLeverArm, f.kAngularVelocity));
-  factor.add(obs.model, obs.measured, obs.sigma);
+  obs.appendTo(factor);
 
   const Geometry g = f.expectedGeometry();
   const Point3 leverVel = f.kAngularVelocity.cross(f.kLeverArm);
@@ -947,7 +949,7 @@ TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansNav) {
   SingleDifferenceDopplerFactorArm factor(
       Key{1}, Key{2},
       gnss::LeverArm(f.kLeverArm, f.kAngularVelocity, ecefTnav));
-  factor.add(obs.model, obs.measured, obs.sigma);
+  obs.appendTo(factor);
 
   const Geometry g = f.expectedGeometry();
   const Point3 leverVel = f.kAngularVelocity.cross(f.kLeverArm);
@@ -971,16 +973,18 @@ TEST(SingleDifferenceDopplerFactor, BatchedEquivalenceWithHuber) {
   const Point3 rcvPos = sample::kReceiverPos;
   const Vector3 trueVel(4.5, -2.1, 1.2);
   const auto pairs = sampleSingleDiffPairs(rcvPos, trueVel, 20.0);
-  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+  const auto mode = gnss::ClockElimination::DoubleDifference;
+  const auto huber = noiseModel::mEstimator::Huber::Create(
+      1.345, noiseModel::mEstimator::Base::Scalar);
 
   NonlinearFactorGraph individualGraph;
-  SingleDifferenceDopplerFactor batched(Key{0}, huber);
+  SingleDifferenceDopplerFactor batched(Key{0}, mode, huber);
   for (const auto& p : pairs) {
     const auto meas = difference(p, rcvPos);
-    batched.add(meas.model, meas.measured, meas.sigma);
+    meas.appendTo(batched);
     auto single =
-        std::make_shared<SingleDifferenceDopplerFactor>(Key{0}, huber);
-    single->add(meas.model, meas.measured, meas.sigma);
+        std::make_shared<SingleDifferenceDopplerFactor>(Key{0}, mode, huber);
+    meas.appendTo(*single);
     individualGraph.add(single);
   }
   EXPECT_LONGS_EQUAL(static_cast<long>(pairs.size()),
@@ -1021,7 +1025,9 @@ TEST(SingleDifferenceDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
   const Vector3 antVelEcef =
       ecefVel + Vector3(ecefPose.rotation().rotate(omega.cross(leverArm)));
   const auto pairs = sampleSingleDiffPairs(rcvPos, antVelEcef, 15.0);
-  const auto huber = noiseModel::mEstimator::Huber::Create(1.5);
+  const auto mode = gnss::ClockElimination::DoubleDifference;
+  const auto huber = noiseModel::mEstimator::Huber::Create(
+      1.5, noiseModel::mEstimator::Base::Scalar);
 
   std::vector<Sample> measurements;
   measurements.reserve(pairs.size());
@@ -1031,13 +1037,13 @@ TEST(SingleDifferenceDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
 
   // ECEF frame.
   const gnss::LeverArm ecefArm(leverArm, omega);
-  SingleDifferenceDopplerFactorArm batchedEcef(Key{0}, Key{1}, ecefArm, huber);
+  SingleDifferenceDopplerFactorArm batchedEcef(Key{0}, Key{1}, ecefArm, mode, huber);
   NonlinearFactorGraph indivEcef;
   for (const auto& obs : measurements) {
-    batchedEcef.add(obs.model, obs.measured, obs.sigma);
+    obs.appendTo(batchedEcef);
     auto single = std::make_shared<SingleDifferenceDopplerFactorArm>(
-        Key{0}, Key{1}, ecefArm, huber);
-    single->add(obs.model, obs.measured, obs.sigma);
+        Key{0}, Key{1}, ecefArm, mode, huber);
+    obs.appendTo(*single);
     indivEcef.add(single);
   }
   Values valEcef;
@@ -1056,13 +1062,13 @@ TEST(SingleDifferenceDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
 
   // Local nav frame with ecef_T_nav.
   const gnss::LeverArm navArm(leverArm, omega, ecef_T_nav);
-  SingleDifferenceDopplerFactorArm batchedNav(Key{0}, Key{1}, navArm, huber);
+  SingleDifferenceDopplerFactorArm batchedNav(Key{0}, Key{1}, navArm, mode, huber);
   NonlinearFactorGraph indivNav;
   for (const auto& obs : measurements) {
-    batchedNav.add(obs.model, obs.measured, obs.sigma);
+    obs.appendTo(batchedNav);
     auto single = std::make_shared<SingleDifferenceDopplerFactorArm>(
-        Key{0}, Key{1}, navArm, huber);
-    single->add(obs.model, obs.measured, obs.sigma);
+        Key{0}, Key{1}, navArm, mode, huber);
+    obs.appendTo(*single);
     indivNav.add(single);
   }
   Values valNav;
@@ -1089,14 +1095,14 @@ TEST(SingleDifferenceDopplerFactorArm, WhitenedNavigationJacobian) {
       gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5), tokyo::ecefTnav()));
   for (const auto& p : sampleSingleDiffPairs(sample::kReceiverPos, velocity)) {
     const auto obs = difference(p, sample::kReceiverPos);
-    factor.add(obs.model, obs.measured, obs.sigma);
+    obs.appendTo(factor);
   }
   std::vector<Matrix> H(2);
   const Vector errors = factor.unwhitenedError(values, H);
   Matrix expected(errors.size(), 10);
   expected << H[0], H[1], -errors;
   for (Eigen::Index i = 0; i < expected.rows(); ++i) {
-    expected.row(i) /= factor.epoch().sigma(static_cast<size_t>(i));
+    expected.row(i) /= factor.epoch().sigma(static_cast<size_t>(i + 1));
   }
   EXPECT(matricesRelativelyClose(
       expected, factor.linearize(values)->augmentedJacobian()));
@@ -1112,10 +1118,10 @@ TEST(SingleDifferenceDopplerFactor, EmptyAndValidation) {
   CHECK(empty.linearize(values) != nullptr);
 
   const SingleDiffTestFixture f;
-  const gnss::InterSatRangeRate invalidPair(
-      {f.kSatPosRef, f.kSatVelRef, f.kReceiverPos, 0.0},
-      {f.kSatPosTarget, f.kSatVelTarget, f.kReceiverPos, 0.0});
-  CHECK_EXCEPTION(empty.add(invalidPair, 0.0, 0.0), std::invalid_argument);
+  const auto sample = f.sampleObservation();
+  empty.add(sample.reference, sample.refRate, 0.0);
+  CHECK_EXCEPTION(empty.add(sample.target, sample.targetRate, 0.0),
+                  std::invalid_argument);
 }
 
 }  // namespace single_difference_doppler
@@ -1223,7 +1229,7 @@ TEST(SingleDifferenceDopplerFactor, DeprecatedV43ScalarApi) {
       single_difference_doppler::kSatClkDriftTarget, model);
   const auto obs = f.sampleObservation();
   SingleDifferenceDopplerFactor batched(Key{0});
-  batched.add(obs.model, obs.measured, obs.sigma);
+  obs.appendTo(batched);
   EXPECT(batched.equals(legacy, 1e-12));
   EXPECT_DOUBLES_EQUAL(g.offset, legacy.offset(), 1e-9);
   EXPECT(assert_equal(Vector(g.velCoeff), Vector(legacy.velocityCoefficient()),
@@ -1241,7 +1247,7 @@ TEST(SingleDifferenceDopplerFactor, DeprecatedV43ScalarApi) {
       f.kReceiverPos, arm, single_difference_doppler::kSatClkDriftRef,
       single_difference_doppler::kSatClkDriftTarget, model);
   SingleDifferenceDopplerFactorArm batchedArm(Key{1}, Key{2}, arm);
-  batchedArm.add(obs.model, obs.measured, obs.sigma);
+  obs.appendTo(batchedArm);
   EXPECT(batchedArm.equals(legacyArm, 1e-12));
   EXPECT_DOUBLES_EQUAL(g.offset, legacyArm.offset(), 1e-9);
   EXPECT(assert_equal(Vector(g.velCoeff),

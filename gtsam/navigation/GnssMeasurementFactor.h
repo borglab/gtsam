@@ -27,7 +27,6 @@
 #include <algorithm>
 #include <array>
 #include <iostream>
-#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -580,8 +579,7 @@ class ClockEliminatingMeasurementFactor
   using typename Base::RowKeys;
 
  private:
-  // An already differenced batch has no remaining clock to eliminate.
-  std::optional<ClockElimination> mode_ = ClockElimination::DoubleDifference;
+  ClockElimination mode_ = ClockElimination::DoubleDifference;
 
   /// Whiten every observation, then optionally project out the clock.
   template <class Derived>
@@ -631,7 +629,7 @@ class ClockEliminatingMeasurementFactor
 
   ClockEliminatingMeasurementFactor(
       const std::array<Key, std::tuple_size_v<States>>& keys,
-      std::optional<ClockElimination> mode, const Robust& robust,
+      ClockElimination mode, const Robust& robust,
       const ArmStorage<Arm>& arm = {})
       : Base(keys, robust, arm), mode_(mode) {}
 
@@ -658,9 +656,6 @@ class ClockEliminatingMeasurementFactor
     this->noiseModel_ = noise;
   }
 #endif
-
-  bool hasClock() const { return mode_.has_value(); }
-  void clearClock() { mode_.reset(); }
 
   bool doubleDifferenceMode() const {
     return mode_ == ClockElimination::DoubleDifference;
@@ -703,8 +698,7 @@ class ClockEliminatingMeasurementFactor
     ar.template register_type<SharedReferenceGaussian>();
     ar.template register_type<SharedClockRobust>();
     Base::serializeBase(ar, derived);
-    if (!mode_) mode_.emplace();
-    ar& boost::serialization::make_nvp("mode", *mode_);
+    ar& boost::serialization::make_nvp("mode", mode_);
     this->serializeObservations(ar, doubleDifferenceMode());
     if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
   }
@@ -714,7 +708,7 @@ class ClockEliminatingMeasurementFactor
   using NoiseModelFactor::unwhitenedError;
 
   /// Return the receiver-clock elimination mode for this epoch.
-  ClockElimination clockElimination() const { return mode_.value(); }
+  ClockElimination clockElimination() const { return mode_; }
 
   size_t dim() const override {
     const size_t n = this->epoch_.size();
@@ -723,7 +717,6 @@ class ClockEliminatingMeasurementFactor
 
   Vector unwhitenedError(const Values& values,
                          OptionalMatrixVecType H = nullptr) const override {
-    if (!mode_) return Base::unwhitenedError(values, H);
     if (!dim()) {
       if (H) {
         if (this->epoch_.empty()) {
@@ -750,7 +743,6 @@ class ClockEliminatingMeasurementFactor
   }
 
   GaussianFactor::shared_ptr linearize(const Values& values) const override {
-    if (!mode_) return Base::linearize(values);
     if (!dim()) return std::make_shared<JacobianFactor>();
     if (!this->active(values)) return nullptr;
     auto augmented = this->assemble(values);

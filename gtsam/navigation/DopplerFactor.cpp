@@ -142,11 +142,6 @@ const Point3& DopplerFactorArm::lineOfSight() const {
 //***************************************************************************
 // SingleDifferenceDopplerFactor
 //***************************************************************************
-SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
-    const Key velocityKey,
-    const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({velocityKey}, robust) {}
-
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
     const Key velocityKey, const double measuredDopplerRef,
@@ -165,36 +160,32 @@ SingleDifferenceDopplerFactor::SingleDifferenceDopplerFactor(
       -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
   const double target =
       -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
-  add({{satellitePosRef, satelliteVelRef, receiverPosition,
-        satelliteClkDriftRef},
-       {satellitePosTarget, satelliteVelTarget, receiverPosition,
-        satelliteClkDriftTarget}},
-      reference - target, sigma);
+  // The legacy noise describes the difference, so assign it to the target.
+  add({satellitePosRef, satelliteVelRef, receiverPosition, satelliteClkDriftRef},
+      reference, 0.0);
+  add({satellitePosTarget, satelliteVelTarget, receiverPosition,
+       satelliteClkDriftTarget}, target, sigma);
 }
 
 double SingleDifferenceDopplerFactor::offset() const {
-  if (epoch_.empty()) {
+  if (epoch_.size() < 2) {
     throw std::out_of_range("SingleDifferenceDopplerFactor has no measurements");
   }
-  return epoch_.model(0).satelliteRate - epoch_.measured(0);
+  return (epoch_.model(0).satelliteRate - epoch_.measured(0)) -
+         (epoch_.model(1).satelliteRate - epoch_.measured(1));
 }
 
-const Point3& SingleDifferenceDopplerFactor::velocityCoefficient() const {
-  if (epoch_.empty()) {
+Point3 SingleDifferenceDopplerFactor::velocityCoefficient() const {
+  if (epoch_.size() < 2) {
     throw std::out_of_range("SingleDifferenceDopplerFactor has no measurements");
   }
-  return epoch_.model(0).velocityGradient;
+  return epoch_.model(0).velocityGradient - epoch_.model(1).velocityGradient;
 }
 #endif
 
 //***************************************************************************
 // SingleDifferenceDopplerFactorArm
 //***************************************************************************
-SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
-    const Key poseKey, const Key velocityKey, const gnss::LeverArm& arm,
-    const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({poseKey, velocityKey}, robust, {arm}) {}
-
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
     const Key poseKey, const Key velocityKey, const double measuredDopplerRef,
@@ -213,27 +204,28 @@ SingleDifferenceDopplerFactorArm::SingleDifferenceDopplerFactorArm(
       -gnss::checkedWavelength(wavelengthRef) * measuredDopplerRef;
   const double target =
       -gnss::checkedWavelength(wavelengthTarget) * measuredDopplerTarget;
-  add({{satellitePosRef, satelliteVelRef, receiverPosition,
-        satelliteClkDriftRef},
-       {satellitePosTarget, satelliteVelTarget, receiverPosition,
-        satelliteClkDriftTarget}},
-      reference - target, sigma);
+  // The legacy noise describes the difference, so assign it to the target.
+  add({satellitePosRef, satelliteVelRef, receiverPosition, satelliteClkDriftRef},
+      reference, 0.0);
+  add({satellitePosTarget, satelliteVelTarget, receiverPosition,
+       satelliteClkDriftTarget}, target, sigma);
 }
 
 double SingleDifferenceDopplerFactorArm::offset() const {
-  if (epoch_.empty()) {
+  if (epoch_.size() < 2) {
     throw std::out_of_range(
         "SingleDifferenceDopplerFactorArm has no measurements");
   }
-  return epoch_.model(0).satelliteRate - epoch_.measured(0);
+  return (epoch_.model(0).satelliteRate - epoch_.measured(0)) -
+         (epoch_.model(1).satelliteRate - epoch_.measured(1));
 }
 
-const Point3& SingleDifferenceDopplerFactorArm::velocityCoefficient() const {
-  if (epoch_.empty()) {
+Point3 SingleDifferenceDopplerFactorArm::velocityCoefficient() const {
+  if (epoch_.size() < 2) {
     throw std::out_of_range(
         "SingleDifferenceDopplerFactorArm has no measurements");
   }
-  return epoch_.model(0).velocityGradient;
+  return epoch_.model(0).velocityGradient - epoch_.model(1).velocityGradient;
 }
 #endif
 

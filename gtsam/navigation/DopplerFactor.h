@@ -292,101 +292,25 @@ struct traits<DopplerFactorArm> : public Testable<DopplerFactorArm> {};
 
 namespace gnss {
 
-  /// Differencing satellites cancels the clock term.
-template <>
-struct EpochPolicy<InterSatRangeRate> : EpochPolicyBase<InterSatRangeRate> {
-  using ArmStates = std::tuple<Pose3, Vector3>;
-  using Clocks = std::tuple<>;
-
-  /// Rotate the differenced coefficient once for a local velocity key.
-  static void prepare(InterSatRangeRate& model, const LeverArm& arm) {
-    model.velocityGradient = arm.velocityGradient(model.velocityGradient);
-  }
-
-  /// No shared clock term or clock derivatives.
-  static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
-
-  /// Evaluate a single differenced range-rate prediction.
-  static double predict(const InterSatRangeRate& model, const Vector3& antenna,
-                        double, const std::array<double, 0>&, Matrix13* H,
-                        std::array<Matrix1, 0>*) {
-    return model(antenna, H);
+/// Evaluate at zero drift before eliminating the common receiver term.
+struct DopplerClockPolicy : RangePolicy<RangeRate, 0, true> {
+  static void prepare(RangeRate& model, const LeverArm& arm) {
+    EpochPolicy<RangeRate>::prepare(model, arm);
   }
 };
 
-/// Store either independent satellite pairs or individual affine rates.
 template <bool Arm>
-using DopplerClockBase = ClockEliminatingMeasurementFactor<
-    InterSatRangeRate, Arm, 0, EpochPolicy<InterSatRangeRate>,
-    std::conditional_t<Arm, EpochPolicy<InterSatRangeRate>::ArmStates,
+using SingleDifferenceDopplerBatch = ClockEliminatingMeasurementFactor<
+    RangeRate, Arm, 0, DopplerClockPolicy,
+    std::conditional_t<Arm, EpochPolicy<RangeRate>::ArmStates,
                        std::tuple<Vector3>>>;
-
-template <bool Arm>
-class SingleDifferenceDopplerBatch : public DopplerClockBase<Arm> {
-  using Base = DopplerClockBase<Arm>;
-  using Base::clockElimination;
-
- protected:
-  using Base::Base;
-  SingleDifferenceDopplerBatch() { this->clearClock(); }
-
-  SingleDifferenceDopplerBatch(const std::array<Key, Arm ? 2 : 1>& keys,
-                               const typename Base::Robust& robust,
-                               const ArmStorage<Arm>& arm = {})
-      : Base(keys, std::nullopt, robust, arm) {}
-
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-  template <class Archive, class Derived>
-  void serializeDoppler(Archive& ar, Derived& factor, unsigned int version) {
-    if (version != 2)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    bool pairs = !this->hasClock();
-    ar& BOOST_SERIALIZATION_NVP(pairs);
-    if (!pairs) return this->serializeClockBatch(ar, factor);
-    this->clearClock();
-    Base::serializeBatch(ar, factor);
-  }
-#endif
-
- public:
-  /// Append an independent reference-minus-target observation (m/s).
-  void add(const InterSatRangeRate& model, double measured,
-           double sigma = 1.0) {
-    if (this->hasClock())
-      throw std::invalid_argument("Expected a satellite RangeRate");
-    Base::add(model, measured, sigma);
-  }
-
-  /// Append a satellite rate and standard deviation (m/s) before clock removal.
-  void add(const RangeRate& model, double measured, double sigma = 1.0) {
-    if (!this->hasClock())
-      throw std::invalid_argument("Expected an InterSatRangeRate pair");
-    // At zero receiver drift only the affine velocity coefficients are needed.
-    InterSatRangeRate row;
-    row.velocityGradient = model.velocityGradient;
-    row.satelliteRate = model.satelliteRate;
-    this->addClockEliminated({}, row, measured, sigma);
-  }
-};
 
 }  // namespace gnss
 
 /**
- * Single-difference GNSS Doppler (range-rate) factor batching all satellite
- * pairs observed at one epoch.
- *
- * Each measurement forms the difference between two satellite range-rate
- * observations (reference - target), which cancels the receiver clock drift
- * and leaves the receiver ECEF velocity:
- *
- *   error_i = offset_i + velocityGradient_i . v_r
- *
- * Construct with a vector of satellite-pair observations or
- * incrementally via add(). Each pair is weighted independently by its own
- * sigma (a diagonal approximation that neglects off-diagonal covariance when
- * pairs share a reference satellite). When an optional M-estimator is provided,
- * per-measurement IRLS weights are applied independently to each residual so a
- * single outlier does not downweight clean pairs in the same epoch.
+ * Single-difference Doppler factor for one epoch of satellite range rates.
+ * DoubleDifference uses the first satellite as reference with shared noise.
+ * Projection eliminates the common drift without selecting a reference.
  *
  * Keys: [velocity (Vector3, ECEF m/s)].
  *
@@ -394,7 +318,7 @@ class SingleDifferenceDopplerBatch : public DopplerClockBase<Arm> {
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactor
     : public gnss::SingleDifferenceDopplerBatch<false> {
-  using Base = SingleDifferenceDopplerBatch;
+  using Base = ClockEliminatingMeasurementFactor;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerFactor> shared_ptr;
@@ -404,16 +328,17 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   SingleDifferenceDopplerFactor() = default;
   ~SingleDifferenceDopplerFactor() override = default;
 
-  /// Construct a batched SingleDifferenceDopplerFactor.
-  SingleDifferenceDopplerFactor(
-      Key velocityKey,
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
   /// Accept individual RangeRate rows and eliminate common receiver drift.
   SingleDifferenceDopplerFactor(
-      Key velocityKey, gnss::ClockElimination mode,
+      Key velocityKey,
+      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(velocityKey, mode, robust) {}
+
+  /// Append a satellite rate and standard deviation (m/s).
+  void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
+    this->addClockEliminated({}, model, measured, sigma);
+  }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use the batched constructor and add().
@@ -436,7 +361,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   /// @deprecated Inspect epoch() instead.
   double offset() const;
   /// @deprecated Inspect epoch() instead.
-  const Point3& velocityCoefficient() const;
+  Point3 velocityCoefficient() const;
 #endif
 
  private:
@@ -444,7 +369,9 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    this->serializeDoppler(ar, *this, version);
+    if (version != 2)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeClockBatch(ar, *this);
   }
 #endif
 };
@@ -462,7 +389,7 @@ struct traits<SingleDifferenceDopplerFactor>
  *   v_antenna = v_body + R * (omega x leverArm)
  *
  * where `R` is the body attitude in ECEF (or ecef_R_nav when a local nav-frame
- * pose is supplied), computed once per epoch for all satellite pairs. The pose
+ * pose is supplied), computed once per epoch for all satellites. The pose
  * enters only through its rotation. With omega = 0 the factor reduces to
  * SingleDifferenceDopplerFactor.
  *
@@ -473,7 +400,7 @@ struct traits<SingleDifferenceDopplerFactor>
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
     : public gnss::SingleDifferenceDopplerBatch<true> {
-  using Base = SingleDifferenceDopplerBatch;
+  using Base = ClockEliminatingMeasurementFactor;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerFactorArm> shared_ptr;
@@ -483,17 +410,17 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   SingleDifferenceDopplerFactorArm() = default;
   ~SingleDifferenceDopplerFactorArm() override = default;
 
-  /// Construct a range-rate batch with a fixed antenna velocity correction.
-  SingleDifferenceDopplerFactorArm(
-      Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
-      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
-
   /// Accept individual RangeRate rows and eliminate common receiver drift.
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
-      gnss::ClockElimination mode,
+      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, velocityKey}, mode, robust, {arm}) {}
+
+  /// Append a satellite rate and standard deviation (m/s).
+  void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
+    this->addClockEliminated({}, model, measured, sigma);
+  }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use the batched constructor and add().
@@ -517,7 +444,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   /// @deprecated Inspect epoch() instead.
   double offset() const;
   /// @deprecated Inspect epoch() instead.
-  const Point3& velocityCoefficient() const;
+  Point3 velocityCoefficient() const;
 #endif
   /// Antenna configuration shared by all observations in this factor.
   const gnss::LeverArm& arm() const { return arm_; }
@@ -527,7 +454,9 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    this->serializeDoppler(ar, *this, version);
+    if (version != 2)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    this->serializeClockBatch(ar, *this);
   }
 #endif
 };
