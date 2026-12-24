@@ -24,6 +24,7 @@
 #include <Eigen/Cholesky>
 #include <cassert>
 #include <cmath>
+#include <limits>
 
 using namespace std;
 
@@ -31,77 +32,78 @@ namespace gtsam {
 
 static const double negativePivotThreshold = -1e-1;
 static const double zeroPivotThreshold = 1e-6;
-static const double underconstrainedPrior = 1e-5;
-/* ************************************************************************* */
-static inline int choleskyStep(Matrix& ATA, size_t k, size_t order) {
-  // Get pivot value
-  double alpha = ATA(k, k);
-
-  // Correct negative pivots from round-off error
-  if (alpha < negativePivotThreshold) {
-    return -1;
-  } else if (alpha < 0.0)
-    alpha = 0.0;
-
-  const double beta = sqrt(alpha);
-
-  if (beta > zeroPivotThreshold) {
-    const double betainv = 1.0 / beta;
-
-    // Update k,k
-    ATA(k, k) = beta;
-
-    if (k < (order - 1)) {
-      // Update A(k,k+1:end) <- A(k,k+1:end) / beta
-      typedef Matrix::RowXpr::SegmentReturnType BlockRow;
-      BlockRow V = ATA.row(k).segment(k + 1, order - (k + 1));
-      V *= betainv;
-
-      // Update A(k+1:end, k+1:end) <- A(k+1:end, k+1:end) - v*v' / alpha
-      ATA.block(k + 1, k + 1, order - (k + 1), order - (k + 1)) -= V.transpose() * V;
-      //      ATA.bottomRightCorner(order-(k+1), order-(k+1)).selfadjointView<Eigen::Upper>()
-      //          .rankUpdate(V.adjoint(), -1);
-    }
-    return 1;
-  } else {
-    // For zero pivots, add the underconstrained variable prior
-    ATA(k, k) = underconstrainedPrior;
-    for (size_t j = k + 1; j < order; ++j)
-      ATA(k, j) = 0.0;
-    return 0;
-  }
-}
-
 /* ************************************************************************* */
 pair<size_t, bool> choleskyCareful(Matrix& ATA, int order) {
   // Check that the matrix is square (we do not check for symmetry)
   assert(ATA.rows() == ATA.cols());
 
-  // Number of rows/columns
-  const size_t n = ATA.rows();
-
   // Negative order means factor the entire matrix
-  if (order < 0)
-    order = int(n);
+  const Eigen::Index n = order < 0 ? ATA.rows() : order;
+  assert(n <= ATA.rows());
 
-  assert(size_t(order) <= n);
-
-  // The index of the row after the last non-zero row of the square-root factor
-  size_t maxrank = 0;
-  bool success = true;
-
-  // Factor row-by-row
-  for (size_t k = 0; k < size_t(order); ++k) {
-    int stepResult = choleskyStep(ATA, k, size_t(order));
-    if (stepResult == 1) {
-      maxrank = k + 1;
-    } else if (stepResult == -1) {
-      success = false;
-      break;
-    } /* else if(stepResult == 0) Found zero pivot */
+  // A positive definite matrix does not need pivoting. For any other matrix,
+  // choleskyPartial returns false and leaves ATA as it is.
+  if (choleskyPartial(ATA, static_cast<size_t>(n))) {
+    return {static_cast<size_t>(n), true};
   }
 
-  return make_pair(maxrank, success);
+  // Judge roundoff separately for each variable, because their information can
+  // differ by many orders of magnitude.
+  const Matrix A = ATA.selfadjointView<Eigen::Upper>();
+  Vector pivots = A.diagonal().head(n);
+  const Vector epsilon = numeric_limits<double>::epsilon() * pivots;
+  const Vector roundoff =
+      (4.0 * static_cast<double>(n) * epsilon)
+          .cwiseMax(zeroPivotThreshold * zeroPivotThreshold);
+
+  // Find L with A = L * L', always taking the largest pivot that is left. A
+  // small one can be all roundoff, and dividing by it would amplify that.
+  Matrix L(A.rows(), n);
+  Eigen::Index rank = 0, k;
+  bool accurate = true;
+  while (true) {
+    const double pivot =
+        (pivots.array() > roundoff.array()).select(pivots, 0.0).maxCoeff(&k);
+    if (!(pivot > 0.0)) break;
+    auto column = L.col(rank);
+    column = A.col(k);
+    column.noalias() -= L.leftCols(rank) * L.row(k).head(rank).transpose();
+    // This pivot takes column(i)^2 / pivot from diagonal entry i. In a
+    // semidefinite matrix, that is at most what is left there, so at most the
+    // largest pivot, or roundoff. If it is well above, this pivot is roundoff.
+    if ((column.head(n).array().square() <=
+         4.0 * pivot * epsilon.array().max(pivot))
+            .all()) {
+      accurate &= internal::CholeskyCheck::acceptSquared(pivot, A(k, k));
+      column /= std::sqrt(pivot);
+      pivots -= column.head(n).cwiseAbs2();
+      ++rank;
+    }
+    pivots(k) = 0.0;
+  }
+
+  // Only roundoff is left now, unless the matrix is indefinite. If a pivot was
+  // close to roundoff, information can be lost, so then only accept a rest that
+  // is small in absolute terms.
+  if (rank > 0) {  // Eigen cannot update with an empty matrix
+    ATA.selfadjointView<Eigen::Upper>().rankUpdate(L.leftCols(rank), -1.0);
+  }
+  const Matrix rest = ATA.topLeftCorner(n, n).triangularView<Eigen::Upper>();
+  Vector limit = Vector::Constant(n, -negativePivotThreshold);
+  if (accurate) limit = limit.cwiseMax(roundoff);
+  limit = limit.cwiseSqrt();
+  const bool success =
+      (rest.array().abs() < (limit * limit.transpose()).array()).all();
+
+  // Make L' upper trapezoidal, with a positive diagonal
+  Matrix R = L.leftCols(rank).transpose();
+  if (!R.isUpperTriangular(0.0)) inplace_QR(R);
+  for (Eigen::Index i = 0; i < rank; ++i) {
+    if (R(i, i) < 0.0) R.row(i) *= -1.0;
+  }
+  ATA.topRows(n).setZero();
+  ATA.topRows(rank) = R;
+  return {static_cast<size_t>(rank), success};
 }
 
 /* ************************************************************************* */

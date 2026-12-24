@@ -24,25 +24,23 @@ namespace gtsam {
 /**
  * "Careful" Cholesky computes the positive square-root of a positive symmetric
  * semi-definite matrix (i.e. that may be rank-deficient).  Unlike standard
- * Cholesky, the square-root factor may have all-zero rows for free variables.
+ * Cholesky, it uses complete pivoting if the matrix is not positive definite,
+ * so that roundoff does not count as information.  The square-root factor then
+ * ends in all-zero rows.  Only the upper triangle of ATA is used.
  *
  * Additionally, this function returns the index of the row after the last
  * non-zero row in the computed factor, so that it may be truncated to an
- * upper-trapazoidal matrix.
+ * upper-trapezoidal matrix.  This index is the numerical rank of the matrix.
  *
  * The second element of the return value is \c true if the matrix was factored
  * successfully, or \c false if it was non-positive-semidefinite (i.e.
- * indefinite or negative-(semi-)definite.
- *
- * Note that this returned index is the rank of the matrix if and only if all
- * of the zero-rows of the factor occur after any non-zero rows.  This is
- * (always?) the case during elimination of a fully-constrained least-squares
- * problem.
+ * indefinite or negative-(semi-)definite.  What the factor does not explain
+ * counts as roundoff up to 0.1, or more if the diagonal entries are large, so
+ * an indefinite matrix with small entries is not recognized.
  *
  * The optional order argument specifies the size of the square upper-left
- * submatrix to operate on, ignoring the rest of the matrix.
- *
- *
+ * submatrix to factor.  The rest of the matrix is updated as in
+ * choleskyPartial.
  */
 GTSAM_EXPORT std::pair<size_t,bool> choleskyCareful(Matrix& ATA, int order = -1);
 
