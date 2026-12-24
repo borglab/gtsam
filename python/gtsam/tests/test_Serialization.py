@@ -98,12 +98,24 @@ for noise in models:
         for model in (
                 Diagonal.Sigmas(np.array([1.0, 0.5, 0.2])),
                 Diagonal.Sigmas(np.array([1.0, 0.0, 0.2])),  # hard constraint
+                Diagonal.Precisions(np.array([1.0, 0.0, 25.0])),
                 gtsam.noiseModel.Isotropic.Sigma(3, 0.5),
         ):
             copied = copy.deepcopy(model)
             np.testing.assert_array_equal(copied.sigmas(), model.sigmas())
             np.testing.assert_array_equal(copied.invsigmas(), model.invsigmas())
             np.testing.assert_array_equal(copied.precisions(), model.precisions())
+
+    def test_nonfinite_values(self):
+        """
+        Test the deep copy of `Values` with infinity and NaN, which a failed
+        optimization can leave behind.
+        """
+        vector = np.array([np.nan, 1.0, np.inf, -np.inf])
+        values = gtsam.Values()
+        values.insert(0, vector)
+        copied = copy.deepcopy(values)
+        np.testing.assert_array_equal(copied.atVector(0), vector)
 
 
 if __name__ == "__main__":

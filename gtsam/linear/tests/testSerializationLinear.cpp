@@ -260,6 +260,27 @@ TEST(Serialization, hardConstraintKeepsItsInformation) {
   EXPECT(assert_equal(expected.information(), actual.information(), 0.0));
 }
 
+// A component without information has an infinite sigma.
+TEST(Serialization, diagonalModelsWithZeroPrecision) {
+  const double inf = std::numeric_limits<double>::infinity();
+  EXPECT(restoresNumbers(
+      noiseModel::Diagonal::Precisions(Vector3(1.0, 0.0, 25.0))));
+  EXPECT(restoresNumbers(noiseModel::Isotropic::Precision(3, 0.0)));
+  EXPECT(restoresNumbers(
+      noiseModel::Constrained::MixedSigmas(Vector3(0.0, inf, 1.0))));
+
+  // After loading, it still adds nothing to the information and the cost.
+  const Vector3 precisions(100.0, 0.0, 0.0);
+  const JacobianFactor expected(0, I_3x3, Vector3(1.0, 2.0, 3.0),
+                                noiseModel::Diagonal::Precisions(precisions));
+  JacobianFactor actual;
+  roundtrip(expected, actual);
+  EXPECT(
+      assert_equal(Matrix(precisions.asDiagonal()), actual.information(), 0.0));
+  const VectorValues zero{{0, Vector3::Zero()}};
+  EXPECT_DOUBLES_EQUAL(50.0, actual.error(zero), 1e-12);
+}
+
 }  // namespace diagonal_models
 /* ************************************************************************* */
 
