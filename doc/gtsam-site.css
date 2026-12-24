@@ -1,14 +1,17 @@
 /*
  * MyST flattens the README's <picture> element to its fallback <img>. Replace
  * that fallback with the matching README artwork for the selected site theme.
+ * Match the path suffix so relative and absolute README URLs both work.
  */
-img[data-canonical-url="doc/images/gtsam-manifold-optimization-light.png"] {
+img[data-canonical-url$="doc/images/gtsam-manifold-optimization-light.png"] {
   /* MyST treats the linked README image as inline content by default. */
   max-height: none !important;
+  /* Reserve space while the theme-specific artwork loads. */
+  aspect-ratio: auto 3 / 2;
 }
 
 html.dark
-  img[data-canonical-url="doc/images/gtsam-manifold-optimization-light.png"] {
+  img[data-canonical-url$="doc/images/gtsam-manifold-optimization-light.png"] {
   content:
     url("gtsam-manifold-optimization-dark.png") /
     "GTSAM manifold optimization workflow: build a factor graph, linearize and solve in tangent spaces, retract to manifolds, and iterate to convergence.";

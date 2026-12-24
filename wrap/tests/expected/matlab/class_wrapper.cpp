@@ -279,7 +279,7 @@ void FunDouble_templatedStaticMethodInt_11(int nargout, mxArray *out[], int narg
 {
   checkArguments("Fun<double>.templatedStaticMethodInt",nargout,nargin,1);
   int m = unwrap< int >(in[0]);
-  out[0] = wrap< double >(Fun<double>::templatedStaticMethod(m));
+  out[0] = wrap< double >(Fun<double>::templatedStaticMethod<int>(m));
 }
 
 void Test_collectorInsertAndMakeBase_12(int nargout, mxArray *out[], int nargin, const mxArray *in[])
@@ -787,8 +787,8 @@ void ForwardKinematics_constructor_67(int nargout, mxArray *out[], int nargin, c
   typedef std::shared_ptr<ForwardKinematics> Shared;
 
   gtdynamics::Robot& robot = *unwrap_shared_ptr< gtdynamics::Robot >(in[0], "ptr_gtdynamicsRobot");
-  string& start_link_name = *unwrap_shared_ptr< string >(in[1], "ptr_string");
-  string& end_link_name = *unwrap_shared_ptr< string >(in[2], "ptr_string");
+  string start_link_name = unwrap< string >(in[1]);
+  string end_link_name = unwrap< string >(in[2]);
   gtsam::Values& joint_angles = *unwrap_shared_ptr< gtsam::Values >(in[3], "ptr_gtsamValues");
   gtsam::Pose3& l2Tp = *unwrap_shared_ptr< gtsam::Pose3 >(in[4], "ptr_gtsamPose3");
   Shared *self = new Shared(new ForwardKinematics(robot,start_link_name,end_link_name,joint_angles,l2Tp));
@@ -803,8 +803,8 @@ void ForwardKinematics_constructor_68(int nargout, mxArray *out[], int nargin, c
   typedef std::shared_ptr<ForwardKinematics> Shared;
 
   gtdynamics::Robot& robot = *unwrap_shared_ptr< gtdynamics::Robot >(in[0], "ptr_gtdynamicsRobot");
-  string& start_link_name = *unwrap_shared_ptr< string >(in[1], "ptr_string");
-  string& end_link_name = *unwrap_shared_ptr< string >(in[2], "ptr_string");
+  string start_link_name = unwrap< string >(in[1]);
+  string end_link_name = unwrap< string >(in[2]);
   gtsam::Values& joint_angles = *unwrap_shared_ptr< gtsam::Values >(in[3], "ptr_gtsamValues");
   Shared *self = new Shared(new ForwardKinematics(robot,start_link_name,end_link_name,joint_angles,gtsam::Pose3()));
   collector_ForwardKinematics.insert(self);
@@ -850,7 +850,7 @@ void TemplatedConstructor_constructor_72(int nargout, mxArray *out[], int nargin
   mexAtExit(&_deleteAllObjects);
   typedef std::shared_ptr<TemplatedConstructor> Shared;
 
-  string& arg = *unwrap_shared_ptr< string >(in[0], "ptr_string");
+  string arg = unwrap< string >(in[0]);
   Shared *self = new Shared(new TemplatedConstructor(arg));
   collector_TemplatedConstructor.insert(self);
   out[0] = mxCreateNumericMatrix(1, 1, mxUINT32OR64_CLASS, mxREAL);
@@ -1067,7 +1067,7 @@ void MyFactorPosePoint2_print_90(int nargout, mxArray *out[], int nargin, const 
 {
   checkArguments("print",nargout,nargin-1,2);
   auto obj = unwrap_shared_ptr<MyFactor<gtsam::Pose2, gtsam::Matrix>>(in[0], "ptr_MyFactorPosePoint2");
-  string& s = *unwrap_shared_ptr< string >(in[1], "ptr_string");
+  string s = unwrap< string >(in[1]);
   gtsam::KeyFormatter& keyFormatter = *unwrap_shared_ptr< gtsam::KeyFormatter >(in[2], "ptr_gtsamKeyFormatter");
   obj->print(s,keyFormatter);
 }
@@ -1076,7 +1076,7 @@ void MyFactorPosePoint2_print_91(int nargout, mxArray *out[], int nargin, const 
 {
   checkArguments("print",nargout,nargin-1,1);
   auto obj = unwrap_shared_ptr<MyFactor<gtsam::Pose2, gtsam::Matrix>>(in[0], "ptr_MyFactorPosePoint2");
-  string& s = *unwrap_shared_ptr< string >(in[1], "ptr_string");
+  string s = unwrap< string >(in[1]);
   obj->print(s,gtsam::DefaultKeyFormatter);
 }
 

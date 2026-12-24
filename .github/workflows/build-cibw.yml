@@ -76,19 +76,19 @@ jobs:
             manylinux_image: manylinux_2_28
 
           # MacOS arm64
-          - os: macos-latest
+          - os: macos-26
             python_version: "3.11"
             cibw_python_version: 311
             platform_id: macosx_universal2
-          - os: macos-latest
+          - os: macos-26
             python_version: "3.12"
             cibw_python_version: 312
             platform_id: macosx_universal2
-          - os: macos-latest
+          - os: macos-26
             python_version: "3.13"
             cibw_python_version: 313
             platform_id: macosx_universal2
-          - os: macos-latest
+          - os: macos-26
             python_version: "3.14"
             cibw_python_version: 314
             platform_id: macosx_universal2

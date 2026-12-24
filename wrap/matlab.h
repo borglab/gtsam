@@ -90,7 +90,7 @@ mxArray *scalar(mxClassID classid) {
 void checkScalar(const mxArray* array, const char* str) {
   int m = mxGetM(array), n = mxGetN(array);
   if (m!=1 || n!=1)
-    mexErrMsgIdAndTxt("wrap: not a scalar in ", str);
+    mexErrMsgIdAndTxt("wrap:notAScalar", "Not a scalar in %s", str);
 }
 
 // Replacement streambuf for cout that writes to the MATLAB console
@@ -616,6 +616,7 @@ template <typename Class>
 std::shared_ptr<Class> unwrap_shared_ptr(const mxArray* obj, const string& propertyName) {
 
   mxArray* mxh = mxGetProperty(obj,0, propertyName.c_str());
+  if (!mxh) error("Object is not a wrapped object or was deleted.");
   if (mxGetClassID(mxh) != mxUINT32OR64_CLASS || mxIsComplex(mxh)
     || mxGetM(mxh) != 1 || mxGetN(mxh) != 1) error(
     "Parameter is not an Shared type.");
@@ -628,6 +629,7 @@ template <typename Class>
 Class* unwrap_ptr(const mxArray* obj, const string& propertyName) {
 
   mxArray* mxh = mxGetProperty(obj,0, propertyName.c_str());
+  if (!mxh) error("Object is not a wrapped object or was deleted.");
   Class* x = reinterpret_cast<Class*> (mxGetData(mxh));
   return x;
 }
