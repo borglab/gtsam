@@ -364,6 +364,7 @@ In PPP, code and phase share a zenith wet delay $Z$ and a satellite-specific sla
 When $Z = I = 0$, the standalone and PPP factors produce identical residuals and Jacobians on their shared variables.
 Both phase factors take measurements in meters and carry ambiguity derivative $\lambda$ (meters per cycle).
 Migrating from the deprecated meter-valued standalone constructor therefore requires passing $\lambda$ after the satellite clock bias and dividing the old ambiguity estimate and standard deviation by $\lambda$.
+The model `gnss.CarrierPhase` has named constructors that supply $\lambda$ for each signal, such as `gnss.CarrierPhase.GpsL1(satellite)` and `gnss.CarrierPhase.GlonassG1(channel, satellite)`.
 For a real-data comparison of five single-receiver trajectory estimators on GPS measurements, see the [GNSS carrier-phase odometry example](../../python/gtsam/examples/navigation/gnss/GnssOdometryExample.ipynb).
 
 (gnss-doppler)=

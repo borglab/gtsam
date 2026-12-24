@@ -111,6 +111,22 @@ for k = 1:size(cases, 1)
     assert(isa(model, ['gtsam.gnss.' cases{k, 1}]));
 end
 
+% Named constructors supply the wavelength of their signal.
+lightSpeed = 299792458;
+phaseL1 = gtsam.gnss.CarrierPhase.GpsL1(satellite);
+phaseG1 = gtsam.gnss.CarrierPhase.GlonassG1(-7, satellite, 0);
+differencedG2 = gtsam.gnss.DifferencedCarrierPhase.GlonassG2(6, origin, satellite, satellite);
+assert(abs(phaseL1.wavelength - lightSpeed / 1575.42e6) < 1e-12);
+assert(abs(phaseG1.wavelength - lightSpeed / 1598.0625e6) < 1e-12);
+assert(abs(differencedG2.wavelength - lightSpeed / 1248.625e6) < 1e-12);
+threw = false;
+try
+    gtsam.gnss.CarrierPhase.GlonassG1(7, satellite);
+catch
+    threw = true;
+end
+assert(threw);
+
 rangeFactor = gtsam.PseudorangeFactor(key, 2, huber);
 assert(rangeFactor.epoch().empty());
 rangeFactor.add(rangeModel, 9);

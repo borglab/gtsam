@@ -299,6 +299,73 @@ TEST(GnssModels, InvalidParameters) {
   }
 }
 
+// Named constructors only supply the wavelength of their signal.
+TEST(GnssModels, NamedConstructors) {
+  using Phase = gnss::CarrierPhase;
+  using Difference = gnss::DifferencedCarrierPhase;
+  const Point3 satelliteAtBase = kSatellite - 0.2 * kSatelliteVelocity;
+  const auto check = [&](double frequency, const Phase& phase,
+                         const Difference& difference) {
+    const double wavelength = kLightSpeed / frequency;
+    EXPECT(phase.equals({wavelength, kSatellite, kSatelliteClock}, 1e-12));
+    EXPECT(difference.equals({wavelength, kBase, satelliteAtBase, kSatellite},
+                             1e-12));
+  };
+
+  struct Signal {
+    double frequency;
+    decltype(&Phase::GpsL1) phase;
+    decltype(&Difference::GpsL1) difference;
+  };
+  for (const Signal& signal :
+       {Signal{1575.42e6, &Phase::GpsL1, &Difference::GpsL1},
+        Signal{1227.60e6, &Phase::GpsL2, &Difference::GpsL2},
+        Signal{1176.45e6, &Phase::GpsL5, &Difference::GpsL5},
+        Signal{1575.42e6, &Phase::GalileoE1, &Difference::GalileoE1},
+        Signal{1176.45e6, &Phase::GalileoE5a, &Difference::GalileoE5a},
+        Signal{1207.14e6, &Phase::GalileoE5b, &Difference::GalileoE5b},
+        Signal{1191.795e6, &Phase::GalileoE5, &Difference::GalileoE5},
+        Signal{1278.75e6, &Phase::GalileoE6, &Difference::GalileoE6},
+        Signal{1561.098e6, &Phase::BeidouB1I, &Difference::BeidouB1I},
+        Signal{1575.42e6, &Phase::BeidouB1C, &Difference::BeidouB1C},
+        Signal{1176.45e6, &Phase::BeidouB2a, &Difference::BeidouB2a},
+        Signal{1207.14e6, &Phase::BeidouB2b, &Difference::BeidouB2b},
+        Signal{1268.52e6, &Phase::BeidouB3I, &Difference::BeidouB3I},
+        Signal{1575.42e6, &Phase::QzssL1, &Difference::QzssL1},
+        Signal{1227.60e6, &Phase::QzssL2, &Difference::QzssL2},
+        Signal{1176.45e6, &Phase::QzssL5, &Difference::QzssL5}}) {
+    check(signal.frequency, signal.phase(kSatellite, kSatelliteClock),
+          signal.difference(kBase, satelliteAtBase, kSatellite));
+  }
+
+  // The satellite clock bias is zero unless it is given.
+  EXPECT(Phase::GpsL1(kSatellite).equals(Phase::GpsL1(kSatellite, 0.0), 1e-12));
+  EXPECT(Phase::GlonassG1(-7, kSatellite)
+             .equals(Phase::GlonassG1(-7, kSatellite, 0.0), 1e-12));
+
+  // GLONASS channels are 562.5 kHz apart in G1 and 437.5 kHz apart in G2.
+  struct Channel {
+    int number;
+    double g1, g2;
+  };
+  for (const Channel& channel :
+       {Channel{-7, 1598.0625e6, 1242.9375e6}, Channel{0, 1602.0e6, 1246.0e6},
+        Channel{6, 1605.375e6, 1248.625e6}}) {
+    const int k = channel.number;
+    check(channel.g1, Phase::GlonassG1(k, kSatellite, kSatelliteClock),
+          Difference::GlonassG1(k, kBase, satelliteAtBase, kSatellite));
+    check(channel.g2, Phase::GlonassG2(k, kSatellite, kSatelliteClock),
+          Difference::GlonassG2(k, kBase, satelliteAtBase, kSatellite));
+  }
+  for (int invalid : {-8, 7}) {
+    CHECK_EXCEPTION(Phase::GlonassG1(invalid, kSatellite),
+                    std::invalid_argument);
+    CHECK_EXCEPTION(
+        Difference::GlonassG2(invalid, kBase, kSatellite, kSatellite),
+        std::invalid_argument);
+  }
+}
+
 }  // namespace gnss_models
 /* ************************************************************************* */
 

@@ -74,6 +74,13 @@ struct CarrierPhase {
                const Point3& satellitePosition,      // s
                double satelliteClockBias = 0.0);     // b_s
 
+  // Named constructors supply λ, for example:
+  static CarrierPhase GpsL1(const Point3& satellitePosition,   // s
+                            double satelliteClockBias = 0.0);  // b_s
+  static CarrierPhase GlonassG1(int channel,                       // k
+                                const Point3& satellitePosition,   // s
+                                double satelliteClockBias = 0.0);  // b_s
+
   // L(p, b_r, N)
   double operator()(const Point3& position,                         // p
                     double clockBias,                               // b_r
@@ -85,6 +92,8 @@ struct CarrierPhase {
 ```
 
 Because `CarrierPhase` stores $\lambda$ per observation, it supports [multi-frequency batches](https://gssc.esa.int/navipedia/index.php/GPS_Signal_Plan) directly.
+There are named constructors for GPS L1, L2 and L5, Galileo E1, E5a, E5b, E5 and E6, BeiDou B1I, B1C, B2a, B2b (also B2I) and B3I, QZSS L1, L2 and L5, and GLONASS G1 and G2.
+The GLONASS ones take the satellite's [signed frequency channel](https://gssc.esa.int/navipedia/index.php/GLONASS_Signal_Plan) $k$, because each satellite transmits at $1602+0.5625k$ MHz in G1 and $1246+0.4375k$ MHz in G2.
 Reuse an ambiguity key while a receiver maintains continuous lock on the same satellite and signal; a [cycle slip](https://gssc.esa.int/navipedia/index.php/Carrier_Phase_Cycle-Slip_Detection) starts a new tracking arc with a fresh key, and [integer ambiguity resolution](AmbiguityGraph.ipynb) runs as a separate step.
 
 ### 1.3. `RangeRate`
@@ -183,7 +192,7 @@ Both coefficients default to `1.0` (zenith and reference frequency), and only ca
 
 ## 2. Differenced models
 
-Differenced constructors place the shared base position first (preceded by wavelength for phase), followed by the base satellite position and then the rover satellite position; for Doppler differences, the shared reference rate precedes its target.
+Differenced constructors place the shared base position first (preceded for phase by the wavelength, or by the channel in the GLONASS named constructors), followed by the base satellite position and then the rover satellite position; for Doppler differences, the shared reference rate precedes its target.
 All measurements, predictions, and Jacobians follow the same sign convention, namely rover minus base between receivers and reference minus target between satellites.
 
 ### 2.1. `DifferencedPseudorange`
@@ -216,6 +225,7 @@ This means only the rover term contributes to the position Jacobian, while the e
 ### 2.2. `DifferencedCarrierPhase`
 
 `DifferencedCarrierPhase` adds the rover-minus-base ambiguity $\Delta N_s=N_{R,s}-N_{B,s}$ in cycles, scaled by the wavelength $\lambda$.
+It has the same named constructors as `CarrierPhase`, for example `DifferencedCarrierPhase::GpsL1(basePosition, satelliteAtBase, satelliteAtRover)`.
 
 $$
 h_s(p_R,\Delta N_s)=g_s(p_R)+\lambda\Delta N_s.

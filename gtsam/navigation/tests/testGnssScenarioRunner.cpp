@@ -208,7 +208,10 @@ TEST(GnssScenarioRunner, MixedSignals) {
                     obs.phase, 1e-8);
     }
   }
+  DOUBLES_EQUAL(1575.42e6, GnssConstellation::frequency(GnssBand::L1), 0);
+  DOUBLES_EQUAL(1227.60e6, GnssConstellation::frequency(GnssBand::L2), 0);
   DOUBLES_EQUAL(1176.45e6, GnssConstellation::frequency(GnssBand::L5), 0);
+  DOUBLES_EQUAL(1575.42e6, GnssConstellation::frequency(GnssBand::E1), 0);
   DOUBLES_EQUAL(1176.45e6, GnssConstellation::frequency(GnssBand::E5a), 0);
   DOUBLES_EQUAL(1207.14e6, GnssConstellation::frequency(GnssBand::E5b), 0);
   DOUBLES_EQUAL(1191.795e6, GnssConstellation::frequency(GnssBand::E5), 0);
