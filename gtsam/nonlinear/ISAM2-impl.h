@@ -399,6 +399,48 @@ struct GTSAM_EXPORT UpdateImpl {
     return relinKeys;
   }
 
+  // Whether a variable that changed this much has to be relinearized.
+  template <class DERIVED>
+  bool reachesThreshold(Key key,
+                        const Eigen::MatrixBase<DERIVED>& change) const {
+    if (const double* threshold =
+            std::get_if<double>(&params_.relinearizeThreshold)) {
+      return change.template lpNorm<Eigen::Infinity>() >= *threshold;
+    }
+    VectorValues single;
+    single.insert(key, Vector(change));
+    return !CheckRelinearizationFull(single, params_.relinearizeThreshold)
+                .empty();
+  }
+
+  // Fixed variables are never relinearized, but the weights of their robust
+  // factors follow the estimate. Mark such a factor if one of its variables has
+  // moved beyond the threshold since it was weighted. Also mark it if its delta
+  // does not cover all its variables, because it has gained one
+  // (newAffectedKeys) or was loaded from an archive.
+  void markReweighted(const VectorValues& delta,
+                      const internal::ReweightedFactors& reweightedFactors,
+                      KeySet* markedKeys) const {
+    gttic(markReweighted);
+    for (const auto& entry : reweightedFactors) {
+      const KeyVector& keys = entry.second.factor->keys();
+      const Vector& weighted = entry.second.delta;
+      DenseIndex position = 0;
+      for (Key key : keys) {
+        const auto current = delta.find(key);
+        const DenseIndex dim =
+            current != delta.end() ? current->second.size() : 0;
+        if (current == delta.end() || position + dim > weighted.size() ||
+            reachesThreshold(
+                key, current->second - weighted.segment(position, dim))) {
+          markedKeys->insert(keys.begin(), keys.end());
+          break;
+        }
+        position += dim;
+      }
+    }
+  }
+
   // Record relinerization threshold keys in detailed results
   void recordRelinearizeDetail(const KeySet& relinKeys,
                                ISAM2Result::DetailedResults* detail) const {

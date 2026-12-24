@@ -18,12 +18,14 @@
 
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/nonlinear/ISAM2.h>
+#include <gtsam/nonlinear/LinearContainerFactor.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/geometry/PinholeCamera.h>
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Cal3_S2.h>
 #include <gtsam/geometry/Cal3DS2.h>
 #include <gtsam/geometry/Cal3Bundler.h>
+#include <gtsam/slam/BetweenFactor.h>
 
 #include <gtsam/base/serializationTestHelpers.h>
 #include <CppUnitLite/TestHarness.h>
@@ -53,6 +55,7 @@ BOOST_CLASS_EXPORT_GUID(gtsam::PriorFactor<gtsam::Pose3>, "gtsam::PriorFactor<gt
 BOOST_CLASS_EXPORT_GUID(gtsam::JacobianFactor, "gtsam::JacobianFactor")
 BOOST_CLASS_EXPORT_GUID(gtsam::HessianFactor , "gtsam::HessianFactor")
 BOOST_CLASS_EXPORT_GUID(gtsam::GaussianConditional , "gtsam::GaussianConditional")
+BOOST_CLASS_EXPORT_GUID(gtsam::LinearContainerFactor , "gtsam::LinearContainerFactor")
 
 
 /* ************************************************************************* */
@@ -222,6 +225,50 @@ TEST(Serialization, ISAM2) {
     EXPECT(false);
   }
   EXPECT(assert_equal(p1, p2));
+}
+
+// An archive does not tell at which estimate a robust factor on a fixed
+// variable was weighted. So iSAM2 renews these weights after loading.
+TEST(Serialization, ISAM2RobustWeights) {
+  const Key state = 1, bias = 2;
+  const Pose3 origin, away(Rot3(), Point3(3, 0, 0));
+  const auto weak = noiseModel::Isotropic::Sigma(6, 1.0);
+  const auto robust =
+      noiseModel::Robust::Create(noiseModel::mEstimator::Huber::Create(1.345),
+                                 noiseModel::Isotropic::Sigma(6, 0.1));
+  NonlinearFactorGraph graph, better;
+  graph.addPrior(state, origin, weak);
+  graph.emplace_shared<BetweenFactor<Pose3>>(state, bias, origin, weak);
+  for (const Pose3& measured : {away, away, away, origin})
+    graph.addPrior(bias, measured, robust);
+  better.addPrior(bias, origin, noiseModel::Isotropic::Sigma(6, 0.01));
+  Values values;
+  values.insert(state, origin);
+  values.insert(bias, origin);
+  FastMap<Key, int> biasLast;
+  biasLast[bias] = 1;
+
+  ISAM2Params parameters;
+  parameters.relinearizeSkip = 1;
+  parameters.relinearizeThreshold = 1e-4;
+  ISAM2 solver(parameters), loaded(parameters);
+  const auto settle = [](ISAM2* isam) {
+    for (size_t i = 0; i < 40; ++i) isam->update();
+  };
+
+  // The one outlier loses. Then a better sensor shows that it was right. Save
+  // the solver before the weights have followed.
+  solver.update(graph, values, FactorIndices(), biasLast);
+  settle(&solver);
+  solver.marginalizeLeaves({state});
+  solver.update(better);
+  deserializeFromString(serializeToString(solver), loaded);
+
+  settle(&solver);
+  settle(&loaded);
+  const Pose3 actual = loaded.calculateEstimate<Pose3>(bias);
+  EXPECT(assert_equal(solver.calculateEstimate<Pose3>(bias), actual, 1e-6));
+  EXPECT(assert_equal(origin, actual, 1e-2));
 }
 
 /* ************************************************************************* */
