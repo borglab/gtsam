@@ -420,6 +420,10 @@ namespace gtsam {
         ar & BOOST_SERIALIZATION_BASE_OBJECT_NVP(Gaussian);
         ar & BOOST_SERIALIZATION_NVP(sigmas_);
         ar & BOOST_SERIALIZATION_NVP(invsigmas_);
+        // precisions_ is not archived, so compute it as the constructors do. A
+        // zero sigma has infinite precision, also in Constrained.
+        if (ARCHIVE::is_loading::value)
+          precisions_ = sigmas_.array().inverse().square();
       }
 #endif
     }; // Diagonal

@@ -9,6 +9,7 @@ Serialization and deep copy tests.
 
 Author: Varun Agrawal
 """
+import copy
 from pathlib import Path
 import subprocess
 import sys
@@ -88,6 +89,21 @@ for noise in models:
         pim = gtsam.PreintegratedCombinedMeasurements(params)
 
         self.assertDeepCopyEquality(pim)
+
+    def test_diagonal_noise_models(self):
+        """
+        Test that a deep copy of a diagonal noise model keeps all its numbers.
+        """
+        Diagonal = gtsam.noiseModel.Diagonal
+        for model in (
+                Diagonal.Sigmas(np.array([1.0, 0.5, 0.2])),
+                Diagonal.Sigmas(np.array([1.0, 0.0, 0.2])),  # hard constraint
+                gtsam.noiseModel.Isotropic.Sigma(3, 0.5),
+        ):
+            copied = copy.deepcopy(model)
+            np.testing.assert_array_equal(copied.sigmas(), model.sigmas())
+            np.testing.assert_array_equal(copied.invsigmas(), model.invsigmas())
+            np.testing.assert_array_equal(copied.precisions(), model.precisions())
 
 
 if __name__ == "__main__":

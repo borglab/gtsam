@@ -225,6 +225,44 @@ TEST(Serialization, tukeyLossFunctions) {
   }
 }
 
+/* ************************************************************************* */
+namespace diagonal_models {
+
+// Whether every format restores all numbers of a model. Its equals() compares
+// only the sigmas.
+bool restoresNumbers(const SharedDiagonal& expected) {
+  SharedDiagonal text, xml, binary;
+  roundtrip(expected, text);
+  roundtripXML(expected, xml);
+  roundtripBinary(expected, binary);
+  for (const SharedDiagonal& actual : {text, xml, binary}) {
+    if (!assert_equal(expected->sigmas(), actual->sigmas(), 0.0) ||
+        !assert_equal(expected->invsigmas(), actual->invsigmas(), 0.0) ||
+        !assert_equal(expected->precisions(), actual->precisions(), 0.0))
+      return false;
+  }
+  return true;
+}
+
+// Loading a model also restores its precisions.
+TEST(Serialization, diagonalModelsKeepTheirPrecisions) {
+  EXPECT(restoresNumbers(diag3));
+  EXPECT(restoresNumbers(iso3));
+  EXPECT(restoresNumbers(unit3));
+  EXPECT(restoresNumbers(constrained3));
+}
+
+// The information matrix of a hard constraint uses the precisions.
+TEST(Serialization, hardConstraintKeepsItsInformation) {
+  const JacobianFactor expected(0, I_3x3, Vector3::Zero(), constrained3);
+  JacobianFactor actual;
+  roundtrip(expected, actual);
+  EXPECT(assert_equal(expected.information(), actual.information(), 0.0));
+}
+
+}  // namespace diagonal_models
+/* ************************************************************************* */
+
 /* Create GUIDs for factors */
 /* ************************************************************************* */
 BOOST_CLASS_EXPORT_GUID(gtsam::JacobianFactor, "gtsam::JacobianFactor")
