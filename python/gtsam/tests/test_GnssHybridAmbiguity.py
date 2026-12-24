@@ -314,13 +314,13 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
                 v_tmp.insert(1, 0.0)
                 return float(pf_tmp.unwhitenedError(v_tmp)[0])
 
+            dp_model = gtsam.gnss.DifferencedPseudorange(base_pt, gtsam.Point3(*sp_b), gtsam.Point3(*sp_r))
+            cp_model = gtsam.gnss.DifferencedCarrierPhase.GpsL1(base_pt, gtsam.Point3(*sp_b), gtsam.Point3(*sp_r))
             pr_b = raw_range(sp_b, base_rx) + rre.C_LIGHT * (b_rx_base - sb)
             pr_r = raw_range(sp_r, rover_rx) + rre.C_LIGHT * (b_rx_rover - sr)
-            cp_b = raw_range(sp_b, base_rx) + rre.C_LIGHT * (b_rx_base - sb) + rre.LAM_L1 * nb
-            cp_r = raw_range(sp_r, rover_rx) + rre.C_LIGHT * (b_rx_rover - sr) + rre.LAM_L1 * nr
+            cp_b = raw_range(sp_b, base_rx) + rre.C_LIGHT * (b_rx_base - sb) + cp_model.wavelength * nb
+            cp_r = raw_range(sp_r, rover_rx) + rre.C_LIGHT * (b_rx_rover - sr) + cp_model.wavelength * nr
 
-            dp_model = gtsam.gnss.DifferencedPseudorange(base_pt, gtsam.Point3(*sp_b), gtsam.Point3(*sp_r))
-            cp_model = gtsam.gnss.DifferencedCarrierPhase(rre.LAM_L1, base_pt, gtsam.Point3(*sp_b), gtsam.Point3(*sp_r))
             code_ok.add(dp_model, rre.sd_measurement_from_raw(pr_r, pr_b, sr, sb), 1.0)
             code_bad.add(dp_model, (pr_r - pr_b) - rre.C_LIGHT * (sr - sb), 1.0)
             phase_ok.add(10 + idx, cp_model, rre.sd_measurement_from_raw(cp_r, cp_b, sr, sb), 0.01)
