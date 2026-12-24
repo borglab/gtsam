@@ -335,6 +335,10 @@ class TestWnoaFactorGraphPose3(GtsamTestCase):
         np.testing.assert_allclose(v0, v3Est, rtol=1e-12, atol=1e-12)
         np.testing.assert_allclose(v0, v1Est, rtol=1e-12, atol=1e-12)
 
+        # The interpolated velocities are of type Vector6, not Vector.
+        if hasattr(resultInterp, "serialize"):
+            self.assertDeepCopyEquality(resultInterp)
+
     def testSe3UpdateInterpValuesWithCovariance(self):
         """Test updateInterpValuesWithCovariancePose3 for SE3 graphs."""
         data = self._makeSe3InterpGraph()
