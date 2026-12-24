@@ -27,10 +27,9 @@ on:
           - windows-2022-msvc
   pull_request:
 
-# Every time you make a push to your PR, it cancel immediately the previous checks,
-# and start a new one. The other runner will be available more quickly to your PR.
+# Supersede older runs of the same PR, even when forks share a branch name.
 concurrency:
-  group: pr-ci-${{ github.head_ref || github.run_id }}
+  group: pr-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
