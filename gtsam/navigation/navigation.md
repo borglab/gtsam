@@ -372,7 +372,7 @@ For a real-data comparison of five single-receiver trajectory estimators on GPS 
 Two factor families (four classes including `Arm` variants) batch epoch observations to estimate receiver velocity in m/s.
 For `DopplerFactor`, construct a `RangeRate` model from the satellite position, velocity, and clock drift together with the nominal receiver position, then pass it with the measured range rate $-\lambda D$ (m/s) and optional `sigma` to `DopplerFactor.add(...)`, where $D$ is the Doppler shift in Hz.
 For `SingleDifferenceDopplerFactor`, pass the same per-satellite models, measured rates and sigmas to `add(...)`.
-The factor eliminates receiver drift by differencing against the first satellite or by weighted projection.
+Weighted projection removes receiver drift by default. Select `ClockElimination::DoubleDifference` to difference against the first satellite.
 See the [single-difference velocity example](../../python/gtsam/examples/navigation/gnss/SingleDifferenceDopplerExample.ipynb).
 
 ![Factor graphs for standalone and single-difference Doppler.](doc/gnss/fgz/table-2-velocity-from-doppler.svg)
@@ -380,7 +380,7 @@ See the [single-difference velocity example](../../python/gtsam/examples/navigat
 | Model | Doppler | Clock treatment |
 | --- | --- | --- |
 | [Standalone](doc/gnss/DopplerFactors.ipynb) | `DopplerFactor` | Supply the clock keys in chronological order. The range-rate term is $c(b_k-b_{k-1})/\Delta t$. |
-| [Single difference](doc/gnss/SingleDifferenceDopplerFactors.ipynb) | `SingleDifferenceDopplerFactor` | Difference two satellites observed by one receiver to cancel its clock drift. |
+| [Single difference](doc/gnss/SingleDifferenceDopplerFactors.ipynb) | `SingleDifferenceDopplerFactor` | Eliminate receiver clock drift by projection or satellite differencing. |
 
 The `Arm` variants order keys as body pose, body velocity, and any clock keys, with pose and velocity expressed in the same frame.
 The predicted antenna velocity is $v_o + R(\omega \times b)$ for body-origin velocity $v_o$, whereas omitting $\omega$ assumes zero rotational velocity.

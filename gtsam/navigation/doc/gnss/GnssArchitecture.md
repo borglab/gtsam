@@ -241,7 +241,7 @@ struct DifferencedCarrierPhase {
 
 ### 2.3. Satellite differencing for Doppler
 
-In its default mode, `SingleDifferenceDopplerFactor` subtracts the range rates of two satellites at a single receiver in **reference $j$ minus target $i$** order, cancelling the common receiver clock drift.
+In `DoubleDifference` mode, `SingleDifferenceDopplerFactor` subtracts the range rates of two satellites at a single receiver in **reference $j$ minus target $i$** order, cancelling the common receiver clock drift.
 
 $$
 h_i(v)=\dot P_j(v,0)-\dot P_i(v,0)=(a_j-a_i)^{\mathsf T}v+(q_j-q_i).
@@ -250,10 +250,11 @@ $$
 For `SingleDifferenceDopplerFactor` and its `Arm` variant, call
 `add(rangeRate, measured, sigma)` once per satellite. Convert each Doppler
 shift using its own wavelength and supply its own standard deviation in m/s.
-The default `DoubleDifference` mode uses the first row as reference and
+The `DoubleDifference` mode uses the first row as reference and
 accounts for the covariance shared by the differences. For Doppler this is
 one satellite difference, with no base receiver required.
-`Projection` removes the common receiver drift after whitening.
+The default `Projection` mode removes the common receiver drift after whitening
+without choosing a reference satellite. A single observation contributes no velocity information.
 Both modes retain the individual satellite clock corrections.
 
 ## 3. Observations

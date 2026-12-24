@@ -310,7 +310,7 @@ using SingleDifferenceDopplerBatch = ClockEliminatingMeasurementFactor<
 /**
  * Single-difference Doppler factor for one epoch of satellite range rates.
  * DoubleDifference uses the first satellite as reference with shared noise.
- * Projection eliminates the common drift without selecting a reference.
+ * Projection (default) eliminates the common drift without selecting a reference.
  *
  * Keys: [velocity (Vector3, ECEF m/s)].
  *
@@ -331,7 +331,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   /// Accept individual RangeRate rows and eliminate common receiver drift.
   SingleDifferenceDopplerFactor(
       Key velocityKey,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
+      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(velocityKey, mode, robust) {}
 
@@ -394,7 +394,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   /// Accept individual RangeRate rows and eliminate common receiver drift.
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
+      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, velocityKey}, mode, robust, {arm}) {}
 

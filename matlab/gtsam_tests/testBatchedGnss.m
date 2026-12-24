@@ -250,7 +250,9 @@ local = gtsam.SingleDifferenceDopplerFactorArm(0, key, localArm);
 for factor = {sd, arm, local}
     factor{1}.add(reference, -0.5 * 2, 0.06);
     factor{1}.add(targetRate, -0.25 * 3, 0.08);
-    assert(factor{1}.unwhitenedError(sdState) == -1.75);
+    assert(factor{1}.clockElimination() == gtsam.ClockElimination.Projection);
+    assert(factor{1}.dim() == 2);
+    assert(abs(factor{1}.error(sdState) - 0.5 * (1.75 / 0.1)^2) < 1e-9);
 end
 testDifferentialGnss(key, origin, satellite);
 testCarrierPhaseAndPppBatch(key, origin, satellite);

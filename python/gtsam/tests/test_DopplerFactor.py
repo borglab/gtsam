@@ -362,8 +362,8 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
     def test_projected_common_drift(self):
         arm = gtsam.gnss.LeverArm(np.zeros(3), np.zeros(3))
         mode = gtsam.ClockElimination.Projection
-        plain = gtsam.SingleDifferenceDopplerFactor(1, mode)
-        mounted = gtsam.SingleDifferenceDopplerFactorArm(0, 1, arm, mode)
+        plain = gtsam.SingleDifferenceDopplerFactor(1)
+        mounted = gtsam.SingleDifferenceDopplerFactorArm(0, 1, arm)
         values = gtsam.Values()
         values.insert(0, gtsam.Pose3())
         values.insert(1, np.array([1., 2., 3.]))
@@ -373,6 +373,7 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
             plain.add(model, sign * 2., 0.1)
             mounted.add(model, sign * 2. + 7., 0.1)
         self.assertEqual(plain.clockElimination(), mode)
+        self.assertEqual(mounted.clockElimination(), mode)
         self.assertAlmostEqual(plain.error(values), mounted.error(values))
         if hasattr(plain, "serialize"):
             for factor in (plain, mounted):
@@ -385,14 +386,14 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         factor.add(ref, -LAMBDA * -1400.0, 0.6 * SIGMA)
         factor.add(tgt, -LAMBDA * -1500.0, 0.8 * SIGMA)
 
-    def _factor(self):
-        factor = gtsam.SingleDifferenceDopplerFactor(0)
+    def _factor(self, mode=gtsam.ClockElimination.Projection):
+        factor = gtsam.SingleDifferenceDopplerFactor(0, mode)
         self._add_rates(factor)
         return factor
 
     def test_error_at_rest(self):
         """With zero velocity the error is the residual divided by sigma."""
-        factor = self._factor()
+        factor = self._factor(gtsam.ClockElimination.DoubleDifference)
         values = gtsam.Values()
         values.insert(0, np.zeros(3))
         expected = 0.5 * (factor.unwhitenedError(values)[0] / SIGMA) ** 2
@@ -432,11 +433,10 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         del factor
         self.assertTrue(transform.equals(ecef_t_nav, 1e-12))
 
-    def test_default_reference(self):
+    def test_projected_epoch(self):
         factor = self._factor()
-        self.assertEqual(factor.clockElimination(), gtsam.ClockElimination.DoubleDifference)
         self.assertEqual(factor.epoch().size(), 2)
-        self.assertEqual(factor.dim(), 1)
+        self.assertEqual(factor.dim(), 2)
         self.assertIsInstance(factor.epoch().model(0), gtsam.gnss.RangeRate)
 
     def test_reference_minus_target(self):
@@ -445,7 +445,7 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         ref = np.array([0., 0., 10.])
         target = np.array([10., 0., 0.])
         velocity = np.array([1., 0., 3.])
-        factor = gtsam.SingleDifferenceDopplerFactor(0)
+        factor = gtsam.SingleDifferenceDopplerFactor(0, gtsam.ClockElimination.DoubleDifference)
         factor.add(gtsam.gnss.RangeRate(ref, origin, origin, 0.), -0.5 * 2.)
         factor.add(gtsam.gnss.RangeRate(target, origin, origin, 0.), -0.25 * 3.)
         # Reference prediction -3, target -1, measured difference -1 - (-0.75).

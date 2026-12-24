@@ -566,7 +566,8 @@ TEST(TestDopplerFactorArm, SelectiveJacobiansAcrossClockModels) {
   const double dt = 0.2;
   const gnss::LeverArm arm(lever, omega, ecef_T_nav);
   DopplerFactorArm raw(0, 1, 2, 3, arm, dt);
-  SingleDifferenceDopplerFactorArm differences(0, 1, raw.arm());
+  SingleDifferenceDopplerFactorArm differences(
+      0, 1, raw.arm(), gnss::ClockElimination::DoubleDifference);
   EXPECT(differences.arm().equals(arm, 1e-12));
   std::vector<RateSample> rows;
   const auto data = sampleDopplerData(sample::kReceiverPos, velocity, 0.0);
@@ -653,7 +654,8 @@ TEST(TestDopplerFactor, SatelliteDifferenceProjection) {
   const Vector3 velocity(1.0, 2.0, -1.0);
   const Values values{{0, genericValue(velocity)}};
   const auto mode = gnss::ClockElimination::Projection;
-  SingleDifferenceDopplerFactor projected(0, mode), shifted(0, mode);
+  SingleDifferenceDopplerFactor projected(0), shifted(0, mode);
+  EXPECT(projected.clockElimination() == mode);
   SingleDifferenceDopplerFactor differenced(
       0, gnss::ClockElimination::DoubleDifference);
   const auto data = sampleDopplerData(sample::kReceiverPos, velocity, 2e-8);
@@ -708,8 +710,8 @@ TEST(TestDopplerFactorArm, SatelliteDifferenceProjection) {
   const Values values{{0, genericValue(pose)}, {1, genericValue(velocity)}};
   SingleDifferenceDopplerFactorArm factor(
       0, 1,
-      gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5), tokyo::ecefTnav()),
-      gnss::ClockElimination::Projection);
+      gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5), tokyo::ecefTnav()));
+  EXPECT(factor.clockElimination() == gnss::ClockElimination::Projection);
   for (const auto& d : sampleDopplerData(sample::kReceiverPos, velocity, 0.0)) {
     factor.add({d.satPos, d.satVel, sample::kReceiverPos, d.satClkDrift},
                -kLambdaL1 * d.measDoppler, d.sigma);
@@ -838,7 +840,8 @@ std::vector<SyntheticSdPair> sampleSingleDiffPairs(
 TEST(SingleDifferenceDopplerFactor, Model) {
   const SingleDiffTestFixture f;
   const auto obs = f.sampleObservation();
-  SingleDifferenceDopplerFactor factor(Key{0});
+  SingleDifferenceDopplerFactor factor(
+      Key{0}, gnss::ClockElimination::DoubleDifference);
   obs.appendTo(factor);
 
   const Geometry g = f.expectedGeometry();
@@ -887,7 +890,8 @@ TEST(SingleDifferenceDopplerFactor, CrossCheckWithUndifferencedDoppler) {
   const Vector refError = refFactor.unwhitenedError(values);
   const double expectedSD = refError(0) - targetError(0);
 
-  SingleDifferenceDopplerFactor sdFactor(Key{0});
+  SingleDifferenceDopplerFactor sdFactor(
+      Key{0}, gnss::ClockElimination::DoubleDifference);
   sdFactor.add(refRate, -kLambdaL5 * measDopplerRef, f.kSigma);
   sdFactor.add(targetRate, -kLambdaL1 * measDopplerTarget, f.kSigma);
 
@@ -907,7 +911,8 @@ TEST(InterSatObservation, SharedReference) {
                                  f.kReceiverPos, kSatClkDriftTarget);
     const double targetMeasured = -wavelength * kDopplerTarget;
     const double targetSigma = 0.03;
-    SingleDifferenceDopplerFactor factor(0);
+    SingleDifferenceDopplerFactor factor(
+        0, gnss::ClockElimination::DoubleDifference);
     factor.add(reference, referenceMeasured, referenceSigma);
     factor.add(target, targetMeasured, targetSigma);
     const Vector3 velocity(3.0, -1.0, 2.0);
@@ -928,10 +933,12 @@ TEST(SingleDifferenceDopplerFactorArm, ReducesWithoutRotation) {
   const SingleDiffTestFixture f;
   const auto obs = f.sampleObservation(0.0, 0.0);
   SingleDifferenceDopplerFactorArm arm(
-      Key{1}, Key{2}, gnss::LeverArm(f.kLeverArm, Point3(0, 0, 0)));
+      Key{1}, Key{2}, gnss::LeverArm(f.kLeverArm, Point3(0, 0, 0)),
+      gnss::ClockElimination::DoubleDifference);
   obs.appendTo(arm);
 
-  SingleDifferenceDopplerFactor plain(Key{2});
+  SingleDifferenceDopplerFactor plain(Key{2},
+                                      gnss::ClockElimination::DoubleDifference);
   obs.appendTo(plain);
 
   Values values;
@@ -947,7 +954,8 @@ TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansEcef) {
   const auto obs = f.sampleObservation();
   const Pose3 pose(Rot3::Ypr(0.1, -0.2, 0.3), Point3(1, 2, 3));
   SingleDifferenceDopplerFactorArm factor(
-      Key{1}, Key{2}, gnss::LeverArm(f.kLeverArm, f.kAngularVelocity));
+      Key{1}, Key{2}, gnss::LeverArm(f.kLeverArm, f.kAngularVelocity),
+      gnss::ClockElimination::DoubleDifference);
   obs.appendTo(factor);
 
   const Geometry g = f.expectedGeometry();
@@ -970,8 +978,8 @@ TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansNav) {
   const Pose3 ecefTnav = tokyo::ecefTnav();
   const Pose3 pose(Rot3::Ypr(0.1, -0.2, 0.3), Point3(1, 2, 3));
   SingleDifferenceDopplerFactorArm factor(
-      Key{1}, Key{2},
-      gnss::LeverArm(f.kLeverArm, f.kAngularVelocity, ecefTnav));
+      Key{1}, Key{2}, gnss::LeverArm(f.kLeverArm, f.kAngularVelocity, ecefTnav),
+      gnss::ClockElimination::DoubleDifference);
   obs.appendTo(factor);
 
   const Geometry g = f.expectedGeometry();
@@ -1115,7 +1123,8 @@ TEST(SingleDifferenceDopplerFactorArm, WhitenedNavigationJacobian) {
   const Values values{{0, genericValue(pose)}, {1, genericValue(velocity)}};
   SingleDifferenceDopplerFactorArm factor(
       0, 1,
-      gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5), tokyo::ecefTnav()));
+      gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5), tokyo::ecefTnav()),
+      gnss::ClockElimination::DoubleDifference);
   for (const auto& p : sampleSingleDiffPairs(sample::kReceiverPos, velocity)) {
     const auto obs = difference(p, sample::kReceiverPos);
     obs.appendTo(factor);
@@ -1131,9 +1140,22 @@ TEST(SingleDifferenceDopplerFactorArm, WhitenedNavigationJacobian) {
       expected, factor.linearize(values)->augmentedJacobian()));
 }
 
+// A single range rate is entirely absorbed by the unknown receiver drift.
+TEST(SingleDifferenceDopplerFactor, OneSatelliteHasNoVelocityInformation) {
+  const SingleDiffTestFixture f;
+  const auto sample = f.sampleObservation();
+  const Values values{{0, genericValue(f.kVelocity)}};
+  SingleDifferenceDopplerFactor factor(0);
+  factor.add(sample.reference, sample.refRate + 5.0, f.kSigma);
+  EXPECT_LONGS_EQUAL(1, factor.dim());
+  EXPECT_DOUBLES_EQUAL(0.0, factor.error(values), 1e-12);
+  EXPECT(factor.linearize(values)->augmentedJacobian().isZero(1e-10));
+}
+
 // Verifies empty batched SD Doppler factor behavior and invalid sigma check.
 TEST(SingleDifferenceDopplerFactor, EmptyAndValidation) {
-  SingleDifferenceDopplerFactor empty(Key{0});
+  SingleDifferenceDopplerFactor empty(Key{0},
+                                      gnss::ClockElimination::DoubleDifference);
   Values values;
   values.insert(Key{0}, Vector3(0.0, 0.0, 0.0));
   EXPECT_LONGS_EQUAL(0, static_cast<long>(empty.dim()));
