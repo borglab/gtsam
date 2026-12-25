@@ -1,31 +1,44 @@
-# This workflow builds the Python wheels using cibuildwheel and uploads them to TestPyPI.
-# It can be triggered on push to the develop branch or manually via Github Actions.
+# Publish gtsam-develop wheels to PyPI after the nightly CI start time.
 
 name: Build Python Wheels for Develop
 
 on:
-  push:
-    branches:
-      - develop
+  schedule:
+    - cron: "37 3 * * *"
+      timezone: "America/New_York"
   workflow_dispatch:
 
 jobs:
-  # Get the system time and store it in an output. This is used to tag the wheels.
-  # This needs to be done in a separate job so that each matrix job in build_wheels can
-  # access the same timestamp.
-  get_system_time:
-    name: Get System Time
+  # All wheels in a publication share one version timestamp.
+  prepare:
+    name: Prepare development wheels
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
     outputs:
       timestamp: ${{ steps.get_time.outputs.timestamp }}
     steps:
+      - name: Check for a successful publication of this commit
+        if: github.event_name == 'schedule'
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/build-cibw.yml/runs" \
+            -f branch=develop -f head_sha="$GITHUB_SHA" -f status=success -f per_page=1 \
+            --jq '.total_count')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
       - name: Get system time
+        if: github.event_name == 'workflow_dispatch' || steps.published.outputs.count == '0'
         id: get_time
         run: echo "timestamp=$(date +'%Y%m%d%H%M')" >> "$GITHUB_OUTPUT"
 
   build_wheels:
     name: Build Wheels
-    needs: get_system_time
+    needs: prepare
+    if: needs.prepare.outputs.timestamp != ''
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -106,8 +119,8 @@ jobs:
       # top-level CMakeLists.txt to generate the GTSAM_VERSION_STRING.
       - name: Set Develop Flag
         run: |
-          echo "DEVELOP=1" >> $GITHUB_ENV
-          echo "TIMESTAMP=${{ needs.get_system_time.outputs.timestamp }}" >> $GITHUB_ENV
+          echo "DEVELOP=1" >> "$GITHUB_ENV"
+          echo "TIMESTAMP=${{ needs.prepare.outputs.timestamp }}" >> "$GITHUB_ENV"
 
       - name: Install Dependencies
         run: |

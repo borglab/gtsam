@@ -24,6 +24,16 @@ jobs:
               return;
             }
 
+            // Check the comment author's current repository access, including team grants.
+            const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+              ...context.repo,
+              username: context.payload.comment.user.login,
+            });
+            if (!["write", "admin"].includes(data.permission)) {
+              core.info("Skipping benchmark because the commenter lacks write access.");
+              return;
+            }
+
             const prNumber = context.payload.issue.number;
             await github.rest.actions.createWorkflowDispatch({
               owner: context.repo.owner,
