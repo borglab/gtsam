@@ -67,3 +67,5 @@ py::bind_vector<std::vector<gtsam::Matrix>>(
         params.newAffectedKeys = std::move(result);
       });
 }
+
+gtsam::python::bindInputExpressions(m_);

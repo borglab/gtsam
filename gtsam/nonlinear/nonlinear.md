@@ -9,6 +9,48 @@ The `nonlinear` module in GTSAM includes a comprehensive set of tools for nonlin
 - [NoiseModelFactor](doc/NonlinearFactor.ipynb): Base class for factors with noise models.
 - [Values](https://github.com/borglab/gtsam/blob/develop/gtsam/nonlinear/Values.h): Container for variable assignments used in optimization.
 
+## Binding factor inputs
+
+Construct a factor with its ordinary keys. Replace any subset of those keys
+with constants or expressions in one operation. Unbound keys pass through.
+All expressions read the original graph state. For example, a body pose and
+a camera rotation can jointly determine the pose used by a camera factor.
+
+```python
+from gtsam import expressions as e
+
+mount = e.pose(e.Rot3(rotation_key), e.Vector3.constant(known_offset))
+camera = e.compose(e.Pose3(body_key), mount)
+graph.add(e.bind(projection_factor, {body_key: camera}))
+```
+
+Use `e.Rot3.constant(known_rotation)` and `e.Vector3(offset_key)` to estimate
+only translation. With both parameters known, use the existing fixed mounting
+constructor. An empty Python binding map returns the original factor.
+
+In C++, include `gtsam/nonlinear/ExpressionInputFactor.h` and
+`gtsam/slam/expressions.h`. For a factor between two sensor poses sharing
+one mounting, bind both inputs together.
+
+```cpp
+const Pose3_ mount(E(0));
+graph.add(ExpressionInputFactor(factor, FactorInputs{
+    {X(0), compose(Pose3_(X(0)), mount)},
+    {X(1), compose(Pose3_(X(1)), mount)}}));
+```
+
+The wrapped factor sees local values for its declared keys. Finish populating
+a batch before binding it in Python. Leave the wrapped object unchanged.
+The output type of each expression must match the corresponding original
+input. A shared key contributes to a single column block through every path.
+
+For input derivative D the wrapper transforms a Jacobian A to AD, preserving
+the linear noise model. For a Hessian it maps (G, g) to (DᵀGD, Dᵀg) and
+keeps the constant term. Null linearizations propagate. Other Gaussian
+representations, such as implicit Schur operators, need their own adapters.
+The wrapper changes graph inputs only. Calibration embedded inside a
+preintegrated measurement still requires its own sensitivity model.
+
 ## Batch Optimizers
 
 - [NonlinearOptimizer](doc/NonlinearOptimizer.ipynb): Base class for all batch optimizers.

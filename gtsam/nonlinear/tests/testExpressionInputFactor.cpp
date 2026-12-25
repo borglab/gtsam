@@ -11,6 +11,7 @@
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/nonlinear/ExpressionInputFactor.h>
+#include <gtsam/nonlinear/LinearContainerFactor.h>
 #include <gtsam/nonlinear/expressions.h>
 #include <gtsam/nonlinear/factorTesting.h>
 #include <gtsam/slam/BetweenFactor.h>
@@ -33,6 +34,43 @@ TEST(ExpressionInputFactor, SharedKey) {
   EXPECT(factor.equals(*factor.clone()));
   CHECK_EXCEPTION(ExpressionInputFactor(delta, Key(4), sum),
                   std::invalid_argument);
+}
+
+// Bind both inputs simultaneously, including a constant and a renamed key.
+TEST(ExpressionInputFactor, MultipleInputs) {
+  const BetweenFactor<Vector3> delta(1, 2, Vector3::Zero(),
+                                     noiseModel::Unit::Create(3));
+  const Vector3_ constant(Vector3(1, 2, 3));
+  const Vector3_ sum = Vector3_(Key(1)) + Vector3_(Key(3));
+  const ExpressionInputFactor factor(delta,
+                                     FactorInputs{{1, constant}, {2, sum}});
+  Values values;
+  values.insert(1, Vector3(2, 4, 6));
+  values.insert(3, Vector3(1, 2, 3));
+  EXPECT(
+      assert_equal(Vector(Vector3(2, 4, 6)), factor.unwhitenedError(values)));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-6);
+  const auto renamed = factor.rekey(KeyVector{7, 5});
+  Values moved;
+  moved.insert(7, values.at(1));
+  moved.insert(5, values.at(3));
+  EXPECT_DOUBLES_EQUAL(factor.error(values), renamed->error(moved), 1e-10);
+  EXPECT(renamed->linearize(moved)->keys() == KeyVector({7, 5}));
+}
+
+// Preserve the linear and constant terms of a singular quadratic.
+TEST(ExpressionInputFactor, Hessian) {
+  const Matrix3 G = Vector3(1, 2, 0).asDiagonal();
+  const Vector3 g(1, 1, 0);
+  const LinearContainerFactor wrapped(HessianFactor(1, G, g, 3.));
+  const Vector3_ sum = Vector3_(Key(2)) + Vector3_(Key(3));
+  const ExpressionInputFactor factor(wrapped, Key(1), sum);
+  Values values;
+  values.insert(2, Vector3(2, 4, 6));
+  values.insert(3, Vector3(1, 2, 3));
+  const auto H = factor.linearize(values);
+  const HessianFactor expected(2, 3, G, G, g, G, g, 3.);
+  EXPECT(expected.equals(*H, 1e-10));
 }
 
 int main() {

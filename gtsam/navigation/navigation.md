@@ -83,7 +83,7 @@ The constraints nest for a single direction: the heading is the azimuth part of 
 
 These examples use `gtsam/nonlinear/ExpressionInputFactor.h`,
 `gtsam/nonlinear/ExpressionFactor.h` and `gtsam/slam/expressions.h`.
-The expression templates are currently available only in C++.
+See [factor inputs](../nonlinear/nonlinear.md#binding-factor-inputs) for the Python API.
 
 Choose a body frame for the application. Share the sensor-to-body rotation
 and body-frame offset across epochs. Initialize each key in `Values`, or
@@ -440,9 +440,8 @@ const auto speed = Vector3_(V(k)) +
 ExpressionInputFactor rate(DopplerFactor(V(k), C(k-1), C(k), dt), V(k), speed);
 ```
 
-Use this adapter for one input of an always-active factor with standard
-`NoiseModelFactor` linearization. It copies the remaining inputs into a local
-`Values` on each evaluation. Use the fixed Arm variants for known offsets.
+The adapter evaluates all bound inputs together and copies direct inputs
+into local `Values` for each evaluation. Use the fixed Arm variants for known offsets.
 
 (gnss-standalone)=
 ### 1. Standalone positioning
