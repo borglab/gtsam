@@ -253,19 +253,6 @@ TEST(GnssModels, UnweightedResidual) {
   EXPECT_DOUBLES_EQUAL(gnss::C_LIGHT, H(0, 0), 1e-12);
 }
 
-// Satellite differencing cancels receiver clock drift.
-TEST(GnssModels, RateDifferences) {
-  const Point3 other = kSatellite + kSatelliteVelocity;
-  const gnss::RangeRate a(kSatellite, kSatelliteVelocity, kReceiver, 0.0);
-  const gnss::RangeRate b(other, -kSatelliteVelocity, kReceiver, 1e-9);
-  const gnss::InterSatRangeRate pair{a, b};
-  const Vector3 velocity(1, 2, -3);
-  Matrix13 H;
-  EXPECT_DOUBLES_EQUAL(a(velocity, kClock) - b(velocity, kClock),
-                       pair(velocity, H), 1e-10);
-  EXPECT(assert_equal(numericalDerivative11(pair, velocity), H, 1e-8));
-}
-
 // The ambiguity derivative is positive for rover minus base.
 TEST(GnssModels, PhaseDifference) {
   const Point3 satelliteAtBase = kSatellite - 0.2 * kSatelliteVelocity;

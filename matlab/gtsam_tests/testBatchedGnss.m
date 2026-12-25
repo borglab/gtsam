@@ -100,7 +100,6 @@ cases = {
     'DifferencedPseudorange', {origin, satellite, satellite}
     'AtmosphericPseudorange', {rangeModel, 2, 1}
     'AtmosphericCarrierPhase', {phaseModel, 2, 1}
-    'InterSatRangeRate', {rateModel, rateModel}
     'DifferencedCarrierPhase', {0.25, origin, satellite, satellite}
 };
 assert(isa(gtsam.gnss.AtmosphericPseudorange(rangeModel), 'gtsam.gnss.AtmosphericPseudorange'));
@@ -258,30 +257,19 @@ assert(norm(phaseJacobian(end-2:end) - [0.25, -0.25, -0.5] / 0.1) < 1e-10);
 velocity = [1; 0; 3];
 reference = gtsam.gnss.RangeRate(satellite, origin, origin, 0);
 targetRate = gtsam.gnss.RangeRate(target, origin, origin, 0);
-pairModel = gtsam.gnss.InterSatRangeRate(reference, targetRate);
-measured = -0.5 * 2 - (-0.25 * 3);
-pair = {pairModel, measured};
-sd = gtsam.SingleDifferenceDopplerFactor(key);
-sdArm = gtsam.SingleDifferenceDopplerFactorArm(0, key, localArm);
-for factor = {sd, sdArm}
-    factor{1}.add(pair{:});
-    factor{1}.add(pairModel, measured, 0.5);
-    factor{1}.add(pairModel, measured);
-end
 sdState = gtsam.Values;
 sdState.insert(0, pose);
 sdState.insertPoint3(key, velocity);
-assert(isequal(sdArm.unwhitenedError(sdState), sd.unwhitenedError(sdState)));
-assert(isequal(sd.unwhitenedError(sdState), -1.75 * ones(3, 1)));
-single = gtsam.SingleDifferenceDopplerFactor(key);
-single.add(pairModel, measured, 0.1);
+sd = gtsam.SingleDifferenceDopplerFactor(key);
 arm = gtsam.SingleDifferenceDopplerFactorArm(0, key, ecefArm);
-arm.add(pairModel, measured, 0.1);
 local = gtsam.SingleDifferenceDopplerFactorArm(0, key, localArm);
-local.add(pairModel, measured, 0.1);
-assert(single.unwhitenedError(sdState) == -1.75);
-assert(arm.unwhitenedError(sdState) == -1.75);
-assert(local.unwhitenedError(sdState) == -1.75);
+for factor = {sd, arm, local}
+    factor{1}.add(reference, -0.5 * 2, 0.06);
+    factor{1}.add(targetRate, -0.25 * 3, 0.08);
+    assert(factor{1}.clockElimination() == gtsam.ClockElimination.Projection);
+    assert(factor{1}.dim() == 2);
+    assert(abs(factor{1}.error(sdState) - 0.5 * (1.75 / 0.1)^2) < 1e-9);
+end
 testDifferentialGnss(key, origin, satellite);
 testCarrierPhaseAndPppBatch(key, origin, satellite);
 end

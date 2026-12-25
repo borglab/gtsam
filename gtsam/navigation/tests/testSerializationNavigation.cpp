@@ -1163,16 +1163,12 @@ TEST(SingleDifferenceDopplerFactor, BatchedSerialization) {
   const Point3 rcvPos(-3.9e6, 3.3e6, 3.7e6);
   const Point3 satRefPos(-5.8e6, -2.2e7, -1.2e7);
   const Point3 satRefVel(-1300.0, 2500.0, 900.0);
-  SingleDifferenceDopplerFactor f(0, huber);
-  const gnss::RangeRate reference(satRefPos, satRefVel, rcvPos, 0.8e-9);
-  const double refRate = 1400 * 0.19029367;
-  f.add({reference,
-         {Point3(-1.5e7, 2e7, 1e7), Point3(-1200, 2400, 800), rcvPos, 1.2e-9}},
-        refRate - 1200 * 0.19029367, 0.05);
-  f.add({reference,
-         {Point3(-2.1e7, 1.1e7, 1.4e7), Point3(1800, -900, 1500), rcvPos,
-          -0.8e-9}},
-        refRate - (-850 * 0.25482805), std::hypot(0.08, 0.03));
+  SingleDifferenceDopplerFactor f(0, ClockElimination::DoubleDifference, huber);
+  f.add({satRefPos, satRefVel, rcvPos, 0.8e-9}, 1400 * 0.19029367, 0.03);
+  f.add({Point3(-1.5e7, 2e7, 1e7), Point3(-1200, 2400, 800), rcvPos, 1.2e-9},
+        1200 * 0.19029367, 0.04);
+  f.add({Point3(-2.1e7, 1.1e7, 1.4e7), Point3(1800, -900, 1500), rcvPos,
+         -0.8e-9}, -850 * 0.25482805, 0.08);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
@@ -1182,7 +1178,7 @@ TEST(SingleDifferenceDopplerFactor, BatchedSerialization) {
       0, 1,
       gnss::LeverArm(Point3(0.2, -0.1, 0.5), Point3(0.05, -0.02, 0.1),
                      ecef_T_nav),
-      huber);
+      ClockElimination::Projection, huber);
   for (size_t i = 0; i < f.epoch().size(); ++i)
     fArm.add(f.epoch().model(i), f.epoch().measured(i), f.epoch().sigma(i));
   EXPECT(equalsObj(fArm));

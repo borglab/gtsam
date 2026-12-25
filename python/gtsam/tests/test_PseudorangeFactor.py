@@ -24,7 +24,6 @@ class TestPseudorangeFactor(GtsamTestCase):
         origin, sat = np.zeros(3), np.array([0., 0., 10.])
         code = gnss.Pseudorange(sat, 0.)
         phase = gnss.CarrierPhase(0.25, sat, 0.)
-        rate = gnss.RangeRate(sat, origin, origin, 0.)
         cases = {
             "Pseudorange": (sat, 0.),
             "CarrierPhase": (0.25, sat, 0.),
@@ -32,7 +31,6 @@ class TestPseudorangeFactor(GtsamTestCase):
             "DifferencedPseudorange": (origin, sat, sat),
             "AtmosphericPseudorange": (code, 2., 1.),
             "AtmosphericCarrierPhase": (phase, 2., 1.),
-            "InterSatRangeRate": (rate, rate),
             "DifferencedCarrierPhase": (0.25, origin, sat, sat),
         }
         self.assertIsInstance(gnss.AtmosphericPseudorange(code),

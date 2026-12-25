@@ -568,12 +568,11 @@ struct RangePolicy : EpochPolicyBase<Model, KeyCount> {
 
 /// An epoch that eliminates the receiver clock before applying its noise model.
 template <class Model, bool Arm, size_t KeyCount,
-          class Policy = RangePolicy<Model, KeyCount, false>>
+          class Policy = RangePolicy<Model, KeyCount, false>,
+          class States = std::tuple<PositionState<Arm>>>
 class ClockEliminatingMeasurementFactor
-    : public MeasurementFactor<Model, Arm, std::tuple<PositionState<Arm>>,
-                               std::tuple<>, Policy> {
-  using Base = MeasurementFactor<Model, Arm, std::tuple<PositionState<Arm>>,
-                                 std::tuple<>, Policy>;
+    : public MeasurementFactor<Model, Arm, States, std::tuple<>, Policy> {
+  using Base = MeasurementFactor<Model, Arm, States, std::tuple<>, Policy>;
 
  protected:
   using typename Base::Robust;
@@ -627,6 +626,12 @@ class ClockEliminatingMeasurementFactor
 
  protected:
   ClockEliminatingMeasurementFactor() = default;
+
+  ClockEliminatingMeasurementFactor(
+      const std::array<Key, std::tuple_size_v<States>>& keys,
+      ClockElimination mode, const Robust& robust,
+      const ArmStorage<Arm>& arm = {})
+      : Base(keys, robust, arm), mode_(mode) {}
 
   ClockEliminatingMeasurementFactor(Key key, ClockElimination mode,
                                     const Robust& robust,

@@ -414,31 +414,6 @@ struct RangeRate {
   }
 };
 
-/// Range-rate difference between satellites (reference minus target).
-struct InterSatRangeRate {
-  Vector3 velocityGradient = Vector3::Zero();
-  double satelliteRate = 0.0;
-
-  InterSatRangeRate() = default;
-
-  /// Difference rates evaluated at the same nominal receiver position.
-  InterSatRangeRate(const RangeRate& reference, const RangeRate& target)
-      : velocityGradient(reference.velocityGradient - target.velocityGradient),
-        satelliteRate(reference.satelliteRate - target.satelliteRate) {}
-
-  double operator()(const Vector3& velocity,
-                    OptionalJacobian<1, 3> Hvelocity = {}) const {
-    if (Hvelocity) *Hvelocity = velocityGradient.transpose();
-    return satelliteRate + velocityGradient.dot(velocity);
-  }
-
-  bool equals(const InterSatRangeRate& other, double tol = 1e-9) const {
-    return traits<Vector3>::Equals(velocityGradient, other.velocityGradient,
-                                   tol) &&
-           traits<double>::Equals(satelliteRate, other.satelliteRate, tol);
-  }
-};
-
 namespace detail {
 
 /// Fixed rover satellite position and cached base-side geometric range.
@@ -634,13 +609,6 @@ void serialize(Archive& ar, RangeRate& model, unsigned int) {
   ar& make_nvp("lineOfSight", model.lineOfSight);
 }
 
-/// Store only the two differenced range-rate coefficients.
-template <class Archive>
-void serialize(Archive& ar, InterSatRangeRate& model, unsigned int) {
-  using boost::serialization::make_nvp;
-  ar& make_nvp("velocityGradient", model.velocityGradient);
-  ar& make_nvp("satelliteRate", model.satelliteRate);
-}
 #endif
 
 }  // namespace gtsam::gnss
