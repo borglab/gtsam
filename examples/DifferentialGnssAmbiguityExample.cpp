@@ -58,9 +58,10 @@ using gtsam::symbol_shorthand::X;  // rover ECEF position [m]
 namespace {
 
 void runHybridRtkDemo(size_t numEpochs, bool injectCycleSlip) {
-  // A single position key is shared across epochs, so add a stationary rover.
+  // The Atlanta scenario uses GPS L1 for both receivers.
   constexpr auto band = gtsam::GnssBand::L1;
-  const double wavelength = gtsam::GnssConstellation::wavelength(band);
+  constexpr auto signal = gnss::FixedSignal::GpsL1;
+  // A single position key is shared across epochs, so add a stationary rover.
   gtsam::GnssSimulationParams params;
   params.minElevation = M_PI / 12;
   auto runner =
@@ -120,7 +121,7 @@ void runHybridRtkDemo(size_t numEpochs, bool injectCycleSlip) {
       const auto key = edges[edgeIndex[s][arc]].key;
       code.add({basePos, sat, sat}, rover.code - base.code,
                std::sqrt(2.0) * params.sigmaCode);
-      phase.add(key, {wavelength, basePos, sat, sat}, rover.phase - base.phase,
+      phase.add(key, {signal, basePos, sat, sat}, rover.phase - base.phase,
                 std::sqrt(2.0) * params.sigmaPhase);
     }
     graph.add(code);

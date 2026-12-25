@@ -57,7 +57,7 @@ TEST(TestCarrierPhaseFactor, AmbiguityEffect) {
   const double range = 20200000.0;
 
   CarrierPhaseFactor factor(0, 1);
-  factor.add(2, {kLambdaL1, satPos, 0.0}, range);
+  factor.add(2, {gnss::FixedSignal::GpsL1, satPos}, range);
 
   Values values;
   values.insert(0, recvPos);
