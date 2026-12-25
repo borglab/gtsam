@@ -54,6 +54,31 @@ TEST(GnssAntennaExpression, BatchKeys) {
 }
 
 /* ************************************************************************* */
+// The same adapter also accepts batches with explicit clock keys.
+TEST(GnssAntennaExpression, ExplicitClocks) {
+  const Point3 sat(2e7, 1e7, 2e7);
+  const Pose3 pose(Rot3::Ypr(.2, .3, -.1), Point3(1, 2, 3));
+  const auto position = transformFrom(Pose3_(X(0)), Point3_(L(0)));
+  const auto speed =
+      Vector3_(V(0)) +
+      rotate(rotation(Pose3_(X(0))), cross(Point3_(omega), Point3_(L(0))));
+  ExpressionInputFactor code(PseudorangeFactor(X(0), N(0)), X(0), position);
+  ExpressionInputFactor phase(CarrierPhaseFactor(X(0), N(0)), X(0), position);
+  ExpressionInputFactor rate(DopplerFactor(V(0), N(0), N(1), 1.), V(0), speed);
+  code.add(gnss::Pseudorange{sat, 0.}, 2e7);
+  phase.add(N(2), gnss::CarrierPhase(.19, sat, 0.), 2e7);
+  rate.add(gnss::RangeRate(sat, Vector3(0, 1000, 500), pose.transformFrom(arm)),
+           1.);
+  Values states;
+  states.insert(X(0), pose);
+  states.insert(L(0), arm);
+  states.insert(V(0), Vector3(1, 2, 3));
+  for (int i = 0; i < 3; ++i) states.insert(N(i), 0.);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(code, states, 1e-3, 5e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(phase, states, 1e-3, 5e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(rate, states, 1e-4, 1e-5);
+}
+
 // The estimated offset must reproduce fixed-arm batches at its true value.
 TEST(GnssAntennaExpression, ProjectedBatches) {
   const auto huber = noiseModel::mEstimator::Huber::Create(

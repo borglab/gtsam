@@ -369,6 +369,23 @@ The batch noise model then weights all Jacobian blocks together.
 The body origin needs independent constraints to separate its translation
 from the antenna offset. Doppler only senses the offset through body rotation.
 
+For batches with explicit clocks, bind the receiver key directly. Here
+`X(k)` denotes a pose in the graph. Inside the wrapped batch the same key
+receives the antenna position computed by the expression.
+
+```cpp
+const auto position = transformFrom(Pose3_(X(k)), Point3_(L(0)));
+ExpressionInputFactor code(PseudorangeFactor(X(k), C(k)), X(k), position);
+ExpressionInputFactor phase(CarrierPhaseFactor(X(k), C(k)), X(k), position);
+const auto speed = Vector3_(V(k)) +
+    rotate(rotation(Pose3_(X(k))), cross(Point3_(omega), Point3_(L(0))));
+ExpressionInputFactor rate(DopplerFactor(V(k), C(k-1), C(k), dt), V(k), speed);
+```
+
+Use this adapter for one input of an always-active factor with standard
+`NoiseModelFactor` linearization. It copies the remaining inputs into a local
+`Values` on each evaluation. Use the fixed Arm variants for known offsets.
+
 (gnss-standalone)=
 ### 1. Standalone positioning
 
