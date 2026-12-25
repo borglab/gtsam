@@ -593,6 +593,9 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
                                               true, 0>;
 
  public:
+  /// Batch evaluated at an explicit antenna position.
+  using AntennaBatch = DoubleDifferencePseudorangeFactor;
+
   /**
    * Construct an empty epoch. In DD mode the first row is the reference.
    * In either mode, a Block estimator gives the whole batch one weight, and a

@@ -590,6 +590,9 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
                                               true, 1>;
 
  public:
+  /// Batch evaluated at an explicit antenna position.
+  using AntennaBatch = DoubleDifferenceCarrierPhaseFactor;
+
   /**
    * Construct an empty epoch. In DD mode the first row is the reference.
    * In either mode, a Block estimator gives the whole batch one weight, and a

@@ -346,6 +346,29 @@ In C++, Python, and MATLAB, pass one `gnss::LeverArm` (or `gtsam.gnss.LeverArm`)
 Both `b` (meters) and `omega` (rad/s) are expressed in body coordinates, while `ecef_T_nav` maps local coordinates into ECEF.
 Note that a single `LeverArm` instance can be shared across [code and phase factors](doc/gnss/UndifferencedGnssFactors.ipynb) and [Doppler observations](doc/gnss/DopplerFactors.ipynb) at an epoch; construct a new instance whenever the angular velocity changes.
 
+#### Fixed or estimated antenna offset in C++
+
+For ECEF poses and velocities, include `gtsam/navigation/GnssAntennaExpression.h`.
+Pass a body-frame `Point3` in meters for a fixed offset. Both factories then
+return the existing Arm factor directly. To estimate a shared offset, initialize
+one `Point3` key such as `L(0)` and use it across epochs and observables.
+
+```cpp
+const auto mode = gnss::ClockElimination::Projection;
+auto code = gnss::positionBatch<DoubleDifferencePseudorangeFactorArm>(
+    X(k), L(0), mode);
+auto phase = gnss::positionBatch<DoubleDifferenceCarrierPhaseFactorArm>(
+    X(k), L(0), mode);
+auto rate = gnss::dopplerBatch(X(k), V(k), L(0), omega, mode);
+```
+
+Append observations with the usual `add` calls before inserting each batch
+into the graph. The variable path evaluates the antenna position or velocity
+once per batch. It applies the chain rule to the antenna Jacobian after the
+batch has eliminated the common clock and applied its observation weights.
+The body origin needs independent constraints to separate its translation
+from the antenna offset. Doppler only senses the offset through body rotation.
+
 (gnss-standalone)=
 ### 1. Standalone positioning
 
