@@ -364,8 +364,8 @@ auto rate = gnss::dopplerBatch(X(k), V(k), L(0), omega, mode);
 
 Append observations with the usual `add` calls before inserting each batch
 into the graph. The variable path evaluates the antenna position or velocity
-once per batch. It applies the chain rule to the antenna Jacobian after the
-batch has eliminated the common clock and applied its observation weights.
+once per batch. It applies the chain rule to the antenna Jacobian after clock elimination.
+The batch noise model then weights all Jacobian blocks together.
 The body origin needs independent constraints to separate its translation
 from the antenna offset. Doppler only senses the offset through body rotation.
 

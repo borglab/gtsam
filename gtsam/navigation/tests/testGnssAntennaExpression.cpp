@@ -38,6 +38,22 @@ static_assert(std::is_same_v<Rate, decltype(gnss::dopplerBatch(X(0), V(0), arm,
                                                                omega, mode))>);
 
 /* ************************************************************************* */
+// An empty batch needs no state. Reusing an ambiguity adds only one column.
+TEST(GnssAntennaExpression, BatchKeys) {
+  auto phase = gnss::positionBatch<Phase>(X(0), L(0), mode);
+  const Values empty;
+  EXPECT_DOUBLES_EQUAL(0.0, phase.error(empty), 1e-12);
+  EXPECT(phase.linearize(empty) != nullptr);
+  const Point3 sat(2e7, 0, 0);
+  const gnss::DifferencedCarrierPhase cp(.19, Point3::Zero(), sat, sat);
+  phase.add(N(0), cp, 0.0);
+  phase.add(N(0), cp, 1.0);
+  EXPECT(phase.size() == 3);
+  EXPECT(phase.keys().back() == N(0));
+  EXPECT(phase.dim() == 2);
+}
+
+/* ************************************************************************* */
 // The estimated offset must reproduce fixed-arm batches at its true value.
 TEST(GnssAntennaExpression, ProjectedBatches) {
   const auto huber = noiseModel::mEstimator::Huber::Create(

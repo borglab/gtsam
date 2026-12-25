@@ -26,54 +26,34 @@ class AntennaExpressionFactor final : public NoiseModelFactor {
   Batch batch_;
   Vector3_ antenna_;
   size_t inputs_;
-  std::vector<int> widths_;
 
-  Values batchValues(const Values& values, std::vector<Matrix>* H) const {
-    Values local;
-    local.insert(batch_.keys().front(), antenna_.value(values, H));
-    for (size_t i = 1; i < batch_.size(); ++i) {
-      Key key = batch_.keys()[i];
-      local.insert(key, values.at<double>(key));
-    }
-    return local;
-  }
-
- public:
-  /// The batch's first key is local to the batch. Only expression keys and
-  /// observation keys are exposed to the optimizer.
-  AntennaExpressionFactor(Batch batch, const Vector3_& antenna)
-      : batch_(std::move(batch)), antenna_(antenna) {
-    if (batch_.size() == 0)
-      throw std::invalid_argument("Missing antenna input");
-    std::map<Key, int> dims;
-    antenna_.dims(dims);
-    for (auto [key, width] : dims) {
-      keys_.push_back(key);
-      widths_.push_back(width);
-    }
-    inputs_ = keys_.size();
-    syncKeys();
-  }
-
- private:
-  void syncKeys() {
-    const size_t firstNew = 1 + keys_.size() - inputs_;
-    for (auto it = batch_.begin() + firstNew; it != batch_.end(); ++it) {
-      if (std::binary_search(keys_.begin(), keys_.begin() + inputs_, *it))
+  void syncBatch(size_t firstNewKey) {
+    noiseModel_ = batch_.noiseModel();
+    for (auto it = batch_.begin() + firstNewKey; it != batch_.end(); ++it) {
+      if (std::binary_search(begin(), begin() + inputs_, *it))
         throw std::invalid_argument(
             "Observation key overlaps antenna expression");
       keys_.push_back(*it);
     }
-    widths_.resize(keys_.size(), 1);
-    noiseModel_ = batch_.noiseModel();
   }
 
  public:
-  /// Append a satellite using the underlying batch's add signature.
+  /// Only expression keys and observation keys enter the graph.
+  AntennaExpressionFactor(Batch batch, const Vector3_& antenna)
+      : NoiseModelFactor(batch.noiseModel(), antenna.keys()),
+        batch_(std::move(batch)),
+        antenna_(antenna),
+        inputs_(size()) {
+    if (!batch_.size()) throw std::invalid_argument("Missing antenna input");
+    syncBatch(1);
+  }
+
+  /// Append one observation. An ambiguity cannot also be an antenna input.
   template <class... Args>
   void add(Args&&... args) {
+    const size_t previousSize = batch_.size();
     batch_.add(std::forward<Args>(args)...);
-    syncKeys();
+    syncBatch(previousSize);
   }
 
   bool equals(const NonlinearFactor& other, double tol = 1e-9) const override {
@@ -83,6 +63,7 @@ class AntennaExpressionFactor final : public NoiseModelFactor {
   }
 
   size_t dim() const override { return batch_.dim(); }
+
   /// Read the original satellite observations.
   const auto& epoch() const { return batch_.epoch(); }
 
@@ -95,39 +76,31 @@ class AntennaExpressionFactor final : public NoiseModelFactor {
                          OptionalMatrixVecType H = nullptr) const override {
     if (!dim()) {
       if (H) {
-        H->resize(size());
-        for (size_t i = 0; i < size(); ++i) (*H)[i].resize(0, widths_[i]);
+        H->clear();
+        std::map<Key, int> dims;
+        antenna_.dims(dims);
+        for (Key key : keys_)
+          H->emplace_back(0, dims.count(key) ? dims.at(key) : 1);
       }
       return Vector(0);
     }
-    if (!H) return batch_.unwhitenedError(batchValues(values, nullptr));
-    std::vector<Matrix> D(inputs_), blocks;
-    Vector residual = batch_.unwhitenedError(batchValues(values, &D), blocks);
+    std::vector<Matrix> D(H ? inputs_ : 0);
+    Values local;
+    local.insert(batch_.keys().front(),
+                 antenna_.value(values, H ? &D : nullptr));
+    for (auto it = batch_.begin() + 1; it != batch_.end(); ++it)
+      local.insert(*it, values.at<double>(*it));
+    if (!H) return batch_.unwhitenedError(local);
+
+    // Only the antenna block needs the chain rule. NoiseModelFactor handles
+    // whitening and robust weights for the complete linearized epoch.
+    std::vector<Matrix> blocks;
+    Vector residual = batch_.unwhitenedError(local, blocks);
     H->resize(size());
-    for (size_t j = 0; j < inputs_; ++j) (*H)[j].noalias() = blocks[0] * D[j];
-    for (size_t j = 1; j < blocks.size(); ++j)
-      (*H)[inputs_ + j - 1] = std::move(blocks[j]);
+    for (size_t j = 0; j < inputs_; ++j)
+      (*H)[j].noalias() = blocks.front() * D[j];
+    std::move(blocks.begin() + 1, blocks.end(), H->begin() + inputs_);
     return residual;
-  }
-
-  double error(const Values& values) const override {
-    return dim() ? batch_.error(batchValues(values, nullptr)) : 0.0;
-  }
-
-  GaussianFactor::shared_ptr linearize(const Values& values) const override {
-    if (!dim()) return std::make_shared<JacobianFactor>();
-    std::vector<Matrix> D(inputs_);
-    auto linear = std::dynamic_pointer_cast<JacobianFactor>(
-        batch_.linearize(batchValues(values, &D)));
-    if (!linear) throw std::logic_error("Expected a GNSS Jacobian factor");
-    // Chain the antenna block after the batch has applied its row weights.
-    VerticalBlockMatrix Ab(widths_, linear->rows(), true);
-    for (size_t i = 0; i < inputs_; ++i)
-      Ab(i).noalias() = linear->getA(linear->begin()) * D[i];
-    Ab.range(inputs_, size() + 1) =
-        linear->matrixObject().range(1, batch_.size() + 1);
-    return std::make_shared<JacobianFactor>(keys_, std::move(Ab),
-                                            linear->get_model());
   }
 };
 
