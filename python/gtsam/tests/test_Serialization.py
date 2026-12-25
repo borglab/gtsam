@@ -166,6 +166,20 @@ for noise in models:
                 values.insert(key, value)
                 self.assertDeepCopyEquality(values)
 
+    def test_linearized_graph(self):
+        """
+        Test the deep copy of a linearized graph with a `BetweenFactor`, whose
+        linear factor has a type that archives do not know.
+        """
+        model = gtsam.noiseModel.Isotropic.Sigma(3, 0.1)
+        graph = gtsam.NonlinearFactorGraph()
+        graph.addPriorPose2(0, gtsam.Pose2(), model)
+        graph.add(gtsam.BetweenFactorPose2(0, 1, gtsam.Pose2(1, 0, 0), model))
+        values = gtsam.Values()
+        values.insert(0, gtsam.Pose2())
+        values.insert(1, gtsam.Pose2())
+        self.assertDeepCopyEquality(graph.linearize(values))
+
     def test_values_from_functions(self):
         """
         Test the deep copy of `Values` with a type that only functions store.

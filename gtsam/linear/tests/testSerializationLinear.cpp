@@ -19,10 +19,12 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/MatrixConstants.h>
 #include <gtsam/base/serializationTestHelpers.h>
+#include <gtsam/linear/FixedJacobianFactor.h>
 #include <gtsam/linear/GaussianISAM.h>
 #include <gtsam/linear/HessianFactor.h>
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/linear/NoiseModel.h>
+#include <gtsam/linear/RegularHessianFactor.h>
 #include <gtsam/linear/VectorValues.h>
 
 using namespace std;
@@ -353,6 +355,35 @@ TEST (Serialization, gaussian_factor_graph) {
   EXPECT(equalsObj(graph));
   EXPECT(equalsXML(graph));
   EXPECT(equalsBinary(graph));
+}
+
+/* ************************************************************************* */
+// Factors whose dimensions are known at compile time linearize to these types.
+// They are not registered, but add no data to JacobianFactor and HessianFactor.
+TEST(Serialization, fixed_size_factors) {
+  const KeyVector keys{4, 7};
+  const std::vector<Matrix> A{2.0 * I_3x3, -1.0 * I_3x3};
+  const Vector3 b(1.0, 2.0, 3.0);
+
+  GaussianFactorGraph graph;
+  graph.emplace_shared<FixedJacobianFactor<3, 3, 3>>(keys, A, b, diag3);
+  graph.emplace_shared<RegularHessianFactor<3>>(4, 7, 5.0 * I_3x3, I_3x3, b,
+                                                4.0 * I_3x3, b, 6.0);
+  EXPECT(equalsObj(graph));
+  EXPECT(equalsXML(graph));
+  EXPECT(equalsBinary(graph));
+}
+
+/* ************************************************************************* */
+// A class derived from one of them may add data, which would be lost.
+TEST(Serialization, class_derived_from_fixed_size_factor) {
+  struct Weighted : FixedJacobianFactor<1, 1> {
+    using FixedJacobianFactor<1, 1>::FixedJacobianFactor;
+    double weight = 2.0;
+  };
+  GaussianFactorGraph graph;
+  graph.push_back(std::make_shared<Weighted>(KeyVector{0}));
+  CHECK_EXCEPTION(serialize(graph), boost::archive::archive_exception);
 }
 
 /* ****************************************************************************/

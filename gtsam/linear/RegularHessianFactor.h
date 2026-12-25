@@ -171,6 +171,15 @@ namespace gtsam {
     // http://stackoverflow.com/questions/11160964/multiple-copies-of-the-same-object-c-thread-safe
     mutable std::vector<VectorD, Eigen::aligned_allocator<VectorD>> y_;
 
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+    /// Archives store a HessianFactor, as this class adds only scratch space.
+    const std::type_info& archivedType() const override {
+      return typeid(*this) == typeid(RegularHessianFactor)
+                 ? typeid(HessianFactor)
+                 : typeid(*this);
+    }
+#endif
+
     /// Shared raw Hessian product parameterized by a key-to-scalar offset.
     template <class OffsetPolicy>
     void multiplyHessianAddImpl(double alpha, const double* x, double* yvalues,

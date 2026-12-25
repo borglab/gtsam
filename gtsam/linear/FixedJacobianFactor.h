@@ -212,6 +212,14 @@ struct FixedJacobianFactor : JacobianFactor {
      ...);
   }
 
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  /// Archives store a JacobianFactor, as this class adds no data to it.
+  const std::type_info& archivedType() const override {
+    return typeid(*this) == typeid(FixedJacobianFactor) ? typeid(JacobianFactor)
+                                                        : typeid(*this);
+  }
+#endif
+
  public:
   static_assert(arity > 0 && M > 0 && ((Ns > 0) && ...),
                 "Fixed factor arity and dimensions must be positive");

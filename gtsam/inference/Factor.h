@@ -21,15 +21,19 @@
 
 #pragma once
 
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-#include <boost/serialization/nvp.hpp>
-#endif
 #include <gtsam/base/FastVector.h>
 #include <gtsam/base/types.h>
 #include <gtsam/inference/Key.h>
 
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+#include <boost/serialization/extended_type_info_typeid.hpp>
+#include <boost/serialization/nvp.hpp>
+#include <boost/serialization/type_info_implementation.hpp>
+#endif
+
 #include <algorithm>
 #include <memory>
+#include <typeinfo>
 
 namespace gtsam {
 
@@ -38,6 +42,21 @@ namespace gtsam {
   typedef FastSet<FactorIndex> FactorIndexSet;
 
   class HybridValues; // forward declaration of a Value type for error.
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  namespace internal {
+  /// Makes archives of FACTOR pointers use Factor::archivedType().
+  template <class FACTOR>
+  struct FactorTypeInfo
+      : boost::serialization::extended_type_info_typeid<FACTOR> {
+    const boost::serialization::extended_type_info*
+    get_derived_extended_type_info(const FACTOR& factor) const {
+      const auto* type = this->get_extended_type_info(typeid(factor));
+      return type ? type : this->get_extended_type_info(factor.archivedType());
+    }
+  };
+  }  // namespace internal
+#endif
 
   /**
    * This is the base class for all factor types, as well as conditionals, 
@@ -202,6 +221,16 @@ namespace gtsam {
     void serialize(Archive & ar, const unsigned int /*version*/) {
       ar & BOOST_SERIALIZATION_NVP(keys_);
     }
+
+    /**
+     * The type under which archives store this factor if its own type is not
+     * registered. A class that adds no data to its base class returns the type
+     * of that class, but only for its own objects, as derived classes may add
+     * data.
+     */
+    virtual const std::type_info& archivedType() const { return typeid(*this); }
+    template <class FACTOR>
+    friend struct internal::FactorTypeInfo;
 #endif
 
     /// @}
@@ -209,3 +238,8 @@ namespace gtsam {
   };
 
 } // \namespace gtsam
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+BOOST_CLASS_TYPE_INFO(gtsam::Factor,
+                      gtsam::internal::FactorTypeInfo<gtsam::Factor>)
+#endif
