@@ -46,6 +46,27 @@ class TestPlot(unittest.TestCase):
         self.assertIsInstance(axes.patches[0], Ellipse)
         FigureCanvasAgg(figure).draw()
 
+    def test_covariance_ellipse_of_singular_covariance(self):
+        """Roundoff in a singular covariance does not hide the ellipse."""
+        _, axes = self.make_figure()
+        for angle in np.linspace(0.1, 3.0, 30):
+            direction = np.array([np.cos(angle), np.sin(angle)])
+            plot.plot_covariance_ellipse_2d(
+                axes, np.zeros(2), 0.1 * np.outer(direction, direction)
+            )
+        for ellipse in axes.patches:
+            self.assertTrue(np.isfinite([ellipse.width, ellipse.height]).all())
+
+    def test_covariance_ellipse_of_invalid_covariance(self):
+        """A clearly negative eigenvalue is not mistaken for roundoff."""
+        _, axes = self.make_figure()
+        for negative in (-1.0, -1e-9):
+            with self.assertWarns(RuntimeWarning):
+                plot.plot_covariance_ellipse_2d(
+                    axes, np.zeros(2), np.diag([negative, 4.0])
+                )
+            self.assertTrue(np.isnan(axes.patches[-1].width))
+
     def test_covariance_ellipse_on_3d_axes(self):
         figure, axes = self.make_figure(projection="3d")
         plot.plot_covariance_ellipse_2d(

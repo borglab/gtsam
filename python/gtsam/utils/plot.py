@@ -145,6 +145,10 @@ def plot_covariance_ellipse_2d(axes, origin: Point2,
     """
 
     w, v = np.linalg.eigh(covariance)
+    # Hard constraints make the covariance singular. Roundoff can then give a
+    # slightly negative eigenvalue. Clearly negative ones are not hidden.
+    roundoff = 100 * np.finfo(w.dtype).eps * np.abs(w).max()
+    w[(w < 0) & (w >= -roundoff)] = 0
 
     # this corresponds to 95%, see note above
     k = 2.447746830681

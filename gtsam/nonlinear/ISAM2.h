@@ -277,10 +277,12 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
   /// Return the marginal information matrix on any variable.
   Matrix marginalInformation(Key key) const;
 
-  /// Return the marginal covariance matrix on any variable.
+  /** Return the marginal covariance matrix on any variable. Directions that
+   * hard constraints fix have zero variance. */
   Matrix marginalCovariance(Key key) const;
 
-  /// Return joint marginal covariance with blocks in `queryKeys` order.
+  /** Return joint marginal covariance with blocks in `queryKeys` order.
+   * Directions that hard constraints fix have zero variance. */
   JointMarginal jointMarginalCovariance(const KeyVector& queryKeys) const;
 
   /// Return joint marginal information with blocks in `queryKeys` order.
