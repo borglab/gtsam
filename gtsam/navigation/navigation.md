@@ -366,6 +366,22 @@ Both phase factors take measurements in meters and carry ambiguity derivative $\
 Migrating from the deprecated meter-valued standalone constructor therefore requires passing $\lambda$ after the satellite clock bias and dividing the old ambiguity estimate and standard deviation by $\lambda$.
 For a real-data comparison of five single-receiver trajectory estimators on GPS measurements, see the [GNSS carrier-phase odometry example](../../python/gtsam/examples/navigation/gnss/GnssOdometryExample.ipynb).
 
+#### Receiver clock dynamics
+
+[TwoStateClockFactorScalar](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/TwoStateClockFactor.h) links the receiver bias $b$ in seconds and drift $d$ in seconds per second across epochs. It predicts $b_k=b_{k-1}+\Delta t\,d_{k-1}$ and $d_k=d_{k-1}$, then weighs the two prediction errors jointly. Random changes in frequency affect the final drift and accumulate into the bias, so the process covariance contains a cross term $S_d\Delta t^2/2$.
+
+Use the same bias keys in the code or carrier-phase factors and the clock transitions. Initialize the bias and drift states, add observations or priors that anchor them, and start a new clock segment after a receiver reset. Each transition uses its own elapsed time.
+
+```cpp
+graph.emplace_shared<gtsam::TwoStateClockFactorScalar>(
+    previousBiasKey, previousDriftKey, currentBiasKey, currentDriftKey,
+    deltaTime, biasSpectralDensity, driftSpectralDensity);
+```
+
+The spectral densities describe white frequency noise and random-walk frequency noise. Use `FromAllan` with the oscillator's fitted $h_0$ and $h_{-2}$ coefficients, or supply a two-dimensional noise model directly. `TwoStateClockFactor` provides the same transition for graphs that store each epoch's clock as a single `Vector2` in bias-then-drift order.
+
+The [Standalone GNSS notebook](doc/gnss/GnssFactors.ipynb) shows how the clock factor estimates bias and drift through a gap in pseudorange observations.
+
 (gnss-doppler)=
 ### 2. Velocity from Doppler
 

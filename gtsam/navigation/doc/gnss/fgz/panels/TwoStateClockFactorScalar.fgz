@@ -1,0 +1,24 @@
+fgz 1
+style node_size=13mm factor_size=8mm label_sep=1pt
+
+title = \text{\sffamily\bfseries TwoStateClockFactorScalar}
+pad = \phantom{.}
+previousEpoch = \text{\sffamily Epoch }k-1
+currentEpoch = \text{\sffamily Epoch }k
+previousBias = b_{k-1}
+previousDrift = d_{k-1}
+currentBias = b_k
+currentDrift = d_k
+clockFactor = \color{white}f_{\mathrm{clk}}
+
+text pad (-1.92, 4.83)
+text pad (9.92, -0.3)
+text title (4, 4.5)
+text previousEpoch (1.65, 3.5)
+text currentEpoch (6.35, 3.5)
+
+variable previousBias (1.65, 2.5) color=clockFill
+variable previousDrift (1.65, 0.75) color=clockFill
+variable currentBias (6.35, 2.5) color=clockFill
+variable currentDrift (6.35, 0.75) color=clockFill
+factor {previousBias, previousDrift, currentBias, currentDrift} (4, 1.625) shape=square label=clockFactor

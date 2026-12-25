@@ -33,6 +33,7 @@ render_guide() {
 
 render_guide PseudorangeFactor '\positionLegend\quad\clockLegend\quad\gnssInputLegend'
 render_guide CarrierPhaseFactor '\positionLegend\quad\clockLegend\quad\ambiguityLegend'
+render_guide TwoStateClockFactorScalar '\clockLegend'
 render_guide UndifferencedPseudorangeFactor '\positionLegend\quad\clockLegend\quad\wetDelayLegend\quad\ionosphereLegend'
 render_guide UndifferencedCarrierPhaseFactor '\positionLegend\quad\clockLegend\quad\wetDelayLegend\quad\ionosphereLegend\quad\ambiguityLegend'
 render_guide DopplerFactor '\velocityLegend\quad\clockLegend\quad\gnssInputLegend'
