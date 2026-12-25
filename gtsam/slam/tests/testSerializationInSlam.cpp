@@ -135,6 +135,19 @@ TEST(SerializationSlam, LinearizedSmartFactor) {
 }
 
 /* ************************************************************************* */
+// A factor that has already triangulated its landmark must do so again.
+TEST(SerializationSlam, SmartFactorAfterUse) {
+  const vanillaPose::SmartFactor factor = createSmartFactor();
+  const Values values = createCameraPoses();
+  const auto linear = factor.linearize(values);
+
+  vanillaPose::SmartFactor loaded;
+  serializationTestHelpers::roundtrip(factor, loaded);
+  EXPECT_DOUBLES_EQUAL(factor.error(values), loaded.error(values), 1e-9);
+  EXPECT(assert_equal(*linear, *loaded.linearize(values)));
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

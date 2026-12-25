@@ -469,6 +469,9 @@ class SmartProjectionFactorBase : public SmartFactorBase<CAMERA> {
     ar& BOOST_SERIALIZATION_NVP(params_);
     ar& BOOST_SERIALIZATION_NVP(result_);
     ar& BOOST_SERIALIZATION_NVP(cameraPosesTriangulation_);
+    // Archives do not hold the point of result_. Without the poses, the next
+    // use triangulates it again.
+    if (ARCHIVE::is_loading::value) cameraPosesTriangulation_.clear();
   }
 #endif
 };
