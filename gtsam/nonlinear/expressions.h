@@ -69,6 +69,24 @@ Expression<T> operator*(const Expression<double>& scale,
   return Expression<T>(internal::scaleVector<T>, scale, vector);
 }
 
+/// Select Count consecutive components starting at zero-based index Start.
+template <int Start, int Count, int N>
+Expression<Eigen::Matrix<double, Count, 1>> segment(
+    const Expression<Eigen::Matrix<double, N, 1>>& vector) {
+  static_assert(Start >= 0 && Count > 0 && Count <= N && Start <= N - Count,
+                "Invalid fixed-size vector segment");
+  using Input = Eigen::Matrix<double, N, 1>;
+  using Output = Eigen::Matrix<double, Count, 1>;
+  auto select = [](const Input& v, OptionalJacobian<Count, N> H) -> Output {
+    if (H) {
+      H->setZero();
+      H->template middleCols<Count>(Start).setIdentity();
+    }
+    return v.template segment<Count>(Start);
+  };
+  return Expression<Output>(select, vector);
+}
+
 // Some typedefs
 typedef Expression<double> Double_;
 typedef Expression<Vector1> Vector1_;

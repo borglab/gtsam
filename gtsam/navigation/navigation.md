@@ -79,6 +79,64 @@ The constraints nest for a single direction: the heading is the azimuth part of 
 - **[GPSFactor](doc/GPSFactor.ipynb)**: Factor for incorporating GPS position measurements.
 - **[BarometricFactor](doc/BarometricFactor.ipynb)**: Incorporates barometric altitude measurements.
 
+### Sensor mounting calibration in C++
+
+These examples use `gtsam/nonlinear/ExpressionInputFactor.h`,
+`gtsam/nonlinear/ExpressionFactor.h` and `gtsam/slam/expressions.h`.
+The expression templates are currently available only in C++.
+
+Choose a body frame for the application. Share the sensor-to-body rotation
+and body-frame offset across epochs. Initialize each key in `Values`, or
+replace it with a constant such as `Point3_(knownOffset)` to fix that component.
+
+```cpp
+const Pose3_ body(X(k));
+const Rot3_ mount(R(0));
+const Point3_ arm(P(0));
+const auto sensor = compose(body, Pose3_(Pose3::Create, mount, arm));
+```
+
+Construct the original factor for a sensor at the origin with identity
+rotation. Passing a second mounting to that factor would apply it twice.
+For each row, use `graph.add(ExpressionInputFactor(factor, X(k), input))`.
+
+| Factor with first key X(k) | Expression for input |
+|---|---|
+| GenericProjectionFactor, GenericStereoFactor | `sensor` |
+| `AttitudeFactor<Rot3>` with sensor-frame direction | `compose(rotation(body), mount)` |
+| `RangeFactor<Point3>` to a world point | `transformFrom(body, arm)` |
+
+A single direction cannot determine all three angles. A point range only
+depends on the sensor origin. See `tests/testSensorExpressions.cpp` for
+complete constructors and fixed-mount comparisons.
+
+#### Body velocity and nonholonomic constraints
+
+Use the world velocity at the body origin and bias-corrected body rate
+`omega` (rad/s). Choose the mounting of the point where velocity is measured.
+For a vehicle with x forward, constrain the lateral and vertical speeds at
+the rear axle. Choose the applicable measurement for each sensor.
+
+```cpp
+const auto v = unrotate(rotation(body), Vector3_(V(k)));
+const auto speed = unrotate(mount, v + cross(Vector3_(omega), arm));
+graph.addExpressionFactor(noise3, measured, Double_(S(0)) * speed);
+const Vector2 zero = Vector2::Zero();
+graph.addExpressionFactor(noise2, zero, segment<1, 2>(speed));
+```
+
+Without an IMU, place the body origin at the rear axle. Approximate motion
+by a constant body twist over a positive interval `dt` in seconds. The last
+two components of the Pose3 logarithm give the lateral and vertical motion.
+
+```cpp
+const auto motion = logmap(body, Pose3_(X(k + 1)));
+graph.addExpressionFactor(noise2, zero, (1.0 / dt) * segment<4, 2>(motion));
+```
+
+Both constraints use velocity noise in m/s. Monocular vision and these
+zero-speed constraints alone leave metric scale undetermined.
+
 ### Magnetic Field Integration
 
 - **[MagFactor](doc/MagFactor.ipynb)**: Factor for incorporating magnetic field measurements.
