@@ -183,7 +183,7 @@ Both coefficients default to `1.0` (zenith and reference frequency), and only ca
 
 ## 2. Differenced models
 
-Differenced constructors place the shared base position first (preceded by wavelength for phase), followed by the base satellite position and then the rover satellite position; for Doppler differences, the shared reference rate precedes its target.
+Differenced constructors place the shared base position first (preceded by wavelength for phase), followed by the base satellite position and then the rover satellite position.
 All measurements, predictions, and Jacobians follow the same sign convention, namely rover minus base between receivers and reference minus target between satellites.
 
 ### 2.1. `DifferencedPseudorange`
@@ -239,7 +239,7 @@ struct DifferencedCarrierPhase {
 };
 ```
 
-### 2.3. Satellite differencing for Doppler
+### 2.3. Clock drift elimination for Doppler
 
 In `DoubleDifference` mode, `SingleDifferenceDopplerFactor` subtracts the range rates of two satellites at a single receiver in **reference $j$ minus target $i$** order, cancelling the common receiver clock drift.
 
@@ -345,6 +345,8 @@ By contrast, the `ReceiverDifference` epoch adds $c\Delta b$ directly to each si
 
 `ClockEliminatingMeasurementFactor` extends the shared raw row evaluator with the clock-elimination mode, reference covariance, projection weights, and residual/Jacobian transforms.
 Both `DoubleDifference*` and `SatelliteDifference*` reuse this layer for code and phase, defaulting to `ClockElimination::DoubleDifference` with `ClockElimination::Projection` also supported.
+[Single-difference Doppler](SingleDifferenceDopplerFactors.ipynb) uses the same layer to eliminate receiver clock drift.
+Both Doppler variants default to projection. Call `add(rangeRate, measured, sigma)` once per satellite, with the measured rate and sigma in m/s.
 
 ```cpp
 enum class ClockElimination { DoubleDifference, Projection };

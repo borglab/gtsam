@@ -328,7 +328,10 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   SingleDifferenceDopplerFactor() = default;
   ~SingleDifferenceDopplerFactor() override = default;
 
-  /// Accept individual RangeRate rows and eliminate common receiver drift.
+  /// Call add(RangeRate, measured, sigma) once per satellite (rates in m/s).
+  /// Projection removes receiver clock drift without a reference satellite.
+  /// Huber weights the epoch by default. For per-satellite projection weights,
+  /// pass noiseModel::mEstimator::Base::Scalar to Huber::Create.
   SingleDifferenceDopplerFactor(
       Key velocityKey,
       gnss::ClockElimination mode = gnss::ClockElimination::Projection,
@@ -391,7 +394,10 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   SingleDifferenceDopplerFactorArm() = default;
   ~SingleDifferenceDopplerFactorArm() override = default;
 
-  /// Accept individual RangeRate rows and eliminate common receiver drift.
+  /// Call add(RangeRate, measured, sigma) once per satellite (rates in m/s).
+  /// Projection removes receiver clock drift without a reference satellite.
+  /// Huber weights the epoch by default. For per-satellite projection weights,
+  /// pass noiseModel::mEstimator::Base::Scalar to Huber::Create.
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
       gnss::ClockElimination mode = gnss::ClockElimination::Projection,
