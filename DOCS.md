@@ -4,6 +4,8 @@
 
 The python wrapper supports keyword arguments for functions/methods. Hence, the argument names matter. An implementation restriction is that in overloaded methods or functions, arguments of different types *have* to have different names.
 
+A name that is a Python keyword gets an underscore in Python, e.g. `lambda_` or `None_`. This applies to functions, methods, arguments, properties and enum values.
+
 ### Requirements
 
 - Classes must start with an uppercase letter.
@@ -188,7 +190,8 @@ The python wrapper supports keyword arguments for functions/methods. Hence, the 
       concrete wrapper class, but applies only to the annotated typedef.
     - Templates can also be defined for constructors, methods, properties and static methods.
     - In the class definition, appearances of the template argument(s) will be replaced with their
-      instantiated types, e.g. `void setValue(const T& value);`.
+      instantiated types, e.g. `void setValue(const T& value);`. This also applies inside other
+      types, e.g. `std::vector<std::vector<T>>`.
     - Values scoped within templates are supported. E.g. one can use the form `T::Value` where T is a template, as an argument to a method.
     - To refer to the instantiation of the template class itself, use `This`, i.e. `static This Create();`.
     - To create new instantiations in other modules, you must copy-and-paste the whole class definition
@@ -311,12 +314,23 @@ forwarding-lambda path, for example:
      py::arg("index"))
 ```
 
+An adapter that returns by value returns the type declared in the `.i` file,
+not whatever the C++ callable returns. Declare an owning type such as
+`gtsam::Matrix` when the C++ callable returns a non-owning view such as an
+Eigen block: pybind11 exposes a view returned by value without keeping its
+owner alive, so the array would dangle once a temporary owner is destroyed.
+
+The C++ return type is kept for built-in types such as `char` and `double`, and
+for types with a reference in them, such as `pair<int, const T&>`. Instance
+methods that return `const T&` keep using `reference_internal`.
+
 The annotation is useful when the interface intentionally:
 
 - omits underlying C++ parameters that have defaults;
 - accepts values where the C++ function accepts references;
 - synthesizes a value-returning container operation such as `at` or `front`;
-- uses types that are not equivalent to the callable's declared signature; or
+- uses types that are not equivalent to the callable's declared signature,
+  including an owned return type for a callable that returns a view; or
 - otherwise adapts an inherited or templated member's signature.
 
 Do not annotate a callable merely because it is overloaded, including when an

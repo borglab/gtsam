@@ -489,6 +489,32 @@ class TestTemplateInstantiator(unittest.TestCase):
         self.assertEqual(new_typename.name, "double")
         self.assertEqual(new_typename.instantiated_name(), "double")
 
+    def test_instantiate_nested_type(self):
+        """Test that template parameters and `This` are found at any depth."""
+        cpp_typename = Typename("Box<ns::Part>", ["ns"])
+        for declared, expected in (
+            ("std::vector<T>", "std::vector<ns::Part>"),
+            ("std::vector<std::vector<T>>",
+             "std::vector<std::vector<ns::Part>>"),
+            ("std::map<int, std::vector<T*>>",
+             "std::map<int, std::vector<std::shared_ptr<ns::Part>>>"),
+            ("T::Tangent", "ns::Part::Tangent"),
+            ("std::vector<std::vector<T::Tangent>>",
+             "std::vector<std::vector<ns::Part::Tangent>>"),
+            ("std::vector<std::vector<This>>",
+             "std::vector<std::vector<ns::Box<ns::Part>>>"),
+            ("This::Value", "ns::Box<ns::Part>::Value"),
+            ("std::vector<std::vector<This::Value>>",
+             "std::vector<std::vector<ns::Box<ns::Part>::Value>>"),
+        ):
+            with self.subTest(declared):
+                new_type = instantiate_type(
+                    ReturnType.rule.parse_string(declared)[0].type1,
+                    template_typenames=["T"],
+                    instantiations=[Typename("Part", ["ns"])],
+                    cpp_typename=cpp_typename)
+                self.assertEqual(new_type.to_cpp(), expected)
+
     def test_instantiate_args_list(self):
         """Test for instantiate_args_list."""
         args = ArgumentList.rule.parse_string("T x, double y, string z")[0]

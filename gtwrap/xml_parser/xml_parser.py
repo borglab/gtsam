@@ -19,6 +19,11 @@ class XMLDocParser:
         # Cache parsed XML trees to avoid re-parsing during recursive calls
         self._parsed_xml_cache = {}
 
+    @staticmethod
+    def _without_template_args(name: str) -> str:
+        """Doxygen lists a template by its name alone, e.g. `at<Pose3>` as `at`."""
+        return name.partition('<')[0] if name.endswith('>') else name
+
     def _get_class_xml_path(self, xml_folder: str,
                             cpp_class: str) -> Path | None:
         """Finds the XML file path for a given class name using the index."""
@@ -94,8 +99,18 @@ class XMLDocParser:
         self.print_if_verbose(
             f"--- Attempting to extract docs for {cpp_class}.{cpp_method} ---")
 
-        # Find the XML file for the current class
+        template_lookup = self._without_template_args(cpp_method) != cpp_method
+        return self._extract_docstring(xml_folder, cpp_class, cpp_method,
+                                       method_args_names, template_lookup)
+
+    def _extract_docstring(self, xml_folder, cpp_class, cpp_method,
+                           method_args_names, template_lookup):
         xml_class_file = self._get_class_xml_path(xml_folder, cpp_class)
+        if not xml_class_file:
+            name = self._without_template_args(cpp_class)
+            if name != cpp_class:
+                xml_class_file = self._get_class_xml_path(xml_folder, name)
+                template_lookup = True
         if not xml_class_file:
             self.print_if_verbose(
                 f"Could not find XML file for class {cpp_class}.")
@@ -118,6 +133,11 @@ class XMLDocParser:
         member_defs, ignored_params = self.filter_member_defs(
             maybe_member_defs, method_args_names, cpp_class,
             cpp_method)  # Pass class/method for verbose printing
+
+        # A wrapper can expose just one overload. After dropping template
+        # arguments, XML order cannot tell us which overload was wrapped.
+        if template_lookup and len(member_defs) > 1:
+            return ""
 
         # If we found matching definitions in *this* class
         if member_defs:
@@ -189,10 +209,9 @@ class XMLDocParser:
 
             # Recursive call for the parent class
             # Reset memory for the parent context? No, memory should track specific overloads globally.
-            parent_docstring = self.extract_docstring(xml_folder,
-                                                      parent_class_name,
-                                                      cpp_method,
-                                                      method_args_names)
+            parent_docstring = self._extract_docstring(
+                xml_folder, parent_class_name, cpp_method, method_args_names,
+                template_lookup)
 
             if parent_docstring:
                 self.print_if_verbose(
@@ -217,21 +236,29 @@ class XMLDocParser:
     def get_member_defs_from_root(self, class_root: ET.Element,
                                   cpp_method: str) -> list[ET.Element]:
         """Finds member definitions for a method name within a given class XML root."""
-        # Find the member(s) in cpp_class with name == cpp_method
+        # Find the member(s) in cpp_class with the name of cpp_method
         # Search within <sectiondef> elements which contain function definitions
+        name = self._without_template_args(cpp_method)
         member_defs = class_root.findall(
-            f"compounddef/sectiondef[@kind='public-func']/memberdef[@kind='function'][name='{cpp_method}']"
+            f"compounddef/sectiondef[@kind='public-func']/memberdef[@kind='function'][name='{name}']"
         )
         member_defs.extend(
             class_root.findall(
-                f"compounddef/sectiondef[@kind='public-static-func']/memberdef[@kind='function'][name='{cpp_method}']"
+                f"compounddef/sectiondef[@kind='public-static-func']/memberdef[@kind='function'][name='{name}']"
             ))
         # Add other kinds if necessary (e.g., protected-func, user-defined sections containing functions)
         member_defs.extend(
             class_root.findall(
-                f"compounddef/sectiondef[@kind='user-defined']/memberdef[@kind='function'][name='{cpp_method}']"
+                f"compounddef/sectiondef[@kind='user-defined']/memberdef[@kind='function'][name='{name}']"
             ))
         # Search for typedefs too, if methods might be hidden behind them. Unlikely for funcs.
+
+        # Template arguments can only select a template, not another overload.
+        if name != cpp_method:
+            member_defs = [
+                member_def for member_def in member_defs
+                if member_def.find('templateparamlist') is not None
+            ]
 
         return member_defs
 
@@ -417,6 +444,20 @@ class XMLDocParser:
         )
         return documenting_index
 
+    @classmethod
+    def _text(cls, element: ET.Element) -> str:
+        """
+        Get the text of an element and its children, with all spaces.
+        Parameters and return values are left out, they have their own sections.
+        """
+        if element.tag == 'sp':  # A space in a code block
+            return ' '
+        if element.tag == 'parameterlist' or (element.tag == 'simplesect' and
+                                              element.get('kind') == 'return'):
+            return ''
+        return (element.text or '') + ''.join(
+            cls._text(child) + (child.tail or '') for child in element)
+
     def get_formatted_docstring(self, member_def: 'ET.Element',
                                 ignored_params: list):
         """Gets the formatted docstring for the supplied XML element representing a member definition.
@@ -441,10 +482,9 @@ class XMLDocParser:
 
         # Add the brief description first, if it exists and has content.
         if brief_description is not None:
-            brief_text = "".join(t.strip()
-                                 for para in brief_description.findall("para")
-                                 for t in para.itertext()
-                                 if t.strip()).strip()
+            brief_text = "".join(
+                self._text(para)
+                for para in brief_description.findall("para")).strip()
             if brief_text:
                 docstring += brief_text
                 has_content = True
@@ -453,16 +493,12 @@ class XMLDocParser:
         # Add the detailed description. This includes the parameter list and the return value.
         if detailed_description is not None:
             detailed_content = ""
-            # Add non-parameter detailed description paragraphs
+            # Add detailed description paragraphs. Without an empty line in
+            # between, the last one also contains the parameters.
             has_detailed_para = False
             for element in list(detailed_description):
-                # Check if it's a para AND doesn't contain a parameterlist or simplesect (handle those separately)
-                if element.tag == "para" and not element.findall(
-                        ".//parameterlist") and not element.findall(
-                            ".//simplesect[@kind='return']"
-                        ):  # Check simplesect kind
-                    para_text = "".join(t for t in element.itertext()
-                                        if t.strip()).strip()
+                if element.tag == "para":
+                    para_text = self._text(element).strip()
                     if para_text:
                         detailed_content += para_text + " "
                         has_detailed_para = True
@@ -493,8 +529,7 @@ class XMLDocParser:
                     name = name_elem.text.strip(
                     ) if name_elem is not None and name_elem.text else f'[Param {i+1}]'
                     # Handle potentially complex descriptions (multiple paras, refs, etc.)
-                    desc = "".join(t for t in desc_elem.itertext() if t.strip(
-                    )).strip(
+                    desc = self._text(desc_elem).strip(
                     ) if desc_elem is not None else 'No description provided'
 
                     if name not in ignored_params:
@@ -523,8 +558,7 @@ class XMLDocParser:
                 return_para = return_sect.find(
                     ".//para")  # Use .// just in case it's nested further
                 if return_para is not None:
-                    return_text = "".join(t for t in return_para.itertext()
-                                          if t.strip()).strip()
+                    return_text = self._text(return_para).strip()
                     if return_text:
                         return_doc = f"Returns: {return_text}"
                         self.print_if_verbose(f"    Return: {return_text}")

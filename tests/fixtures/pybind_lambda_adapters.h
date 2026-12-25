@@ -2,10 +2,19 @@
 
 #include <cstddef>
 #include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 namespace adapters {
 
 using Index = std::size_t;
+
+// Non-owning view of a stored value, like an Eigen block of a member matrix.
+struct View {
+  const std::string* text;
+  operator std::string() const { return *text; }
+};
 
 class BaseAdapter {
  public:
@@ -39,6 +48,14 @@ class Adapter : public BaseAdapter {
 
   const T& at(std::size_t) const { return value_; }
   const T& front() const { return value_; }
+  unsigned char letter() const { return 'a'; }
+
+  View view() const { return View{&text_}; }
+  std::vector<std::vector<T>> grid() const { return {{value_}}; }
+  std::vector<Adapter> copies() const { return {*this}; }
+
+  std::pair<std::string, int> referenceFirst() const { return {text_, 1}; }
+  std::pair<int, std::string> referenceSecond() const { return {1, text_}; }
 
   int alias(Index index) const { return static_cast<int>(index); }
 
@@ -66,6 +83,17 @@ inline int exactGlobal(int value) { return value; }
 
 inline int globalOmitted(int value, bool verbose = false) {
   return value + (verbose ? 1 : 0);
+}
+
+inline std::pair<int, std::string> globalPair() { return {1, "text"}; }
+inline std::pair<std::string, int> globalReferenceFirst() {
+  return {"text", 1};
+}
+inline std::pair<int, std::string> globalReferenceSecond() {
+  return globalPair();
+}
+inline std::tuple<int, std::string> globalReferenceInTuple() {
+  return globalPair();
 }
 
 inline int globalHidden(int value) { return value; }

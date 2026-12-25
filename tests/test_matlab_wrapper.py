@@ -404,6 +404,13 @@ class TestWrap(unittest.TestCase):
         self.assertGreaterEqual(
             cpp_content.count('mxCreateDoubleMatrix(0, 0, mxREAL)'), 2)
 
+        # A template parameter in the pair becomes its instantiated type.
+        self.assertIn('out[0] = wrap< double >(pairResult.first);',
+                      cpp_content)
+        self.assertIn(
+            'out[0] = wrap_shared_ptr(std::make_shared<gtsam::Pose3>'
+            '(pairResult.first),"gtsam.Pose3", false);', cpp_content)
+
         self.assertNotIn('make_shared<std::optional', cpp_content)
         self.assertNotIn('unwrap_shared_ptr< std::optional', cpp_content)
 

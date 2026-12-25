@@ -54,19 +54,17 @@ CONST, VIRTUAL, CLASS, STATIC, PAIR, TEMPLATE, TYPEDEF, INCLUDE = map(
 )
 ENUM = Keyword("enum") ^ Keyword("enum class") ^ Keyword("enum struct")
 NAMESPACE = Keyword("namespace")
-BASIC_TYPES = map(
-    Keyword,
-    [
-        "void",
-        "bool",
-        "unsigned char",
-        "char",
-        "int",
-        "size_t",
-        "double",
-        "float",
-    ],
-)
+BASIC_TYPE_NAMES = [
+    "void",
+    "bool",
+    "unsigned char",
+    "char",
+    "int",
+    "size_t",
+    "double",
+    "float",
+]
+BASIC_TYPES = map(Keyword, BASIC_TYPE_NAMES)
 
 OPERATOR = Or(
     map(
