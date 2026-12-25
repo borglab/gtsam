@@ -49,8 +49,9 @@ namespace gtsam {
  *     (x forward, y lateral, z vertical) relative to the body frame.
  *
  * The forward speed is not constrained; combine this factor with a
- * wheel-odometry or other velocity measurement to observe it. The 2-D noise
- * model is expressed in the vehicle frame (lateral, vertical).
+ * wheel-odometry or other velocity measurement, see BodyVelocityFactor, to
+ * observe it. The 2-D noise model is expressed in the vehicle frame (lateral,
+ * vertical).
  *
  * Here bRv is a fixed constant; the default identity means the body and vehicle
  * frames are aligned. Use NhcFactorCalib to estimate bRv online.

@@ -25,6 +25,7 @@
 #include <gtsam/base/serializationTestHelpers.h>
 #include <gtsam/navigation/AttitudeFactor.h>
 #include <gtsam/navigation/AHRSFactor.h>
+#include <gtsam/navigation/BodyVelocityFactor.h>
 #include <gtsam/navigation/CarrierPhaseFactor.h>
 #include <gtsam/navigation/CombinedImuFactor.h>
 #include <gtsam/navigation/CombinedImuFactorWithGravity.h>
@@ -1075,6 +1076,31 @@ TEST(NhcFactorCalib, Serialization) {
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
+}
+
+/* ************************************************************************* */
+// All fields survive a round-trip, also with tiny precisions for unmeasured
+// components. Text and XML archives cannot restore those of zero precision.
+TEST(BodyVelocityFactor, Serialization) {
+  const BodyVelocityFactor factor(
+      0, 1, Vector3{9.5, 0.0, 0.0},
+      noiseModel::Diagonal::Precisions(Vector3{100.0, 1e-12, 1e-12}),
+      Vector3{0.01, -0.02, 0.3},
+      Pose3(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3(1.2, 0.0, -0.4)));
+  EXPECT(equalsObj(factor));
+  EXPECT(equalsXML(factor));
+  EXPECT(equalsBinary(factor));
+}
+
+/* ************************************************************************* */
+// The measurement and angular velocity survive a round-trip.
+TEST(BodyVelocityFactorCalib, Serialization) {
+  const BodyVelocityFactorCalib factor(0, 1, 2, 3, Vector3{9.5, 0.2, -0.4},
+                                       noiseModel::Isotropic::Sigma(3, 0.1),
+                                       Vector3{0.01, -0.02, 0.3});
+  EXPECT(equalsObj(factor));
+  EXPECT(equalsXML(factor));
+  EXPECT(equalsBinary(factor));
 }
 
 /* ************************************************************************* */
