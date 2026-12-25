@@ -287,25 +287,25 @@ TEST(GnssModels, InvalidParameters) {
 }
 
 // A signal cannot stand in for a wavelength or take the wrong channel count.
-static_assert(!std::is_convertible_v<gnss::FixedSignal, double>);
+static_assert(!std::is_convertible_v<gnss::CdmaSignal, double>);
 static_assert(!std::is_convertible_v<gnss::FdmaSignal, double>);
 static_assert(
     !std::is_constructible_v<gnss::CarrierPhase, gnss::FdmaSignal, Point3>);
-static_assert(!std::is_constructible_v<gnss::CarrierPhase, gnss::FixedSignal,
+static_assert(!std::is_constructible_v<gnss::CarrierPhase, gnss::CdmaSignal,
                                        int, Point3>);
 static_assert(
     !std::is_constructible_v<gnss::DifferencedCarrierPhase, gnss::FdmaSignal,
                              Point3, Point3, Point3>);
 static_assert(
-    !std::is_constructible_v<gnss::DifferencedCarrierPhase, gnss::FixedSignal,
+    !std::is_constructible_v<gnss::DifferencedCarrierPhase, gnss::CdmaSignal,
                              int, Point3, Point3, Point3>);
 
 // Both constructor forms convert the selected signal to meters per cycle.
 TEST(GnssModels, SignalConstructors) {
   using gnss::CarrierPhase;
+  using gnss::CdmaSignal;
   using gnss::DifferencedCarrierPhase;
   using gnss::FdmaSignal;
-  using gnss::FixedSignal;
   const Point3 satelliteAtBase = kSatellite - 0.2 * kSatelliteVelocity;
   const auto check = [&](double frequency, const CarrierPhase& phase,
                          const DifferencedCarrierPhase& difference) {
@@ -315,15 +315,15 @@ TEST(GnssModels, SignalConstructors) {
                              1e-12));
   };
 
-  check(1575.42e6, {FixedSignal::GpsL1, kSatellite, kSatelliteClock},
-        {FixedSignal::GpsL1, kBase, satelliteAtBase, kSatellite});
+  check(1575.42e6, {CdmaSignal::GpsL1, kSatellite, kSatelliteClock},
+        {CdmaSignal::GpsL1, kBase, satelliteAtBase, kSatellite});
   check(1561.098e6,
-        CarrierPhase::With<FixedSignal::BeidouB1I>(kSatellite, kSatelliteClock),
-        DifferencedCarrierPhase::With<FixedSignal::BeidouB1I>(
+        CarrierPhase::With<CdmaSignal::BeidouB1I>(kSatellite, kSatelliteClock),
+        DifferencedCarrierPhase::With<CdmaSignal::BeidouB1I>(
             kBase, satelliteAtBase, kSatellite));
 
   // The satellite clock bias defaults to zero for both signal types.
-  EXPECT(CarrierPhase::With<FixedSignal::GpsL1>(kSatellite)
+  EXPECT(CarrierPhase::With<CdmaSignal::GpsL1>(kSatellite)
              .equals({kWavelength, kSatellite, 0.0}, 1e-12));
   EXPECT(CarrierPhase::With<FdmaSignal::GlonassG1>(-7, kSatellite)
              .equals({kLightSpeed / 1598.0625e6, kSatellite, 0.0}, 1e-12));
