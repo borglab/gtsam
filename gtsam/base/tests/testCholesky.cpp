@@ -236,6 +236,19 @@ TEST(cholesky, choleskyCarefulMixedScales) {
 }
 
 /* ************************************************************************* */
+// A positive definite matrix keeps all of its information if the smallest pivot
+// is well above roundoff, also if the entries are small or large.
+TEST(cholesky, choleskyCarefulPositiveDefinite) {
+  const Matrix small{{1e-2, 1e3}, {0.0, 1e-3}};
+  const Matrix large{{1e8, 1e8}, {0.0, 1e2}};
+  for (const Matrix& J : {small, large}) {
+    size_t rank;
+    EXPECT(carefulSquareRoot(J, &rank));
+    LONGS_EQUAL(2, rank);
+  }
+}
+
+/* ************************************************************************* */
 // A pivot is roundoff if it is tiny, or if using it would take much more from
 // another variable than that has left.
 TEST(cholesky, choleskyCarefulRoundoff) {

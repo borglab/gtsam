@@ -48,13 +48,15 @@ pair<size_t, bool> choleskyCareful(Matrix& ATA, int order) {
   }
 
   // Judge roundoff separately for each variable, because their information can
-  // differ by many orders of magnitude.
+  // differ by many orders of magnitude. A diagonal entry up to 1e-12 is no
+  // information at all.
   const Matrix A = ATA.selfadjointView<Eigen::Upper>();
   Vector pivots = A.diagonal().head(n);
+  const double negligible = zeroPivotThreshold * zeroPivotThreshold;
   const Vector epsilon = numeric_limits<double>::epsilon() * pivots;
   const Vector roundoff =
-      (4.0 * static_cast<double>(n) * epsilon)
-          .cwiseMax(zeroPivotThreshold * zeroPivotThreshold);
+      (pivots.array() > negligible)
+          .select(4.0 * static_cast<double>(n) * epsilon, negligible);
 
   // Find L with A = L * L', always taking the largest pivot that is left. A
   // small one can be all roundoff, and dividing by it would amplify that.
@@ -83,14 +85,14 @@ pair<size_t, bool> choleskyCareful(Matrix& ATA, int order) {
   }
 
   // Only roundoff is left now, unless the matrix is indefinite. If a pivot was
-  // close to roundoff, information can be lost, so then only accept a rest that
-  // is small in absolute terms.
+  // close to roundoff, those that were left out can be lost information. Then
+  // only accept a rest that is small in absolute terms.
   if (rank > 0) {  // Eigen cannot update with an empty matrix
     ATA.selfadjointView<Eigen::Upper>().rankUpdate(L.leftCols(rank), -1.0);
   }
   const Matrix rest = ATA.topLeftCorner(n, n).triangularView<Eigen::Upper>();
   Vector limit = Vector::Constant(n, -negativePivotThreshold);
-  if (accurate) limit = limit.cwiseMax(roundoff);
+  if (accurate || rank == n) limit = limit.cwiseMax(roundoff);
   limit = limit.cwiseSqrt();
   const bool success =
       (rest.array().abs() < (limit * limit.transpose()).array()).all();
