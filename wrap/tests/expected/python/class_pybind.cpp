@@ -155,7 +155,7 @@ void gtwrap_bind_class_py(py::module_ &m_) {
         .def(py::init<>())
         .def("__len__",[](FastSet* self){return std::distance(self->begin(), self->end());})
         .def("__contains__",[](FastSet* self, size_t key){return std::find(self->begin(), self->end(), key) != self->end();}, gtwrap::internal::py_arg<size_t>("key"))
-        .def("__iter__",[](FastSet* self){return py::make_iterator(self->begin(), self->end());});
+        .def("__iter__",[](FastSet* self){return py::make_iterator(self->begin(), self->end());}, py::keep_alive<0, 1>());
 
     auto gtwrap_class_m__HessianFactor = py::reinterpret_borrow<py::class_<HessianFactor, gtsam::GaussianFactor, std::shared_ptr<HessianFactor>>>(m_.attr("HessianFactor"));
     gtwrap_class_m__HessianFactor

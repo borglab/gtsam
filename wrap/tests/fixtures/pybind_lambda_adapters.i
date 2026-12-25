@@ -45,12 +45,45 @@ class Adapter: adapters::BaseAdapter {
 
   @pybind_lambda
   const string& lambda(const string& value = "fallback") const;
+
+  // Built-in types keep the C++ return type
+  @pybind_lambda
+  char letter() const;
+
+  // Other types that are returned by value are converted to the declared type
+  @pybind_lambda
+  string view() const;
+
+  @pybind_lambda
+  std::vector<std::vector<T>> grid() const;
+
+  @pybind_lambda
+  std::vector<This> copies() const;
+
+  // Types with a reference in them keep the C++ return type
+  @pybind_lambda
+  pair<const string&, int> referenceFirst() const;
+
+  @pybind_lambda
+  pair<int, const string&> referenceSecond() const;
 };
 
 int exactGlobal(int value);
 
 @pybind_lambda
 int globalOmitted(int value);
+
+@pybind_lambda
+pair<int, string> globalPair();
+
+@pybind_lambda
+pair<const string&, int> globalReferenceFirst();
+
+@pybind_lambda
+pair<int, const string&> globalReferenceSecond();
+
+@pybind_lambda
+std::tuple<int, const string&> globalReferenceInTuple();
 
 int globalHidden(int value);
 

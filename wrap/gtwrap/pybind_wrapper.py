@@ -12,6 +12,7 @@ Author: Duy Nguyen Ta, Fan Jiang, Matthew Sklar, Varun Agrawal, and Frank Dellae
 
 # pylint: disable=too-many-arguments, too-many-instance-attributes, no-self-use, no-else-return, too-many-arguments, unused-format-string-argument, line-too-long, consider-using-f-string
 
+import keyword
 import re
 from pathlib import Path
 from typing import List
@@ -19,6 +20,7 @@ from typing import List
 import gtwrap.interface_parser as parser
 import gtwrap.template_instantiator as instantiator
 from gtwrap.interface_parser.function import ArgumentList
+from gtwrap.interface_parser.tokens import BASIC_TYPE_NAMES
 from gtwrap.xml_parser.xml_parser import XMLDocParser
 
 
@@ -89,13 +91,7 @@ void bind_variable(pybind11::module_& module, const char* name,
         self.ignore_classes = ignore_classes
         self._serializing_classes = []
         self.module_template = module_template
-        self.python_keywords = [
-            'lambda', 'False', 'def', 'if', 'raise', 'None', 'del', 'import',
-            'return', 'True', 'elif', 'in', 'try', 'and', 'else', 'is',
-            'while', 'as', 'except', 'lambda', 'with', 'assert', 'finally',
-            'nonlocal', 'yield', 'break', 'for', 'not', 'class', 'from', 'or',
-            'continue', 'global', 'pass'
-        ]
+        self.python_keywords = keyword.kwlist
         self.xml_source = xml_source
         self.xml_parser = XMLDocParser()
 
@@ -108,6 +104,10 @@ void bind_variable(pybind11::module_& module, const char* name,
         self._ipython_special_methods = [
             "svg", "png", "jpeg", "html", "javascript", "markdown", "latex"
         ]
+
+    def _python_name(self, name):
+        """Add an underscore to a name that Python code couldn't write."""
+        return name + "_" if name in self.python_keywords else name
 
     def _py_args_names(self, args):
         """Set the argument names in Pybind11 format."""
@@ -122,7 +122,7 @@ void bind_variable(pybind11::module_& module, const char* name,
                 argument = (
                     'gtwrap::internal::py_arg<{ctype}>("{name}"){default}'
                 ).format(ctype=arg.ctype.to_cpp(),
-                         name=arg.name,
+                         name=self._python_name(arg.name),
                          default='{0}'.format(default))
                 py_args.append(argument)
             return ", " + ", ".join(py_args)
@@ -154,6 +154,27 @@ void bind_variable(pybind11::module_& module, const char* name,
                                   instantiator.InstantiatedGlobalFunction)
         return (isinstance(callable_, instantiated_callables)
                 and bool(callable_.original.template))
+
+    @staticmethod
+    def _adapter_return(callable_):
+        """
+        Explicit return type for an `@pybind_lambda` adapter that returns by
+        value: the adapter returns the type declared in the interface rather
+        than whatever the C++ callable returns. A deduced return type can be a
+        view, such as an Eigen block, which pybind11 exposes without keeping
+        its owner alive.
+
+        The return type stays deduced for
+        - built-in types, which own their value. Converting `unsigned char` to
+          a declared `char` would turn an int into a str in Python.
+        - types with a reference anywhere in them. Converting `pair<int, T>` to
+          a declared `pair<int, const T&>` would refer to a destroyed `T`.
+        """
+        declared = callable_.return_type.to_cpp()
+        if (not callable_.force_pybind_lambda or declared in BASIC_TYPE_NAMES
+                or '&' in declared):
+            return ''
+        return f' -> {declared}'
 
     @staticmethod
     def _full_signature_cast(cpp_target,
@@ -270,6 +291,9 @@ void bind_variable(pybind11::module_& module, const char* name,
             function_call = f"return std::find(self->begin(), self->end(), {method.args.args_list[0].name}) != self->end();"
         elif method.name == 'iter':
             function_call = "return py::make_iterator(self->begin(), self->end());"
+            # The iterator points into the container. Without this, the container
+            # in `for key in graph.keys()` is gone when the loop starts.
+            py_args_names += ', py::keep_alive<0, 1>()'
 
         ret = ('{prefix}.def("__{py_method}__",'
                '[]({self}{opt_comma}{args_signature_with_names}){{'
@@ -325,8 +349,7 @@ void bind_variable(pybind11::module_& module, const char* name,
             py_method = f"_repr_{self._ipython_special_methods[idx]}_"
 
         # Add underscore to disambiguate if the method name matches a python keyword
-        if py_method in self.python_keywords:
-            py_method = py_method + "_"
+        py_method = self._python_name(py_method)
 
         is_method = isinstance(
             method, (parser.Method, instantiator.InstantiatedMethod))
@@ -338,11 +361,12 @@ void bind_variable(pybind11::module_& module, const char* name,
 
         # For methods returning const T&, use reference_internal policy
         # to avoid unnecessary copies and keep the returned reference alive.
+        # A pair with a reference in it is itself returned by value.
         if return_ref and return_const and is_method:
-            lambda_ret = ' -> const auto&'
+            lambda_ret = '' if method.return_type.type2 else ' -> const auto&'
             ref_policy = ', py::return_value_policy::reference_internal'
         else:
-            lambda_ret = ''
+            lambda_ret = self._adapter_return(method)
             ref_policy = ''
 
         # Try to get the function's docstring from the Doxygen XML.
@@ -485,12 +509,13 @@ void bind_variable(pybind11::module_& module, const char* name,
         """Wrap all the properties in the `cpp_class`."""
         res = ""
         for prop in properties:
-            res += ('{prefix}.def_{property}("{property_name}", '
+            res += ('{prefix}.def_{property}("{python_name}", '
                     '&{cpp_class}::{property_name})'.format(
                         prefix=prefix,
                         property="readonly"
                         if prop.ctype.is_const else "readwrite",
                         cpp_class=cpp_class,
+                        python_name=self._python_name(prop.name),
                         property_name=prop.name,
                     ))
         return res
@@ -533,8 +558,11 @@ void bind_variable(pybind11::module_& module, const char* name,
         res = '{prefix}py::enum_<{cpp_class}>({module}, "{enum.name}", py::arithmetic())'.format(
             prefix=prefix, module=module, enum=enum, cpp_class=cpp_class)
         for enumerator in enum.enumerators:
-            res += '\n{prefix}    .value("{enumerator.name}", {cpp_class}::{enumerator.name})'.format(
-                prefix=prefix, enumerator=enumerator, cpp_class=cpp_class)
+            res += '\n{prefix}    .value("{python_name}", {cpp_class}::{enumerator.name})'.format(
+                prefix=prefix,
+                python_name=self._python_name(enumerator.name),
+                enumerator=enumerator,
+                cpp_class=cpp_class)
         res += ";\n\n"
         return res
 
@@ -728,12 +756,14 @@ void bind_variable(pybind11::module_& module, const char* name,
                                      function_name=cpp_method,
                                      args_names=', '.join(args_names),
                                  ))
-                callable_binding = ('[]({args_signature}){{'
-                                    '{function_call}'
-                                    '}}'.format(
-                                        args_signature=args_signature,
-                                        function_call=function_call,
-                                    ))
+                callable_binding = (
+                    '[]({args_signature}){lambda_ret}{{'
+                    '{function_call}'
+                    '}}'.format(
+                        args_signature=args_signature,
+                        lambda_ret=self._adapter_return(function),
+                        function_call=function_call,
+                    ))
             else:
                 cpp_target = f'&{caller}{cpp_method}'
                 callable_binding = self._full_signature_cast(

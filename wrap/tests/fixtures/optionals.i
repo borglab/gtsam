@@ -18,6 +18,11 @@ class Pose3 {
   void acceptOptionalVector(const std::optional<gtsam::Vector>& value) const;
 };
 
+template<T = {double, gtsam::Pose3}>
+class Estimator {
+  std::optional<std::pair<T, double>> best() const;
+};
+
 }
 
 std::optional<double> maybeDouble(bool available);
