@@ -25,6 +25,23 @@ class TestExpressionInputs(unittest.TestCase):
         A, _ = factor.linearize(values).jacobian()
         np.testing.assert_allclose(A, np.hstack([np.eye(3), np.eye(3)]))
 
+    def test_camera_inputs(self):
+        noise = gtsam.noiseModel.Unit.Create(2)
+        obs = gtsam.GeneralSFMFactor2Cal3_S2(np.array([420., 240.]), noise, 1, 2, 3)
+        K = gtsam.Cal3_S2(500., 500., 0., 320., 240.)
+        camera = e.compose(e.Pose3(1), e.Pose3(4))
+        values = gtsam.Values()
+        values.insert(1, gtsam.Pose3())
+        values.insert(2, np.array([1., 0., 5.]))
+        values.insert(4, gtsam.Pose3())
+        fixed = e.bind(obs, {1: camera, 3: e.Cal3_S2.constant(K)})
+        self.assertAlmostEqual(fixed.error(values), 0.)
+        self.assertEqual(fixed.linearize(values).jacobian()[0].shape, (2, 15))
+        joint = e.bind(obs, {1: camera})
+        values.insert(3, K)
+        self.assertAlmostEqual(joint.error(values), 0.)
+        self.assertEqual(joint.linearize(values).jacobian()[0].shape, (2, 20))
+
     def test_rotation_only(self):
         noise = gtsam.noiseModel.Unit.Create(6)
         original = gtsam.PriorFactorPose3(1, gtsam.Pose3(), noise)

@@ -28,6 +28,23 @@ Use `e.Rot3.constant(known_rotation)` and `e.Vector3(offset_key)` to estimate
 only translation. With both parameters known, use the existing fixed mounting
 constructor. An empty Python binding map returns the original factor.
 
+For joint calibration, choose a factor with a calibration key. Leave the key
+unbound to estimate it, bind a constant to fix it, or bind an expression to
+derive it from other keys. For example, choose one of these two observations
+per pixel and share the calibration and mounting keys across frames.
+
+```python
+obs = gtsam.GeneralSFMFactor2Cal3_S2(pixel, noise, body_key, point_key, k)
+camera = e.compose(e.Pose3(body_key), e.Pose3(mount_key))
+joint = e.bind(obs, {body_key: camera})
+fixed_K = e.bind(obs, {body_key: camera, k: e.Cal3_S2.constant(K)})
+```
+
+Initialize `k` with a `Cal3_S2` for the joint case. Use the matching
+`GeneralSFMFactor2Cal3f` and `Cal3f` for one focal length with a fixed
+principal point. A parameter stored inside the factor needs an input key
+and a derivative before it can be bound.
+
 In C++, include `gtsam/nonlinear/ExpressionInputFactor.h` and
 `gtsam/slam/expressions.h`. For a factor between two sensor poses sharing
 one mounting, bind both inputs together.

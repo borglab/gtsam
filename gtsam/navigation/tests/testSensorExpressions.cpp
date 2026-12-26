@@ -12,8 +12,10 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/navigation/AttitudeFactor.h>
 #include <gtsam/nonlinear/ExpressionInputFactor.h>
+#include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/factorTesting.h>
 #include <gtsam/sam/RangeFactor.h>
+#include <gtsam/slam/GeneralSFMFactor.h>
 #include <gtsam/slam/ProjectionFactor.h>
 #include <gtsam/slam/StereoFactor.h>
 #include <gtsam/slam/expressions.h>
@@ -68,6 +70,48 @@ TEST(SensorExpressions, Mounting) {
             ExpressionInputFactor(
                 AttitudeFactor<Rot3>(X(0), gravity, two, measured), X(0),
                 compose(rotation(body), rotationBS)));
+    }
+  }
+}
+
+// Known body poses and noncoplanar targets constrain a shared mounting and
+// intrinsics. Fix either input by replacing its key with a constant.
+TEST(SensorExpressions, CameraCalibration) {
+  const Pose3 mount(Rot3::Ypr(.08, -.04, .03), Point3(.2, .1, .4));
+  const Cal3_S2 K(510, 490, .5, 320, 240);
+  const Key extrinsic = P(0), intrinsic = symbol_shorthand::K(0);
+  const auto noise = noiseModel::Unit::Create(2);
+  for (bool fitMount : {false, true}) {
+    for (bool fitK : {false, true}) {
+      if (!fitMount && !fitK) continue;
+      NonlinearFactorGraph graph;
+      Values initial;
+      if (fitMount) initial.insert(extrinsic, Pose3());
+      if (fitK) initial.insert(intrinsic, Cal3_S2(500, 500, 0, 310, 230));
+      const Pose3_ offset = fitMount ? Pose3_(extrinsic) : Pose3_(mount);
+      for (int i = 0; i < 3; ++i) {
+        const Pose3 body(Rot3::Ypr(.1 * i, .04 * i, -.02 * i),
+                         Point3(i, .2 * i, 0));
+        const PinholeCamera<Cal3_S2> camera(body.compose(mount), K);
+        for (int j = 0; j < 10; ++j) {
+          const Point3 point(1 + std::cos(j), std::sin(j), 5 + .3 * j);
+          const GeneralSFMFactor2<Cal3_S2> observation(
+              camera.project(point), noise, X(i), L(j), intrinsic);
+          FactorInputs inputs{{X(i), compose(Pose3_(body), offset)},
+                              {L(j), Point3_(point)}};
+          if (!fitK) inputs.emplace(intrinsic, Cal3_S2_(K));
+          const ExpressionInputFactor factor(observation, inputs);
+          if (!i && !j) {
+            EXPECT_CORRECT_FACTOR_JACOBIANS(factor, initial, 1e-5, 1e-5);
+          }
+          graph.add(factor);
+        }
+      }
+      const auto result =
+          LevenbergMarquardtOptimizer(graph, initial).optimize();
+      if (fitMount)
+        EXPECT(assert_equal(mount, result.at<Pose3>(extrinsic), 1e-6));
+      if (fitK) EXPECT(assert_equal(K, result.at<Cal3_S2>(intrinsic), 1e-5));
     }
   }
 }

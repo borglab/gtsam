@@ -1,5 +1,9 @@
 #pragma once
 
+#include <gtsam/geometry/Cal3DS2.h>
+#include <gtsam/geometry/Cal3Fisheye.h>
+#include <gtsam/geometry/Cal3Unified.h>
+#include <gtsam/geometry/Cal3f.h>
 #include <gtsam/nonlinear/ExpressionInputFactor.h>
 #include <gtsam/slam/expressions.h>
 #include <pybind11/eigen.h>
@@ -23,6 +27,12 @@ void inputType(py::module_& m, py::class_<FactorInput>& input,
 inline void bindInputExpressions(py::module_& parent) {
   auto m = parent.def_submodule("expressions");
   auto input = py::class_<FactorInput>(m, "FactorInput");
+  inputType<Cal3_S2>(m, input, "Cal3_S2");
+  inputType<Cal3f>(m, input, "Cal3f");
+  inputType<Cal3DS2>(m, input, "Cal3DS2");
+  inputType<Cal3Bundler>(m, input, "Cal3Bundler");
+  inputType<Cal3Fisheye>(m, input, "Cal3Fisheye");
+  inputType<Cal3Unified>(m, input, "Cal3Unified");
   inputType<Pose3>(m, input, "Pose3");
   inputType<Rot3>(m, input, "Rot3");
   inputType<Vector3>(m, input, "Vector3");
