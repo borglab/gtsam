@@ -80,6 +80,13 @@ pair<size_t, bool> choleskyCareful(Matrix& ATA, int order) {
       column /= std::sqrt(pivot);
       pivots -= column.head(n).cwiseAbs2();
       ++rank;
+    } else if ((pivots.array() - column.head(n).array().square() / pivot <
+                    negativePivotThreshold &&
+                column.head(n).array().abs() > roundoff.maxCoeff())
+                   .any()) {
+      // It would leave a clearly negative pivot, and not because of roundoff in
+      // the largest entries. So the matrix is indefinite.
+      return {static_cast<size_t>(rank), false};
     }
     pivots(k) = 0.0;
   }

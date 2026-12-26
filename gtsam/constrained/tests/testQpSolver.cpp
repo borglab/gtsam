@@ -608,6 +608,26 @@ TEST(ActiveSetSolver, SparseGradientWithoutCurvature) {
   }
 }
 
+// The solvers have to recover the gradient that such a cost leaves out. It
+// changes the solution here, where 0.5 * (x^2 + y^2) is added and x + y = 1.
+TEST(ActiveSetSolver, SparseGradientRecovery) {
+  using Params = ActiveSetSolverParams;
+  for (const auto formulation :
+       {Params::QpFormulation::Primal, Params::QpFormulation::Dual}) {
+    QpProblem problem;
+    problem.addCost(HessianFactor(0, Matrix::Ones(2, 2), Vector2(3, -3), 0.0));
+    problem.addCost(JacobianFactor(0, I_2x2, Vector2::Zero()));
+    problem.addConstraint(LinearConstraint::Equal(
+        JacobianFactor(0, Matrix{{1.0, 1.0}}, Vector1(1.0))));
+    const auto params = std::make_shared<Params>();
+    params->qpFormulation = formulation;
+
+    const auto solved = ActiveSetSolver(problem, params).optimizeWithState();
+    CHECK(solved.second.converged);
+    EXPECT(assert_equal(Vector2(3.5, -2.5), solved.first.at<Vector>(0), 1e-6));
+  }
+}
+
 }  // namespace flat_costs
 
 /* ************************************************************************* */

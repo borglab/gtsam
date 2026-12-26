@@ -141,6 +141,7 @@ JacobianFactor::JacobianFactor(const HessianFactor& factor)
   const DenseIndex n = factor.rows() - 1;
   const Vector information = Ab.diagonal().head(n);
   auto [rank, success] = choleskyCareful(Ab, static_cast<int>(n));
+  const double fitted = Ab.col(n).head(rank).squaredNorm();
 
   // A Jacobian has no gradient along a direction without information, so reject
   // a Hessian that has one. In a semidefinite matrix, the rest of the gradient,
@@ -152,25 +153,26 @@ JacobianFactor::JacobianFactor(const HessianFactor& factor)
     const auto R = Ab.topLeftCorner(rank, n);
     const auto d = Ab.col(n).head(rank);
     const Vector gradientLeft = factor.linearTerm() - R.transpose() * d;
-    const double informationLeft =
-        (information - R.colwise().squaredNorm().transpose())
-            .cwiseAbs()
-            .maxCoeff();
-    const double constant = factor.constantTerm(), fitted = d.squaredNorm();
+    const Vector informationLeft =
+        (information - R.colwise().squaredNorm().transpose()).cwiseAbs();
+    const double constant = factor.constantTerm();
     const bool quadraticProgram = fitted > 0.01 && constant < 0.5 * fitted;
     const double scale = std::max({1.0, std::abs(constant), fitted});
     for (DenseIndex i = 0; i < n; ++i) {
       const bool lenient = information(i) < 1e-4 && !quadraticProgram;
       const double roundoff =
-          std::max(lenient ? 0.1 : 1e-10, 100.0 * informationLeft);
+          std::max(lenient ? 0.1 : 1e-10, 100.0 * informationLeft(i));
       success &= gradientLeft(i) * gradientLeft(i) <= roundoff * scale;
     }
   }
   if (!success) throw IndeterminateSystemException(factor.keys().front());
 
-  // What is left of the constant term gets its own row. It can be negative, for
-  // example in a QP. Then leave it out, as it does not affect the solution.
-  if (Ab(n, n) > 1e-12) {
+  // What is left of the constant term gets its own row, unless it is roundoff.
+  // It can be negative, for example in a QP. Then leave it out, as it does not
+  // affect the solution.
+  const double roundoff = 4.0 * static_cast<double>(n + 1) *
+                          std::numeric_limits<double>::epsilon() * fitted;
+  if (Ab(n, n) > std::max(1e-12, roundoff)) {
     Ab(rank, n) = std::sqrt(Ab(n, n));
     ++rank;
   }

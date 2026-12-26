@@ -211,7 +211,7 @@ TEST(JabobianFactor, Hessian_conversion3) {
 /* ************************************************************************* */
 // A Hessian with little information about many variables, as left by
 // eliminating others, gives no more rows than that information has. Roundoff
-// in its information and gradient does not matter, however large they are.
+// in its three terms does not matter, however large they are.
 TEST(JacobianFactor, Hessian_conversionLowRank) {
   Matrix A(2, 12);
   for (int j = 0; j < A.cols(); ++j) {
@@ -269,6 +269,24 @@ TEST(JacobianFactor, Hessian_conversionFlatGradient) {
 }
 
 /* ************************************************************************* */
+// Roundoff in the large information of one variable, here 1e16 + 2, does not
+// hide the gradient of another variable without any information.
+TEST(JacobianFactor, Hessian_conversionFlatGradientNextToRoundoff) {
+  for (const double large : {1e16, 1e16 + 2.0}) {
+    for (const int flat : {0, 1}) {
+      Vector2 G(large, large), g(1e8, 1e8);
+      G(flat) = 0.0;
+      g(flat) = 10.0;
+      CHECK_EXCEPTION(JacobianFactor(HessianFactor(0, G.asDiagonal(), g, 0.0)),
+                      IndeterminateSystemException);
+      g(flat) = 0.0;
+      LONGS_EQUAL(
+          1, JacobianFactor(HessianFactor(0, G.asDiagonal(), g, 0.0)).rows());
+    }
+  }
+}
+
+/* ************************************************************************* */
 // Eliminating variables with large residuals can leave no information, but
 // roundoff in the gradient and in the constant term.
 TEST(JacobianFactor, Hessian_conversionRoundoffGradient) {
@@ -300,6 +318,12 @@ TEST(JacobianFactor, Hessian_conversionIndefinite) {
     CHECK_EXCEPTION(JacobianFactor(HessianFactor(0, Matrix{{0, 5}, {5, 0}},
                                                  Vector2::Zero(), constant)),
                     IndeterminateSystemException);
+    for (const double scale : {1.0, 10.0}) {
+      const Matrix2 G = scale * Matrix2{{0.02, 0.09}, {0.09, 0.02}};
+      CHECK_EXCEPTION(
+          JacobianFactor(HessianFactor(0, G, Vector2::Zero(), constant)),
+          IndeterminateSystemException);
+    }
   }
 }
 

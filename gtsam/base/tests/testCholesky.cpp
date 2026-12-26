@@ -255,8 +255,8 @@ TEST(cholesky, choleskyCarefulRoundoff) {
   Matrix tiny{{1e-13, 0.0}, {0.0, 0.0}};
   EXPECT(choleskyCareful(tiny) == std::make_pair(size_t(0), true));
 
-  // Only the last variable has information, although its pivot is smaller
-  Matrix amplified{{1e-9, 1e-2, 0.0}, {1e-2, 0.0, 0.0}, {0.0, 0.0, 1e-10}};
+  // Next to 1e14, an entry of 1e-2 is roundoff, too
+  Matrix amplified{{1e14, 0.0, 0.0}, {0.0, 1e-9, 1e-2}, {0.0, 1e-2, 0.0}};
   EXPECT(choleskyCareful(amplified) == std::make_pair(size_t(1), true));
 
   // Here, 1e-5 is roundoff of the second variable, but the last pivot is not
@@ -275,11 +275,23 @@ TEST(cholesky, choleskyCarefulIndefinite) {
   Matrix product{{0.0, 5.0}, {5.0, 0.0}};
   EXPECT(!choleskyCareful(product).second);
 
-  // Entries below 0.1 count as roundoff
+  // A negative pivot down to -0.1 counts as roundoff
   Matrix roundoff{{1.0, 0.0}, {0.0, -1e-9}};
   EXPECT(choleskyCareful(roundoff) == std::make_pair(size_t(1), true));
-  Matrix small{{0.02, 0.09}, {0.09, 0.02}};
-  EXPECT(choleskyCareful(small) == std::make_pair(size_t(0), true));
+}
+
+/* ************************************************************************* */
+// Small entries also show that a matrix is indefinite, if its diagonal is too
+// small for them. Other variables with more information do not hide that.
+TEST(cholesky, choleskyCarefulSmallIndefinite) {
+  for (const double scale : {1.0, 10.0}) {
+    for (const double other : {0.0, 1.0, 1e10}) {
+      Matrix A = Matrix::Zero(3, 3);
+      A.topLeftCorner(2, 2) = scale * Matrix2{{0.02, 0.09}, {0.09, 0.02}};
+      A(2, 2) = other;
+      EXPECT(!choleskyCareful(A).second);
+    }
+  }
 }
 
 /* ************************************************************************* */

@@ -36,7 +36,7 @@ namespace gtsam {
  * successfully, or \c false if it was non-positive-semidefinite (i.e.
  * indefinite or negative-(semi-)definite.  What the factor does not explain
  * counts as roundoff up to 0.1, or more if the diagonal entries are large, so
- * an indefinite matrix with small entries is not recognized.
+ * an indefinite matrix with small entries is not always recognized.
  *
  * The optional order argument specifies the size of the square upper-left
  * submatrix to factor.  The rest of the matrix is updated as in
