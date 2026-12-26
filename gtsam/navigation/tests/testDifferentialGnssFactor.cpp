@@ -87,6 +87,7 @@ using gtsam::symbol_shorthand::X;  // rover ECEF position or Pose3
 
 namespace {
 
+constexpr auto kGpsL1 = gnss::CdmaSignal::GpsL1;
 constexpr double kLambdaL1 = gnss::C_LIGHT / 1575.42e6;
 
 std::vector<Point3> makeSatelliteGeometry(size_t numSats,
@@ -203,7 +204,7 @@ TEST(DifferentialGnssFactor, ExactEquivalenceWithClassicalDoubleDifferencing) {
       const gnss::DifferencedPseudorange codeModel(basePos, epochs[t].sats[s],
                                                    epochs[t].sats[s]);
       const gnss::DifferencedCarrierPhase phaseModel(
-          kLambdaL1, basePos, epochs[t].sats[s], epochs[t].sats[s]);
+          kGpsL1, basePos, epochs[t].sats[s], epochs[t].sats[s]);
       smartCode.add(codeModel, zRovC - zBaseC, sigC);
       smartPhase.add(N(s), phaseModel, zRovP - zBaseP, sigP);
       smarterCode.add(codeModel, zRovC - zBaseC, sigC);
@@ -382,7 +383,7 @@ TEST(DifferentialGnssFactor, AnalyticalGradientsMatchFiniteDifferences) {
     const double rngNav = gnss::geometricRange(
         sats[s], (ecef_T_nav * poseNav).transformFrom(leverArm));
 
-    const gnss::DifferencedCarrierPhase phaseModel(kLambdaL1, basePos, sats[s],
+    const gnss::DifferencedCarrierPhase phaseModel(kGpsL1, basePos, sats[s],
                                                    sats[s]);
     smartPhase.add(nk, phaseModel, rngP3 + 0.15 - rngBase, 0.5);
     smarterPhase.add(nk, phaseModel, rngP3 + 0.15 - rngBase, 0.5);
@@ -391,21 +392,18 @@ TEST(DifferentialGnssFactor, AnalyticalGradientsMatchFiniteDifferences) {
     smartNav.add(nk, phaseModel, rngNav + 0.15 - rngBase, 0.5);
     smarterNav.add(nk, phaseModel, rngNav + 0.15 - rngBase, 0.5);
     diffCode.add(bk, {sats[s], 0.0}, rngP3 + 0.2, 0.5);
-    diffPhase.add(bk, nk, {kLambdaL1, sats[s], 0.0}, rngP3 + 0.1, 0.5);
+    diffPhase.add(bk, nk, {kGpsL1, sats[s]}, rngP3 + 0.1, 0.5);
     const double sigmaSat = 0.35 + 0.12 * static_cast<double>(s);
     satDiffCode.add(bk, {sats[s], 0.0}, rngP3 + 0.2, sigmaSat);
     satDiffCodeProj.add(bk, {sats[s], 0.0}, rngP3 + 0.2, sigmaSat);
     satDiffCodeEcef.add(bk, {sats[s], 0.0}, rngEcef + 0.2, sigmaSat);
     satDiffCodeNav.add(bk, {sats[s], 0.0}, rngNav + 0.2, sigmaSat);
-    satDiffPhase.add(bk, nk, {kLambdaL1, sats[s], 0.0}, rngP3 + 0.1, sigmaSat);
-    satDiffPhaseHuber.add(bk, nk, {kLambdaL1, sats[s], 0.0},
+    satDiffPhase.add(bk, nk, {kGpsL1, sats[s]}, rngP3 + 0.1, sigmaSat);
+    satDiffPhaseHuber.add(bk, nk, {kGpsL1, sats[s]},
                           rngP3 + (s == 2 ? 2.5 : 0.1), 0.2);
-    satDiffPhaseProj.add(bk, nk, {kLambdaL1, sats[s], 0.0}, rngP3 + 0.1,
-                         sigmaSat);
-    satDiffPhaseEcef.add(bk, nk, {kLambdaL1, sats[s], 0.0}, rngEcef + 0.1,
-                         sigmaSat);
-    satDiffPhaseNav.add(bk, nk, {kLambdaL1, sats[s], 0.0}, rngNav + 0.1,
-                        sigmaSat);
+    satDiffPhaseProj.add(bk, nk, {kGpsL1, sats[s]}, rngP3 + 0.1, sigmaSat);
+    satDiffPhaseEcef.add(bk, nk, {kGpsL1, sats[s]}, rngEcef + 0.1, sigmaSat);
+    satDiffPhaseNav.add(bk, nk, {kGpsL1, sats[s]}, rngNav + 0.1, sigmaSat);
 
     // Inject a large outlier to exercise the Huber loss.
     const double outlier = s == 2 ? 2.5 : 0.05;
@@ -674,7 +672,7 @@ TEST(DifferentialGnssFactor, PureCppHybridAmbiguityResolutionWithCycleSlip) {
 
       code.add({basePos, sats[s], sats[s]},
                rngRov + clkCode + bCode + noiseC - (rngBase + bCode), 0.7);
-      phase.add(edges[eIdx].key, {kLambdaL1, basePos, sats[s], sats[s]},
+      phase.add(edges[eIdx].key, {kGpsL1, basePos, sats[s], sats[s]},
                 rngRov + clkPhase + bPhase + kLambdaL1 * trueInts[eIdx] +
                     noiseP - (rngBase + bPhase),
                 0.0056);
@@ -754,7 +752,7 @@ TEST(DifferentialGnssFactor, CommonClockEliminationModes) {
       const double sigma = 0.4 + 0.3 * i;
       const double measured = range + static_cast<double>(i * i);
       const gnss::DifferencedPseudorange cr(base, sats[i], sats[i]);
-      const Phase cp(kLambdaL1, base, sats[i], sats[i]);
+      const Phase cp(kGpsL1, base, sats[i], sats[i]);
       code.add(cr, measured, sigma);
       projectedCode.add(cr, measured, sigma);
       codeArm.add(cr, measured, sigma);
@@ -804,7 +802,7 @@ TEST(DifferentialGnssFactor, SatelliteDifferenceEquivalenceAndModes) {
     const double measC = rng + 12.5 + 0.4 * static_cast<double>(i * i);
     const double measP = rng - 4.2 + 0.02 * static_cast<double>(i * i);
     const gnss::Pseudorange obsC(sats[i], 0.0);
-    const gnss::CarrierPhase obsP(kLambdaL1, sats[i], 0.0);
+    const gnss::CarrierPhase obsP(kGpsL1, sats[i]);
     diffCode.add(B(i), obsC, measC, sigmaC);
     satCode.add(B(i), obsC, measC, sigmaC);
     diffPhase.add(B(i), N(i), obsP, measP, sigmaP);
@@ -858,7 +856,7 @@ TEST(DifferentialGnssFactor, SatelliteDifferenceEquivalenceAndModes) {
       const double sigma = 0.35 + 0.18 * static_cast<double>(i);
       const double measured = rng + static_cast<double>(i * i);
       const gnss::Pseudorange obsC(sats[i], 0.0);
-      const gnss::CarrierPhase obsP(kLambdaL1, sats[i], 0.0);
+      const gnss::CarrierPhase obsP(kGpsL1, sats[i]);
       codeProj.add(B(i), obsC, measured, sigma);
       codeDd.add(B(i), obsC, measured, sigma);
       codeArmProj.add(B(i), obsC, measured, sigma);
@@ -998,9 +996,9 @@ TEST(DifferentialGnssFactor, SatelliteDifferenceGaugesAndInvariance) {
 
       baseCode.add(bc, {sats[s], 0.0}, rngB + 11.0 - bCode, 0.3);
       rovCode.add(bc, {sats[s], 0.0}, rngR - 8.5 - bCode + noiseC, 0.3);
-      basePhase.add(bp, nb, {kLambdaL1, sats[s], 0.0},
+      basePhase.add(bp, nb, {kGpsL1, sats[s]},
                     rngB - 3.2 - bPhase + kLambdaL1 * trueBaseN[s], 0.004);
-      rovPhase.add(bp, nr, {kLambdaL1, sats[s], 0.0},
+      rovPhase.add(bp, nr, {kGpsL1, sats[s]},
                    rngR + 6.4 - bPhase + kLambdaL1 * trueRovN[s] + noiseP,
                    0.004);
     }
@@ -1114,13 +1112,13 @@ TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
     f.add({base, sats[i], sats[i]}, z, sigma);
   };
   const auto phase = [&](auto& f, size_t i, double z, double sigma) {
-    f.add(N(i), {kLambdaL1, base, sats[i], sats[i]}, z, sigma);
+    f.add(N(i), {kGpsL1, base, sats[i], sats[i]}, z, sigma);
   };
   const auto rawCode = [&](auto& f, size_t i, double z, double sigma) {
     f.add(B(i), {sats[i], 0.0}, z, sigma);
   };
   const auto rawPhase = [&](auto& f, size_t i, double z, double sigma) {
-    f.add(B(i), N(i), {kLambdaL1, sats[i], 0.0}, z, sigma);
+    f.add(B(i), N(i), {kGpsL1, sats[i]}, z, sigma);
   };
 
   double reach = 0.0;  // How far the best clock can be from the true one.
