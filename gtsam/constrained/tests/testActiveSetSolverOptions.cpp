@@ -163,7 +163,7 @@ TEST(ActiveSetSolverOptions, WorkingGraphKeyChanges) {
   qp.addConstraint(LinearConstraint::GreaterEqual(
       JacobianFactor(10, Matrix11{{1}}, Vector1{0})));
   qp.addConstraint(LinearConstraint::LessEqual(
-      JacobianFactor(10, Matrix11{{1}}, 30, Matrix11{{1}}, Vector1{1})));
+      JacobianFactor(10, Matrix::Ones(1, 1), 30, Matrix::Ones(1, 1), Vector1{1})));
   auto params = std::make_shared<ActiveSetSolverParams>();
   params->qpFormulation = ActiveSetSolverParams::QpFormulation::Primal;
   params->regularization = 0;

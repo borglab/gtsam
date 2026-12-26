@@ -103,7 +103,17 @@ void GalileanFilter::initializeFromIMU(const IMUInput& imu) {
   const Vector3 up = -params_.gravity.normalized();
   Vector3 measured = imu.acc;
   if (measured.norm() < 1e-9) measured = up;
+
+  // GCC 13 can flag Eigen's internal JacobiSVD in the antiparallel-vector path
+  // of FromTwoVectors even when both directions are finite.
+#if defined(__GNUC__) && __GNUC__ == 13 && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
   const Rot3 R0(Eigen::Quaterniond::FromTwoVectors(measured.normalized(), up));
+#if defined(__GNUC__) && __GNUC__ == 13 && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
   initialize(Gal3(R0, Point3::Zero(), Vector3::Zero(), 0.0));
 }

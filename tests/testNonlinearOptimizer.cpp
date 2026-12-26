@@ -65,7 +65,7 @@ class CubicFactor : public NoiseModelFactorN<double> {
 
   Vector evaluateError(const double& value,
                        OptionalMatrixType derivative) const override {
-    if (derivative) *derivative = Matrix11{3.0 * value * value - 2.0};
+    if (derivative) derivative->setConstant(1, 1, 3.0 * value * value - 2.0);
     return Vector1{value * value * value - 2.0 * value + 2.0};
   }
 };
