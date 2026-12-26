@@ -73,6 +73,26 @@ TEST(ExpressionInputFactor, Hessian) {
   EXPECT(expected.equals(*H, 1e-10));
 }
 
+// A compact batch keeps the original row weights when its input changes.
+TEST(ExpressionInputFactor, CompactBatch) {
+  auto batch = std::make_shared<BatchJacobianFactor<3, 3>>(
+      KeyVector{1}, std::vector<size_t>{3},
+      noiseModel::Isotropic::Sigma(3, 2.));
+  batch->addUnaryRow(0, Matrix3::Identity(), Vector3(1, 2, 3));
+  const LinearContainerFactor wrapped(batch);
+  const Vector3_ sum = Vector3_(Key(2)) + Vector3_(Key(3));
+  const ExpressionInputFactor factor(wrapped, Key(1), sum);
+  Values values;
+  values.insert(2, Vector3(2, 4, 6));
+  values.insert(3, Vector3(1, 2, 3));
+  const auto actual = factor.linearize(values);
+  const Matrix3 I = Matrix3::Identity();
+  const JacobianFactor expected(2, I, 3, I, Vector3(1, 2, 3),
+                                batch->get_model());
+  EXPECT(assert_equal(expected.augmentedInformation(),
+                      actual->augmentedInformation(), 1e-10));
+}
+
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

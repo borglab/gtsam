@@ -46,8 +46,12 @@ input. A shared key contributes to a single column block through every path.
 
 For input derivative D the wrapper transforms a Jacobian A to AD, preserving
 the linear noise model. For a Hessian it maps (G, g) to (DᵀGD, Dᵀg) and
-keeps the constant term. Null linearizations propagate. Other Gaussian
-representations, such as implicit Schur operators, need their own adapters.
+keeps the constant term. Null linearizations propagate. Compact batch Jacobians are
+expanded before column substitution. For an implicit Schur operator, iterative
+products evaluate Dᵀ(H(Dx)) without forming a dense Hessian. Shared inputs
+such as a camera mounting contribute cross terms to the diagonal blocks.
+Direct elimination and explicit matrix requests materialize the quadratic.
+Use the offset-based PCG interface for mixed variable dimensions.
 The wrapper changes graph inputs only. Calibration embedded inside a
 preintegrated measurement still requires its own sensitivity model.
 

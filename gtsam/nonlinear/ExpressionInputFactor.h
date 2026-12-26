@@ -11,8 +11,10 @@
 
 #pragma once
 
+#include <gtsam/linear/BatchJacobianFactor.h>
 #include <gtsam/linear/HessianFactor.h>
 #include <gtsam/linear/JacobianFactor.h>
+#include <gtsam/linear/MappedGaussianFactor.h>
 #include <gtsam/nonlinear/Expression.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
@@ -94,9 +96,14 @@ struct InputEvaluation {
     return result;
   }
 
-  GaussianFactor::shared_ptr transform(const KeyVector& keys,
-                                       const std::map<Key, size_t>& columns,
-                                       const GaussianFactor& gf) const {
+  GaussianFactor::shared_ptr transform(
+      const KeyVector& keys, const std::map<Key, size_t>& columns,
+      const GaussianFactor::shared_ptr& linear) const {
+    const auto& gf = *linear;
+    if (const auto* batch = dynamic_cast<const BatchJacobianFactorBase*>(&gf))
+      return transform(
+          keys, columns,
+          std::make_shared<JacobianFactor>(batch->toJacobianFactor()));
     if (const auto* J = dynamic_cast<const JacobianFactor*>(&gf)) {
       auto blocks = pullback(columns, J->keys(),
                              [&](size_t i) { return J->getA(J->begin() + i); });
@@ -127,7 +134,20 @@ struct InputEvaluation {
       return std::make_shared<HessianFactor>(keys, blocks, linear,
                                              H->constantTerm());
     }
-    throw std::invalid_argument("Expected a JacobianFactor or HessianFactor");
+    TangentRows rows(gf.size());
+    for (size_t i = 0; i < gf.size(); ++i) {
+      const Key key = gf.keys()[i];
+      const auto it = inputs.find(key);
+      if (it == inputs.end()) {
+        const auto n = gf.getDim(gf.begin() + i);
+        rows[i].emplace_back(columns.at(key), Matrix::Identity(n, n));
+      } else {
+        const auto& deps = it->second.keys;
+        for (size_t j = 0; j < deps.size(); ++j)
+          rows[i].emplace_back(columns.at(deps[j]), derivatives.at(key)[j]);
+      }
+    }
+    return mapOperator(keys, linear, std::move(rows));
   }
 };
 }  // namespace internal
@@ -267,7 +287,7 @@ class ExpressionInputFactor final
     auto evaluation = evaluate(x, true);
     auto linear = factor_->linearize(evaluation.local);
     if (!linear) return nullptr;
-    auto result = evaluation.transform(original_, columns_, *linear);
+    auto result = evaluation.transform(original_, columns_, linear);
     result->keys() = this->keys_;
     return result;
   }
