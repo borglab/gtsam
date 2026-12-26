@@ -18,12 +18,46 @@
 #include "GnssCommon.h"
 
 #include <gtsam/base/Testable.h>
+#include <gtsam/navigation/GnssMeasurementFactor.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
+#include <gtsam/slam/expressions.h>
 
 #include <cmath>
 #include <stdexcept>
 
 namespace gtsam {
 namespace gnss {
+
+Vector3 detail::antennaExpression(const ArmStorage<true>& storage,
+                                  const Values& values, const KeyVector& keys,
+                                  bool velocity, Matrix36* Dpose, Matrix3* Drot,
+                                  Matrix3* Doffset) {
+  KeyVector inputs{keys.front(), keys.back()};
+  if (velocity) inputs.push_back(keys[1]);
+  std::vector<Matrix> H;
+  const auto result = storage.antenna_.evaluate(
+      values, inputs, Doffset ? &H : nullptr, [&]() -> Vector3_ {
+        const Pose3_ body(keys.front());
+        const Point3_ offset(keys.back());
+        const auto& arm = storage.arm_;
+        if (velocity) {
+          // Range-rate gradients are already in the navigation frame.
+          return Vector3_(keys[1]) +
+                 rotate(rotation(body),
+                        cross(Vector3_(arm.angularVelocity), offset));
+        }
+        const auto position = transformFrom(body, offset);
+        return arm.ecef_T_nav ? transformFrom(Pose3_(*arm.ecef_T_nav), position)
+                              : position;
+      });
+  if (!Doffset) return result;
+  if (velocity)
+    *Drot = H[0].leftCols<3>();
+  else
+    *Dpose = H[0];
+  *Doffset = H[1];
+  return result;
+}
 
 Point3 ecefFromLla(double latitudeDeg, double longitudeDeg, double height) {
   constexpr double a = 6378137.0;  // WGS84 semi-major axis (m).

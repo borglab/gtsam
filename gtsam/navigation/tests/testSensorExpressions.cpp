@@ -27,6 +27,27 @@
 using namespace gtsam;
 using namespace gtsam::symbol_shorthand;
 
+TEST(SensorExpressions, ReuseExpression) {
+  internal::SensorExpression<Vector3> cache;
+  Values values;
+  values.insert(8, Point3(1, 0, 0));
+  values.insert(2, Point3(0, 1, 0));
+  size_t builds = 0;
+  auto evaluate = [&](Key key, OptionalMatrixVecType H = nullptr) {
+    return cache.evaluate(values, {key}, H, [&] {
+      ++builds;
+      return cross(Vector3_(key), Vector3_(Vector3(0, 0, 1)));
+    });
+  };
+  EXPECT(assert_equal(Vector3(0, -1, 0), evaluate(8)));
+  values.update(8, Point3(2, 0, 0));
+  std::vector<Matrix> H;
+  EXPECT(assert_equal(Vector3(0, -2, 0), evaluate(8, &H)));
+  EXPECT(builds == 1);
+  EXPECT(assert_equal(Vector3(1, 0, 0), evaluate(2, &H)));
+  EXPECT(builds == 2);
+}
+
 // Compare the same mounting as a fixed offset and as independent variables.
 TEST(SensorExpressions, Mounting) {
   const Pose3 pose(Rot3::Ypr(.15, .1, -.2), Point3(1, 2, 3));

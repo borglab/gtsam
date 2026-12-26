@@ -168,21 +168,29 @@ namespace gtsam {
       if (this->size() != 2 || !K_)
         throw std::logic_error("Use unwhitenedError(Values) for keyed calibration");
       return project(pose, point, *K_, body_P_sensor_ ? &*body_P_sensor_ : nullptr,
-                     H1, H2, nullptr, nullptr);
+                     H1, H2, nullptr);
     }
 
+   private:
+    internal::SensorExpression<Vector2> residual_;
+
+   public:
     using NoiseModelFactor::unwhitenedError;
-    Vector unwhitenedError(const Values& values, OptionalMatrixVecType H = nullptr) const override {
+    Vector unwhitenedError(const Values& values,
+                           OptionalMatrixVecType H = nullptr) const override {
       if (this->size() == 2) return Base::unwhitenedError(values, H);
       if (!this->active(values)) return Vector2::Zero();
-      const KeyVector& keys = this->keys_;
-      const auto& calibration = K_ ? *K_ : values.at(keys[2]).cast<CALIBRATION>();
-      const bool estimateSensor = keys.size() > (K_ ? 2u : 3u);
-      const POSE* sensor = estimateSensor ? &values.at(keys.back()).cast<POSE>() :
-          (body_P_sensor_ ? &*body_P_sensor_ : nullptr);
-      return project(values.at<POSE>(keys[0]), values.at<LANDMARK>(keys[1]),
-                     calibration, sensor, H ? &(*H)[0] : nullptr, H ? &(*H)[1] : nullptr,
-                     H && !K_ ? &(*H)[2] : nullptr, H && estimateSensor ? &H->back() : nullptr);
+      return residual_.evaluate(values, this->keys_, H, [&] {
+        return internal::cameraExpression<Vector2, LANDMARK>(
+            this->keys_, body_P_sensor_, K_,
+            [model =
+                 This(measured_, this->noiseModel_, this->keys_[0],
+                      this->keys_[1], K_, throwCheirality_, verboseCheirality_)](
+                const POSE& pose, const LANDMARK& point, const CALIBRATION& K,
+                Matrix* A, Matrix* B, Matrix* C) {
+              return model.project(pose, point, K, nullptr, A, B, C);
+            });
+      });
     }
 
     std::shared_ptr<GaussianFactor> linearize(const Values& values) const override {
@@ -194,9 +202,9 @@ namespace gtsam {
    private:
     Vector2 project(const POSE& pose, const LANDMARK& point, const CALIBRATION& calibration,
                     const POSE* sensor, OptionalMatrixType H1, OptionalMatrixType H2,
-                    OptionalMatrixType Hcal, OptionalMatrixType Hsensor) const {
+                    OptionalMatrixType Hcal) const {
       try {
-        return internal::mountedError(pose, sensor, H1, Hsensor,
+        return internal::mountedError(pose, sensor, H1,
             [&](const POSE& cameraPose, Matrix* D) -> Vector2 {
               const PinholeCamera<CALIBRATION> camera(cameraPose, calibration);
               return camera.project(point, D, H2, Hcal) - measured_;
@@ -204,7 +212,6 @@ namespace gtsam {
       } catch (CheiralityException& e) {
         if (H1) *H1 = Matrix::Zero(2,6);
         if (H2) *H2 = Matrix::Zero(2,3);
-        if (Hsensor) *Hsensor = Matrix::Zero(2,6);
         if (Hcal) {
           Hcal->setZero(2, traits<CALIBRATION>::dimension);
           Hcal->col(0).setConstant(2.);

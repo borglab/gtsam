@@ -65,6 +65,16 @@ class TestExpressionInputs(unittest.TestCase):
             self.assertAlmostEqual(factor.error(values), expected.error(values))
             self.assertEqual(factor.linearize(values).jacobian()[0].shape, (2, dim))
 
+        # Optimizer updates change only the value. Rekeying a warmed factor
+        # changes its input while keeping the original graph independent.
+        values.insert(5, np.zeros(2))
+        other = factor.rekey([1, 2, 3, 5])
+        current = factor.error(values)
+        self.assertNotAlmostEqual(other.error(values), current)
+        values.update(5, values.atVector(4))
+        self.assertAlmostEqual(other.error(values), current)
+        self.assertEqual(list(factor.keys()), [1, 2, 3, 4])
+
     def test_mount_keys(self):
         noise = gtsam.noiseModel.Unit.Create(3)
         pixel = gtsam.StereoPoint2(420., 400., 240.)

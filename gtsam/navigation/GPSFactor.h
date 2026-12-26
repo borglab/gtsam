@@ -19,6 +19,7 @@
 
 #include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
 #include <gtsam/navigation/NavState.h>
 #include <gtsam/geometry/Pose3.h>
 
@@ -129,6 +130,7 @@ private:
   typedef NoiseModelFactorN<Pose3> Base;
 
   Point3 nT_;  ///< Position measurement in cartesian coordinates (navigation frame)
+  internal::SensorExpression<Point3> antenna_;
   Point3 bL_;  ///< bL_ is a lever arm in the body frame, denoting the 3D
                ///< position of the GPS antenna in the body frame
 
@@ -391,6 +393,7 @@ private:
   typedef NoiseModelFactorN<NavState> Base;
 
   Point3 nT_;  ///< Position measurement in cartesian coordinates (navigation frame)
+  internal::SensorExpression<Point3> antenna_;
   Point3 bL_;  ///< bL_ is a lever arm in the body frame, denoting the 3D
                ///< position of the GPS antenna in the body frame
 

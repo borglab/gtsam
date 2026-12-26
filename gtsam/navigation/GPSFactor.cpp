@@ -18,6 +18,9 @@
 
 #include "GPSFactor.h"
 
+#include <gtsam/navigation/expressions.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
+
 #include <stdexcept>
 
 using namespace std;
@@ -111,8 +114,9 @@ Vector3 antennaError(const State& state, const Point3& arm,
 Vector GPSFactorArm::unwhitenedError(const Values& values,
                                      OptionalMatrixVecType H) const {
   if (size() == 1) return Base::unwhitenedError(values, H);
-  return antennaError(values.at<Pose3>(keys_[0]), values.at<Point3>(keys_[1]),
-                      nT_, H ? &(*H)[0] : nullptr, H ? &(*H)[1] : nullptr);
+  return antenna_.evaluate(values, keys_, H, [&]() {
+    return transformFrom(Pose3_(keys_[0]), Point3_(keys_[1]));
+  }) - nT_;
 }
 
 Vector GPSFactorArm::evaluateError(const Pose3& nTb,
@@ -183,9 +187,10 @@ bool GPSFactor2Arm::equals(const NonlinearFactor& expected, double tol) const {
 Vector GPSFactor2Arm::unwhitenedError(const Values& values,
                                       OptionalMatrixVecType H) const {
   if (size() == 1) return Base::unwhitenedError(values, H);
-  return antennaError(values.at<NavState>(keys_[0]),
-                      values.at<Point3>(keys_[1]), nT_, H ? &(*H)[0] : nullptr,
-                      H ? &(*H)[1] : nullptr);
+  return antenna_.evaluate(values, keys_, H, [&]() {
+    const NavState_ state(keys_[0]);
+    return position(state) + rotate(attitude(state), Point3_(keys_[1]));
+  }) - nT_;
 }
 
 Vector GPSFactor2Arm::evaluateError(const NavState& nTb,

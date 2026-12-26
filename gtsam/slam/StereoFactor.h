@@ -119,17 +119,29 @@ public:
     this->keys_.push_back(sensorKey);
   }
 
+ private:
+  internal::SensorExpression<Vector3> residual_;
+
+ public:
   using NoiseModelFactor::unwhitenedError;
-  Vector unwhitenedError(const Values& values, OptionalMatrixVecType H = nullptr) const override {
+  Vector unwhitenedError(const Values& values,
+                         OptionalMatrixVecType H = nullptr) const override {
     if (this->size() == 2) return Base::unwhitenedError(values, H);
-    const KeyVector& keys = this->keys_;
-    const auto calibration = K_ ? K_ : std::make_shared<Cal3_S2Stereo>(values.at<Cal3_S2Stereo>(keys[2]));
-    const bool fitMount = keys.size() > (K_ ? 2u : 3u);
-    const POSE* mount = fitMount ? &values.at(keys.back()).cast<POSE>() :
-        (body_P_sensor_ ? &*body_P_sensor_ : nullptr);
-    return project(values.at<POSE>(keys[0]), values.at<LANDMARK>(keys[1]), calibration, mount,
-                   H ? &(*H)[0] : nullptr, H ? &(*H)[1] : nullptr,
-                   H && !K_ ? &(*H)[2] : nullptr, H && fitMount ? &H->back() : nullptr);
+    if (!this->active(values)) return Vector3::Zero();
+    return residual_.evaluate(values, this->keys_, H, [&] {
+      return internal::cameraExpression<Vector3, LANDMARK>(
+          this->keys_, body_P_sensor_, K_,
+          [model =
+               This(measured_, this->noiseModel_, this->keys_[0],
+                    this->keys_[1], K_, throwCheirality_, verboseCheirality_)](
+              const POSE& pose, const LANDMARK& point, const Cal3_S2Stereo& K,
+              Matrix* A, Matrix* B, Matrix* C) {
+            return model.project(
+                pose, point,
+                model.K_ ? model.K_ : std::make_shared<Cal3_S2Stereo>(K),
+                nullptr, A, B, C);
+          });
+    });
   }
 
   std::shared_ptr<GaussianFactor> linearize(const Values& values) const override {
@@ -175,15 +187,15 @@ public:
     if (this->size() != 2 || !K_)
       throw std::logic_error("Use unwhitenedError(Values) for keyed calibration");
     return project(pose, point, K_, body_P_sensor_ ? &*body_P_sensor_ : nullptr,
-                   H1, H2, nullptr, nullptr);
+                   H1, H2, nullptr);
   }
 
  private:
   Vector3 project(const POSE& pose, const LANDMARK& point,
                   const Cal3_S2Stereo::shared_ptr& K, const POSE* mount,
-                  Matrix* H1, Matrix* H2, Matrix* Hcal, Matrix* Hmount) const {
+                  Matrix* H1, Matrix* H2, Matrix* Hcal) const {
     try {
-      return internal::mountedError(pose, mount, H1, Hmount,
+      return internal::mountedError(pose, mount, H1,
           [&](const POSE& sensor, Matrix* D) -> Vector3 {
             const auto pixel = StereoCamera(sensor, K).project2(point, D, H2);
             if (Hcal) {
@@ -200,7 +212,6 @@ public:
     } catch(StereoCheiralityException& e) {
       if (H1) *H1 = Matrix::Zero(3,6);
       if (H2) *H2 = Z_3x3;
-      if (Hmount) Hmount->setZero(3, 6);
       if (Hcal) {
         Hcal->setZero(3, 6);
         Hcal->col(0).setConstant(2.);

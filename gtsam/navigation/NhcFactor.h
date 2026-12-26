@@ -21,6 +21,7 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/geometry/Rot3.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
 
 #include <string>
 
@@ -64,8 +65,7 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactorN<Pose3, Vector3> {
 
   Vector3 angularVelocity_;  ///< body-frame angular velocity [rad/s]
   Vector3 leverArm_;         ///< body origin -> vehicle reference point [m]
-  std::shared_ptr<const NoiseModelFactor> expression_;
-  std::shared_ptr<const NoiseModelFactor> makeExpression() const;
+  internal::SensorExpression<Vector2> expression_;
   bool variableArm_ = false;  ///< The first extra key is the lever arm.
   Rot3 mountRotation_;       ///< fixed vehicle-to-body rotation bRv
 
@@ -171,9 +171,7 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactorN<Pose3, Vector3> {
     if (version > 0) {
       ar& BOOST_SERIALIZATION_NVP(variableArm_);
     }
-    if constexpr (ARCHIVE::is_loading::value) {
-      if (size() > 2) expression_ = makeExpression();
-    }
+    if constexpr (ARCHIVE::is_loading::value) expression_ = {};
   }
 #endif
 };

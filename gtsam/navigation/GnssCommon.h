@@ -25,6 +25,7 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/inference/Key.h>
 #include <gtsam/navigation/GnssModels.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
 
 #include <optional>
 #include <stdexcept>
@@ -242,6 +243,7 @@ struct ArmStorage {};
 template <>
 struct ArmStorage<true> {
   LeverArm arm_;
+  gtsam::internal::SensorExpression<Vector3> antenna_{};
 };
 
 /// Position measurements use either an ECEF antenna point or a body pose.

@@ -117,6 +117,7 @@ class RangeFactorWithTransform
   using ErrorVector = typename traits<T>::TangentVector;
 
   T measured_;        ///< The measured range
+  internal::SensorExpression<T> prediction_;
   A1 body_T_sensor_;  ///< The pose of the sensor in the body frame
 
  public:
@@ -145,15 +146,14 @@ class RangeFactorWithTransform
   Vector unwhitenedError(const Values& values,
                          OptionalMatrixVecType H = nullptr) const override {
     if (this->size() == 2) return Base::unwhitenedError(values, H);
-    const A1 mount = values.at<A1>(this->keys_[2]);
-    return internal::mountedError(
-        values.at<A1>(this->keys_[0]), &mount, H ? &(*H)[0] : nullptr,
-        H ? &(*H)[2] : nullptr,
-        [&](const A1& sensor, Matrix* D) -> ErrorVector {
-          const T predicted = Range<A1, A2>()(
-              sensor, values.at<A2>(this->keys_[1]), D, H ? &(*H)[1] : nullptr);
-          return -traits<T>::Local(predicted, measured_);
-        });
+    const auto& keys = this->keys_;
+    const auto prediction = prediction_.evaluate(values, keys, H, [&] {
+      const auto sensor =
+          compose(Expression<A1>(keys[0]), Expression<A1>(keys.back()));
+      Expression<T> range(Range<A1, A2>(), sensor, Expression<A2>(keys[1]));
+      return range;
+    });
+    return -traits<T>::Local(prediction, measured_);
   }
 
   std::shared_ptr<GaussianFactor> linearize(
@@ -245,6 +245,7 @@ class RangeFactorWithTransformBias
   using ErrorVector = typename traits<T>::TangentVector;
 
   T measured_;        ///< The measured range.
+  internal::SensorExpression<T> prediction_;
   A1 body_T_sensor_;  ///< The pose of the sensor in the body frame.
 
  public:
@@ -274,14 +275,15 @@ class RangeFactorWithTransformBias
   Vector unwhitenedError(const Values& values,
                          OptionalMatrixVecType H = nullptr) const override {
     if (this->size() == 3) return Base::unwhitenedError(values, H);
-    const A1 mount = values.at<A1>(this->keys_[3]);
-    return internal::mountedError(
-        values.at<A1>(this->keys_[0]), &mount, H ? &(*H)[0] : nullptr,
-        H ? &(*H)[3] : nullptr, [&](const A1& sensor, Matrix* D) {
-          return evaluateError(sensor, values.at<A2>(this->keys_[1]),
-                               values.at<T>(this->keys_[2]), D,
-                               H ? &(*H)[1] : nullptr, H ? &(*H)[2] : nullptr);
-        });
+    const auto& keys = this->keys_;
+    const auto prediction = prediction_.evaluate(values, keys, H, [&] {
+      const auto sensor =
+          compose(Expression<A1>(keys[0]), Expression<A1>(keys.back()));
+      Expression<T> range(Range<A1, A2>(), sensor, Expression<A2>(keys[1]));
+      range += Expression<T>(keys[2]);
+      return range;
+    });
+    return -traits<T>::Local(prediction, measured_);
   }
 
   std::shared_ptr<GaussianFactor> linearize(

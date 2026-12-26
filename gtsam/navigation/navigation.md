@@ -109,6 +109,13 @@ graph.add(gtsam.NhcFactor(
     body_key, velocity_key, omega, arm_key, pitch_yaw_key, nhc_noise))
 ```
 
+Fixed parameters keep the direct observation model. For calibration keys,
+the factor builds its expression on first evaluation and reuses the structure
+and Jacobian block order. Each evaluation reads the current state from
+`Values`. Calling `rekey` with different keys creates a copy that builds a
+new expression on its next evaluation. GNSS batches share the expression
+across satellite rows in the same epoch.
+
 #### Sensor calibration keys
 
 Use the same argument slot for a fixed parameter and its key.

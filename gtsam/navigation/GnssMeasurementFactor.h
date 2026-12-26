@@ -114,6 +114,14 @@ class BatchKeySlots {
 template <>
 class BatchKeySlots<0> {};
 
+namespace detail {
+GTSAM_EXPORT Vector3 antennaExpression(const ArmStorage<true>& storage,
+                                       const Values& values,
+                                       const KeyVector& keys, bool velocity,
+                                       Matrix36* Dpose, Matrix3* Drot,
+                                       Matrix3* Doffset);
+}  // namespace detail
+
 /// Select how an epoch eliminates the common receiver clock.
 enum class ClockElimination { DoubleDifference, Projection };
 
@@ -220,25 +228,14 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     if constexpr (!Arm) {
       return (states, ...);
     } else {
-      auto evaluate = [&](const LeverArm& arm) -> Vector3 {
-        if constexpr (sizeof...(States) == 1)
-          return arm(states..., Dpose);
-        else
-          return arm(states..., Drot);
-      };
-      if (!estimatesOffset()) return evaluate(this->arm_);
-      const auto& omega = this->arm_.angularVelocity;
-      const LeverArm current(values.at<Point3>(this->keys_.back()), omega,
-                             this->arm_.ecef_T_nav);
-      const Vector3 result = evaluate(current);
-      if (Doffset) {
-        if constexpr (sizeof...(States) == 1)
-          *Doffset = Dpose->rightCols<3>();
-        else
-          *Doffset = std::get<0>(std::tie(states...)).rotation().matrix() *
-                     skewSymmetric(omega);
-      }
-      return result;
+      if (estimatesOffset())
+        return detail::antennaExpression(*this, values, this->keys_,
+                                         sizeof...(States) == 2, Dpose, Drot,
+                                         Doffset);
+      if constexpr (sizeof...(States) == 1)
+        return this->arm_(states..., Dpose);
+      else
+        return this->arm_(states..., Drot);
     }
   }
 

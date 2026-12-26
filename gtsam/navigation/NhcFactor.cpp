@@ -17,7 +17,6 @@
  **/
 
 #include <gtsam/navigation/NhcFactor.h>
-#include <gtsam/nonlinear/ExpressionFactor.h>
 #include <gtsam/slam/expressions.h>
 
 #include <cmath>
@@ -76,7 +75,6 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
                 rotation) {
   variableArm_ = true;
   keys_.push_back(leverArmKey);
-  expression_ = makeExpression();
 }
 
 NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
@@ -86,7 +84,6 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
     : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, model,
                 reference) {
   keys_.push_back(pitchYawKey);
-  expression_ = makeExpression();
 }
 
 NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
@@ -98,21 +95,9 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
   variableArm_ = true;
   keys_.push_back(leverArmKey);
   keys_.push_back(pitchYawKey);
-  expression_ = makeExpression();
 }
 
 namespace {
-// Preserve constructor order for the Jacobian blocks, even after rekeying.
-class NhcExpression final : public ExpressionFactor<Vector2> {
- public:
-  NhcExpression(const KeyVector& keys, const SharedNoiseModel& noise,
-                const Expression<Vector2>& prediction)
-      : ExpressionFactor<Vector2>(noise, Vector2::Zero()) {
-    keys_ = keys;
-    initialize(prediction);
-  }
-};
-
 Rot3 pitchYaw(const Vector2& angles, OptionalJacobian<3, 2> H) {
   if (!H) return Rot3::Ypr(angles.y(), angles.x(), 0.);
   Vector3 yaw, pitch;
@@ -122,25 +107,22 @@ Rot3 pitchYaw(const Vector2& angles, OptionalJacobian<3, 2> H) {
 }
 }  // namespace
 
-std::shared_ptr<const NoiseModelFactor> NhcFactor::makeExpression() const {
-  const Vector3_ arm = variableArm_ ? Vector3_(keys_[2]) : Vector3_(leverArm_);
-  Rot3_ mount(mountRotation_);
-  if (size() > 2u + variableArm_) {
-    mount = compose(mount, Rot3_(pitchYaw, Expression<Vector2>(keys_.back())));
-  }
-  const auto body = unrotate(rotation(Pose3_(keys_[0])), Vector3_(keys_[1]));
-  const auto speed =
-      unrotate(mount, body + cross(Vector3_(angularVelocity_), arm));
-  return std::make_shared<NhcExpression>(keys_, noiseModel_,
-                                         segment<1, 2>(speed));
-}
-
 Vector NhcFactor::unwhitenedError(const Values& values,
                                   OptionalMatrixVecType H) const {
-  if (!expression_) return Base::unwhitenedError(values, H);
-  if (expression_->keys() != keys_)
-    return makeExpression()->unwhitenedError(values, H);
-  return expression_->unwhitenedError(values, H);
+  if (size() == 2) return Base::unwhitenedError(values, H);
+  return expression_.evaluate(values, keys_, H, [&] {
+    const Vector3_ arm =
+        variableArm_ ? Vector3_(keys_[2]) : Vector3_(leverArm_);
+    Rot3_ mount(mountRotation_);
+    if (size() > 2u + variableArm_) {
+      mount =
+          compose(mount, Rot3_(pitchYaw, Expression<Vector2>(keys_.back())));
+    }
+    const auto body = unrotate(rotation(Pose3_(keys_[0])), Vector3_(keys_[1]));
+    const auto speed =
+        unrotate(mount, body + cross(Vector3_(angularVelocity_), arm));
+    return segment<1, 2>(speed);
+  });
 }
 
 void NhcFactor::print(const std::string& s,

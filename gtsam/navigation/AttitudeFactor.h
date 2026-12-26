@@ -23,6 +23,7 @@
 #include <gtsam/geometry/Unit3.h>
 #include <gtsam/navigation/NavState.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
 
 #include <type_traits>
 
@@ -92,6 +93,7 @@ class GTSAM_EXPORT AttitudeFactor : public NoiseModelFactorN<VALUE> {
 
  protected:
   Unit3 nRef_, bMeasured_;
+  internal::SensorExpression<Vector2> error_;
 
  public:
   /** default constructor - only use for serialization */
@@ -124,41 +126,68 @@ class GTSAM_EXPORT AttitudeFactor : public NoiseModelFactorN<VALUE> {
   Vector unwhitenedError(const Values& values,
                          OptionalMatrixVecType H = nullptr) const override {
     if (this->size() == 1) return Base::unwhitenedError(values, H);
-    const auto state = values.at<VALUE>(this->keys_[0]);
-    const Rot3 mount = values.at<Rot3>(this->keys_[1]);
-    Matrix Drotation;
-    const Rot3 body = [&]() {
-      if constexpr (std::is_same_v<VALUE, Rot3>)
-        return state;
-      else
-        return state.rotation(H ? &Drotation : nullptr);
-    }();
-    if (!H) return attitudeError(body.compose(mount));
-    Matrix3 Dbody;
-    Matrix23 Dsensor;
-    const auto error = attitudeError(body.compose(mount, Dbody), Dsensor);
-    (*H)[0] = Dsensor * Dbody;
-    if constexpr (!std::is_same_v<VALUE, Rot3>) (*H)[0] *= Drotation;
-    (*H)[1] = Dsensor;
-    return error;
+    const auto& keys = this->keys_;
+    using Rotation = Expression<Rot3>;
+    const auto residual = [&](const Rotation& body) {
+      const auto sensor = compose(body, Rotation(keys[1]));
+      return Expression<Vector2>(
+          [ref = nRef_, measured = bMeasured_](
+              const Rot3& R, OptionalJacobian<2, 3> D) -> Vector2 {
+            return directionError(R, ref, measured, D);
+          },
+          sensor);
+    };
+    if constexpr (traits<VALUE>::dimension == Eigen::Dynamic) {
+      // The expression tape requires a fixed-size leaf. Extract the rotation
+      // from a dynamically sized state before evaluating the same model.
+      Matrix D;
+      Values local;
+      const auto state = values.at<VALUE>(keys[0]);
+      local.insert(keys[0], state.rotation(H ? &D : nullptr));
+      local.insert(keys[1], values.at<Rot3>(keys[1]));
+      const auto error = error_.evaluate(
+          local, keys, H, [&] { return residual(Rotation(keys[0])); });
+      if (H) (*H)[0] *= D;
+      return error;
+    } else {
+      return error_.evaluate(values, keys, H, [&] {
+        const Rotation body = [&]() {
+          if constexpr (std::is_same_v<VALUE, Rot3>)
+            return Rotation(keys[0]);
+          else
+            return Rotation(
+                [](const VALUE& x, auto D) { return x.rotation(D); },
+                Expression<VALUE>(keys[0]));
+        }();
+        return residual(body);
+      });
+    }
   }
 
   ~AttitudeFactor() override {}
 
   /** vector of errors */
   Vector attitudeError(const Rot3& nRb, OptionalJacobian<2, 3> H = {}) const {
+    return directionError(nRb, nRef_, bMeasured_, H);
+  }
+
+ private:
+  static Vector2 directionError(const Rot3& nRb, const Unit3& ref,
+                                const Unit3& measured,
+                                OptionalJacobian<2, 3> H) {
     if (H) {
       Matrix23 D_nMeasured_R;
-      const Unit3 nMeasured = nRb.rotate(bMeasured_, D_nMeasured_R);
+      const Unit3 nMeasured = nRb.rotate(measured, D_nMeasured_R);
       Matrix22 D_e_nMeasured;
-      const Vector error = nRef_.errorVector(nMeasured, {}, D_e_nMeasured);
+      const Vector error = ref.errorVector(nMeasured, {}, D_e_nMeasured);
       *H = D_e_nMeasured * D_nMeasured_R;
       return error;
     } else {
-      return nRef_.errorVector(nRb * bMeasured_);
+      return ref.errorVector(nRb * measured);
     }
   }
 
+ public:
   const Unit3& nRef() const { return nRef_; }
   const Unit3& bMeasured() const { return bMeasured_; }
 
