@@ -84,7 +84,6 @@ jobs:
           cmake -B build -G Ninja \
             -DGTSAM_BUILD_WITH_WERROR=ON \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_FLAGS="-w" \
             -DGTSAM_BUILD_TESTS=OFF \
             -DGTSAM_SLOW_BUT_CORRECT_BETWEENFACTOR=ON \
             -DGTSAM_BUILD_UNSTABLE=ON \
@@ -124,7 +123,6 @@ jobs:
           cmake -B build -G Ninja \
             -DGTSAM_BUILD_WITH_WERROR=ON \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_FLAGS="-w" \
             -DGTSAM_BUILD_TESTS=OFF \
             -DGTSAM_SLOW_BUT_CORRECT_BETWEENFACTOR=ON \
             -DGTSAM_BUILD_UNSTABLE=ON \
@@ -202,7 +200,6 @@ jobs:
           cmake -B build -G Ninja \
             -DGTSAM_BUILD_WITH_WERROR=ON \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_FLAGS="-w" \
             -DGTSAM_BUILD_TESTS=OFF \
             -DGTSAM_SLOW_BUT_CORRECT_BETWEENFACTOR=ON \
             -DGTSAM_BUILD_UNSTABLE=ON \
@@ -242,7 +239,6 @@ jobs:
           cmake -B build -G Ninja \
             -DGTSAM_BUILD_WITH_WERROR=ON \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_FLAGS="-w" \
             -DGTSAM_BUILD_TESTS=OFF \
             -DGTSAM_SLOW_BUT_CORRECT_BETWEENFACTOR=ON \
             -DGTSAM_BUILD_UNSTABLE=ON \
@@ -275,7 +271,7 @@ jobs:
 
   benchmark_macos_arm64:
     if: inputs.runner_id == 'macos-arm64'
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - name: Checkout target ref
         uses: actions/checkout@v6
@@ -318,7 +314,6 @@ jobs:
           cmake -B build -G Ninja \
             -DGTSAM_BUILD_WITH_WERROR=ON \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_FLAGS="-w" \
             -DGTSAM_BUILD_TESTS=OFF \
             -DGTSAM_SLOW_BUT_CORRECT_BETWEENFACTOR=ON \
             -DGTSAM_BUILD_UNSTABLE=ON \
@@ -358,7 +353,6 @@ jobs:
           cmake -B build -G Ninja \
             -DGTSAM_BUILD_WITH_WERROR=ON \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_FLAGS="-w" \
             -DGTSAM_BUILD_TESTS=OFF \
             -DGTSAM_SLOW_BUT_CORRECT_BETWEENFACTOR=ON \
             -DGTSAM_BUILD_UNSTABLE=ON \

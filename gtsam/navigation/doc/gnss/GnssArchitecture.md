@@ -74,6 +74,13 @@ struct CarrierPhase {
                const Point3& satellitePosition,      // s
                double satelliteClockBias = 0.0);     // b_s
 
+  CarrierPhase(FixedSignal signal,
+               const Point3& satellitePosition,
+               double satelliteClockBias = 0.0);
+  CarrierPhase(FdmaSignal signal, int channel,
+               const Point3& satellitePosition,
+               double satelliteClockBias = 0.0);
+
   // L(p, b_r, N)
   double operator()(const Point3& position,                         // p
                     double clockBias,                               // b_r
@@ -85,6 +92,21 @@ struct CarrierPhase {
 ```
 
 Because `CarrierPhase` stores $\lambda$ per observation, it supports [multi-frequency batches](https://gssc.esa.int/navipedia/index.php/GPS_Signal_Plan) directly.
+In C++, a signal identifier selects the carrier frequency $f$ and the model computes $\lambda=c/f$. A numeric argument supplies the wavelength directly in meters per cycle.
+
+```cpp
+// Choose one form for each observation.
+phase.add(key, {FixedSignal::GpsL1, sat}, measured, sigma);
+phase.add(key, {FdmaSignal::GlonassG1, channel, sat}, measured, sigma);
+phase.add(key, {wavelength, sat}, measured, sigma);
+```
+
+`FixedSignal` covers GPS L1, L2 and L5, Galileo E1, E5a, E5b, E5 and E6, BeiDou B1I, B1C, B2a, B2b (also B2I) and B3I, and QZSS L1, L2 and L5.
+`FdmaSignal` requires the satellite's [signed frequency channel](https://gssc.esa.int/navipedia/index.php/GLONASS_Signal_Plan) $k$ from −7 to 6 because each satellite transmits at $1602+0.5625k$ MHz in G1 and $1246+0.4375k$ MHz in G2.
+The scoped enums prevent accidental conversion to a numeric wavelength and let the compiler check when a channel is required.
+
+Python and MATLAB expose the `With` templates as named constructors. For example, `CarrierPhase::With<FixedSignal::GpsL1>(sat)` becomes `CarrierPhase.WithGpsL1(sat)`, and `CarrierPhase::With<FdmaSignal::GlonassG1>(channel, sat)` becomes `CarrierPhase.WithGlonassG1(channel, sat)`.
+
 Reuse an ambiguity key while a receiver maintains continuous lock on the same satellite and signal; a [cycle slip](https://gssc.esa.int/navipedia/index.php/Carrier_Phase_Cycle-Slip_Detection) starts a new tracking arc with a fresh key, and [integer ambiguity resolution](AmbiguityGraph.ipynb) runs as a separate step.
 
 ### 1.3. `RangeRate`
@@ -183,7 +205,8 @@ Both coefficients default to `1.0` (zenith and reference frequency), and only ca
 
 ## 2. Differenced models
 
-Differenced constructors place the shared base position first (preceded by wavelength for phase), followed by the base satellite position and then the rover satellite position.
+Differenced range and phase models take the base position, the satellite position at the base time and the satellite position at the rover time, in that order.
+Phase models take the signal and any required channel, or the wavelength, before these positions.
 All measurements, predictions, and Jacobians follow the same sign convention, namely rover minus base between receivers and reference minus target between satellites.
 
 ### 2.1. `DifferencedPseudorange`
@@ -216,6 +239,7 @@ This means only the rover term contributes to the position Jacobian, while the e
 ### 2.2. `DifferencedCarrierPhase`
 
 `DifferencedCarrierPhase` adds the rover-minus-base ambiguity $\Delta N_s=N_{R,s}-N_{B,s}$ in cycles, scaled by the wavelength $\lambda$.
+For GPS L1, use `{FixedSignal::GpsL1, basePosition, satelliteAtBase, satelliteAtRover}` in a C++ factor's `add` call or `DifferencedCarrierPhase.WithGpsL1(basePosition, satelliteAtBase, satelliteAtRover)` in Python and MATLAB.
 
 $$
 h_s(p_R,\Delta N_s)=g_s(p_R)+\lambda\Delta N_s.
@@ -377,15 +401,19 @@ $$
 For $\sigma_j>0$, `SharedReferenceGaussian` applies the upper-triangular whitener by conditioning on targets in reverse order, tracking the reference estimate from subsequent rows and whitening each innovation in linear time and storage.
 
 `DoubleDifferenceCarrierPhaseFactor` reuses the same shared-reference covariance.
-Each `add(ambiguityKey, model, measured, sigma)` appends a `DifferencedCarrierPhase` model, rover-minus-base phase in meters, and standard deviation on the same frequency, with the first call designating the reference ambiguity.
-For a common wavelength $\lambda$, each residual is
+Each `add(ambiguityKey, model, measured, sigma)` appends a `DifferencedCarrierPhase` model, rover-minus-base phase in meters, and standard deviation, with the first call designating the reference ambiguity.
+With per-observation wavelength $\lambda_i$ (identical for CDMA signals in the same band, and distinct per frequency channel for GLONASS FDMA), each residual is
 
 $$
-e_i=g_j(p_R)-g_i(p_R)+\lambda(\Delta N_j-\Delta N_i)-(z_j-z_i).
+e_i=g_j(p_R)-g_i(p_R)+\lambda_j\Delta N_j-\lambda_i\Delta N_i-(z_j-z_i).
 $$
 
 The deprecated 4.3 scalar constructor likewise creates two `DifferencedCarrierPhase` rows and retains its caller-supplied scalar noise model for the single difference.
-Because only ambiguity differences are observable, each row carries derivative $+\lambda$ in the shared reference column and $-\lambda$ in its target column for both standard and `Arm` variants.
+Because each ambiguity is scaled by its own signal wavelength, each row carries derivative $+\lambda_j$ in the shared reference column and $-\lambda_i$ in its target column for both standard and `Arm` variants.
+Adding the same distance $d$ to every phase leaves all double differences unchanged and adds $d/\lambda_i$ cycles to each $\Delta N_i$.
+If the rest of the graph leaves this direction unconstrained, anchor one reference ambiguity.
+With a common wavelength, the shift cancels in the unweighted cycle differences that `AmbiguityGraph` resolves.
+With distinct wavelengths (GLONASS FDMA) it does not, so keep ambiguities from different channels float.
 
 In projection mode, let $v_i=1/\sigma_i$; the factor whitens every single-difference residual and Jacobian row and applies
 

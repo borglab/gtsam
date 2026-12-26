@@ -36,9 +36,9 @@ jobs:
           - platform: linux-aarch64
             runs-on: ubuntu-24.04-arm
           - platform: osx-64
-            runs-on: macos-15-intel
+            runs-on: macos-26-intel
           - platform: osx-arm64
-            runs-on: macos-15
+            runs-on: macos-26
           - platform: win-64
             runs-on: windows-latest
 

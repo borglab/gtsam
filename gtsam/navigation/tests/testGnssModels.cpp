@@ -286,6 +286,74 @@ TEST(GnssModels, InvalidParameters) {
   }
 }
 
+// A signal cannot stand in for a wavelength or take the wrong channel count.
+static_assert(!std::is_convertible_v<gnss::FixedSignal, double>);
+static_assert(!std::is_convertible_v<gnss::FdmaSignal, double>);
+static_assert(
+    !std::is_constructible_v<gnss::CarrierPhase, gnss::FdmaSignal, Point3>);
+static_assert(!std::is_constructible_v<gnss::CarrierPhase, gnss::FixedSignal,
+                                       int, Point3>);
+static_assert(
+    !std::is_constructible_v<gnss::DifferencedCarrierPhase, gnss::FdmaSignal,
+                             Point3, Point3, Point3>);
+static_assert(
+    !std::is_constructible_v<gnss::DifferencedCarrierPhase, gnss::FixedSignal,
+                             int, Point3, Point3, Point3>);
+
+// Both constructor forms convert the selected signal to meters per cycle.
+TEST(GnssModels, SignalConstructors) {
+  using gnss::CarrierPhase;
+  using gnss::DifferencedCarrierPhase;
+  using gnss::FdmaSignal;
+  using gnss::FixedSignal;
+  const Point3 satelliteAtBase = kSatellite - 0.2 * kSatelliteVelocity;
+  const auto check = [&](double frequency, const CarrierPhase& phase,
+                         const DifferencedCarrierPhase& difference) {
+    const double wavelength = kLightSpeed / frequency;
+    EXPECT(phase.equals({wavelength, kSatellite, kSatelliteClock}, 1e-12));
+    EXPECT(difference.equals({wavelength, kBase, satelliteAtBase, kSatellite},
+                             1e-12));
+  };
+
+  check(1575.42e6, {FixedSignal::GpsL1, kSatellite, kSatelliteClock},
+        {FixedSignal::GpsL1, kBase, satelliteAtBase, kSatellite});
+  check(1561.098e6,
+        CarrierPhase::With<FixedSignal::BeidouB1I>(kSatellite, kSatelliteClock),
+        DifferencedCarrierPhase::With<FixedSignal::BeidouB1I>(
+            kBase, satelliteAtBase, kSatellite));
+
+  // The satellite clock bias defaults to zero for both signal types.
+  EXPECT(CarrierPhase::With<FixedSignal::GpsL1>(kSatellite)
+             .equals({kWavelength, kSatellite, 0.0}, 1e-12));
+  EXPECT(CarrierPhase::With<FdmaSignal::GlonassG1>(-7, kSatellite)
+             .equals({kLightSpeed / 1598.0625e6, kSatellite, 0.0}, 1e-12));
+
+  // GLONASS channels are 562.5 kHz apart in G1 and 437.5 kHz apart in G2.
+  struct Channel {
+    int number;
+    double g1, g2;
+  };
+  for (const Channel& channel :
+       {Channel{-7, 1598.0625e6, 1242.9375e6}, Channel{0, 1602.0e6, 1246.0e6},
+        Channel{6, 1605.375e6, 1248.625e6}}) {
+    const int k = channel.number;
+    check(channel.g1, {FdmaSignal::GlonassG1, k, kSatellite, kSatelliteClock},
+          {FdmaSignal::GlonassG1, k, kBase, satelliteAtBase, kSatellite});
+    check(channel.g2,
+          CarrierPhase::With<FdmaSignal::GlonassG2>(k, kSatellite,
+                                                    kSatelliteClock),
+          DifferencedCarrierPhase::With<FdmaSignal::GlonassG2>(
+              k, kBase, satelliteAtBase, kSatellite));
+  }
+  for (int invalid : {-8, 7}) {
+    CHECK_EXCEPTION(CarrierPhase(FdmaSignal::GlonassG1, invalid, kSatellite),
+                    std::invalid_argument);
+    CHECK_EXCEPTION(DifferencedCarrierPhase::With<FdmaSignal::GlonassG2>(
+                        invalid, kBase, satelliteAtBase, kSatellite),
+                    std::invalid_argument);
+  }
+}
+
 }  // namespace gnss_models
 /* ************************************************************************* */
 

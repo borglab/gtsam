@@ -24,8 +24,6 @@ from gtsam.symbol_shorthand import B, C, N, U, X
 MU_GPS = 3.986005e14
 OMGE_GPS = 7.2921151467e-5
 C_LIGHT = 299792458.0
-LAM_L1 = gtsam.GnssConstellation.wavelength(gtsam.GnssBand.L1)
-LAM_L2 = gtsam.GnssConstellation.wavelength(gtsam.GnssBand.L2)
 
 
 def _floatFromRinex(s: str) -> float:
@@ -274,7 +272,8 @@ def run_real_cors_example(rinex_dir: str = "/tmp/cors_rinex", n_epochs: int = 12
     S = len(kept_prns)
     T = len(common_tows)
     freqs = ("L1", "L2")
-    lams = (LAM_L1, LAM_L2)
+    phase_models = (gtsam.gnss.DifferencedCarrierPhase.WithGpsL1,
+                    gtsam.gnss.DifferencedCarrierPhase.WithGpsL2)
     code_keys = ("C1", "P2")
     phase_keys = ("L1", "L2")
 
@@ -328,18 +327,19 @@ def run_real_cors_example(rinex_dir: str = "/tmp/cors_rinex", n_epochs: int = 12
                 obs_r = p222_obs[tow][prn]
                 pr_b = obs_b[code_keys[f_idx]]
                 pr_r = obs_r[code_keys[f_idx]]
-                cp_b = obs_b[phase_keys[f_idx]] * lams[f_idx]
-                cp_r = obs_r[phase_keys[f_idx]] * lams[f_idx]
                 sp_b, sclk_b = sat_pos_clk(ephs, prn, tow, obs_b["C1"])
                 sp_r, sclk_r = sat_pos_clk(ephs, prn, tow, obs_r["C1"])
                 sat_rover, sat_base = gtsam.Point3(*sp_r), gtsam.Point3(*sp_b)
+                phase_model = phase_models[f_idx](base_pos, sat_base, sat_rover)
+                cp_b = obs_b[phase_keys[f_idx]] * phase_model.wavelength
+                cp_r = obs_r[phase_keys[f_idx]] * phase_model.wavelength
                 code_factor.add(
                     gtsam.gnss.DifferencedPseudorange(base_pos, sat_base, sat_rover),
                     sd_measurement_from_raw(pr_r, pr_b, sclk_r, sclk_b), sigma_code_sd,
                 )
                 phase_factor.add(
                     edge_key_lookup[(s_idx, f_idx)],
-                    gtsam.gnss.DifferencedCarrierPhase(lams[f_idx], base_pos, sat_base, sat_rover),
+                    phase_model,
                     sd_measurement_from_raw(cp_r, cp_b, sclk_r, sclk_b), sigma_phase_sd,
                 )
             graph.add(code_factor)

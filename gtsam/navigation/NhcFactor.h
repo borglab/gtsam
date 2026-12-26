@@ -50,8 +50,9 @@ namespace gtsam {
  *     (x forward, y lateral, z vertical) relative to the body frame.
  *
  * The forward speed is not constrained; combine this factor with a
- * wheel-odometry or other velocity measurement to observe it. The 2-D noise
- * model is expressed in the vehicle frame (lateral, vertical).
+ * wheel-odometry or other velocity measurement, see BodyVelocityFactor, to
+ * observe it. The 2-D noise model is expressed in the vehicle frame (lateral,
+ * vertical).
  *
  * Pass a Vector3 key for the lever arm and/or a Vector2 [pitch, yaw] key
  * for the correction to a fixed mounting rotation. Roll about the forward

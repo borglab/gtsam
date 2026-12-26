@@ -19,6 +19,8 @@
 
 #include <gtsam/inference/Ordering.h>
 #include <gtsam/linear/GaussianBayesNet.h>
+#include <gtsam/linear/GaussianFactorGraph.h>
+#include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/linear/JointMarginal.h>
 
 #include <Eigen/Cholesky>
@@ -52,15 +54,8 @@ inline std::vector<size_t> blockOffsets(const std::vector<size_t>& dims) {
 }
 
 /* ************************************************************************* */
-/**
- * Convert information to covariance using Cholesky solves, returning zeros
- * when the information contains non-finite entries.
- */
+/// Convert finite information to covariance using Cholesky solves.
 inline Matrix informationToCovariance(const Matrix& information) {
-  if (!information.allFinite()) {
-    return Matrix::Zero(information.rows(), information.cols());
-  }
-
   Eigen::LLT<Matrix> llt(information.selfadjointView<Eigen::Upper>());
   Matrix covariance = Matrix::Identity(information.rows(), information.cols());
   llt.solveInPlace(covariance);
@@ -100,15 +95,24 @@ inline Scatter scatterFromKeysAndDims(const KeyVector& orderedKeys,
 
 /* ************************************************************************* */
 /** Compute covariance blocks in the requested key order using triangular solves
- * in the Bayes net's elimination order.
+ * in the Bayes net's elimination order. Directions that hard constraints fix
+ * have zero variance.
  */
 inline Matrix covarianceColumns(const GaussianBayesNet& bayesNet,
                                 const KeyVector& orderedKeys,
                                 const std::vector<size_t>& dims) {
   const KeyVector factorKeys = bayesNet.ordering();
   const std::vector<size_t> factorDims = dimsFromBayesNet(bayesNet, factorKeys);
-  const auto [R, rhs] = bayesNet.matrix(Ordering(factorKeys));
-  (void)rhs;
+
+  // The combined factor is as large as R, so release it before the solves.
+  Matrix R;
+  SharedDiagonal model;
+  {
+    const GaussianFactorGraph conditionals(bayesNet);
+    const JacobianFactor combined(conditionals, Ordering(factorKeys));
+    R = combined.jacobian().first;
+    model = combined.get_model();
+  }
 
   const std::vector<size_t> factorOffsets = blockOffsets(factorDims);
   const std::vector<size_t> outputOffsets = blockOffsets(dims);
@@ -133,6 +137,16 @@ inline Matrix covarianceColumns(const GaussianBayesNet& bayesNet,
   }
 
   R.transpose().triangularView<Eigen::Lower>().solveInPlace(selectors);
+  if (model && model->isConstrained()) {
+    // Whitening leaves the row of a hard constraint as it is, with unit weight,
+    // but such a row has no noise that could contribute to the covariance. The
+    // product keeps variances from becoming negative through roundoff.
+    const Vector sigmas = model->sigmas();
+    for (size_t row = 0; row < totalDim; ++row) {
+      if (sigmas(row) == 0.0) selectors.row(row).setZero();
+    }
+    return selectors.transpose() * selectors;
+  }
   R.triangularView<Eigen::Upper>().solveInPlace(selectors);
 
   // Gather rows in the requested order without changing the factorization
@@ -151,6 +165,20 @@ inline Matrix covarianceColumns(const GaussianBayesNet& bayesNet,
     }
   }
   return covariance;
+}
+
+/* ************************************************************************* */
+/// Return the covariance of the marginal on a single variable.
+inline Matrix marginalToCovariance(
+    const GaussianConditional::shared_ptr& marginal) {
+  const Matrix information = marginal->information();
+  if (information.allFinite()) return informationToCovariance(information);
+
+  // Hard constraints have infinite information, but a finite square root.
+  GaussianBayesNet bayesNet;
+  bayesNet.push_back(marginal);
+  const KeyVector keys = marginal->keys();
+  return covarianceColumns(bayesNet, keys, dimsFromBayesNet(bayesNet, keys));
 }
 
 /* ************************************************************************* */
@@ -231,8 +259,7 @@ JointMarginal jointMarginalCovariance(
   return buildJointMarginal(
       bayesTree, queryKeys, eliminate,
       [&bayesTree, &eliminate](Key key) {
-        return informationToCovariance(
-            marginalInformation(bayesTree, key, eliminate));
+        return marginalToCovariance(bayesTree.marginalFactor(key, eliminate));
       },
       [](const GaussianBayesNet& bayesNet, const KeyVector& orderedKeys) {
         const std::vector<size_t> dims =

@@ -95,7 +95,7 @@ void TemplatedConstructor_constructor_2(int nargout, mxArray *out[], int nargin,
   mexAtExit(&_deleteAllObjects);
   typedef std::shared_ptr<TemplatedConstructor> Shared;
 
-  string& arg = *unwrap_shared_ptr< string >(in[0], "ptr_string");
+  string arg = unwrap< string >(in[0]);
   Shared *self = new Shared(new TemplatedConstructor(arg));
   collector_TemplatedConstructor.insert(self);
   out[0] = mxCreateNumericMatrix(1, 1, mxUINT32OR64_CLASS, mxREAL);

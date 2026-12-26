@@ -78,6 +78,39 @@ class TestCarrierPhaseFactor(unittest.TestCase):
         np.testing.assert_allclose(dd.unwhitenedError(values), [0.5])
         np.testing.assert_array_equal(dd.arm().leverVelocity, [0., 1., 0.])
 
+    def test_named_constructors(self):
+        """Named constructors supply the wavelength of their signal."""
+        origin, satellite = np.zeros(3), np.array([0., 0., 10.])
+        values = gtsam.Values()
+        for key, value in enumerate([origin, 0., 1.]):
+            values.insert(key, value)
+        for name, channel, frequency in [
+                ("GpsL1", (), 1575.42e6), ("GpsL2", (), 1227.60e6),
+                ("GpsL5", (), 1176.45e6), ("GalileoE1", (), 1575.42e6),
+                ("GalileoE5a", (), 1176.45e6), ("GalileoE5b", (), 1207.14e6),
+                ("GalileoE5", (), 1191.795e6), ("GalileoE6", (), 1278.75e6),
+                ("BeidouB1I", (), 1561.098e6), ("BeidouB1C", (), 1575.42e6),
+                ("BeidouB2a", (), 1176.45e6), ("BeidouB2b", (), 1207.14e6),
+                ("BeidouB3I", (), 1268.52e6), ("QzssL1", (), 1575.42e6),
+                ("QzssL2", (), 1227.60e6), ("QzssL5", (), 1176.45e6),
+                ("GlonassG1", (-7,), 1598.0625e6),
+                ("GlonassG2", (6,), 1248.625e6)]:
+            with self.subTest(signal=name):
+                phase = getattr(gtsam.gnss.CarrierPhase, "With" + name)
+                difference = getattr(
+                    gtsam.gnss.DifferencedCarrierPhase, "With" + name)
+                for model in (phase(*channel, satellite), difference(
+                        *channel, origin, satellite, satellite)):
+                    self.assertAlmostEqual(
+                        model.wavelength, 299792458. / frequency, places=12)
+                # One cycle and no clock bias leave one wavelength.
+                factor = gtsam.CarrierPhaseFactor(0, 1)
+                factor.add(2, phase(*channel, satellite), 10.)
+                np.testing.assert_allclose(
+                    factor.unwhitenedError(values), [299792458. / frequency])
+        with self.assertRaises(ValueError):
+            gtsam.gnss.CarrierPhase.WithGlonassG1(7, satellite)
+
 
 if __name__ == "__main__":
     unittest.main()

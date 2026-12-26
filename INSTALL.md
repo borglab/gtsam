@@ -18,7 +18,7 @@ $ cmake --build . --target install
     - CMake version 3.16 or higher
     - A compiler with C++17 support. The continuously tested toolchains are:
       - Linux: GCC 11, 13, 14, or 15 and Clang 11, 14, or 16
-      - macOS: Xcode 16
+      - macOS: Xcode 26
       - Windows: MSVC toolset 14.40
 
     Older C++17-capable toolchains may work but are not continuously tested.

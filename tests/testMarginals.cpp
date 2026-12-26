@@ -33,6 +33,7 @@
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/sam/BearingRangeFactor.h>
 
+#include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam/nonlinear/Marginals.h>
 
 using namespace std;
@@ -455,6 +456,90 @@ TEST(Marginals, jointCovarianceMatchesFullHessianInverse) {
     EXPECT(assert_equal(expected, actual, 1e-8));
   }
 }
+
+/* ************************************************************************* */
+namespace marginals_hard_constraints {
+
+// Two points: a prior and a measurement with sigma 0.1 of the first, and the
+// position of the second relative to the first.
+NonlinearFactorGraph twoPoints(const SharedNoiseModel& priorModel,
+                               const SharedNoiseModel& betweenModel) {
+  NonlinearFactorGraph graph;
+  graph.addPrior(0, Point2(0, 0), priorModel);
+  graph.addPrior(0, Point2(0, 0), noiseModel::Isotropic::Sigma(2, 0.1));
+  graph.emplace_shared<BetweenFactor<Point2>>(0, 1, Point2(1, 2), betweenModel);
+  return graph;
+}
+
+Values twoPointValues() {
+  Values values;
+  values.insert(0, Point2(0, 0));
+  values.insert(1, Point2(1, 2));
+  return values;
+}
+
+// Checks each covariance query on the two points, in both key orders, against
+// the expected joint covariance, for both factorizations and for iSAM2.
+bool covariancesEqual(const Matrix4& expected,
+                      const NonlinearFactorGraph& graph) {
+  const auto equal = [&expected](const auto& source) {
+    const JointMarginal forward = source.jointMarginalCovariance({0, 1});
+    const JointMarginal backward = source.jointMarginalCovariance({1, 0});
+    bool result = true;
+    for (const Key i : {0, 1}) {
+      for (const Key j : {0, 1}) {
+        const Matrix block = expected.block<2, 2>(2 * i, 2 * j);
+        result &= assert_equal(block, forward.at(i, j), 1e-10);
+        result &= assert_equal(block, backward.at(i, j), 1e-10);
+        if (i == j) {
+          result &= assert_equal(block, source.marginalCovariance(i), 1e-10);
+        }
+      }
+    }
+    return result;
+  };
+  const Values values = twoPointValues();
+  ISAM2 isam;
+  isam.update(graph, values);
+  return equal(Marginals(graph, values, Marginals::CHOLESKY)) &&
+         equal(Marginals(graph, values, Marginals::QR)) && equal(isam);
+}
+
+// The entry that a hard constraint fixes has zero variance, and the other entry
+// keeps the small variance that its prior and measurement give it.
+TEST(Marginals, covarianceOfPartlyFixedVariable) {
+  const Matrix2 first = Vector2(1.0 / (1e6 + 1e2), 0.0).asDiagonal();
+  const Matrix2 relative = Vector2(0.04, 0.09).asDiagonal();
+  Matrix4 expected;
+  expected << first, first, first, first + relative;
+  EXPECT(covariancesEqual(
+      expected, twoPoints(noiseModel::Diagonal::Sigmas(Vector2(1e-3, 0.0)),
+                          noiseModel::Diagonal::Sigmas(Vector2(0.2, 0.3)))));
+}
+
+// A completely fixed variable has zero covariance, alone and in joint queries.
+TEST(Marginals, covarianceOfFixedVariable) {
+  const Matrix2 relative = Vector2(0.04, 0.09).asDiagonal();
+  Matrix4 expected;
+  expected << Z_2x2, Z_2x2, Z_2x2, relative;
+  EXPECT(covariancesEqual(
+      expected, twoPoints(noiseModel::Constrained::All(2),
+                          noiseModel::Diagonal::Sigmas(Vector2(0.2, 0.3)))));
+}
+
+// Two variables with a hard relation have the same covariance and are perfectly
+// correlated.
+TEST(Marginals, covarianceWithHardRelation) {
+  const Matrix2 first = Vector2(1.0 / 101.0, 1.0 / 104.0).asDiagonal();
+  Matrix4 expected;
+  expected << first, first, first, first;
+  EXPECT(covariancesEqual(
+      expected, twoPoints(noiseModel::Diagonal::Sigmas(Vector2(1.0, 0.5)),
+                          noiseModel::Constrained::All(2))));
+}
+
+}  // namespace marginals_hard_constraints
+/* ************************************************************************* */
 
 /* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr);}

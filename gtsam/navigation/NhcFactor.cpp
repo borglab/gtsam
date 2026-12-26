@@ -16,6 +16,7 @@
  *  @date   July 4, 2026
  **/
 
+#include <gtsam/navigation/BodyVelocityFactor.h>
 #include <gtsam/navigation/NhcFactor.h>
 #include <gtsam/slam/expressions.h>
 
@@ -39,22 +40,15 @@ Vector2 lateralVerticalVelocity(const Pose3& pose, const Vector3& velocity,
                                 OptionalMatrixType H_pose,
                                 OptionalMatrixType H_velocity,
                                 OptionalMatrixType H_mountRotation) {
-  const Matrix3 bRw = pose.rotation().matrix().transpose();
-  const Vector3 bodyVelocity = bRw * velocity;
-  const Vector3 pointVelocity = bodyVelocity + angularVelocity.cross(leverArm);
-
-  Matrix3 H_unrotate;
-  const Vector3 vehicleVelocity =
-      mountRotation.unrotate(pointVelocity, H_unrotate);
-  const Matrix3 vRb = mountRotation.matrix().transpose();
-
-  if (H_pose) {
-    Matrix26 H;
-    H << (vRb * skewSymmetric(bodyVelocity)).bottomRows<2>(), Matrix23::Zero();
-    *H_pose = H;
-  }
-  if (H_velocity) *H_velocity = Matrix23((vRb * bRw).bottomRows<2>());
-  if (H_mountRotation) *H_mountRotation = Matrix23(H_unrotate.bottomRows<2>());
+  Matrix36 D_pose, D_mount;
+  Matrix3 D_velocity;
+  const Vector3 vehicleVelocity = BodyVelocityFactor::SensorVelocity(
+      pose, velocity, angularVelocity, Pose3(mountRotation, leverArm),
+      H_pose ? &D_pose : nullptr, H_velocity ? &D_velocity : nullptr,
+      H_mountRotation ? &D_mount : nullptr);
+  if (H_pose) *H_pose = D_pose.bottomRows<2>();
+  if (H_velocity) *H_velocity = D_velocity.bottomRows<2>();
+  if (H_mountRotation) *H_mountRotation = D_mount.bottomLeftCorner<2, 3>();
   return vehicleVelocity.tail<2>();
 }
 }  // namespace

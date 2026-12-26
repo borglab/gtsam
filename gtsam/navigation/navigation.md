@@ -10,6 +10,7 @@ The `navigation` module in GTSAM provides specialized tools for inertial navigat
   - [Attitude Estimation](#attitude-estimation)
   - [IMU Preintegration](#imu-preintegration-see-also-below)
   - [GNSS Integration](#gnss-integration)
+  - [Body-Frame Velocity](#body-frame-velocity)
   - [Magnetic Field Integration](#magnetic-field-integration)
   - [Simulation Tools](#simulation-tools)
 - [AHRSFactor and Preintegration](#ahrsfactor-and-preintegration)
@@ -78,6 +79,20 @@ The constraints nest for a single direction: the heading is the azimuth part of 
 - [GNSS examples walkthrough](../../python/gtsam/examples/navigation/gnss/GnssExamples.md) maps all eight GNSS Python notebooks onto the three tables below.
 - **[GPSFactor](doc/GPSFactor.ipynb)**: Factor for incorporating GPS position measurements.
 - **[BarometricFactor](doc/BarometricFactor.ipynb)**: Incorporates barometric altitude measurements.
+
+### Body-Frame Velocity
+
+- **[BodyVelocityFactor](doc/BodyVelocityFactor.ipynb)**: Velocity over ground, measured by a body-fixed sensor such as a Doppler radar, a Doppler velocity log (DVL), or wheel odometry, with `BodyVelocityFactorCalib` for estimating the pose of the sensor and its scale.
+- **[NhcFactor](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/NhcFactor.h)**: Non-holonomic constraint of a wheeled vehicle, with `NhcFactorCalib` for estimating the pitch and yaw of its mounting.
+
+These factors connect a `Pose3` and a navigation-frame velocity, the variables of `ImuFactor`. They share one model, the velocity of a body-fixed point in a frame fixed to the body, and differ in what they measure and which constants they estimate:
+
+| Factor | Measurement | Also estimates |
+|---|---|---|
+| [`BodyVelocityFactor`](doc/BodyVelocityFactor.ipynb) | velocity; the noise model says which components | |
+| [`BodyVelocityFactorCalib`](doc/BodyVelocityFactor.ipynb) | the same | sensor pose and scale |
+| `NhcFactor` | zero lateral and vertical velocity | |
+| `NhcFactorCalib` | the same | mounting pitch and yaw |
 
 ### Sensor mounting calibration
 
@@ -481,6 +496,7 @@ In PPP, code and phase share a zenith wet delay $Z$ and a satellite-specific sla
 When $Z = I = 0$, the standalone and PPP factors produce identical residuals and Jacobians on their shared variables.
 Both phase factors take measurements in meters and carry ambiguity derivative $\lambda$ (meters per cycle).
 Migrating from the deprecated meter-valued standalone constructor therefore requires passing $\lambda$ after the satellite clock bias and dividing the old ambiguity estimate and standard deviation by $\lambda$.
+The model `gnss.CarrierPhase` has named constructors that supply $\lambda$ for each signal, such as `gnss.CarrierPhase.WithGpsL1(satellite)` and `gnss.CarrierPhase.WithGlonassG1(channel, satellite)`.
 For a real-data comparison of five single-receiver trajectory estimators on GPS measurements, see the [GNSS carrier-phase odometry example](../../python/gtsam/examples/navigation/gnss/GnssOdometryExample.ipynb).
 
 (gnss-doppler)=
@@ -531,6 +547,7 @@ When the receiver clock difference $\Delta b = b_r - b_B$ is estimated explicitl
 
 `Differential` and `SatelliteDifference` batch raw observations per receiver and epoch and subtract $\delta_s$ in meters.
 This means base and rover factors share each satellite correction key and can link those corrections across epochs, as demonstrated in the [differential code example](../../python/gtsam/examples/navigation/gnss/DifferentialPseudorangeExample.ipynb).
+Several satellites can also share one correction key to estimate a receiver bias, such as the offset between Galileo and GPS, as shown in the [receiver bias example](../../python/gtsam/examples/navigation/gnss/GnssBiasExample.ipynb).
 `Differential` keeps each receiver clock explicit, whereas `SatelliteDifference` eliminates the receiver clock internally per observable.
 Like `DoubleDifference`, it defaults to reference differencing (row 0 as reference), with weighted clock projection selectable via `ClockElimination`.
 
@@ -546,5 +563,5 @@ For `DoubleDifference` and `SatelliteDifference`, check `factor.epoch().size() >
 A single satellite gives zero residuals in reference mode (`dim() == 0`). Projection retains one row but removes all its information.
 
 Every carrier-phase family estimates one ambiguity in cycles per signal or tracking arc.
-For known-base factors, those ambiguities represent between-receiver differences, and `DoubleDifference` contributes $\lambda(N_{\mathrm{ref}} - N_{\mathrm{target}})$ per target row.
+For known-base factors, those ambiguities represent between-receiver differences, and `DoubleDifference` contributes $\lambda_{\mathrm{ref}} N_{\mathrm{ref}} - \lambda_{\mathrm{target}} N_{\mathrm{target}}$ per target row.
 For integer ambiguity resolution and complete multi-epoch graphs, see [AmbiguityGraph](doc/gnss/AmbiguityGraph.ipynb), the [RTK and PPP example](../../python/gtsam/examples/navigation/gnss/RtkAndPppExample.ipynb), the [multi-epoch ambiguity tracking example](../../python/gtsam/examples/navigation/gnss/GnssAmbiguityTrackingExample.ipynb) (comparing all four Table 3 families with temporal links and a cycle slip), and the [GNSS hybrid ambiguity example](../../python/gtsam/examples/navigation/gnss/GnssHybridAmbiguityExample.ipynb).

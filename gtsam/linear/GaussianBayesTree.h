@@ -165,7 +165,8 @@ namespace gtsam {
     /// Return the marginal information matrix on the requested variable.
     Matrix marginalInformation(Key key) const;
 
-    /// Return the marginal covariance matrix on the requested variable.
+    /** Return the marginal covariance matrix on the requested variable.
+     * Directions that hard constraints fix have zero variance. */
     Matrix marginalCovariance(Key key) const;
 
     /// Return the marginal information matrix using a specific elimination rule.
@@ -182,7 +183,8 @@ namespace gtsam {
     /// Return the joint marginal information matrix in `queryKeys` order.
     JointMarginal jointMarginalInformation(const KeyVector& queryKeys) const;
 
-    /// Return the joint marginal covariance matrix in `queryKeys` order.
+    /** Return the joint marginal covariance matrix in `queryKeys` order.
+     * Directions that hard constraints fix have zero variance. */
     JointMarginal jointMarginalCovariance(const KeyVector& queryKeys) const;
 
     /// Return joint marginal information in `queryKeys` order using an

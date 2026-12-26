@@ -470,6 +470,19 @@ TEST(GaussianBayesTree, SubstitutionsSingularAndConstrained) {
   EXPECT(assert_equal(Vector1{2.}, constrained.optimize().at(0), 1e-12));
 }
 
+// A hard constraint on the sum of two entries leaves only the variance of their
+// difference.
+TEST(GaussianBayesTree, MarginalCovarianceHardConstraintOnSum) {
+  const GaussianFactorGraph graph{
+      std::make_shared<JacobianFactor>(0, I_2x2, Vector2{0., 0.},
+                                       noiseModel::Unit::Create(2)),
+      std::make_shared<JacobianFactor>(0, Matrix12{{1., 1.}}, Vector1{0.},
+                                       noiseModel::Constrained::All(1))};
+  const GaussianBayesTree tree = *graph.eliminateMultifrontal();
+  EXPECT(assert_equal(Matrix{{.5, -.5}, {-.5, .5}}, tree.marginalCovariance(0),
+                      1e-9));
+}
+
 // Tree, sequential, and MultifrontalSolver factorizations give matching solves.
 TEST(GaussianBayesTree, SubstitutionsExistingFactorizations) {
   const VectorValues rhs{{x1, Vector1{.3}}, {x2, Vector1{-.5}},

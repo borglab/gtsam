@@ -213,7 +213,7 @@
     .stage {
       position: relative;
       width: 1140px;
-      height: 1908px;
+      height: 1972px;
       transform-origin: top left;
     }
 
@@ -284,7 +284,7 @@
       position: absolute;
       inset: 0;
       width: 1140px;
-      height: 1908px;
+      height: 1972px;
       pointer-events: none;
       z-index: 2;
     }
@@ -714,7 +714,7 @@
         </div>
 
         <!-- Halo 3: Table 3 Differential -->
-        <div class="halo t3" data-halo="t3" style="left:14px;top:574px;width:1112px;height:972px;">
+        <div class="halo t3" data-halo="t3" style="left:14px;top:574px;width:1112px;height:1036px;">
           <span class="halo-label"><span class="halo-dot"></span>Table 3 · Differential Positioning</span>
           <div class="halo-guides">
             <a class="guide-pill" data-tags="t3 guide" data-slug="clockprojectiongnssfactors" data-fallback="../../../../../../gtsam/navigation/doc/gnss/ClockProjectionGnssFactors.ipynb" href="../../../../../../gtsam/navigation/doc/gnss/ClockProjectionGnssFactors.ipynb" target="_top">&#x1F4D6; Clock Projection</a>
@@ -724,12 +724,12 @@
         </div>
 
         <!-- Synthetic measurements and multi-receiver navigation -->
-        <div class="halo sim" data-halo="sim" style="left:14px;top:1570px;width:1112px;height:324px;">
+        <div class="halo sim" data-halo="sim" style="left:14px;top:1634px;width:1112px;height:324px;">
           <span class="halo-label"><span class="halo-dot"></span>Simulation &amp; Multi-Receiver Navigation</span>
         </div>
 
         <!-- Dynamic curved cubic Bezier SVG layer -->
-        <svg class="edges" id="edgesSvg" viewBox="0 0 1140 1908" aria-hidden="true"></svg>
+        <svg class="edges" id="edgesSvg" viewBox="0 0 1140 1972" aria-hidden="true"></svg>
 
         <!-- Entry Example pill: GPSFactor -->
         <a class="entry-node" id="n-gps" data-tags="t1 example" data-slug="gpsfactorexample"
@@ -1008,19 +1008,42 @@
            data-desc="Head-to-head 30-epoch comparison of all four Table 3 families on identical data with a 7-cycle slip and gauge-invariant cycle recovery."
            data-guide-slug="ambiguitygraph" data-guide-label="AmbiguityGraph"
            href="../GnssAmbiguityTrackingExample.ipynb" target="_top"
-           style="left:28px;top:1384px;width:1080px;height:146px;">
+           style="left:28px;top:1384px;width:702px;height:210px;">
           <div class="card-ribbon"><span class="kind-tag">&#9654; Example · 4-Way Synthesis</span><span>30 epochs &middot; 7-cycle slip</span></div>
           <div class="card-body">
             <div class="card-title" style="margin-top:0;">
               <span>Multi-Epoch Ambiguity Tracking &amp; Cycle Slip</span>
               <span class="chip ok">All 4 Table 3 families</span>
             </div>
-            <div class="ladder">
+            <div class="ladder" style="grid-template-columns:repeat(2, 1fr);">
               <div class="step-bar"><div class="lbl">1. Double Diff</div><div class="val">1.57 cm</div><div class="bar-track"><div class="bar-fill" style="width:100%;"></div></div></div>
               <div class="step-bar"><div class="lbl">2. Receiver Diff</div><div class="val">1.53 cm</div><div class="bar-track"><div class="bar-fill" style="width:97%;"></div></div></div>
               <div class="step-bar"><div class="lbl">3. Satellite Diff</div><div class="val">1.12 cm</div><div class="bar-track"><div class="bar-fill" style="width:71%;"></div></div></div>
               <div class="step-bar"><div class="lbl">4. Differential</div><div class="val">1.11 cm</div><div class="bar-track"><div class="bar-fill" style="width:71%;"></div></div></div>
             </div>
+          </div>
+        </a>
+
+        <a class="card kind-example t3" id="n-bias" data-tags="t1 t3 example sim"
+           data-slug="gnssbiasexample"
+           data-fallback="../GnssBiasExample.ipynb"
+           data-title="Example · Receiver Biases (ISB and IFB)"
+           data-desc="Estimates the Galileo offset and the GLONASS channel biases from synthetic code. Satellites that share a bias share one correction key, so a single receiver clock per epoch is enough. A rover near a known base is then 0.14 m off, compared with 4.61 m when the biases are ignored."
+           data-guide-slug="differentialgnssfactors" data-guide-label="Differential Guide"
+           data-guide-fallback="../../../../../../gtsam/navigation/doc/gnss/DifferentialGnssFactors.ipynb"
+           data-guide2-slug="satellitedifferencegnssfactors" data-guide2-label="Satellite Difference"
+           data-guide2-fallback="../../../../../../gtsam/navigation/doc/gnss/SatelliteDifferenceGnssFactors.ipynb"
+           data-modal-svgs="ReceiverBiases.svg"
+           href="../GnssBiasExample.ipynb" target="_top"
+           style="left:774px;top:1384px;width:334px;height:210px;">
+          <div class="card-ribbon"><span class="kind-tag">&#9654; Example</span><span>Synthetic data</span></div>
+          <div class="card-body">
+            <div class="card-title">Receiver Biases (ISB / IFB)</div>
+            <div class="sketch-box">
+              <img data-fgz="ReceiverBiases.svg" alt="Receiver bias factor graph with one clock per epoch and shared correction keys" />
+              <button class="zoom-btn" type="button" title="Zoom factor graph">&#x2922;</button>
+            </div>
+            <div class="chips"><span class="chip">Galileo + GLONASS</span><span class="chip ok">one clock per epoch</span></div>
           </div>
         </a>
 
@@ -1036,7 +1059,7 @@
            data-guide2-fallback="../../../../../../gtsam/navigation/doc/gnss/DoubleDifferenceGnssFactors.ipynb"
            data-navipedia="Attitude_Determination" data-navipedia-label="GNSS Attitude"
            href="../DualAntennaGnssExample.ipynb" target="_top"
-           style="left:28px;top:1640px;width:330px;height:236px;">
+           style="left:28px;top:1704px;width:330px;height:236px;">
           <div class="card-ribbon"><span class="kind-tag">&#9654; Example</span><span>Rigid baseline</span></div>
           <div class="card-body">
             <div class="card-title">Dual-Antenna GNSS + INS</div>
@@ -1059,7 +1082,7 @@
            data-guide2-fallback="../../../../../../gtsam/navigation/doc/ScenarioRunner.ipynb"
            data-navipedia="GNSS_Basic_Observables" data-navipedia-label="GNSS Observables"
            href="../GnssScenarioExample.ipynb" target="_top"
-           style="left:400px;top:1640px;width:330px;height:236px;">
+           style="left:400px;top:1704px;width:330px;height:236px;">
           <div class="card-ribbon"><span>&#9654; Example</span><span>Synthetic data</span></div>
           <div class="card-body">
             <div class="card-title">GNSS Scenario Example</div>
@@ -1082,7 +1105,7 @@
            data-guide2-fallback="../../../../../../gtsam/navigation/doc/gnss/AmbiguityGraph.ipynb"
            data-navipedia="RTK_Fundamentals" data-navipedia-label="Relative Positioning"
            href="../MultiRoverGnssExample.ipynb" target="_top"
-           style="left:774px;top:1640px;width:334px;height:236px;">
+           style="left:774px;top:1704px;width:334px;height:236px;">
           <div class="card-ribbon"><span class="kind-tag">&#9654; Example</span><span>GNSS / IMU</span></div>
           <div class="card-body">
             <div class="card-title">Three Moving GNSS Rovers</div>
@@ -1129,7 +1152,7 @@
   <script>
     (function () {
       const STAGE_W = 1140;
-      const STAGE_H = 1908;
+      const STAGE_H = 1972;
 
       // 1. Base URL resolver (localhost MyST, GitHub Pages, file://)
       const { protocol, hostname, port, pathname } = window.location;
@@ -1242,12 +1265,13 @@
         { from: "n-d-dd", to: "n-hybrid", fs: "r", ft: 0.5, ts: "l", tt: 0.5, color: "--t3", kind: "off", label: "projection & BIE" },
         { from: "n-hybrid", to: "n-showcase", fs: "b", ft: 0.5, ts: "t", tt: 0.5, color: "--t3", kind: "off", label: "real 5.96 km CORS" },
         { from: "n-d-diff", to: "n-diff-pr", fs: "r", ft: 0.5, ts: "l", tt: 0.5, color: "--t3", kind: "off", label: "code-only CORS" },
+        { from: "n-diff-pr", to: "n-bias", fs: "b", ft: 0.5, ts: "t", tt: 0.5, color: "--t3", kind: "off", label: "+ receiver biases" },
         // Convergence into culminating 4-way tracking example
-        { from: "n-d-diff", to: "n-track", fs: "b", ft: 0.5, ts: "t", tt: 0.30, color: "--t3", kind: "spine", label: "compare all 4" },
+        { from: "n-d-diff", to: "n-track", fs: "b", ft: 0.5, ts: "t", tt: 0.46, color: "--t3", kind: "spine", label: "compare all 4" },
         { from: "n-d-rd", to: "n-track", color: "--t3", kind: "dotted", label: "", custom: "M 170 1076 C 144 1250, 144 1320, 160 1380" },
         { from: "n-d-sd", to: "n-track", color: "--t3", kind: "dotted", label: "", custom: "M 588 1076 C 614 1250, 614 1320, 598 1380" },
         // The simulator supplies the same measurement types to all three experiments.
-        { from: "n-simulator", to: "n-track", fs: "t", ts: "b", color: "--sim", kind: "off", label: "synthetic observations" },
+        { from: "n-simulator", to: "n-track", fs: "t", ts: "b", tt: 0.765, color: "--sim", kind: "off", label: "synthetic observations" },
         { from: "n-simulator", to: "n-dual-antenna", fs: "l", ts: "r", color: "--sim", kind: "spine", label: "" },
         { from: "n-simulator", to: "n-multi-rover", fs: "r", ts: "l", color: "--sim", kind: "spine", label: "" },
       ];

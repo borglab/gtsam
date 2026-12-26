@@ -21,6 +21,7 @@
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/cuda/internal/BlockOrdering.h>
 #include <gtsam/nonlinear/BatchFactor.h>
+#include <gtsam/nonlinear/GncOptimizer.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/sfm/SfmData.h>
 #include <gtsam/slam/GeneralSFMFactor.h>
@@ -1380,6 +1381,59 @@ TEST(SfmLevenbergMarquardt, RejectsUserOrderingForNonCudssBackends) {
   }
 }
 
+
+// GNC must preserve the projection cost and give CUDA SFM a valid square root.
+TEST(SfmFactorGraphConversion, GncPreservesSignedGaussianCost) {
+  const SfmData data = makeTrueBalLikeData();
+  Values initial;
+  initial.insert(C(0), data.camera(0));
+  initial.insert(P(0), data.track(0).point3());
+  const Point2 measured = data.track(0).measurement(0).second + Point2(1, -1);
+  const Point2 residual =
+      data.camera(0).project2(data.track(0).point3()) - measured;
+  const double x = residual.x(), y = residual.y();
+  const double cost = 0.5 * ((-2 * x + y) * (-2 * x + y) + y * y);
+  const Matrix2 R{{-2.0, 1.0}, {0.0, 1.0}};
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BundlerProjectionFactor>(
+      measured, noiseModel::Gaussian::SqrtInformation(R, false), C(0), P(0));
+  using Params = GncParams<SfmLevenbergMarquardtParams>;
+  GncOptimizer<Params> optimizer(graph, initial, Params());
+  CHECK(cost > 0.0);
+  for (double weight : {1.0, 0.25, 1e-10, 0.0}) {
+    const auto weighted =
+        optimizer.makeWeightedGraph(Vector::Constant(1, weight));
+    DOUBLES_EQUAL(weight * cost, weighted.error(initial), weight * 1e-12);
+    const auto converted = convertGeneralSfmGraph(weighted, initial);
+    const auto& info = converted.sqrtInfoByTrack.at(0).at(0);
+    const double scale = std::sqrt(weight);
+    DOUBLES_EQUAL(2.0 * scale, info.r00, 1e-12);
+    DOUBLES_EQUAL(-scale, info.r01, 1e-12);
+    DOUBLES_EQUAL(scale, info.r11, 1e-12);
+  }
+}
+
+// Equivalent square roots must yield the same CUDA SFM update through GNC.
+TEST(SfmLevenbergMarquardtOptimizer, GncMatchesPositiveDiagonalRoot) {
+  const SfmData data = makeTrueBalLikeData();
+  const Values initial =
+      initialCamerasAndPointsEstimate(makePerturbedBalLikeData(data));
+  const Matrix2 signedRoot{{-2.0, 1.0}, {0.0, 1.0}};
+  const Matrix2 positiveRoot{{2.0, -1.0}, {0.0, 1.0}};
+  const auto signedGraph = data.generalSfmFactors(
+      noiseModel::Gaussian::SqrtInformation(signedRoot, false));
+  const auto positiveGraph = data.generalSfmFactors(
+      noiseModel::Gaussian::SqrtInformation(positiveRoot, false));
+
+  using Params = GncParams<SfmLevenbergMarquardtParams>;
+  Params params(SfmLevenbergMarquardtParams::ceresDefaults());
+  params.baseOptimizerParams.maxIterations = 2;
+  GncOptimizer<Params> optimizer(signedGraph, initial, params);
+  GncOptimizer<Params> reference(positiveGraph, initial, params);
+  const Values result = optimizer.optimize();
+  CHECK(signedGraph.error(result) < signedGraph.error(initial));
+  CHECK(result.equals(reference.optimize(), 1e-8));
+}
 
 #if GTSAM_ENABLE_CUDSS
 
