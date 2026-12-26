@@ -102,8 +102,10 @@ void NonlinearOptimizer::defaultOptimize() {
   const NonlinearOptimizerParams& params = _params();
   double currentError = error();
 
-  // check if we're already close enough
-  if (currentError <= params.errorTol) {
+  // A cached initial cost can be stale until the first linearization.
+  const auto* lm = dynamic_cast<const LevenbergMarquardtParams*>(&params);
+  if (currentError <= params.errorTol &&
+      !(lm && lm->recomputeErrorAfterLinearization)) {
     if (params.verbosity >= NonlinearOptimizerParams::ERROR)
       cout << "Exiting, as error = " << currentError << " < " << params.errorTol << endl;
     return;
@@ -127,8 +129,9 @@ void NonlinearOptimizer::defaultOptimize() {
   double newError = currentError; // used to avoid repeated calls to error()
   do {
     // Do next iteration
-    currentError = newError;
+    iterationStartError_ = newError;
     iterate();
+    currentError = iterationStartError_;
     tictoc_finishedIteration();
 
     // Update newError for either printouts or conditional-end checks:

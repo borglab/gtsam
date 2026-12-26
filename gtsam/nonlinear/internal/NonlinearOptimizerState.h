@@ -37,7 +37,7 @@ struct NonlinearOptimizerState {
   const Values values;
 
   /** The factor graph error on the current values. */
-  const double error;
+  double error;
 
   /** The number of optimization iterations performed. */
   const size_t iterations;

@@ -58,6 +58,61 @@ using symbol_shorthand::L;
 /* ************************************************************************* */
 namespace lm_policy_fixture {
 
+// Model a correspondence selected only when computing the Jacobian.
+class ChangingTargetFactor : public NoiseModelFactorN<double> {
+  mutable double target_ = 0.0;
+
+ public:
+  ChangingTargetFactor()
+      : NoiseModelFactorN<double>(noiseModel::Unit::Create(1), 0) {}
+
+  Vector evaluateError(const double& value,
+                       OptionalMatrixType derivative) const override {
+    if (derivative) {
+      target_ = value < 0.25 ? 1.0 : 10.0;
+      *derivative = Matrix11::Identity();
+    }
+    return Vector1{value - target_};
+  }
+};
+
+// Use the refreshed baseline for step acceptance, hooks and convergence.
+TEST(LevenbergMarquardt, RecomputeErrorAfterLinearization) {
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<ChangingTargetFactor>();
+  Values initial;
+  initial.insert(0, 0.0);
+  LevenbergMarquardtParams params;
+  EXPECT(!params.getRecomputeErrorAfterLinearization());
+  LevenbergMarquardtOptimizer cached(graph, initial, params);
+  cached.optimize();
+  EXPECT_LONGS_EQUAL(0, cached.iterations());
+
+  // The first step goes to 0.5. The next target change makes the second
+  // trial cost larger than the previous step's final cost, despite improvement.
+  params.setRecomputeErrorAfterLinearization(true);
+  params.lambdaInitial = 1.0;
+  params.maxIterations = 3;
+  std::vector<double> before, after;
+  params.iterationHook = [&](size_t, double oldError, double newError) {
+    before.push_back(oldError);
+    after.push_back(newError);
+  };
+  LevenbergMarquardtOptimizer optimizer(graph, initial, params);
+  optimizer.optimize();
+  EXPECT_LONGS_EQUAL(3, optimizer.iterations());
+  EXPECT_LONGS_EQUAL(3, before.size());
+  if (before.size() == 3) {
+    DOUBLES_EQUAL(0.5, before[0], 1e-10);
+    DOUBLES_EQUAL(0.125, after[0], 1e-10);
+    DOUBLES_EQUAL(0.5 * 9.5 * 9.5, before[1], 1e-10);
+    EXPECT(after[1] > after[0]);
+    EXPECT(after[1] < before[1]);
+    DOUBLES_EQUAL(after[1], before[2], 1e-10);
+  }
+  DOUBLES_EQUAL(10.0, optimizer.values().at<double>(0), 0.01);
+}
+
 // A smooth residual whose first two LM steps from x = 2 succeed, then overshoot.
 class CubicFactor : public NoiseModelFactorN<double> {
  public:

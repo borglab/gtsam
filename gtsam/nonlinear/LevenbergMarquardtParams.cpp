@@ -97,6 +97,8 @@ void LevenbergMarquardtParams::print(const std::string& str) const {
   std::cout << "           lambdaUpperBound: " << lambdaUpperBound << "\n";
   std::cout << "           lambdaLowerBound: " << lambdaLowerBound << "\n";
   std::cout << "           minModelFidelity: " << minModelFidelity << "\n";
+  std::cout << "recomputeErrorAfterLinearization: "
+            << recomputeErrorAfterLinearization << "\n";
   std::cout << "            diagonalDamping: " << dampingParams.diagonalDamping
             << "\n";
   std::cout << "     exactHessianDiagonalMF: " << dampingParams.exactHessianDiagonal

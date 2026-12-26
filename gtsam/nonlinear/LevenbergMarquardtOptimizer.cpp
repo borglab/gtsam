@@ -316,6 +316,13 @@ GaussianFactorGraph::shared_ptr LevenbergMarquardtOptimizer::iterate() {
                                      linStart)
           .count();
 
+  if (params_.recomputeErrorAfterLinearization) {
+    // Hold these correspondences fixed across all lambda trials.
+    iterationStartError_ = graph().error(currentState->values);
+    state_->error = iterationStartError_;
+    if (iterationStartError_ <= params_.errorTol) return linear;
+  }
+
   const bool useMultifrontal =
       ensureMultifrontalSolver(params_, currentState->values);
   if (useMultifrontal) {
