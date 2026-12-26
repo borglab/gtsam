@@ -104,6 +104,41 @@ virtual class GPSFactor2ArmCalib : gtsam::NoiseModelFactor{
 
 #include <gtsam/navigation/GnssCommon.h>
 #include <gtsam/navigation/GnssEpoch.h>
+#include <gtsam/navigation/TwoStateClockFactor.h>
+
+virtual class TwoStateClockFactor : gtsam::NoiseModelFactor {
+  TwoStateClockFactor(gtsam::Key previousClockKey, gtsam::Key currentClockKey,
+                     double deltaTime, const gtsam::noiseModel::Base* model);
+  TwoStateClockFactor(gtsam::Key previousClockKey, gtsam::Key currentClockKey,
+                     double deltaTime, double biasSpectralDensity,
+                     double driftSpectralDensity);
+  static gtsam::TwoStateClockFactor FromAllan(
+      gtsam::Key previousClockKey, gtsam::Key currentClockKey, double deltaTime,
+      double whiteFrequencyCoefficient, double randomWalkFrequencyCoefficient);
+  double dt() const;
+  gtsam::Vector evaluateError(const gtsam::Vector2& previousClock,
+                              const gtsam::Vector2& currentClock) const;
+  void serialize() const;
+};
+
+virtual class TwoStateClockFactorScalar : gtsam::NoiseModelFactor {
+  TwoStateClockFactorScalar(gtsam::Key previousBiasKey, gtsam::Key previousDriftKey,
+                           gtsam::Key currentBiasKey, gtsam::Key currentDriftKey,
+                           double deltaTime, const gtsam::noiseModel::Base* model);
+  TwoStateClockFactorScalar(gtsam::Key previousBiasKey, gtsam::Key previousDriftKey,
+                           gtsam::Key currentBiasKey, gtsam::Key currentDriftKey,
+                           double deltaTime, double biasSpectralDensity,
+                           double driftSpectralDensity);
+  static gtsam::TwoStateClockFactorScalar FromAllan(
+      gtsam::Key previousBiasKey, gtsam::Key previousDriftKey,
+      gtsam::Key currentBiasKey, gtsam::Key currentDriftKey, double deltaTime,
+      double whiteFrequencyCoefficient, double randomWalkFrequencyCoefficient);
+  double dt() const;
+  gtsam::Vector evaluateError(const double& previousBias, const double& previousDrift,
+                              const double& currentBias, const double& currentDrift) const;
+  void serialize() const;
+};
+
 enum class ClockElimination { DoubleDifference, Projection };
 namespace gnss {
 gtsam::Point3 ecefFromLla(double latitudeDeg, double longitudeDeg, double height = 0.0);

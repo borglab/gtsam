@@ -37,6 +37,8 @@
 #include <gtsam/navigation/ImuFactorWithGravity.h>
 #include <gtsam/navigation/NhcFactor.h>
 #include <gtsam/navigation/PseudorangeFactor.h>
+#include <gtsam/navigation/TwoStateClockFactor.h>
+#include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
 #include <fstream>
 #include <sstream>
@@ -69,6 +71,9 @@ BOOST_CLASS_EXPORT_GUID(PreintegratedCombinedMeasurementsG,
                         "gtsam_PreintegratedCombinedMeasurementsG")
 BOOST_CLASS_EXPORT_GUID(GalileanCombinedImuFactor,
                         "gtsam_GalileanCombinedImuFactor")
+BOOST_CLASS_EXPORT_GUID(TwoStateClockFactor, "gtsam_TwoStateClockFactor")
+BOOST_CLASS_EXPORT_GUID(TwoStateClockFactorScalar,
+                        "gtsam_TwoStateClockFactorScalar")
 
 /* ************************************************************************* */
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -1228,6 +1233,28 @@ TEST(DifferentialPseudorangeFactor, DeserializeEmptyIntoNonEmpty) {
   loaded.add(2, model, 2.5e7, 0.5);
   EXPECT_LONGS_EQUAL(1, loaded.epoch().size());
   EXPECT_LONGS_EQUAL(3, loaded.size());
+}
+
+/* ************************************************************************* */
+// Round-trips vector and scalar two-state clock factors across archives and in
+// a polymorphic NonlinearFactorGraph.
+TEST(TwoStateClockFactor, Serialization) {
+  const auto vectorFactor =
+      TwoStateClockFactor::FromAllan(0, 1, 1.5, 2e-19, 1e-20);
+  const TwoStateClockFactorScalar scalarFactor(2, 3, 4, 5, 2.0, 1e-19, 4e-19);
+  EXPECT(equalsObj(vectorFactor));
+  EXPECT(equalsXML(vectorFactor));
+  EXPECT(equalsBinary(vectorFactor));
+  EXPECT(equalsObj(scalarFactor));
+  EXPECT(equalsXML(scalarFactor));
+  EXPECT(equalsBinary(scalarFactor));
+
+  NonlinearFactorGraph graph;
+  graph.add(vectorFactor);
+  graph.add(scalarFactor);
+  EXPECT(equalsObj(graph));
+  EXPECT(equalsXML(graph));
+  EXPECT(equalsBinary(graph));
 }
 
 /* ************************************************************************* */
