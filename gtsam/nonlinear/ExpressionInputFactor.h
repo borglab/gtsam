@@ -166,9 +166,9 @@ class ExpressionInputFactor final
   std::vector<int> widths_;
 
   std::map<Key, size_t> columns_;
-  size_t slots_ = 0;
+  size_t slots_;
 
-  void sync() {
+  void bindKeys() {
     if constexpr (std::is_base_of_v<NoiseModelFactor, F>)
       this->noiseModel_ = factor_->noiseModel();
     auto append = [&](Key key, int width) {
@@ -181,8 +181,8 @@ class ExpressionInputFactor final
         widths_[it->second] = width;
       }
     };
-    for (; slots_ < factor_->size(); ++slots_) {
-      const Key key = factor_->keys()[slots_];
+    slots_ = factor_->size();
+    for (Key key : factor_->keys()) {
       auto it = inputs_.find(key);
       if (it == inputs_.end())
         append(key, 0);
@@ -208,7 +208,7 @@ class ExpressionInputFactor final
     for (const auto& item : inputs_)
       if (factor_->find(item.first) == factor_->end())
         throw std::invalid_argument("Expression input key missing from factor");
-    sync();
+    bindKeys();
   }
 
   ExpressionInputFactor(F factor, FactorInputs inputs)
@@ -219,16 +219,6 @@ class ExpressionInputFactor final
       : ExpressionInputFactor(std::move(factor),
                               FactorInputs{{key, std::move(input)}}) {}
 
-  template <class... Args>
-  void add(Args&&... args) {
-    if (this->keys_ != original_)
-      throw std::logic_error("Cannot append after rekey");
-    if (!factor_.unique()) factor_ = std::make_shared<F>(*factor_);
-    factor_->add(std::forward<Args>(args)...);
-    sync();
-  }
-
-  const F& factor() const { return *factor_; }
   size_t dim() const override { return factor_->dim(); }
   bool sendable() const override { return factor_->sendable(); }
   bool active(const Values& x) const override {

@@ -40,7 +40,7 @@ graph.add(ExpressionInputFactor(factor, FactorInputs{
 ```
 
 The wrapped factor sees local values for its declared keys. Finish populating
-a batch before binding it in Python. Leave the wrapped object unchanged.
+a batch before binding it in C++ or Python. Leave the wrapped object unchanged.
 The output type of each expression must match the corresponding original
 input. A shared key contributes to a single column block through every path.
 

@@ -10,9 +10,13 @@
  * -------------------------------------------------------------------------- */
 
 #include <CppUnitLite/TestHarness.h>
-#include <gtsam/navigation/GnssAntennaExpression.h>
+#include <gtsam/navigation/CarrierPhaseFactor.h>
+#include <gtsam/navigation/DopplerFactor.h>
+#include <gtsam/navigation/PseudorangeFactor.h>
+#include <gtsam/nonlinear/ExpressionInputFactor.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/factorTesting.h>
+#include <gtsam/slam/expressions.h>
 
 using namespace gtsam;
 using symbol_shorthand::L;
@@ -27,27 +31,24 @@ using Rate = SingleDifferenceDopplerFactorArm;
 const Point3 arm(0.5, -0.4, 1.2);
 const Vector3 omega(0.15, 0.1, 0.3);
 constexpr auto mode = gnss::ClockElimination::Projection;
+const auto antenna = transformFrom(Pose3_(X(0)), Point3_(L(0)));
+const auto antennaSpeed =
+    Vector3_(V(0)) +
+    rotate(rotation(Pose3_(X(0))), cross(Point3_(omega), Point3_(L(0))));
 }  // namespace
 
-// A fixed offset must not introduce an expression, lookup or extra factor.
-static_assert(
-    std::is_same_v<Code, decltype(gnss::positionBatch<Code>(X(0), arm, mode))>);
-static_assert(std::is_same_v<
-              Phase, decltype(gnss::positionBatch<Phase>(X(0), arm, mode))>);
-static_assert(std::is_same_v<Rate, decltype(gnss::dopplerBatch(X(0), V(0), arm,
-                                                               omega, mode))>);
-
-/* ************************************************************************* */
 // An empty batch needs no state. Reusing an ambiguity adds only one column.
 TEST(GnssAntennaExpression, BatchKeys) {
-  auto phase = gnss::positionBatch<Phase>(X(0), L(0), mode);
+  DoubleDifferenceCarrierPhaseFactor batch(X(0), mode);
+  const ExpressionInputFactor initial(batch, X(0), antenna);
   const Values empty;
-  EXPECT_DOUBLES_EQUAL(0.0, phase.error(empty), 1e-12);
-  EXPECT(phase.linearize(empty) != nullptr);
+  EXPECT_DOUBLES_EQUAL(0.0, initial.error(empty), 1e-12);
+  EXPECT(initial.linearize(empty) != nullptr);
   const Point3 sat(2e7, 0, 0);
   const gnss::DifferencedCarrierPhase cp(.19, Point3::Zero(), sat, sat);
-  phase.add(N(0), cp, 0.0);
-  phase.add(N(0), cp, 1.0);
+  batch.add(N(0), cp, 0.0);
+  batch.add(N(0), cp, 1.0);
+  const ExpressionInputFactor phase(batch, X(0), antenna);
   EXPECT(phase.size() == 3);
   EXPECT(phase.keys().back() == N(0));
   EXPECT(phase.dim() == 2);
@@ -58,13 +59,9 @@ TEST(GnssAntennaExpression, BatchKeys) {
 TEST(GnssAntennaExpression, ExplicitClocks) {
   const Point3 sat(2e7, 1e7, 2e7);
   const Pose3 pose(Rot3::Ypr(.2, .3, -.1), Point3(1, 2, 3));
-  const auto position = transformFrom(Pose3_(X(0)), Point3_(L(0)));
-  const auto speed =
-      Vector3_(V(0)) +
-      rotate(rotation(Pose3_(X(0))), cross(Point3_(omega), Point3_(L(0))));
-  ExpressionInputFactor code(PseudorangeFactor(X(0), N(0)), X(0), position);
-  ExpressionInputFactor phase(CarrierPhaseFactor(X(0), N(0)), X(0), position);
-  ExpressionInputFactor rate(DopplerFactor(V(0), N(0), N(1), 1.), V(0), speed);
+  PseudorangeFactor code(X(0), N(0));
+  CarrierPhaseFactor phase(X(0), N(0));
+  DopplerFactor rate(V(0), N(0), N(1), 1.);
   code.add(gnss::Pseudorange{sat, 0.}, 2e7);
   phase.add(N(2), gnss::CarrierPhase(.19, sat, 0.), 2e7);
   rate.add(gnss::RangeRate(sat, Vector3(0, 1000, 500), pose.transformFrom(arm)),
@@ -74,9 +71,12 @@ TEST(GnssAntennaExpression, ExplicitClocks) {
   states.insert(L(0), arm);
   states.insert(V(0), Vector3(1, 2, 3));
   for (int i = 0; i < 3; ++i) states.insert(N(i), 0.);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(code, states, 1e-3, 5e-5);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(phase, states, 1e-3, 5e-5);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(rate, states, 1e-4, 1e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(ExpressionInputFactor(code, X(0), antenna),
+                                  states, 1e-3, 5e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(ExpressionInputFactor(phase, X(0), antenna),
+                                  states, 1e-3, 5e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(
+      ExpressionInputFactor(rate, V(0), antennaSpeed), states, 1e-4, 1e-5);
 }
 
 // The estimated offset must reproduce fixed-arm batches at its true value.
@@ -92,9 +92,9 @@ TEST(GnssAntennaExpression, ProjectedBatches) {
   values.insert(V(0), velocity);
   values.insert(L(0), arm);
 
-  auto code = gnss::positionBatch<Code>(X(0), L(0), mode, huber);
-  auto phase = gnss::positionBatch<Phase>(X(0), L(0), mode, huber);
-  auto rate = gnss::dopplerBatch(X(0), V(0), L(0), omega, mode, huber);
+  DoubleDifferencePseudorangeFactor code(X(0), mode, huber);
+  DoubleDifferenceCarrierPhaseFactor phase(X(0), mode, huber);
+  SingleDifferenceDopplerFactor rate(V(0), mode, huber);
   Code fixedCode(X(0), gnss::LeverArm(arm), mode, huber);
   Phase fixedPhase(X(0), gnss::LeverArm(arm), mode, huber);
   Rate fixedRate(X(0), V(0), gnss::LeverArm(arm, omega), mode, huber);
@@ -115,9 +115,12 @@ TEST(GnssAntennaExpression, ProjectedBatches) {
   };
   for (size_t i = 0; i < 8; ++i) append(i, 0.0);
   // Numerical differences of whitened residuals assume constant weights.
-  EXPECT_CORRECT_FACTOR_JACOBIANS(code, values, 1e-3, 5e-5);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(phase, values, 1e-3, 5e-5);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(rate, values, 1e-5, 1e-6);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(ExpressionInputFactor(code, X(0), antenna),
+                                  values, 1e-3, 5e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(ExpressionInputFactor(phase, X(0), antenna),
+                                  values, 1e-3, 5e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(
+      ExpressionInputFactor(rate, V(0), antennaSpeed), values, 1e-5, 1e-6);
 
   // With an outlier, compare the actual IRLS steps to the fixed-arm factors.
   append(8, 5.0);
@@ -134,11 +137,11 @@ TEST(GnssAntennaExpression, ProjectedBatches) {
     for (Key key : fixed.keys())
       EXPECT(assert_equal(Matrix(a->getA(key)), Matrix(b->getA(key)), 1e-9));
   };
-  compare(fixedCode, code);
-  compare(fixedPhase, phase);
-  compare(fixedRate, rate);
+  compare(fixedCode, ExpressionInputFactor(code, X(0), antenna));
+  compare(fixedPhase, ExpressionInputFactor(phase, X(0), antenna));
+  compare(fixedRate, ExpressionInputFactor(rate, V(0), antennaSpeed));
   NonlinearFactorGraph graph;
-  graph.add(code);
+  graph.add(ExpressionInputFactor(code, X(0), antenna));
   graph.addPrior(X(0), pose, noiseModel::Isotropic::Sigma(6, 1e-4));
   Values initial;
   initial.insert(X(0), pose);

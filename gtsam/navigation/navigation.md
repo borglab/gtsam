@@ -406,42 +406,29 @@ Note that a single `LeverArm` instance can be shared across [code and phase fact
 
 #### Fixed or estimated antenna offset in C++
 
-For ECEF poses and velocities, include `gtsam/navigation/GnssAntennaExpression.h`.
-Pass a body-frame `Point3` in meters for a fixed offset. Both factories then
-return the existing Arm factor directly. To estimate a shared offset, initialize
-one `Point3` key such as `L(0)` and use it across epochs and observables.
+Use the existing Arm factors for known offsets. To estimate a shared
+body-frame offset in meters, initialize a Point3 key `L(0)`. For ECEF states,
+fill the ordinary batches first and bind their receiver keys when adding them
+to the graph. This works with both explicit clocks and clock elimination.
 
 ```cpp
 const auto mode = gnss::ClockElimination::Projection;
-auto code = gnss::positionBatch<DoubleDifferencePseudorangeFactorArm>(
-    X(k), L(0), mode);
-auto phase = gnss::positionBatch<DoubleDifferenceCarrierPhaseFactorArm>(
-    X(k), L(0), mode);
-auto rate = gnss::dopplerBatch(X(k), V(k), L(0), omega, mode);
-```
-
-Append observations with the usual `add` calls before inserting each batch
-into the graph. The variable path evaluates the antenna position or velocity
-once per batch. It applies the chain rule to the antenna Jacobian after clock elimination.
-The batch noise model then weights all Jacobian blocks together.
-The body origin needs independent constraints to separate its translation
-from the antenna offset. Doppler only senses the offset through body rotation.
-
-For batches with explicit clocks, bind the receiver key directly. Here
-`X(k)` denotes a pose in the graph. Inside the wrapped batch the same key
-receives the antenna position computed by the expression.
-
-```cpp
+DoubleDifferencePseudorangeFactor code(X(k), mode);
+DoubleDifferenceCarrierPhaseFactor phase(X(k), mode);
+SingleDifferenceDopplerFactor rate(V(k), mode);
+// Append observations to code, phase and rate here.
 const auto position = transformFrom(Pose3_(X(k)), Point3_(L(0)));
-ExpressionInputFactor code(PseudorangeFactor(X(k), C(k)), X(k), position);
-ExpressionInputFactor phase(CarrierPhaseFactor(X(k), C(k)), X(k), position);
 const auto speed = Vector3_(V(k)) +
     rotate(rotation(Pose3_(X(k))), cross(Point3_(omega), Point3_(L(0))));
-ExpressionInputFactor rate(DopplerFactor(V(k), C(k-1), C(k), dt), V(k), speed);
+graph.add(ExpressionInputFactor(code, X(k), position));
+graph.add(ExpressionInputFactor(phase, X(k), position));
+graph.add(ExpressionInputFactor(rate, V(k), speed));
 ```
 
-The adapter evaluates all bound inputs together and copies direct inputs
-into local `Values` for each evaluation. Use the fixed Arm variants for known offsets.
+Each batch evaluates its receiver expression once and retains its own
+projection and weighting. The body origin needs independent constraints to
+separate its translation from the offset. Doppler senses the offset through
+body rotation.
 
 (gnss-standalone)=
 ### 1. Standalone positioning
