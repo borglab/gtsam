@@ -583,6 +583,54 @@ TEST(QpSolver, QPS_QPTEST) {
 /* ************************************************************************* */
 
 /* ************************************************************************* */
+namespace flat_costs {
+
+// A cost can have no curvature along a direction, but a gradient. Minimize
+// 0.5 * (x + y)^2 - 3 * x + 3 * y with x - y = 1, also with small costs.
+TEST(ActiveSetSolver, SparseGradientWithoutCurvature) {
+  using Params = ActiveSetSolverParams;
+  for (const auto formulation :
+       {Params::QpFormulation::Primal, Params::QpFormulation::Dual}) {
+    for (const double scale : {1.0, 0.01}) {
+      QpProblem problem;
+      problem.addCost(HessianFactor(0, Matrix(scale * Matrix::Ones(2, 2)),
+                                    Vector(scale * Vector2(3, -3)), 0.0));
+      problem.addConstraint(LinearConstraint::Equal(
+          JacobianFactor(0, Matrix{{1.0, -1.0}}, Vector1(1.0))));
+      const auto params = std::make_shared<Params>();
+      params->qpFormulation = formulation;
+
+      const auto solved = ActiveSetSolver(problem, params).optimizeWithState();
+      CHECK(solved.second.converged);
+      EXPECT(
+          assert_equal(Vector2(0.5, -0.5), solved.first.at<Vector>(0), 1e-6));
+    }
+  }
+}
+
+// The solvers have to recover the gradient that such a cost leaves out. It
+// changes the solution here, where 0.5 * (x^2 + y^2) is added and x + y = 1.
+TEST(ActiveSetSolver, SparseGradientRecovery) {
+  using Params = ActiveSetSolverParams;
+  for (const auto formulation :
+       {Params::QpFormulation::Primal, Params::QpFormulation::Dual}) {
+    QpProblem problem;
+    problem.addCost(HessianFactor(0, Matrix::Ones(2, 2), Vector2(3, -3), 0.0));
+    problem.addCost(JacobianFactor(0, I_2x2, Vector2::Zero()));
+    problem.addConstraint(LinearConstraint::Equal(
+        JacobianFactor(0, Matrix{{1.0, 1.0}}, Vector1(1.0))));
+    const auto params = std::make_shared<Params>();
+    params->qpFormulation = formulation;
+
+    const auto solved = ActiveSetSolver(problem, params).optimizeWithState();
+    CHECK(solved.second.converged);
+    EXPECT(assert_equal(Vector2(3.5, -2.5), solved.first.at<Vector>(0), 1e-6));
+  }
+}
+
+}  // namespace flat_costs
+
+/* ************************************************************************* */
 namespace redundant_sparse_multipliers {
 
 // Opposing bounds fix a variable although their multipliers are nonunique.

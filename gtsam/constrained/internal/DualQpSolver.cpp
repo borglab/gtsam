@@ -142,7 +142,7 @@ struct DualQpSolver::Impl {
     graph.push_back(data.equalities);
     const bool jacobians = std::all_of(data.objective.begin(), data.objective.end(),
         [](const auto& factor) { return dynamic_cast<const JacobianFactor*>(factor.get()); });
-    GaussianFactorGraph::Eliminate eliminate = EliminatePreferCholesky;
+    GaussianFactorGraph::Eliminate eliminate = eliminateQpFactors;
     if (jacobians) eliminate = EliminateQR;
     tree = std::make_unique<GaussianISAM2>(ordering, eliminate);
     try {

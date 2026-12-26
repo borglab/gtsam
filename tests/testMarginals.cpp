@@ -24,6 +24,7 @@
 // for points and poses
 #include <gtsam/geometry/Point2.h>
 #include <gtsam/geometry/Pose2.h>
+#include <gtsam/geometry/Pose3.h>
 
 // for modeling measurement uncertainty - all models included here
 #include <gtsam/linear/NoiseModel.h>
@@ -332,6 +333,35 @@ TEST(Marginals, order) {
   marginals = Marginals(gfg, vals);
   set = gfg.keys();
   testMarginals(marginals, set);
+}
+
+/* ************************************************************************* */
+// Poses 10 m apart on a circle, with a hard prior on the first one and a loop
+// closure. This joint covariance converts wide Hessians of low rank, in which
+// roundoff must not count as information.
+TEST(Marginals, jointCovarianceWithHardPrior) {
+  constexpr size_t numPoses = 16;
+  const Pose3 step(Rot3::Yaw(2 * M_PI / numPoses), Point3(10, 0, 0));
+  const auto noise = noiseModel::Isotropic::Sigma(6, 0.01);
+
+  NonlinearFactorGraph graph;
+  Values values;
+  graph.addPrior(0, Pose3(), noiseModel::Constrained::All(6));
+  values.insert(0, Pose3());
+  for (Key i = 1; i < numPoses; ++i) {
+    graph.emplace_shared<BetweenFactor<Pose3>>(i - 1, i, step, noise);
+    values.insert(i, values.at<Pose3>(i - 1) * step);
+  }
+  graph.emplace_shared<BetweenFactor<Pose3>>(
+      1, 14, values.at<Pose3>(1).between(values.at<Pose3>(14)), noise);
+
+  const Marginals marginals(graph, values);
+  const JointMarginal joint =
+      marginals.jointMarginalCovariance({0, 3, 4, 5, 8, 9, 13, 15});
+  for (const Key key : {3, 4, 5, 8, 9, 13, 15}) {
+    EXPECT(assert_equal(marginals.marginalCovariance(key), joint.at(key, key),
+                        1e-9));
+  }
 }
 
 #ifdef GTSAM_SUPPORT_NESTED_DISSECTION

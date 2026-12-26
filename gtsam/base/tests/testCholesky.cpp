@@ -174,6 +174,166 @@ TEST(cholesky, underconstrained) {
 }
 
 /* ************************************************************************* */
+// Returns whether careful Cholesky accepts A = J' * J and gives rows R with
+// R' * R = A, in upper trapezoidal form with a positive diagonal. Entries may
+// differ by roundoff relative to their variables.
+static bool carefulSquareRoot(const Matrix& J, size_t* rank) {
+  const Matrix A = J.transpose() * J;
+  Matrix R = A;
+  const auto [rows, success] = choleskyCareful(R);
+  *rank = rows;
+  const Matrix top = R.topRows(rows).triangularView<Eigen::Upper>();
+  const Vector scale = A.diagonal().cwiseSqrt();
+  const Matrix difference = top.transpose() * top - A;
+  return success && (top.diagonal().array() >= 0.0).all() &&
+         (difference.array().abs() <=
+          1e-10 * (scale * scale.transpose()).array())
+             .all();
+}
+
+/* ************************************************************************* */
+// Two rows with information about twelve variables. The roundoff that is left
+// after two pivots is well above 1e-12 and must not count as more rows, nor
+// show that the matrix is indefinite, in any unit.
+TEST(cholesky, choleskyCarefulLowRank) {
+  Matrix J(2, 12);
+  for (int j = 0; j < J.cols(); ++j) {
+    J.col(j) = Vector2(std::cos(1.0), std::cos(2.0 + j));
+  }
+  for (const double unit : {1e2, 1e5, 1e8}) {
+    size_t rank;
+    EXPECT(carefulSquareRoot(unit * J, &rank));
+    LONGS_EQUAL(2, rank);
+  }
+}
+
+/* ************************************************************************* */
+// Cubic polynomials at positions 0, 10, ..., 70, so a few variables have much
+// more information than others. The matrix is semidefinite with rank 4, but
+// taking the pivots in order leaves a clearly negative one.
+TEST(cholesky, choleskyCarefulLargeRange) {
+  Matrix J(4, 8);
+  for (int j = 0; j < J.cols(); ++j) {
+    const double x = 10.0 * j;
+    J.col(j) = 100.0 * Vector4(1.0, x, x * x, x * x * x);
+  }
+  size_t rank;
+  EXPECT(carefulSquareRoot(J, &rank));
+  EXPECT(rank >= 4);
+}
+
+/* ************************************************************************* */
+// Information that is weak next to that of other variables still counts, and so
+// does a weak difference between two variables.
+TEST(cholesky, choleskyCarefulMixedScales) {
+  const Matrix J{{1e6, 1e6, 0.0, 0.0}, {0.0, 0.0, 1e-3, 1e-3}};
+  size_t rank;
+  EXPECT(carefulSquareRoot(J, &rank));
+  LONGS_EQUAL(2, rank);
+
+  Matrix difference{{1e4, 1e4}, {1e4, 1e4 + 1e-8}};
+  EXPECT(choleskyCareful(difference) == std::make_pair(size_t(2), true));
+}
+
+/* ************************************************************************* */
+// A positive definite matrix keeps all of its information if the smallest pivot
+// is well above roundoff, also if the entries are small or large.
+TEST(cholesky, choleskyCarefulPositiveDefinite) {
+  const Matrix small{{1e-2, 1e3}, {0.0, 1e-3}};
+  const Matrix large{{1e8, 1e8}, {0.0, 1e2}};
+  for (const Matrix& J : {small, large}) {
+    size_t rank;
+    EXPECT(carefulSquareRoot(J, &rank));
+    LONGS_EQUAL(2, rank);
+  }
+}
+
+/* ************************************************************************* */
+// A pivot is roundoff if it is tiny, or if using it would take much more from
+// another variable than that has left.
+TEST(cholesky, choleskyCarefulRoundoff) {
+  Matrix tiny{{1e-13, 0.0}, {0.0, 0.0}};
+  EXPECT(choleskyCareful(tiny) == std::make_pair(size_t(0), true));
+
+  // Next to 1e14, an entry of 1e-2 is roundoff, too
+  Matrix amplified{{1e14, 0.0, 0.0}, {0.0, 1e-9, 1e-2}, {0.0, 1e-2, 0.0}};
+  EXPECT(choleskyCareful(amplified) == std::make_pair(size_t(1), true));
+
+  // Here, 1e-5 is roundoff of the second variable, but the last pivot is not
+  Matrix weak{{1e14, 1e14, 0.0}, {1e14, 1e14, 1e-5}, {0.0, 1e-5, 4e-6}};
+  EXPECT(choleskyCareful(weak) == std::make_pair(size_t(2), true));
+  EXPECT_DOUBLES_EQUAL(2e-3, weak(1, 2), 1e-9);
+}
+
+/* ************************************************************************* */
+// Indefinite matrices are reported, whichever entries show it.
+TEST(cholesky, choleskyCarefulIndefinite) {
+  Matrix negative{{1.0, 0.0}, {0.0, -1.0}};
+  EXPECT(!choleskyCareful(negative).second);
+
+  // Only the off-diagonal entries show that this one is indefinite
+  Matrix product{{0.0, 5.0}, {5.0, 0.0}};
+  EXPECT(!choleskyCareful(product).second);
+
+  // A negative pivot down to -0.1 counts as roundoff
+  Matrix roundoff{{1.0, 0.0}, {0.0, -1e-9}};
+  EXPECT(choleskyCareful(roundoff) == std::make_pair(size_t(1), true));
+}
+
+/* ************************************************************************* */
+// Small entries also show that a matrix is indefinite, if its diagonal is too
+// small for them. Other variables with more information do not hide that.
+TEST(cholesky, choleskyCarefulSmallIndefinite) {
+  for (const double scale : {1.0, 10.0}) {
+    for (const double other : {0.0, 1.0, 1e10}) {
+      Matrix A = Matrix::Zero(3, 3);
+      A.topLeftCorner(2, 2) = scale * Matrix2{{0.02, 0.09}, {0.09, 0.02}};
+      A(2, 2) = other;
+      EXPECT(!choleskyCareful(A).second);
+    }
+  }
+}
+
+/* ************************************************************************* */
+// Next to entries of 1e16, a rest of -10 is roundoff. But if a pivot is close
+// to roundoff as well, here 1000, the rest can hide lost information.
+TEST(cholesky, choleskyCarefulLargeRoundoff) {
+  for (const double pivot : {0.0, 1000.0}) {
+    Matrix A = Matrix::Zero(4, 4);
+    A.topLeftCorner(2, 2) = Matrix{{1e16, 1e16}, {1e16, 1e16 + pivot}};
+    A.bottomRightCorner(2, 2) = Matrix{{1e16, 1e16}, {1e16, 1e16 - 10.0}};
+    EXPECT(choleskyCareful(A).second == (pivot == 0.0));
+  }
+}
+
+/* ************************************************************************* */
+// No pivot at all, for sizes with and without blocking in Eigen.
+TEST(cholesky, choleskyCarefulZero) {
+  for (const int n : {3, 100}) {
+    Matrix zero = Matrix::Zero(n, n);
+    EXPECT(choleskyCareful(zero) == std::make_pair(size_t(0), true));
+    EXPECT(zero.isZero(0.0));
+  }
+}
+
+/* ************************************************************************* */
+// Factoring only the upper-left submatrix, here of rank 1, updates the rest.
+TEST(cholesky, choleskyCarefulOrder) {
+  const Matrix RS{{1.0, 2.0, 3.0, 4.0}};
+  const Matrix L{{5.0, 1.0}, {1.0, 7.0}};
+  Matrix ABC = RS.transpose() * RS;
+  ABC.bottomRightCorner(2, 2) += L;
+
+  EXPECT(choleskyCareful(ABC, 2) == std::make_pair(size_t(1), true));
+  Matrix expected = Matrix::Zero(4, 4);
+  expected.topRows(1) = RS;
+  expected.bottomRightCorner(2, 2) = L;
+  const Matrix actual = ABC.selfadjointView<Eigen::Upper>();
+  const Matrix symmetric = expected.selfadjointView<Eigen::Upper>();
+  EXPECT(assert_equal(symmetric, actual, 1e-9));
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);
