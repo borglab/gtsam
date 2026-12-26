@@ -21,7 +21,7 @@ TEST(SmartExpressionInputs, SharedRotation) {
   auto K = std::make_shared<Cal3_S2>(500, 500, 0, 320, 240);
   const Rot3 mount = Rot3::Ypr(.06, .04, -.02);
   const Point3 arm(.2, -.1, .3);
-  const Pose3_ ext(Pose3::Create, Rot3_(Key(9)), Point3_(arm));
+  const Pose3_ ext(Pose3::Create, Rot3_(Key{9}), Point3_(arm));
   Values x, local;
   x.insert(9, mount);
   FactorInputs inputs;

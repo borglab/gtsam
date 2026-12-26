@@ -24,8 +24,8 @@ using namespace gtsam;
 TEST(ExpressionInputFactor, SharedKey) {
   const BetweenFactor<Vector3> delta(1, 2, Vector3::Zero(),
                                      noiseModel::Unit::Create(3));
-  const Vector3_ sum = Vector3_(Key(1)) + Vector3_(Key(3));
-  const ExpressionInputFactor factor(delta, Key(2), sum);
+  const Vector3_ sum = Vector3_(Key{1}) + Vector3_(Key{3});
+  const ExpressionInputFactor factor(delta, Key{2}, sum);
   Values values;
   values.insert(1, Vector3(2, 4, 6));
   values.insert(3, Vector3(1, 2, 3));
@@ -43,7 +43,7 @@ TEST(ExpressionInputFactor, MultipleInputs) {
   const BetweenFactor<Vector3> delta(1, 2, Vector3::Zero(),
                                      noiseModel::Unit::Create(3));
   const Vector3_ constant(Vector3(1, 2, 3));
-  const Vector3_ sum = Vector3_(Key(1)) + Vector3_(Key(3));
+  const Vector3_ sum = Vector3_(Key{1}) + Vector3_(Key{3});
   const ExpressionInputFactor factor(delta,
                                      FactorInputs{{1, constant}, {2, sum}});
   Values values;
@@ -65,8 +65,8 @@ TEST(ExpressionInputFactor, Hessian) {
   const Matrix3 G = Vector3(1, 2, 0).asDiagonal();
   const Vector3 g(1, 1, 0);
   const LinearContainerFactor wrapped(HessianFactor(1, G, g, 3.));
-  const Vector3_ sum = Vector3_(Key(2)) + Vector3_(Key(3));
-  const ExpressionInputFactor factor(wrapped, Key(1), sum);
+  const Vector3_ sum = Vector3_(Key{2}) + Vector3_(Key{3});
+  const ExpressionInputFactor factor(wrapped, Key{1}, sum);
   Values values;
   values.insert(2, Vector3(2, 4, 6));
   values.insert(3, Vector3(1, 2, 3));
@@ -82,8 +82,8 @@ TEST(ExpressionInputFactor, CompactBatch) {
       noiseModel::Isotropic::Sigma(3, 2.));
   batch->addUnaryRow(0, Matrix3::Identity(), Vector3(1, 2, 3));
   const LinearContainerFactor wrapped(batch);
-  const Vector3_ sum = Vector3_(Key(2)) + Vector3_(Key(3));
-  const ExpressionInputFactor factor(wrapped, Key(1), sum);
+  const Vector3_ sum = Vector3_(Key{2}) + Vector3_(Key{3});
+  const ExpressionInputFactor factor(wrapped, Key{1}, sum);
   Values values;
   values.insert(2, Vector3(2, 4, 6));
   values.insert(3, Vector3(1, 2, 3));

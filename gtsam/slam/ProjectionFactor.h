@@ -231,7 +231,7 @@ namespace gtsam {
       return measured_;
     }
 
-    /** Return the fixed calibration, or nullptr when it is a key. */
+    /// Return the fixed calibration, or nullptr when it is a key.
     const std::shared_ptr<CALIBRATION> calibration() const {
       return K_;
     }

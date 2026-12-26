@@ -39,11 +39,13 @@ class MappedOperator final : public GaussianFactor, public FlatGaussianFactor {
   }
 
   void transposeAdd(const VectorValues& v, VectorValues& y) const {
-    for (size_t i = 0; i < rows_.size(); ++i)
+    for (size_t i = 0; i < rows_.size(); ++i) {
       for (const auto& [j, D] : rows_[i]) {
         if (!y.exists(keys_[j])) y.insert(keys_[j], Vector::Zero(dims_[j]));
-        y.at(keys_[j]).noalias() += D.transpose() * v.at(inner_->keys()[i]);
+        y.at(keys_[j]).noalias() +=
+            D.transpose().lazyProduct(v.at(inner_->keys()[i]));
       }
+    }
   }
 
   void scatter(const VectorValues& v, const std::vector<size_t>& offsets,
@@ -78,10 +80,11 @@ class MappedOperator final : public GaussianFactor, public FlatGaussianFactor {
     const DenseIndex n = g.size();
     Matrix H(n + 1, n + 1);
     DenseIndex column = 0;
-    for (size_t j = 0; j < size(); ++j)
+    for (size_t j = 0; j < size(); ++j) {
       probe(x, j, [&](DenseIndex, const VectorValues& y) {
         H.col(column++).head(n) = y.vector(keys_);
       });
+    }
     H.col(n).head(n) = -g;
     H(n, n) = 2. * error(x);
     return HessianFactor(keys_, SymmetricBlockMatrix(dims_, H, true));
@@ -96,13 +99,14 @@ class MappedOperator final : public GaussianFactor, public FlatGaussianFactor {
         dims_(size(), 0) {
     if (!inner_ || rows_.size() != inner_->size())
       throw std::invalid_argument("Invalid operator row count");
-    for (size_t i = 0; i < rows_.size(); ++i)
+    for (size_t i = 0; i < rows_.size(); ++i) {
       for (const auto& [j, D] : rows_[i]) {
         if (D.rows() != inner_->getDim(inner_->begin() + i) ||
             (dims_.at(j) && dims_[j] != D.cols()))
           throw std::invalid_argument("Inconsistent tangent dimensions");
         dims_[j] = D.cols();
       }
+    }
   }
   DenseIndex getDim(const_iterator it) const override {
     return dims_.at(it - begin());
@@ -131,24 +135,30 @@ class MappedOperator final : public GaussianFactor, public FlatGaussianFactor {
     auto diagonal = inner_->hessianBlockDiagonal();
     std::map<Key, Matrix> result;
     std::vector<size_t> count(size());
-    for (size_t i = 0; i < rows_.size(); ++i)
-      for (const auto& [j, D] : rows_[i])
-        if (++count[j] == 1)
+    for (size_t i = 0; i < rows_.size(); ++i) {
+      for (const auto& [j, D] : rows_[i]) {
+        if (++count[j] == 1) {
           result[keys_[j]] = D.transpose() * diagonal.at(inner_->keys()[i]) * D;
+        }
+      }
+    }
     auto x = zero();
-    for (size_t j = 0; j < size(); ++j)
-      if (count[j] > 1)
+    for (size_t j = 0; j < size(); ++j) {
+      if (count[j] > 1) {
         probe(x, j, [&](DenseIndex c, const VectorValues& y) {
           result.at(keys_[j]).col(c) = y.at(keys_[j]);
         });
+      }
+    }
     return result;
   }
   void hessianDiagonalAdd(VectorValues& d) const override {
     for (const auto& [key, B] : hessianBlockDiagonal()) {
-      if (d.exists(key))
+      if (d.exists(key)) {
         d.at(key) += B.diagonal();
-      else
+      } else {
         d.insert(key, B.diagonal());
+      }
     }
   }
   void multiplyHessianAdd(double alpha, const std::vector<size_t>& offsets,
@@ -249,10 +259,11 @@ GaussianFactor::shared_ptr InputEvaluation::transform(
   TangentRows rows(gf.size());
   forEachBlock(gf.keys(), columns, [&](size_t i, size_t j, const Matrix* D) {
     const auto n = gf.getDim(gf.begin() + i);
-    if (D)
+    if (D) {
       rows[i].emplace_back(j, *D);
-    else
+    } else {
       rows[i].emplace_back(j, Matrix::Identity(n, n));
+    }
   });
   return std::make_shared<MappedOperator>(keys, linear, std::move(rows));
 }

@@ -104,10 +104,11 @@ Vector3 antennaError(const State& state, const Point3& arm,
     H->middleCols<3>(3) = R;
   }
   if (Harm) *Harm = R;
-  if constexpr (std::is_same_v<State, Pose3>)
+  if constexpr (std::is_same_v<State, Pose3>) {
     return state.translation() + R * arm - measurement;
-  else
+  } else {
     return state.position() + R * arm - measurement;
+  }
 }
 }  // namespace
 

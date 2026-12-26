@@ -27,6 +27,7 @@
 using namespace gtsam;
 using namespace gtsam::symbol_shorthand;
 
+// Reuse the cached expression until the input keys change.
 TEST(SensorExpressions, ReuseExpression) {
   internal::SensorExpression<Vector3> cache;
   Values values;
@@ -99,6 +100,7 @@ TEST(SensorExpressions, Mounting) {
         GPSFactor2Arm(X(1), gps, P(0), three));
 }
 
+// Check the nonholonomic constraint with pitch and yaw as calibration inputs.
 TEST(SensorExpressions, PitchYaw) {
   const auto noise = noiseModel::Unit::Create(2);
   const Vector3 omega(.4, -.1, .3), arm(.5, .2, -.1);
@@ -214,7 +216,7 @@ TEST(SensorExpressions, ProjectedCarrierPhase) {
   for (size_t i = 0; i < 5; ++i) {
     const Point3 sat(2e7 * std::cos(i), 2e7 * std::sin(i), 1.5e7);
     const gnss::DifferencedCarrierPhase cp(.19, Point3::Zero(), sat, sat);
-    values.insert(N(i), double(i));
+    values.insert(N(i), static_cast<double>(i));
     const double observed = cp(pose.transformFrom(arm), i) + 2;
     code.add(gnss::DifferencedPseudorange(Point3::Zero(), sat, sat), 0., .2);
     rate.add(gnss::RangeRate(sat, Vector3(0, 1000, 500), pose.translation()),

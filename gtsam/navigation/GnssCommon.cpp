@@ -47,14 +47,17 @@ Vector3 detail::antennaExpression(const ArmStorage<true>& storage,
                         cross(Vector3_(arm.angularVelocity), offset));
         }
         const auto position = transformFrom(body, offset);
-        return arm.ecef_T_nav ? transformFrom(Pose3_(*arm.ecef_T_nav), position)
-                              : position;
+        if (arm.ecef_T_nav) {
+          return transformFrom(Pose3_(*arm.ecef_T_nav), position);
+        }
+        return position;
       });
   if (!Doffset) return result;
-  if (velocity)
+  if (velocity) {
     *Drot = H[0].leftCols<3>();
-  else
+  } else {
     *Dpose = H[0];
+  }
   *Doffset = H[1];
   return result;
 }
@@ -156,11 +159,12 @@ Matrix16 LeverArm::antennaPoseJacobian(const Matrix13& H_antenna,
 
 //*****************************************************************************
 void LeverArm::print() const {
-  if (offsetKey)
+  if (offsetKey) {
     std::cout << "lever arm key: " << DefaultKeyFormatter(*offsetKey)
               << std::endl;
-  else
+  } else {
     gtsam::print(Vector(b), "lever arm (body frame meters): ");
+  }
   if (ecef_T_nav) ecef_T_nav->print("ecef_T_nav: ");
   if (!leverVelocity.isZero(0.0))
     gtsam::print(Vector(leverVelocity), "lever velocity omega x b (m/s): ");
