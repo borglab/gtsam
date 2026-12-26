@@ -22,6 +22,7 @@
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/linear/JointMarginal.h>
+#include <gtsam/linear/linearExceptions.h>
 
 #include <Eigen/Cholesky>
 
@@ -198,6 +199,30 @@ inline JointMarginal emptyJointMarginal() {
 
 /* ************************************************************************* */
 /**
+ * Return the joint density of the query keys as a Bayes net.
+ *
+ * With hard constraints, EliminatePreferCholesky uses QR in some cliques, after
+ * Cholesky in others. The information matrices then have to be converted back
+ * to Jacobian factors, which can fail because of roundoff. EliminateQR needs no
+ * conversion, but joint queries take up to three times as long with it. So
+ * only use it if the first attempt fails.
+ */
+template <class BAYESTREE>
+GaussianBayesNet jointBayesNet(
+    const BAYESTREE& bayesTree, const KeyVector& queryKeys,
+    const typename BAYESTREE::FactorGraphType::Eliminate& eliminate) {
+  try {
+    return *bayesTree.jointBayesNet(queryKeys, eliminate);
+  } catch (const IndeterminateSystemException&) {
+    GaussianFactorGraph conditionals;
+    bayesTree.addFactorsToGraph(&conditionals);
+    if (!hasConstraints(conditionals)) throw;
+    return *bayesTree.jointBayesNet(queryKeys, EliminateQR);
+  }
+}
+
+/* ************************************************************************* */
+/**
  * Build a joint marginal while sharing empty, single-key, and multi-key query
  * handling between information and covariance calculations.
  */
@@ -217,9 +242,8 @@ JointMarginal buildJointMarginal(
                                    {static_cast<size_t>(matrix.rows())});
   }
 
-  const GaussianBayesNet bayesNet =
-      *bayesTree.jointBayesNet(orderedKeys, eliminate);
-  return multiBuilder(bayesNet, orderedKeys);
+  return multiBuilder(jointBayesNet(bayesTree, orderedKeys, eliminate),
+                      orderedKeys);
 }
 
 /* ************************************************************************* */
@@ -228,7 +252,7 @@ template <class BAYESTREE>
 Matrix marginalInformation(
     const BAYESTREE& bayesTree, Key key,
     const typename BAYESTREE::FactorGraphType::Eliminate& eliminate) {
-  return bayesTree.marginalFactor(key, eliminate)->information();
+  return jointBayesNet(bayesTree, {key}, eliminate).front()->information();
 }
 
 /* ************************************************************************* */
@@ -259,7 +283,8 @@ JointMarginal jointMarginalCovariance(
   return buildJointMarginal(
       bayesTree, queryKeys, eliminate,
       [&bayesTree, &eliminate](Key key) {
-        return marginalToCovariance(bayesTree.marginalFactor(key, eliminate));
+        return marginalToCovariance(
+            jointBayesNet(bayesTree, {key}, eliminate).front());
       },
       [](const GaussianBayesNet& bayesNet, const KeyVector& orderedKeys) {
         const std::vector<size_t> dims =

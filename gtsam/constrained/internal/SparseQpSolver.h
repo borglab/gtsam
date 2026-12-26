@@ -46,6 +46,13 @@ struct SparseQpData {
   std::optional<Ordering> ordering;
 };
 
+/** EliminatePreferCholesky for solvers that correct the gradient afterwards.
+ * Hard rows need Jacobian factors, but a Hessian cost with a gradient along a
+ * direction without curvature has none. Then leave the gradients out.
+ */
+GaussianFactorGraph::EliminationResult eliminateQpFactors(
+    const GaussianFactorGraph& factors, const Ordering& keys);
+
 /** Per-call sparse QP workspace, used by ActiveSetSolver in Sparse mode.
  * Jacobian-native objectives retain square-root elimination. Active row changes
  * update the cached tree; proximal-center changes use its cached RHS solve.

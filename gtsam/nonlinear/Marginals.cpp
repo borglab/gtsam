@@ -137,14 +137,8 @@ void Marginals::print(const std::string& str, const KeyFormatter& keyFormatter) 
 /* ************************************************************************* */
 GaussianFactor::shared_ptr Marginals::marginalFactor(Key variable) const {
   gttic(marginalFactor);
-
-  // Compute marginal factor
-  if(factorization_ == CHOLESKY)
-    return bayesTree_.marginalFactor(variable, EliminatePreferCholesky);
-  else if(factorization_ == QR)
-    return bayesTree_.marginalFactor(variable, EliminateQR);
-  else
-    throw std::runtime_error("Marginals::marginalFactor: Unknown factorization");
+  return internal::jointBayesNet(bayesTree_, {variable}, eliminationFunction())
+      .front();
 }
 
 /* ************************************************************************* */

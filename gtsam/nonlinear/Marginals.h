@@ -33,7 +33,8 @@ class GTSAM_EXPORT Marginals {
  public:
   /** The linear factorization mode - either CHOLESKY (faster and suitable for
    * most problems) or QR (slower but more numerically stable for
-   * poorly-conditioned problems). */
+   * poorly-conditioned problems). With hard constraints, a query that fails
+   * with CHOLESKY is repeated with QR. */
   enum Factorization {
     CHOLESKY,
     QR

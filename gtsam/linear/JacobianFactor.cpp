@@ -32,6 +32,7 @@
 #include <gtsam/linear/VectorValues.h>
 #include <gtsam/linear/linearExceptions.h>
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -135,22 +136,57 @@ JacobianFactor::JacobianFactor(const HessianFactor& factor)
   // Copy Hessian into our matrix and then do in-place Cholesky
   Ab_.full() = factor.info().selfadjointView();
 
-  // Do Cholesky to get a Jacobian
-  const auto [maxrank, success] = choleskyCareful(Ab_.matrix());
+  // Do Cholesky on all but the constant term to get a Jacobian
+  Matrix& Ab = Ab_.matrix();
+  const DenseIndex n = factor.rows() - 1;
+  const Vector information = Ab.diagonal().head(n);
+  auto [rank, success] = choleskyCareful(Ab, static_cast<int>(n));
+  const double fitted = Ab.col(n).head(rank).squaredNorm();
+  const double tolerance =
+      4.0 * static_cast<double>(n + 1) * std::numeric_limits<double>::epsilon();
 
-  // Check that Cholesky succeeded OR it managed to factor the full Hessian.
-  // THe latter case occurs with non-positive definite matrices arising from QP.
-  if (success || maxrank == factor.rows() - 1) {
-    // Zero out lower triangle
-    Ab_.matrix().topRows(maxrank).triangularView<Eigen::StrictlyLower>() =
-        Matrix::Zero(maxrank, Ab_.matrix().cols());
-    // FIXME: replace with triangular system
-    Ab_.rowEnd() = maxrank;
-    model_ = SharedDiagonal();  // is equivalent to Unit::Create(maxrank)
-  } else {
-    // indefinite system
-    throw IndeterminateSystemException(factor.keys().front());
+  // A Jacobian has no gradient along a direction without information, so reject
+  // a Hessian that has one. In a semidefinite matrix, the rest of the gradient,
+  // squared, is at most the rest of the information times the constant term.
+  // Eliminating others can leave a variable without information, but with
+  // roundoff in its gradient. As in choleskyCareful, 0.1 is roundoff then. But
+  // if the constant term is clearly too small for a sum of squares, this is a
+  // QP, and the constant term says nothing about the gradient.
+  if (success && static_cast<DenseIndex>(rank) < n) {
+    const auto R = Ab.topLeftCorner(rank, n);
+    const auto d = Ab.col(n).head(rank);
+    const Vector gradientLeft = factor.linearTerm() - R.transpose() * d;
+    const Vector informationLeft =
+        (information - R.colwise().squaredNorm().transpose()).cwiseAbs();
+    // Each sum in R' * d has roundoff itself, relative to its own terms
+    const Vector roundoff =
+        tolerance * (R.cwiseAbs().transpose() * d.cwiseAbs());
+    const double constant = factor.constantTerm();
+    const bool quadraticProgram = fitted > 0.01 && constant < 0.99 * fitted;
+    const double scale = quadraticProgram ? 1.0 : std::max(1.0, constant);
+    for (DenseIndex i = 0; i < n; ++i) {
+      const bool lenient = information(i) < 1e-4 && !quadraticProgram;
+      const double limit =
+          std::max(lenient ? 0.1 : 1e-10, 100.0 * informationLeft(i));
+      success &= gradientLeft(i) * gradientLeft(i) <=
+                 limit * scale + roundoff(i) * roundoff(i);
+    }
   }
+  if (!success) throw IndeterminateSystemException(factor.keys().front());
+
+  // What is left of the constant term gets its own row, unless it is roundoff.
+  // It can be negative, for example in a QP. Then leave it out, as it does not
+  // affect the solution.
+  if (Ab(n, n) > std::max(1e-12, tolerance * fitted)) {
+    Ab(rank, n) = std::sqrt(Ab(n, n));
+    ++rank;
+  }
+
+  // Zero out lower triangle
+  Ab.topRows(rank).triangularView<Eigen::StrictlyLower>().setZero();
+  // FIXME: replace with triangular system
+  Ab_.rowEnd() = rank;
+  model_ = SharedDiagonal();  // is equivalent to Unit::Create(rank)
 }
 
 /* ************************************************************************* */

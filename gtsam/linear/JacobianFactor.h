@@ -114,7 +114,13 @@ namespace gtsam {
     /** Copy constructor */
     JacobianFactor(const JacobianFactor& jf) : Base(jf), Ab_(jf.Ab_), model_(jf.model_) {}
 
-    /** Conversion from HessianFactor (does Cholesky to obtain Jacobian matrix) */
+    /** Conversion from HessianFactor (does Cholesky to obtain Jacobian matrix).
+     * A constant term that is too small for a square root, for example in a QP,
+     * is left out, because it does not affect the solution.
+     * @throws IndeterminateSystemException if there is no such Jacobian,
+     * because the information matrix is indefinite, or because the factor has a
+     * gradient along a direction without information.
+     */
     explicit JacobianFactor(const HessianFactor& hf);
 
     JacobianFactor& operator=(const JacobianFactor& jf) = default;

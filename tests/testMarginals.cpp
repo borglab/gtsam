@@ -24,6 +24,7 @@
 // for points and poses
 #include <gtsam/geometry/Point2.h>
 #include <gtsam/geometry/Pose2.h>
+#include <gtsam/geometry/Pose3.h>
 
 // for modeling measurement uncertainty - all models included here
 #include <gtsam/linear/NoiseModel.h>
@@ -334,6 +335,35 @@ TEST(Marginals, order) {
   testMarginals(marginals, set);
 }
 
+/* ************************************************************************* */
+// Poses 10 m apart on a circle, with a hard prior on the first one and a loop
+// closure. This joint covariance converts wide Hessians of low rank, in which
+// roundoff must not count as information.
+TEST(Marginals, jointCovarianceWithHardPrior) {
+  constexpr size_t numPoses = 16;
+  const Pose3 step(Rot3::Yaw(2 * M_PI / numPoses), Point3(10, 0, 0));
+  const auto noise = noiseModel::Isotropic::Sigma(6, 0.01);
+
+  NonlinearFactorGraph graph;
+  Values values;
+  graph.addPrior(0, Pose3(), noiseModel::Constrained::All(6));
+  values.insert(0, Pose3());
+  for (Key i = 1; i < numPoses; ++i) {
+    graph.emplace_shared<BetweenFactor<Pose3>>(i - 1, i, step, noise);
+    values.insert(i, values.at<Pose3>(i - 1) * step);
+  }
+  graph.emplace_shared<BetweenFactor<Pose3>>(
+      1, 14, values.at<Pose3>(1).between(values.at<Pose3>(14)), noise);
+
+  const Marginals marginals(graph, values);
+  const JointMarginal joint =
+      marginals.jointMarginalCovariance({0, 3, 4, 5, 8, 9, 13, 15});
+  for (const Key key : {3, 4, 5, 8, 9, 13, 15}) {
+    EXPECT(assert_equal(marginals.marginalCovariance(key), joint.at(key, key),
+                        1e-9));
+  }
+}
+
 #ifdef GTSAM_SUPPORT_NESTED_DISSECTION
 /* ************************************************************************* */
 TEST(Marginals, orderingEquivalence) {
@@ -536,6 +566,40 @@ TEST(Marginals, covarianceWithHardRelation) {
   EXPECT(covariancesEqual(
       expected, twoPoints(noiseModel::Diagonal::Sigmas(Vector2(1.0, 0.5)),
                           noiseModel::Constrained::All(2))));
+}
+
+// The relation of x2 and x3 is so tight that the information of the other
+// factors gets lost next to its square: 2^56 + 1 is 2^56 in double precision.
+// Eliminating x3 first avoids that in the Bayes tree, but not in these queries.
+// They fail with Cholesky, so they need QR.
+TEST(Marginals, covarianceNextToTightRelation) {
+  const double sigmas[] = {1.0, 1.0, std::pow(2.0, -28)};
+  NonlinearFactorGraph graph;
+  Values values;
+  graph.addPrior(0, 0.0, noiseModel::Constrained::All(1));
+  values.insert(0, 0.0);
+  for (const Key i : {1, 2, 3}) {
+    graph.emplace_shared<BetweenFactor<double>>(
+        i - 1, i, 0.0, noiseModel::Isotropic::Sigma(1, sigmas[i - 1]));
+    values.insert(i, 0.0);
+  }
+  const Marginals marginals(graph, values, Ordering{3, 2, 1, 0});
+
+  EXPECT(
+      assert_equal(Matrix(2.0 * I_1x1), marginals.marginalCovariance(3), 1e-6));
+  EXPECT(assert_equal(Matrix(0.5 * I_1x1), marginals.marginalInformation(3),
+                      1e-6));
+  EXPECT(assert_equal(Matrix(0.5 * I_1x1),
+                      marginals.marginalFactor(3)->information(), 1e-6));
+  const KeyVector query{1, 3};
+  const Matrix2 covariance{{1.0, 1.0}, {1.0, 2.0}};
+  const Matrix2 information{{2.0, -1.0}, {-1.0, 1.0}};
+  EXPECT(assert_equal(Matrix(covariance),
+                      marginals.jointMarginalCovariance(query).fullMatrix(),
+                      1e-6));
+  EXPECT(assert_equal(Matrix(information),
+                      marginals.jointMarginalInformation(query).fullMatrix(),
+                      1e-6));
 }
 
 }  // namespace marginals_hard_constraints

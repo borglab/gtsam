@@ -209,6 +209,156 @@ TEST(JabobianFactor, Hessian_conversion3) {
 }
 
 /* ************************************************************************* */
+// A Hessian with little information about many variables, as left by
+// eliminating others, gives no more rows than that information has. Roundoff
+// in its three terms does not matter, however large they are.
+TEST(JacobianFactor, Hessian_conversionLowRank) {
+  Matrix A(2, 12);
+  for (int j = 0; j < A.cols(); ++j) {
+    A.col(j) = Vector2(std::cos(1.0), std::cos(2.0 + j));
+  }
+  for (const double scale : {1e2, 1e6}) {
+    const HessianFactor hessian(
+        JacobianFactor(0, scale * A, Vector(scale * Vector2(1, 2))));
+    const JacobianFactor actual(hessian);
+    LONGS_EQUAL(2, actual.rows());
+    EXPECT(assert_equal(hessian, HessianFactor(actual), 1e-10 * scale * scale));
+  }
+}
+
+/* ************************************************************************* */
+// The part of the constant term that no solution removes keeps its own row.
+TEST(JacobianFactor, Hessian_conversionConstant) {
+  const Vector2 g(1, 2);
+  const VectorValues x{{0, Vector2(3, 4)}};
+  for (const double rest : {1e-4, 100.0}) {
+    const HessianFactor hessian(0, I_2x2, g, g.squaredNorm() + rest);
+    EXPECT_DOUBLES_EQUAL(hessian.error(x), JacobianFactor(hessian).error(x),
+                         1e-9);
+  }
+}
+
+/* ************************************************************************* */
+// The constant term of a QP can be too small for a square root. The factor
+// still has the same gradient and curvature, whichever variable is flat.
+TEST(JacobianFactor, Hessian_conversionSemidefiniteQP) {
+  for (int flat = 0; flat < 3; ++flat) {
+    Vector3 g(1, 2, 3);
+    g(flat) = 0.0;
+    const Matrix3 G = g.asDiagonal();
+    const auto [A, b] = JacobianFactor(HessianFactor(0, G, g, 0.0)).jacobian();
+    EXPECT(assert_equal(Matrix(G), Matrix(A.transpose() * A), 1e-9));
+    EXPECT(assert_equal(Vector(g), Vector(A.transpose() * b), 1e-9));
+  }
+}
+
+/* ************************************************************************* */
+// No Jacobian has a gradient along a direction without curvature, here (1, -1)
+// or the second variable alone.
+TEST(JacobianFactor, Hessian_conversionFlatGradient) {
+  const auto cost = [](double scale, double constant) {
+    return HessianFactor(0, Matrix(scale * Matrix::Ones(2, 2)),
+                         Vector(scale * Vector2(3, -3)), constant);
+  };
+  CHECK_EXCEPTION(JacobianFactor(cost(1, 0)), IndeterminateSystemException);
+  CHECK_EXCEPTION(JacobianFactor(cost(1, 1e4)), IndeterminateSystemException);
+  CHECK_EXCEPTION(JacobianFactor(cost(0.01, 0)), IndeterminateSystemException);
+  CHECK_EXCEPTION(JacobianFactor(HessianFactor(0, Matrix{{1, 0}, {0, 0}},
+                                               Vector2(3, 0.2), 0.0)),
+                  IndeterminateSystemException);
+}
+
+/* ************************************************************************* */
+// Neither roundoff in the large information of one variable, here 1e16 + 2, nor
+// its gradient hides the gradient of another variable without any information.
+TEST(JacobianFactor, Hessian_conversionFlatGradientNextToLargeVariable) {
+  for (const auto& [information, gradient] :
+       {std::pair(1e16, 1e8), std::pair(1e16 + 2.0, 1e8), std::pair(1.0, 1e6),
+        std::pair(9.0, 1e14)}) {
+    for (const int flat : {0, 1}) {
+      Vector2 G(information, information), g(gradient, gradient);
+      G(flat) = 0.0;
+      g(flat) = 10.0;
+      CHECK_EXCEPTION(JacobianFactor(HessianFactor(0, G.asDiagonal(), g, 0.0)),
+                      IndeterminateSystemException);
+      g(flat) = 0.0;
+      LONGS_EQUAL(
+          1, JacobianFactor(HessianFactor(0, G.asDiagonal(), g, 0.0)).rows());
+    }
+  }
+}
+
+/* ************************************************************************* */
+// The same for a direction without curvature, here (0, 3, -1). The constant
+// term of a QP does not hide its gradient either.
+TEST(JacobianFactor, Hessian_conversionFlatGradientNextToLargeConstant) {
+  const Matrix3 G{{1, 0, 0}, {0, 0.01, 0.03}, {0, 0.03, 0.09}};
+  for (const double constant : {0.0, 1e12, -1e12}) {
+    const auto rows = [&](const Vector3& g) {
+      return JacobianFactor(HessianFactor(0, Matrix(G), Vector(g), constant))
+          .rows();
+    };
+    CHECK_EXCEPTION(rows(Vector3(1e8, 3, -1)), IndeterminateSystemException);
+    LONGS_EQUAL(2, rows(Vector3(1e8, 1, 3)));
+  }
+}
+
+/* ************************************************************************* */
+// A gradient along a direction with hardly any curvature gives a very large
+// right-hand side. This does not change the gradient of the other variable.
+TEST(JacobianFactor, Hessian_conversionWeakGradient) {
+  const double a = 0.3, b = 0.1, c = b * b / a * (1.0 + 0x1p-47);
+  for (const bool weakFirst : {false, true}) {
+    const Matrix G =
+        weakFirst ? Matrix{{c, b}, {b, a}} : Matrix{{a, b}, {b, c}};
+    const Vector g = weakFirst ? Vector2(1, 0) : Vector2(0, 1);
+    const auto [A, d] = JacobianFactor(HessianFactor(0, G, g, 0.0)).jacobian();
+    EXPECT(assert_equal(g, Vector(A.transpose() * d), 1e-6));
+  }
+}
+
+/* ************************************************************************* */
+// Eliminating variables with large residuals can leave no information, but
+// roundoff in the gradient and in the constant term.
+TEST(JacobianFactor, Hessian_conversionRoundoffGradient) {
+  const Vector3 g(1e-3, -5e-4, 2e-4);
+  for (const double constant : {-1e-3, 1e-3}) {
+    const HessianFactor hessian(0, Z_3x3, g, constant);
+    EXPECT(assert_equal(Z_3x3, JacobianFactor(hessian).information()));
+  }
+  // The roundoff grows with the constant term.
+  const HessianFactor large(0, Z_3x3, 1e3 * g, 1e3);
+  EXPECT(assert_equal(Z_3x3, JacobianFactor(large).information()));
+}
+
+/* ************************************************************************* */
+// Next to large information, the gradient can have more roundoff as well.
+TEST(JacobianFactor, Hessian_conversionLargeInformation) {
+  const Matrix G{{1e10, 1e10}, {1e10, 1e10 - 0.05}};
+  const HessianFactor hessian(0, G, Vector2(1e5, 1e5 + 0.1), 1.0);
+  EXPECT(assert_equal(G, JacobianFactor(hessian).information(), 0.1));
+}
+
+/* ************************************************************************* */
+// No Jacobian has an indefinite information matrix, whatever the constant term.
+TEST(JacobianFactor, Hessian_conversionIndefinite) {
+  for (const double constant : {0.0, 10.0}) {
+    CHECK_EXCEPTION(JacobianFactor(HessianFactor(0, Matrix{{1, 0}, {0, -1}},
+                                                 Vector2::Zero(), constant)),
+                    IndeterminateSystemException);
+    CHECK_EXCEPTION(JacobianFactor(HessianFactor(0, Matrix{{0, 5}, {5, 0}},
+                                                 Vector2::Zero(), constant)),
+                    IndeterminateSystemException);
+    for (const double scale : {1.0, 10.0}) {
+      const Matrix2 G = scale * Matrix2{{0.02, 0.09}, {0.09, 0.02}};
+      CHECK_EXCEPTION(
+          JacobianFactor(HessianFactor(0, G, Vector2::Zero(), constant)),
+          IndeterminateSystemException);
+    }
+  }
+}
+
+/* ************************************************************************* */
 namespace simple_graph {
 
 Key keyX(10), keyY(8), keyZ(12);
