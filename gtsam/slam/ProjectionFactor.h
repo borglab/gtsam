@@ -24,6 +24,7 @@
 #include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 #include <gtsam/geometry/PinholeCamera.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Cal3_S2.h>
@@ -195,18 +196,19 @@ namespace gtsam {
                     const POSE* sensor, OptionalMatrixType H1, OptionalMatrixType H2,
                     OptionalMatrixType Hcal, OptionalMatrixType Hsensor) const {
       try {
-        Matrix Hbody;
-        const auto cameraPose = sensor ? pose.compose(*sensor, H1 ? &Hbody : nullptr) : pose;
-        const PinholeCamera<CALIBRATION> camera(cameraPose, calibration);
-        const Vector2 error = camera.project(point, H1, H2, Hcal) - measured_;
-        if (Hsensor) *Hsensor = *H1;
-        if (sensor && H1) *H1 = *H1 * Hbody;
-        return error;
+        return internal::mountedError(pose, sensor, H1, Hsensor,
+            [&](const POSE& cameraPose, Matrix* D) -> Vector2 {
+              const PinholeCamera<CALIBRATION> camera(cameraPose, calibration);
+              return camera.project(point, D, H2, Hcal) - measured_;
+            });
       } catch (CheiralityException& e) {
         if (H1) *H1 = Matrix::Zero(2,6);
         if (H2) *H2 = Matrix::Zero(2,3);
         if (Hsensor) *Hsensor = Matrix::Zero(2,6);
-        if (Hcal) *Hcal = Matrix::Zero(2, traits<CALIBRATION>::dimension);
+        if (Hcal) {
+          Hcal->setZero(2, traits<CALIBRATION>::dimension);
+          Hcal->col(0).setConstant(2.);
+        }
         if (verboseCheirality_)
           std::cout << e.what() << ": Landmark "<< DefaultKeyFormatter(this->key2()) <<
               " moved behind camera " << DefaultKeyFormatter(this->key1()) << std::endl;

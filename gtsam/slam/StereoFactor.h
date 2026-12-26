@@ -22,6 +22,7 @@
 #include <gtsam/geometry/StereoCamera.h>
 #include <gtsam/linear/FixedJacobianFactor.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <optional>
@@ -97,6 +98,45 @@ public:
     throwCheirality_(throwCheirality), verboseCheirality_(verboseCheirality) {}
 
   /** Virtual destructor */
+  /// Share the camera pose in the body across stereo observations.
+  GenericStereoFactor(const StereoPoint2& measured, const SharedNoiseModel& model,
+                      Key poseKey, Key landmarkKey, const Cal3_S2Stereo::shared_ptr& K,
+                      Key sensorKey)
+      : GenericStereoFactor(measured, model, poseKey, landmarkKey, K) {
+    this->keys_.push_back(sensorKey);
+  }
+
+  GenericStereoFactor(const StereoPoint2& measured, const SharedNoiseModel& model,
+                      Key poseKey, Key landmarkKey, Key calibrationKey,
+                      std::optional<POSE> mount = {})
+      : GenericStereoFactor(measured, model, poseKey, landmarkKey, Cal3_S2Stereo::shared_ptr(), mount) {
+    this->keys_.push_back(calibrationKey);
+  }
+
+  GenericStereoFactor(const StereoPoint2& measured, const SharedNoiseModel& model,
+                      Key poseKey, Key landmarkKey, Key calibrationKey, Key sensorKey)
+      : GenericStereoFactor(measured, model, poseKey, landmarkKey, calibrationKey) {
+    this->keys_.push_back(sensorKey);
+  }
+
+  using NoiseModelFactor::unwhitenedError;
+  Vector unwhitenedError(const Values& values, OptionalMatrixVecType H = nullptr) const override {
+    if (this->size() == 2) return Base::unwhitenedError(values, H);
+    const KeyVector& keys = this->keys_;
+    const auto calibration = K_ ? K_ : std::make_shared<Cal3_S2Stereo>(values.at<Cal3_S2Stereo>(keys[2]));
+    const bool fitMount = keys.size() > (K_ ? 2u : 3u);
+    const POSE* mount = fitMount ? &values.at(keys.back()).cast<POSE>() :
+        (body_P_sensor_ ? &*body_P_sensor_ : nullptr);
+    return project(values.at<POSE>(keys[0]), values.at<LANDMARK>(keys[1]), calibration, mount,
+                   H ? &(*H)[0] : nullptr, H ? &(*H)[1] : nullptr,
+                   H && !K_ ? &(*H)[2] : nullptr, H && fitMount ? &H->back() : nullptr);
+  }
+
+  std::shared_ptr<GaussianFactor> linearize(const Values& values) const override {
+    if (this->size() == 2) return Base::linearize(values);
+    return NoiseModelFactor::linearize(values);
+  }
+
   ~GenericStereoFactor() override {}
 
   /// @return a deep copy of this factor
@@ -124,6 +164,7 @@ public:
     return e
         && Base::equals(f)
         && measured_.equals(e->measured_, tol)
+        && ((!K_ && !e->K_) || (K_ && e->K_ && K_->equals(*e->K_, tol)))
         && ((!body_P_sensor_ && !e->body_P_sensor_) || (body_P_sensor_ && e->body_P_sensor_ && body_P_sensor_->equals(*e->body_P_sensor_)));
   }
 
@@ -131,34 +172,49 @@ public:
   Vector3 evaluateError(const Pose3& pose, const Point3& point,
                         OptionalMatrixType H1,
                         OptionalMatrixType H2) const override {
+    if (this->size() != 2 || !K_)
+      throw std::logic_error("Use unwhitenedError(Values) for keyed calibration");
+    return project(pose, point, K_, body_P_sensor_ ? &*body_P_sensor_ : nullptr,
+                   H1, H2, nullptr, nullptr);
+  }
+
+ private:
+  Vector3 project(const POSE& pose, const LANDMARK& point,
+                  const Cal3_S2Stereo::shared_ptr& K, const POSE* mount,
+                  Matrix* H1, Matrix* H2, Matrix* Hcal, Matrix* Hmount) const {
     try {
-      if(body_P_sensor_) {
-        if(H1) {
-          gtsam::Matrix H0;
-          StereoCamera stereoCam(pose.compose(*body_P_sensor_, H0), K_);
-          StereoPoint2 reprojectionError(stereoCam.project(point, H1, H2) - measured_);
-          *H1 = *H1 * H0;
-          return reprojectionError.vector();
-        } else {
-          StereoCamera stereoCam(pose.compose(*body_P_sensor_), K_);
-          return (stereoCam.project(point, H1, H2) - measured_).vector();
-        }
-      } else {
-        StereoCamera stereoCam(pose, K_);
-        return (stereoCam.project(point, H1, H2) - measured_).vector();
-      }
+      return internal::mountedError(pose, mount, H1, Hmount,
+          [&](const POSE& sensor, Matrix* D) -> Vector3 {
+            const auto pixel = StereoCamera(sensor, K).project2(point, D, H2);
+            if (Hcal) {
+              // StereoCamera uses rectified images and ignores skew.
+              const auto q = sensor.transformTo(point);
+              const double d = 1. / q.z();
+              Hcal->resize(3, 6);
+              *Hcal << q.x()*d, 0., 0., 1., 0., 0.,
+                       (q.x()-K->baseline())*d, 0., 0., 1., 0., -K->fx()*d,
+                       0., q.y()*d, 0., 0., 1., 0.;
+            }
+            return (pixel - measured_).vector();
+          });
     } catch(StereoCheiralityException& e) {
       if (H1) *H1 = Matrix::Zero(3,6);
       if (H2) *H2 = Z_3x3;
+      if (Hmount) Hmount->setZero(3, 6);
+      if (Hcal) {
+        Hcal->setZero(3, 6);
+        Hcal->col(0).setConstant(2.);
+      }
       if (verboseCheirality_)
       std::cout << e.what() << ": Landmark "<< DefaultKeyFormatter(this->key2()) <<
           " moved behind camera " << DefaultKeyFormatter(this->key1()) << std::endl;
       if (throwCheirality_)
         throw StereoCheiralityException(this->key2());
     }
-    return Vector3::Constant(2.0 * K_->fx());
+    return Vector3::Constant(2.0 * K->fx());
   }
 
+ public:
   /** return the measured */
   const StereoPoint2& measured() const {
     return measured_;

@@ -30,6 +30,8 @@ virtual class GPSFactor : gtsam::NoiseModelFactor{
 
 virtual class GPSFactorArm : gtsam::NoiseModelFactor{
   GPSFactorArm(gtsam::Key key, const gtsam::Point3& gpsIn,
+            gtsam::Key leverArmKey, const gtsam::noiseModel::Base* model);
+  GPSFactorArm(gtsam::Key key, const gtsam::Point3& gpsIn,
             const gtsam::Point3& leverArm,
             const gtsam::noiseModel::Base* model);
 
@@ -73,6 +75,8 @@ virtual class GPSFactor2 : gtsam::NoiseModelFactor {
 };
 
 virtual class GPSFactor2Arm : gtsam::NoiseModelFactor{
+  GPSFactor2Arm(gtsam::Key key, const gtsam::Point3& gpsIn,
+            gtsam::Key leverArmKey, const gtsam::noiseModel::Base* model);
   GPSFactor2Arm(gtsam::Key key, const gtsam::Point3& gpsIn,
             const gtsam::Point3& leverArm,
             const gtsam::noiseModel::Base* model);
@@ -131,6 +135,9 @@ virtual class SharedClockRobust : gtsam::noiseModel::Robust {
 };
 
 class LeverArm {
+  LeverArm(gtsam::Key key, const std::optional<gtsam::Pose3>& nav = std::nullopt);
+  LeverArm(gtsam::Key key, const gtsam::Vector3& omega,
+           const std::optional<gtsam::Pose3>& nav = std::nullopt);
   LeverArm(const gtsam::Point3& offset,
            const std::optional<gtsam::Pose3>& nav = std::nullopt);
   LeverArm(const gtsam::Point3& offset, const gtsam::Vector3& omega,

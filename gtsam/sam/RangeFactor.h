@@ -20,6 +20,7 @@
 
 #include <gtsam/linear/FixedJacobianFactor.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
 
 #include <type_traits>
 
@@ -130,6 +131,37 @@ class RangeFactorWithTransform
         measured_(measured),
         body_T_sensor_(body_T_sensor) {}
 
+  RangeFactorWithTransform(Key key1, Key key2, T measured, Key sensorKey,
+                           const SharedNoiseModel& model)
+      : RangeFactorWithTransform(key1, key2, measured, model, A1()) {
+    this->keys_.push_back(sensorKey);
+  }
+
+  RangeFactorWithTransform(Key key1, Key key2, T measured, const A1& sensor,
+                           const SharedNoiseModel& model)
+      : RangeFactorWithTransform(key1, key2, measured, model, sensor) {}
+
+  using NoiseModelFactor::unwhitenedError;
+  Vector unwhitenedError(const Values& values,
+                         OptionalMatrixVecType H = nullptr) const override {
+    if (this->size() == 2) return Base::unwhitenedError(values, H);
+    const A1 mount = values.at<A1>(this->keys_[2]);
+    return internal::mountedError(
+        values.at<A1>(this->keys_[0]), &mount, H ? &(*H)[0] : nullptr,
+        H ? &(*H)[2] : nullptr,
+        [&](const A1& sensor, Matrix* D) -> ErrorVector {
+          const T predicted = Range<A1, A2>()(
+              sensor, values.at<A2>(this->keys_[1]), D, H ? &(*H)[1] : nullptr);
+          return -traits<T>::Local(predicted, measured_);
+        });
+  }
+
+  std::shared_ptr<GaussianFactor> linearize(
+      const Values& values) const override {
+    if (this->size() == 2) return Base::linearize(values);
+    return NoiseModelFactor::linearize(values);
+  }
+
   /// Destroy this factor.
   ~RangeFactorWithTransform() override {}
 
@@ -226,6 +258,37 @@ class RangeFactorWithTransformBias
       : Base(noiseModel, key1, key2, key3),
         measured_(measured),
         body_T_sensor_(body_T_sensor) {}
+
+  RangeFactorWithTransformBias(Key key1, Key key2, Key key3, T measured,
+                               Key sensorKey, const SharedNoiseModel& model)
+      : RangeFactorWithTransformBias(key1, key2, key3, measured, model, A1()) {
+    this->keys_.push_back(sensorKey);
+  }
+
+  RangeFactorWithTransformBias(Key key1, Key key2, Key key3, T measured,
+                               const A1& sensor, const SharedNoiseModel& model)
+      : RangeFactorWithTransformBias(key1, key2, key3, measured, model,
+                                     sensor) {}
+
+  using NoiseModelFactor::unwhitenedError;
+  Vector unwhitenedError(const Values& values,
+                         OptionalMatrixVecType H = nullptr) const override {
+    if (this->size() == 3) return Base::unwhitenedError(values, H);
+    const A1 mount = values.at<A1>(this->keys_[3]);
+    return internal::mountedError(
+        values.at<A1>(this->keys_[0]), &mount, H ? &(*H)[0] : nullptr,
+        H ? &(*H)[3] : nullptr, [&](const A1& sensor, Matrix* D) {
+          return evaluateError(sensor, values.at<A2>(this->keys_[1]),
+                               values.at<T>(this->keys_[2]), D,
+                               H ? &(*H)[1] : nullptr, H ? &(*H)[2] : nullptr);
+        });
+  }
+
+  std::shared_ptr<GaussianFactor> linearize(
+      const Values& values) const override {
+    if (this->size() == 3) return Base::linearize(values);
+    return NoiseModelFactor::linearize(values);
+  }
 
   /// Destroy this factor.
   ~RangeFactorWithTransformBias() override = default;

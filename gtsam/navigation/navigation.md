@@ -109,36 +109,32 @@ graph.add(gtsam.NhcFactor(
     body_key, velocity_key, omega, arm_key, pitch_yaw_key, nhc_noise))
 ```
 
-#### Composing other sensor models in C++
+#### Sensor calibration keys
 
-These examples use `gtsam/nonlinear/ExpressionInputFactor.h`,
-`gtsam/nonlinear/ExpressionFactor.h` and `gtsam/slam/expressions.h`.
-See [factor inputs](../nonlinear/nonlinear.md#binding-factor-inputs) for the Python API.
+Use the same argument slot for a fixed parameter and its key.
 
-Choose a body frame for the application. Share the sensor-to-body rotation
-and body-frame offset across epochs. Initialize each key in `Values`, or
-replace it with a constant such as `Point3_(knownOffset)` to fix that component.
+| Factor | Parameter | Value stored in the graph |
+|---|---|---|
+| `GenericProjectionFactor` | Intrinsics, camera pose in body | Calibration type, Pose3 |
+| `GenericStereoFactor` | Intrinsics, left camera pose in body | Cal3_S2Stereo, Pose3 |
+| `AttitudeFactor` | Sensor-to-body rotation | Rot3 |
+| `RangeFactorWithTransform`, `RangeFactorWithTransformBias` | Sensor pose in body | Pose2 or Pose3 |
+| `GPSFactorArm`, `GPSFactor2Arm` | Antenna offset in body | Point3 |
+| Raw GNSS Arm factors | First argument of `gnss::LeverArm` | Point3 |
 
 ```cpp
-const Pose3_ body(X(k));
-const Rot3_ mount(R(0));
-const Point3_ arm(P(0));
-const auto sensor = compose(body, Pose3_(Pose3::Create, mount, arm));
+graph.add(AttitudeFactor<Pose3>(X(k), gravity, direction, R(0), noise2));
+graph.add(RangeFactorWithTransform<Pose3, Point3>(
+    X(k), landmark, distance, E(0), noise1));
+graph.add(GPSFactorArm(X(k), position, L(0), noise3));
 ```
 
-Construct the original factor for a sensor at the origin with identity
-rotation. Passing a second mounting to that factor would apply it twice.
-For each row, use `graph.add(ExpressionInputFactor(factor, X(k), input))`.
-
-| Factor with first key X(k) | Expression for input |
-|---|---|
-| GenericProjectionFactor, GenericStereoFactor | `sensor` |
-| `AttitudeFactor<Rot3>` with sensor-frame direction | `compose(rotation(body), mount)` |
-| `RangeFactor<Point3>` to a world point | `transformFrom(body, arm)` |
-
-A single direction cannot determine all three angles. A point range only
-depends on the sensor origin. See `tests/testSensorExpressions.cpp` for
-complete constructors and fixed-mount comparisons.
+One direction cannot determine all three angles. Point ranges constrain only
+the origin of the sensor. Rectified stereo projection ignores skew. Supply
+independent constraints for these unobservable components. For a random walk,
+use a different key each epoch and connect consecutive values with a between
+factor. For partial mounting calibration, see
+[composing inputs](../nonlinear/nonlinear.md#binding-factor-inputs).
 
 #### Body velocity and nonholonomic constraints
 
@@ -148,6 +144,9 @@ For a vehicle with x forward, constrain the lateral and vertical speeds at
 the rear axle. Choose the applicable measurement for each sensor.
 
 ```cpp
+const Pose3_ body(X(k));
+const Rot3_ mount(R(0));
+const Point3_ arm(P(0));
 const auto v = unrotate(rotation(body), Vector3_(V(k)));
 const auto speed = unrotate(mount, v + cross(Vector3_(omega), arm));
 graph.addExpressionFactor(noise3, measured, Double_(S(0)) * speed);
@@ -436,27 +435,24 @@ Note that a single `LeverArm` instance can be shared across [code and phase fact
 
 #### Fixed or estimated antenna offset in C++
 
-Use the existing Arm factors for known offsets. To estimate a shared
-body-frame offset in meters, initialize a Point3 key `L(0)`. For ECEF states,
-fill the ordinary batches first and bind their receiver keys when adding them
-to the graph. This works with both explicit clocks and clock elimination.
+Pass a body-frame Point3 in meters or its key to `gnss::LeverArm`. For a
+shared offset, initialize `L(0)` once. Supply the current body rate in rad/s
+for Doppler. The optional last argument is the navigation-to-ECEF transform.
 
 ```cpp
 const auto mode = gnss::ClockElimination::Projection;
-DoubleDifferencePseudorangeFactor code(X(k), mode);
-DoubleDifferenceCarrierPhaseFactor phase(X(k), mode);
-SingleDifferenceDopplerFactor rate(V(k), mode);
-// Append observations to code, phase and rate here.
-const auto position = transformFrom(Pose3_(X(k)), Point3_(L(0)));
-const auto speed = Vector3_(V(k)) +
-    rotate(rotation(Pose3_(X(k))), cross(Point3_(omega), Point3_(L(0))));
-graph.add(ExpressionInputFactor(code, X(k), position));
-graph.add(ExpressionInputFactor(phase, X(k), position));
-graph.add(ExpressionInputFactor(rate, V(k), speed));
+const gnss::LeverArm arm(L(0), omega);
+DoubleDifferencePseudorangeFactorArm code(X(k), arm, mode);
+DoubleDifferenceCarrierPhaseFactorArm phase(X(k), arm, mode);
+SingleDifferenceDopplerFactorArm rate(X(k), V(k), arm, mode);
+// Append observations before adding each batch to the graph.
+graph.add(code);
+graph.add(phase);
+graph.add(rate);
 ```
 
-Each batch evaluates its receiver expression once and retains its own
-projection and weighting. The body origin needs independent constraints to
+The same offset key works with explicit clocks. Each epoch evaluates its
+antenna geometry once. The body origin needs independent constraints to
 separate its translation from the offset. Doppler senses the offset through
 body rotation.
 

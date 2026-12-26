@@ -158,6 +158,14 @@ public:
       Base(model, key), nT_(gpsIn), bL_(leverArm) {
   }
 
+  GPSFactorArm(Key key, const Point3& gpsIn, Key armKey, const SharedNoiseModel& model)
+      : GPSFactorArm(key, gpsIn, Point3::Zero(), model) {
+    keys_.push_back(armKey);
+  }
+
+  using NoiseModelFactor::unwhitenedError;
+  Vector unwhitenedError(const Values& values, OptionalMatrixVecType H = nullptr) const override;
+
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -181,6 +189,7 @@ public:
 
   /// return the lever arm, a position in the body frame
   inline const Point3 & leverArm() const {
+    if (size() != 1) throw std::logic_error("Lever arm is a key");
     return bL_;
   }
 
@@ -411,6 +420,14 @@ public:
       Base(model, key), nT_(gpsIn), bL_(leverArm) {
   }
 
+  GPSFactor2Arm(Key key, const Point3& gpsIn, Key armKey, const SharedNoiseModel& model)
+      : GPSFactor2Arm(key, gpsIn, Point3::Zero(), model) {
+    keys_.push_back(armKey);
+  }
+
+  using NoiseModelFactor::unwhitenedError;
+  Vector unwhitenedError(const Values& values, OptionalMatrixVecType H = nullptr) const override;
+
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -434,6 +451,7 @@ public:
 
   /// return the lever arm, a position in the body frame
   inline const Point3 & leverArm() const {
+    if (size() != 1) throw std::logic_error("Lever arm is a key");
     return bL_;
   }
 

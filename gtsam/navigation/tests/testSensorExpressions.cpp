@@ -12,7 +12,10 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/navigation/AttitudeFactor.h>
 #include <gtsam/navigation/CarrierPhaseFactor.h>
+#include <gtsam/navigation/DopplerFactor.h>
+#include <gtsam/navigation/GPSFactor.h>
 #include <gtsam/navigation/NhcFactor.h>
+#include <gtsam/navigation/PseudorangeFactor.h>
 #include <gtsam/nonlinear/ExpressionInputFactor.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/factorTesting.h>
@@ -38,42 +41,41 @@ TEST(SensorExpressions, Mounting) {
   const Point2 pixel(320, 240);
   const StereoPoint2 pair(320, 300, 240);
   const Unit3 gravity(0, 0, 1), measured(.1, .2, 1);
-  for (bool estimateRotation : {false, true}) {
-    for (bool estimateArm : {false, true}) {
-      Values values;
-      values.insert(X(0), pose);
-      values.insert(L(0), Point3(2, 3, 10));
-      if (estimateRotation) values.insert(R(0), mount.rotation());
-      if (estimateArm) values.insert(P(0), mount.translation());
-      const Rot3_ rotationBS =
-          estimateRotation ? Rot3_(R(0)) : Rot3_(mount.rotation());
-      const Point3_ arm =
-          estimateArm ? Point3_(P(0)) : Point3_(mount.translation());
-      const Pose3_ body(X(0));
-      const auto camera = compose(body, Pose3_(Pose3::Create, rotationBS, arm));
-      auto check = [&](const NoiseModelFactor& fixed,
-                       const NoiseModelFactor& variable) {
-        EXPECT(assert_equal(fixed.unwhitenedError(values),
-                            variable.unwhitenedError(values), 1e-9));
-        EXPECT_CORRECT_FACTOR_JACOBIANS(variable, values, 1e-5, 1e-5);
-      };
-      check(
-          Mono(pixel, two, X(0), L(0), K, mount),
-          ExpressionInputFactor(Mono(pixel, two, X(0), L(0), K), X(0), camera));
-      check(Stereo(pair, three, X(0), L(0), Ks, mount),
-            ExpressionInputFactor(Stereo(pair, three, X(0), L(0), Ks), X(0),
-                                  camera));
-      check(RangeFactorWithTransform<Pose3, Point3>(X(0), L(0), 7., one, mount),
-            ExpressionInputFactor(RangeFactor<Point3>(X(0), L(0), 7., one),
-                                  X(0), transformFrom(body, arm)));
-      check(AttitudeFactor<Pose3>(X(0), gravity, two,
-                                  mount.rotation().rotate(measured)),
-            ExpressionInputFactor(
-                AttitudeFactor<Rot3>(X(0), gravity, two, measured), X(0),
-                compose(rotation(body), rotationBS)));
-
-    }
-  }
+  Values values;
+  values.insert(X(0), pose);
+  values.insert(L(0), Point3(2, 3, 10));
+  values.insert(R(0), mount.rotation());
+  values.insert(P(0), mount.translation());
+  values.insert(E(0), mount);
+  values.insert(X(1), NavState(pose, Vector3::Zero()));
+  auto check = [&](const NoiseModelFactor& fixed,
+                   const NoiseModelFactor& variable) {
+    EXPECT(assert_equal(fixed.unwhitenedError(values),
+                        variable.unwhitenedError(values), 1e-9));
+    EXPECT_CORRECT_FACTOR_JACOBIANS(variable, values, 1e-5, 1e-5);
+    CHECK(variable.linearize(values));
+  };
+  check(Mono(pixel, two, X(0), L(0), K, mount),
+        Mono(pixel, two, X(0), L(0), K, E(0)));
+  check(Stereo(pair, three, X(0), L(0), Ks, mount),
+        Stereo(pair, three, X(0), L(0), Ks, E(0)));
+  const Key stereoKey = symbol_shorthand::K(1);
+  values.insert(stereoKey, *Ks);
+  check(Stereo(pair, three, X(0), L(0), Ks, mount),
+        Stereo(pair, three, X(0), L(0), stereoKey, E(0)));
+  using Range = RangeFactorWithTransform<Pose3, Point3>;
+  check(Range(X(0), L(0), 7., mount, one), Range(X(0), L(0), 7., E(0), one));
+  values.insert(B(0), .2);
+  using BiasedRange = RangeFactorWithTransformBias<Pose3, Point3>;
+  check(BiasedRange(X(0), L(0), B(0), 7., mount, one),
+        BiasedRange(X(0), L(0), B(0), 7., E(0), one));
+  check(AttitudeFactor<Pose3>(X(0), gravity, measured, mount.rotation(), two),
+        AttitudeFactor<Pose3>(X(0), gravity, measured, R(0), two));
+  const Point3 gps(4, 5, 6);
+  check(GPSFactorArm(X(0), gps, mount.translation(), three),
+        GPSFactorArm(X(0), gps, P(0), three));
+  check(GPSFactor2Arm(X(1), gps, mount.translation(), three),
+        GPSFactor2Arm(X(1), gps, P(0), three));
 }
 
 TEST(SensorExpressions, PitchYaw) {
@@ -177,30 +179,38 @@ TEST(SensorExpressions, ProjectedCarrierPhase) {
       1.345, noiseModel::mEstimator::Base::Scalar);
   const Pose3 pose(Rot3::Ypr(.7, .1, -.2), Point3(100, 20, 10));
   const Point3 arm(.5, -.4, 1.2);
-  const auto antenna = transformFrom(Pose3_(X(0)), Point3_(L(0)));
-  DoubleDifferenceCarrierPhaseFactor batch(X(0), mode, huber);
+  const Vector3 omega(.3, -.1, .5);
+  const gnss::LeverArm variable(L(0), omega);
+  DoubleDifferenceCarrierPhaseFactorArm batch(X(0), variable, mode, huber);
+  DoubleDifferencePseudorangeFactorArm code(X(0), variable, mode);
+  SingleDifferenceDopplerFactorArm rate(X(0), V(0), variable, mode);
   DoubleDifferenceCarrierPhaseFactorArm fixed(X(0), gnss::LeverArm(arm), mode,
                                              huber);
   Values values;
   values.insert(X(0), pose);
   values.insert(L(0), arm);
+  values.insert(V(0), Vector3(1, 2, 3));
   for (size_t i = 0; i < 5; ++i) {
     const Point3 sat(2e7 * std::cos(i), 2e7 * std::sin(i), 1.5e7);
     const gnss::DifferencedCarrierPhase cp(.19, Point3::Zero(), sat, sat);
     values.insert(N(i), double(i));
     const double observed = cp(pose.transformFrom(arm), i) + 2;
+    code.add(gnss::DifferencedPseudorange(Point3::Zero(), sat, sat), 0., .2);
+    rate.add(gnss::RangeRate(sat, Vector3(0, 1000, 500), pose.translation()),
+             0., .2);
     batch.add(N(i), cp, observed, .2);
     fixed.add(N(i), cp, observed, .2);
   }
-  EXPECT_CORRECT_FACTOR_JACOBIANS(ExpressionInputFactor(batch, X(0), antenna),
-                                  values, 1e-3, 5e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(batch, values, 1e-3, 5e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(code, values, 1e-3, 5e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(rate, values, 1e-5, 1e-6);
 
   // Perturb one ambiguity to activate Huber weighting.
   values.update(N(0), 30.);
-  const ExpressionInputFactor bound(batch, X(0), antenna);
-  EXPECT_DOUBLES_EQUAL(fixed.error(values), bound.error(values), 1e-9);
+  EXPECT_DOUBLES_EQUAL(fixed.error(values), batch.error(values), 1e-9);
   const auto a = std::dynamic_pointer_cast<JacobianFactor>(fixed.linearize(values));
-  const auto b = std::dynamic_pointer_cast<JacobianFactor>(bound.linearize(values));
+  const auto b =
+      std::dynamic_pointer_cast<JacobianFactor>(batch.linearize(values));
   CHECK(a && b);
   EXPECT(assert_equal(Vector(a->getb()), Vector(b->getb()), 1e-9));
   for (Key key : fixed.keys())

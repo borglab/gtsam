@@ -65,6 +65,22 @@ class TestExpressionInputs(unittest.TestCase):
             self.assertAlmostEqual(factor.error(values), expected.error(values))
             self.assertEqual(factor.linearize(values).jacobian()[0].shape, (2, dim))
 
+    def test_mount_keys(self):
+        noise = gtsam.noiseModel.Unit.Create(3)
+        pixel = gtsam.StereoPoint2(420., 400., 240.)
+        K = gtsam.Cal3_S2Stereo(500., 500., 0., 320., 240., .2)
+        values = gtsam.Values()
+        values.insert(1, gtsam.Pose3())
+        values.insert(2, np.array([1., 0., 5.]))
+        values.insert(3, K)
+        values.insert(4, gtsam.Pose3())
+        stereo = gtsam.GenericStereoFactor3D(pixel, noise, 1, 2, 3, 4)
+        self.assertAlmostEqual(stereo.error(values), 0.)
+        self.assertEqual(stereo.linearize(values).jacobian()[0].shape, (3, 21))
+        arm = gtsam.gnss.LeverArm(2)
+        code = gtsam.DoubleDifferencePseudorangeFactorArm(1, arm)
+        self.assertEqual(list(code.keys()), [1, 2])
+
     def test_rotation_only(self):
         noise = gtsam.noiseModel.Unit.Create(6)
         original = gtsam.PriorFactorPose3(1, gtsam.Pose3(), noise)

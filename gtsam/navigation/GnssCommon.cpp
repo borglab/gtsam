@@ -122,7 +122,11 @@ Matrix16 LeverArm::antennaPoseJacobian(const Matrix13& H_antenna,
 
 //*****************************************************************************
 void LeverArm::print() const {
-  gtsam::print(Vector(b), "lever arm (body frame meters): ");
+  if (offsetKey)
+    std::cout << "lever arm key: " << DefaultKeyFormatter(*offsetKey)
+              << std::endl;
+  else
+    gtsam::print(Vector(b), "lever arm (body frame meters): ");
   if (ecef_T_nav) ecef_T_nav->print("ecef_T_nav: ");
   if (!leverVelocity.isZero(0.0))
     gtsam::print(Vector(leverVelocity), "lever velocity omega x b (m/s): ");
@@ -130,6 +134,9 @@ void LeverArm::print() const {
 
 //*****************************************************************************
 bool LeverArm::equals(const LeverArm& other, double tol) const {
+  if (offsetKey != other.offsetKey ||
+      !traits<Vector3>::Equals(angularVelocity, other.angularVelocity, tol))
+    return false;
   if (!traits<Point3>::Equals(b, other.b, tol)) return false;
   if (!traits<Vector3>::Equals(leverVelocity, other.leverVelocity, tol))
     return false;

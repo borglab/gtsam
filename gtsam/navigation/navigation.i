@@ -770,6 +770,12 @@ virtual class AHRSFactor : gtsam::NoiseModelFactor {
 template<VALUE = {gtsam::Rot3, gtsam::Pose3, gtsam::NavState, gtsam::Gal3,
                   gtsam::Se23, gtsam::ExtendedPose3d}>
 virtual class AttitudeFactor : gtsam::NoiseModelFactor {
+  AttitudeFactor(gtsam::Key key, const gtsam::Unit3& ref,
+                 const gtsam::Unit3& measured, const gtsam::Rot3& mount,
+                 const gtsam::noiseModel::Base* model);
+  AttitudeFactor(gtsam::Key key, const gtsam::Unit3& ref,
+                 const gtsam::Unit3& measured, gtsam::Key mountKey,
+                 const gtsam::noiseModel::Base* model);
   AttitudeFactor(gtsam::Key key, const gtsam::Unit3& nRef,
                  const gtsam::noiseModel::Base* model,
                  const gtsam::Unit3& bMeasured);

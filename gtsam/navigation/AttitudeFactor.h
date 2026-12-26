@@ -109,6 +109,40 @@ class GTSAM_EXPORT AttitudeFactor : public NoiseModelFactorN<VALUE> {
                  const Unit3& bMeasured = Unit3(0, 0, 1))
       : Base(model, key), nRef_(nRef), bMeasured_(bMeasured) {}
 
+  /// Rotate the sensor direction into the body with a constant or shared Rot3.
+  AttitudeFactor(Key key, const Unit3& ref, const Unit3& measured,
+                 const Rot3& mount, const SharedNoiseModel& model)
+      : AttitudeFactor(key, ref, model, mount.rotate(measured)) {}
+
+  AttitudeFactor(Key key, const Unit3& ref, const Unit3& measured, Key mountKey,
+                 const SharedNoiseModel& model)
+      : AttitudeFactor(key, ref, model, measured) {
+    this->keys_.push_back(mountKey);
+  }
+
+  using NoiseModelFactor::unwhitenedError;
+  Vector unwhitenedError(const Values& values,
+                         OptionalMatrixVecType H = nullptr) const override {
+    if (this->size() == 1) return Base::unwhitenedError(values, H);
+    const auto state = values.at<VALUE>(this->keys_[0]);
+    const Rot3 mount = values.at<Rot3>(this->keys_[1]);
+    Matrix Drotation;
+    const Rot3 body = [&]() {
+      if constexpr (std::is_same_v<VALUE, Rot3>)
+        return state;
+      else
+        return state.rotation(H ? &Drotation : nullptr);
+    }();
+    if (!H) return attitudeError(body.compose(mount));
+    Matrix3 Dbody;
+    Matrix23 Dsensor;
+    const auto error = attitudeError(body.compose(mount, Dbody), Dsensor);
+    (*H)[0] = Dsensor * Dbody;
+    if constexpr (!std::is_same_v<VALUE, Rot3>) (*H)[0] *= Drotation;
+    (*H)[1] = Dsensor;
+    return error;
+  }
+
   ~AttitudeFactor() override {}
 
   /** vector of errors */

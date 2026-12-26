@@ -325,7 +325,7 @@ Multiple signals from the same satellite can share one slant ionosphere key whil
 
 All four differential families (`DoubleDifference`, `ReceiverDifference`, `SatelliteDifference`, and `Differential`) share this batch layout.
 The constructor takes the receiver key and any shared clock key, while each `add()` call appends the observation's correction or ambiguity keys followed by `model`, `measured`, and optional `sigma`.
-Repeated keys reuse their existing column, producing the key order receiver, optional clock, corrections, and ambiguities (each in first-seen order).
+Repeated keys reuse their existing column, producing the key order receiver, optional clock, corrections, and ambiguities (each in first-seen order). A keyed antenna offset follows all row keys as a single three-column block.
 For known-base models, the base-side range is cached at construction time.
 
 `Differential` and `SatelliteDifference` take ordinary `Pseudorange` and `CarrierPhase` models via `add(...)`, and `CorrectionPolicy<Model>` subtracts the satellite correction $\delta_s$ (meters) from each residual with constant derivative $-1$:
@@ -445,7 +445,13 @@ $$
 struct LeverArm {
   Point3 b;                         // b
   std::optional<Pose3> ecef_T_nav;  // (Q, d)
-  Vector3 leverVelocity;            // ω × b
+  Vector3 leverVelocity;            // ω × b for a fixed offset
+  std::optional<Key> offsetKey;
+  Vector3 angularVelocity;          // ω for a keyed offset
+
+  explicit LeverArm(Key key, const std::optional<Pose3>& nav = std::nullopt);
+  LeverArm(Key key, const Vector3& omega,
+           const std::optional<Pose3>& nav = std::nullopt);
 
   explicit LeverArm(const Point3& offset,  // b
                     const std::optional<Pose3>& nav = std::nullopt);
@@ -461,12 +467,18 @@ struct LeverArm {
 };
 ```
 
-The offset-only constructor sets `leverVelocity` to zero, so the same `LeverArm` can serve code, phase, and Doppler factors at one epoch (position measurements read only $b$ and `ecef_T_nav`).
+Use a Point3 for a fixed offset or its key for calibration. The batch reads
+the current offset from `Values` once per evaluation. Reuse the same key
+across epochs for a rigid installation. Pass the body rate for Doppler
+during turns. Omitting the rate assumes zero rotational velocity.
+The position derivative with respect to the offset is $QR$.
 For a row position gradient $g=\partial r/\partial p$, the pose Jacobian block is $gD_Tp$; a double difference substitutes $g_j-g_i$ for $g$.
 
 ### 5.2. Antenna velocity
 
-Given a known body angular velocity $\omega$ (rad/s), `LeverArm` caches $w=\omega\times b$.
+For fixed offsets and a known body angular velocity $\omega$ (rad/s), `LeverArm` caches $w=\omega\times b$.
+For a keyed offset the batch recomputes $w$ at the current estimate.
+Its antenna velocity derivative with respect to the offset is $R[\omega]_\times$.
 From the body origin's navigation-frame velocity $v_o$, the second `operator()` overload returns the antenna velocity in the same frame and optionally its rotation derivative.
 
 $$
