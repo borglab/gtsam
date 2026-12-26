@@ -29,6 +29,7 @@
 #include <boost/serialization/extended_type_info_typeid.hpp>
 #include <boost/serialization/nvp.hpp>
 #include <boost/serialization/type_info_implementation.hpp>
+#include <boost/serialization/void_cast.hpp>
 #endif
 
 #include <algorithm>
@@ -51,8 +52,13 @@ namespace gtsam {
       : boost::serialization::extended_type_info_typeid<FACTOR> {
     const boost::serialization::extended_type_info*
     get_derived_extended_type_info(const FACTOR& factor) const {
+      // Boost also knows types that some code only archives by value. It can
+      // save one through this pointer only if it knows how to cast to it.
       const auto* type = this->get_extended_type_info(typeid(factor));
-      return type ? type : this->get_extended_type_info(factor.archivedType());
+      const bool registered =
+          type && boost::serialization::void_downcast(*type, *this, &factor);
+      return registered ? type
+                        : this->get_extended_type_info(factor.archivedType());
     }
   };
   }  // namespace internal

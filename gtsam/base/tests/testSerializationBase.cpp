@@ -203,7 +203,8 @@ TEST(Serialization, NonfiniteNumbers) {
     EXPECT(same(kNumbers, actual));
 }
 
-// Visual C++ adds the kind of NaN in parentheses. Other words are still errors.
+// Visual C++ adds the kind of NaN in parentheses. Other words are still errors,
+// and so is a missing separator, which could change the next number.
 TEST(Serialization, WordsForNonfiniteNumbers) {
   const Vector2 expected(Limits::quiet_NaN(), 1.0);
   const std::string archive = serialize(expected);
@@ -216,7 +217,8 @@ TEST(Serialization, WordsForNonfiniteNumbers) {
     deserialize(replaceNaN(word), actual);
     EXPECT(same(expected, actual));
   }
-  for (const std::string word : {"nap", "in", "-", "--1", "nan(ind"}) {
+  for (const std::string word :
+       {"nap", "in", "-", "--1", "nan(ind", "inf12.0", "nan0.5", "-inf.52"}) {
     Vector2 actual;
     CHECK_EXCEPTION(deserialize(replaceNaN(word), actual),
                     boost::archive::archive_exception);

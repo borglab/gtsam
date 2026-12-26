@@ -88,6 +88,10 @@ class NonfiniteNumGet : public std::num_get<char> {
         word += *it;
       }
       if (it == end) state |= std::ios_base::eofbit;
+      // Without a separator, the next number would change without an error.
+      if (it != end && *it != '<' && !std::isspace(*it, stream.getloc())) {
+        word.clear();
+      }
       if (word == "inf") {
         value = std::numeric_limits<double>::infinity();
       } else if (word == "nan" || word == "nan(ind)" || word == "nan(snan)") {

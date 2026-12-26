@@ -262,6 +262,13 @@ TEST(Serialization, hardConstraintKeepsItsInformation) {
   EXPECT(assert_equal(expected.information(), actual.information(), 0.0));
 }
 
+// In a constrained model, a sigma that is NaN counts as a hard constraint.
+TEST(Serialization, constrainedModelWithNaN) {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT(restoresNumbers(
+      noiseModel::Constrained::MixedSigmas(Vector3(1.0, nan, 0.2))));
+}
+
 // A component without information has an infinite sigma.
 TEST(Serialization, diagonalModelsWithZeroPrecision) {
   const double inf = std::numeric_limits<double>::infinity();
@@ -372,6 +379,55 @@ TEST(Serialization, fixed_size_factors) {
   EXPECT(equalsObj(graph));
   EXPECT(equalsXML(graph));
   EXPECT(equalsBinary(graph));
+}
+
+/* ************************************************************************* */
+// Boost also knows a type that some code only archives by value. It still
+// cannot save one through a pointer to its base class.
+TEST(Serialization, fixed_size_factor_known_to_boost) {
+  const auto factor = std::make_shared<FixedJacobianFactor<2, 2>>(
+      KeyVector{4}, std::vector<Matrix>{2.0 * I_2x2}, Vector2(1.0, 2.0));
+  EXPECT(!serialize(*factor).empty());
+
+  GaussianFactorGraph graph;
+  graph.push_back(factor);
+  EXPECT(equalsObj(graph));
+  EXPECT(equalsXML(graph));
+  EXPECT(equalsBinary(graph));
+}
+
+/* ************************************************************************* */
+namespace {
+struct RegisteredFactor : JacobianFactor {
+  double weight = 0.0;
+  template <class ARCHIVE>
+  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(JacobianFactor);
+    ar& BOOST_SERIALIZATION_NVP(weight);
+  }
+};
+}  // namespace
+
+// Registered types are still stored as they are, also without an export key.
+TEST(Serialization, registered_factor) {
+  auto factor = std::make_shared<RegisteredFactor>();
+  factor->weight = 2.0;
+  GaussianFactorGraph graph, loaded;
+  graph.push_back(factor);
+
+  std::stringstream stream;
+  {
+    boost::archive::text_oarchive archive(stream);
+    archive.register_type<RegisteredFactor>();
+    archive << graph;
+  }
+  boost::archive::text_iarchive archive(stream);
+  archive.register_type<RegisteredFactor>();
+  archive >> loaded;
+
+  const auto actual = std::dynamic_pointer_cast<RegisteredFactor>(loaded.at(0));
+  CHECK(actual);
+  EXPECT_DOUBLES_EQUAL(2.0, actual->weight, 0.0);
 }
 
 /* ************************************************************************* */

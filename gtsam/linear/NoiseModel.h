@@ -33,6 +33,7 @@
 #include <boost/serialization/shared_ptr.hpp>
 #endif
 
+#include <limits>
 #include <optional>
 #include <type_traits>
 
@@ -576,6 +577,11 @@ namespace gtsam {
       void serialize(ARCHIVE & ar, const unsigned int /*version*/) {
         ar & BOOST_SERIALIZATION_BASE_OBJECT_NVP(Diagonal);
         ar & BOOST_SERIALIZATION_NVP(mu_);
+        // As in the constructors, NaN counts as a hard constraint.
+        if (ARCHIVE::is_loading::value) {
+          precisions_ = precisions_.array().isNaN().select(
+              std::numeric_limits<double>::infinity(), precisions_.array());
+        }
       }
 #endif
 
