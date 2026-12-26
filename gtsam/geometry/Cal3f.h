@@ -126,6 +126,8 @@ class GTSAM_EXPORT Cal3f : public Cal3 {
     ar& BOOST_SERIALIZATION_NVP(fx_);
     ar& BOOST_SERIALIZATION_NVP(u0_);
     ar& BOOST_SERIALIZATION_NVP(v0_);
+    // fy_ is not archived, because it always equals fx_.
+    if (Archive::is_loading::value) fy_ = fx_;
   }
 #endif
 

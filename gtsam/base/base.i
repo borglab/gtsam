@@ -9,16 +9,30 @@ namespace gtsam {
 #include <gtsam/geometry/Cal3Fisheye.h>
 #include <gtsam/geometry/Cal3Unified.h>
 #include <gtsam/geometry/Cal3_S2.h>
+#include <gtsam/geometry/Cal3f.h>
 #include <gtsam/geometry/CalibratedCamera.h>
 #include <gtsam/geometry/EssentialMatrix.h>
+#include <gtsam/geometry/ExtendedPose3.h>
+#include <gtsam/geometry/Gal3.h>
+#include <gtsam/geometry/PinholeCamera.h>
+#include <gtsam/geometry/PinholePose.h>
 #include <gtsam/geometry/Point2.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/geometry/Rot2.h>
 #include <gtsam/geometry/Rot3.h>
+#include <gtsam/geometry/SL4.h>
+#include <gtsam/geometry/SO3.h>
+#include <gtsam/geometry/SO4.h>
+#include <gtsam/geometry/SOn.h>
+#include <gtsam/geometry/Similarity2.h>
+#include <gtsam/geometry/Similarity3.h>
+#include <gtsam/geometry/SphericalCamera.h>
 #include <gtsam/geometry/StereoPoint2.h>
+#include <gtsam/geometry/Unit3.h>
 #include <gtsam/navigation/ImuBias.h>
+#include <gtsam/navigation/NavState.h>
 
 // #####
 
@@ -100,12 +114,31 @@ virtual class Value {
   size_t dim() const;
 };
 
+// Python and MATLAB can only archive Values if this list has all types in them.
+// It should have each type with archive code that Values.insert() in values.i
+// takes, or that wrapped functions store, such as Vector1 and Vector6.
 #include <gtsam/base/GenericValue.h>
 template <T = {gtsam::Vector, gtsam::Matrix, gtsam::Point2, gtsam::Point3, gtsam::Rot2,
                gtsam::Rot3, gtsam::Pose2, gtsam::Pose3, gtsam::StereoPoint2,
                gtsam::Cal3_S2, gtsam::Cal3DS2, gtsam::Cal3Bundler,
                gtsam::Cal3Fisheye, gtsam::Cal3Unified, gtsam::EssentialMatrix,
-               gtsam::CalibratedCamera, gtsam::imuBias::ConstantBias}>
+               gtsam::CalibratedCamera, gtsam::imuBias::ConstantBias, double,
+               gtsam::Vector1, gtsam::Vector6, gtsam::Unit3, gtsam::NavState,
+               gtsam::Gal3, gtsam::Se23, gtsam::ExtendedPose3d,
+               gtsam::Similarity2, gtsam::Similarity3, gtsam::SL4, gtsam::SO3,
+               gtsam::SO4, gtsam::SOn, gtsam::Cal3f, gtsam::SphericalCamera,
+               gtsam::PinholeCamera<gtsam::Cal3_S2>,
+               gtsam::PinholeCamera<gtsam::Cal3DS2>,
+               gtsam::PinholeCamera<gtsam::Cal3Bundler>,
+               gtsam::PinholeCamera<gtsam::Cal3Fisheye>,
+               gtsam::PinholeCamera<gtsam::Cal3Unified>,
+               gtsam::PinholeCamera<gtsam::Cal3f>,
+               gtsam::PinholePose<gtsam::Cal3_S2>,
+               gtsam::PinholePose<gtsam::Cal3DS2>,
+               gtsam::PinholePose<gtsam::Cal3Bundler>,
+               gtsam::PinholePose<gtsam::Cal3Fisheye>,
+               gtsam::PinholePose<gtsam::Cal3Unified>,
+               gtsam::PinholePose<gtsam::Cal3f>}>
 virtual class GenericValue : gtsam::Value {
   void serializable() const;
 };

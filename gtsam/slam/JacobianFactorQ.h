@@ -70,6 +70,15 @@ public:
     // Which is then passed to the normal JacobianFactor constructor
     JacobianFactor::fillTerms(QF, - Q * b, model);
   }
+
+private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  /// Archives store a JacobianFactor, as this class adds no data to it.
+  const std::type_info& archivedType() const override {
+    return typeid(*this) == typeid(JacobianFactorQ) ? typeid(JacobianFactor)
+                                                    : typeid(*this);
+  }
+#endif
 };
 // end class JacobianFactorQ
 

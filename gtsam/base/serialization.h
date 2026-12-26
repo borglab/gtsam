@@ -25,8 +25,11 @@
 
 #include <Eigen/Core>
 #include <fstream>
+#include <limits>
+#include <locale>
 #include <sstream>
 #include <string>
+#include <typeinfo>
 
 // includes for standard serialization types
 #include <boost/serialization/version.hpp>
@@ -44,6 +47,7 @@
 #include <boost/archive/xml_oarchive.hpp>
 #include <boost/archive/binary_iarchive.hpp>
 #include <boost/archive/binary_oarchive.hpp>
+#include <boost/io/ios_state.hpp>
 #include <boost/serialization/export.hpp>
 
 // Workaround a bug in GCC >= 7 and C++17
@@ -59,6 +63,66 @@ template<> struct traits<boost::serialization::U> {enum {Flags=0};};
 
 namespace gtsam {
 
+namespace internal {
+
+/// Reads infinity and NaN too, which output streams write as words, but input
+/// streams usually cannot read back.
+class NonfiniteNumGet : public std::num_get<char> {
+ protected:
+  using std::num_get<char>::do_get;
+
+  iter_type do_get(iter_type it, iter_type end, std::ios_base& stream,
+                   std::ios_base::iostate& state,
+                   double& value) const override {
+    const bool negative = it != end && *it == '-';
+    if (negative) ++it;
+    const char next = it != end ? *it : '\0';
+    const bool secondSign = negative && (next == '-' || next == '+');
+    if (next != 'i' && next != 'n' && !secondSign) {
+      it = std::num_get<char>::do_get(it, end, stream, state, value);
+    } else {
+      std::string word;
+      for (; it != end && (std::isalpha(*it, std::locale::classic()) ||
+                           *it == '(' || *it == ')');
+           ++it) {
+        word += *it;
+      }
+      if (it == end) state |= std::ios_base::eofbit;
+      // Without a separator, the next number would change without an error.
+      if (it != end && *it != '<' && !std::isspace(*it, stream.getloc())) {
+        word.clear();
+      }
+      if (word == "inf") {
+        value = std::numeric_limits<double>::infinity();
+      } else if (word == "nan" || word == "nan(ind)" || word == "nan(snan)") {
+        // Visual C++ writes the kind of NaN in parentheses.
+        value = std::numeric_limits<double>::quiet_NaN();
+      } else {
+        value = 0.0;
+        state |= std::ios_base::failbit;
+      }
+    }
+    if (negative) value = -value;
+    return it;
+  }
+};
+
+/// Lets a stream read infinity and NaN as long as this object exists.
+struct NonfiniteReader : boost::io::ios_locale_saver {
+  explicit NonfiniteReader(std::istream& stream)
+      : boost::io::ios_locale_saver(stream, extend(stream.getloc())) {}
+
+ private:
+  // A stream that already has its own way to read numbers keeps it.
+  static std::locale extend(const std::locale& locale) {
+    const auto& reader = std::use_facet<std::num_get<char>>(locale);
+    if (typeid(reader) != typeid(std::num_get<char>)) return locale;
+    return std::locale(locale, new NonfiniteNumGet);
+  }
+};
+
+}  // namespace internal
+
 /** @name Standard serialization
  *  Serialization in default compressed format
  */
@@ -73,6 +137,7 @@ void serializeToStream(const T& input, std::ostream& out_archive_stream) {
 /// deserializes from a stream
 template <class T>
 void deserializeFromStream(std::istream& in_archive_stream, T& output) {
+  const internal::NonfiniteReader reader(in_archive_stream);
   boost::archive::text_iarchive in_archive(in_archive_stream);
   in_archive >> output;
 }
@@ -141,6 +206,7 @@ void serializeToXMLStream(const T& input, std::ostream& out_archive_stream,
 template <class T>
 void deserializeFromXMLStream(std::istream& in_archive_stream, T& output,
                     const std::string& name = "data") {
+  const internal::NonfiniteReader reader(in_archive_stream);
   boost::archive::xml_iarchive in_archive(in_archive_stream);
   in_archive >> boost::serialization::make_nvp(name.c_str(), output);
 }

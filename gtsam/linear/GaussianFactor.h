@@ -217,3 +217,8 @@ struct traits<GaussianFactor> : public Testable<GaussianFactor> {
 };
 
 } // \ namespace gtsam
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+BOOST_CLASS_TYPE_INFO(gtsam::GaussianFactor,
+                      gtsam::internal::FactorTypeInfo<gtsam::GaussianFactor>)
+#endif

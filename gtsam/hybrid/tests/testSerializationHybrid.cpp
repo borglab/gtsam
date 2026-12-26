@@ -24,7 +24,9 @@
 #include <gtsam/hybrid/HybridConditional.h>
 #include <gtsam/hybrid/HybridGaussianConditional.h>
 #include <gtsam/hybrid/HybridGaussianFactor.h>
+#include <gtsam/hybrid/HybridGaussianFactorGraph.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/linear/FixedJacobianFactor.h>
 #include <gtsam/linear/GaussianConditional.h>
 
 #include "Switching.h"
@@ -153,6 +155,24 @@ TEST(HybridSerialization, HybridGaussianConditionalConstantAndPruned) {
     EXPECT_DOUBLES_EQUAL(gm.negLogConstant(), deserialized->negLogConstant(),
                          1e-9);
     EXPECT(deserialized->pruned());
+  }
+}
+
+/* ****************************************************************************/
+// The graph holds Factor pointers, here to a type that is not registered.
+TEST(HybridSerialization, HybridGaussianFactorGraph) {
+  using Fixed = FixedJacobianFactor<1, 1, 1>;
+  const Fixed factor({X(0), X(1)}, {I_1x1, 2.0 * I_1x1}, Vector1(3.0));
+  HybridGaussianFactorGraph graph, text, xml, binary;
+  graph.push_back(std::make_shared<Fixed>(factor));
+  roundtrip(graph, text);
+  roundtripXML(graph, xml);
+  roundtripBinary(graph, binary);
+
+  // The graph itself only compares the keys of its factors.
+  for (const HybridGaussianFactorGraph& loaded : {text, xml, binary}) {
+    const auto actual = std::dynamic_pointer_cast<JacobianFactor>(loaded.at(0));
+    EXPECT(actual && assert_equal<JacobianFactor>(factor, *actual));
   }
 }
 

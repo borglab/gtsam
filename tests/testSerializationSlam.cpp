@@ -45,6 +45,7 @@
 #include <gtsam/geometry/SimpleCamera.h>
 
 #include <gtsam/constrained/NonlinearEquality.h>
+#include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam/nonlinear/PriorFactor.h>
 #include <gtsam/linear/SubgraphPreconditioner.h>
 #include <gtsam/linear/GaussianISAM.h>
@@ -598,6 +599,37 @@ TEST (testSerializationSLAM, factors) {
   EXPECT(equalsBinary<GeneralSFMFactor2Cal3_S2>(generalSFMFactor2Cal3_S2));
 
   EXPECT(equalsBinary<GenericStereoFactor3D>(genericStereoFactor3D));
+}
+
+/* ************************************************************************* */
+// ISAM2 also archives its linear factors. Those of a BetweenFactor have the
+// type FixedJacobianFactor, which is not registered.
+TEST(testSerializationSLAM, ISAM2) {
+  const auto model = noiseModel::Isotropic::Sigma(6, 0.1);
+  const Pose3 step(Rot3::Yaw(0.1), Point3(1.0, 0.0, 0.0));
+  NonlinearFactorGraph graph;
+  graph.addPrior(X(0), Pose3(), model);
+  graph.emplace_shared<BetweenFactorPose3>(X(0), X(1), step, model);
+  Values values;
+  values.insert(X(0), Pose3());
+  values.insert(X(1), Pose3());
+  ISAM2 isam;
+  isam.update(graph, values);
+
+  ISAM2 loaded;
+  roundtripBinary(isam, loaded);
+  EXPECT(assert_equal(isam.calculateEstimate(), loaded.calculateEstimate()));
+
+  // The next update uses the linear factors again.
+  NonlinearFactorGraph newFactors;
+  newFactors.emplace_shared<BetweenFactorPose3>(X(1), X(2), step, model);
+  Values newValues;
+  newValues.insert(X(2), step);
+  isam.update(newFactors, newValues);
+  loaded.update(newFactors, newValues);
+  EXPECT(assert_equal(isam.calculateEstimate(), loaded.calculateEstimate()));
+  EXPECT(assert_equal(isam.marginalCovariance(X(2)),
+                      loaded.marginalCovariance(X(2))));
 }
 
 /* ************************************************************************* */
