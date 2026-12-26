@@ -467,7 +467,7 @@ double proxy3(double x) {
 TEST(Chebyshev2, Derivative6) {
   // calculate expected values by numerical derivative of synthesis
   const double x = 0.2;
-  Matrix numeric_dTdx = numericalDerivative11<double, double>(proxy3, x);
+  const auto numeric_dTdx = numericalDerivative11<double, double>(proxy3, x);
 
   // Calculate derivatives at Chebyshev points using D3, interpolate
   Matrix D6 = Chebyshev2::DifferentiationMatrix(6);
@@ -491,7 +491,7 @@ TEST(Chebyshev2, Derivative6_03) {
 
   // calculate expected values by numerical derivative of synthesis
   const double x = 0.2;
-  Matrix numeric_dTdx = numericalDerivative11<double, double>(proxy4, x);
+  const auto numeric_dTdx = numericalDerivative11<double, double>(proxy4, x);
 
   // Calculate derivatives at Chebyshev points using D3, interpolate
   Matrix D6 = Chebyshev2::DifferentiationMatrix(6, 0, 3);

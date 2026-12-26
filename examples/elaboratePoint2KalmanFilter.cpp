@@ -360,7 +360,6 @@ int main() {
 
   // Solve the linear factor graph, converting it into a linear Bayes Network ( P(x0,x1) = P(x0|x1)*P(x1) )
   GaussianBayesNet::shared_ptr updatedBayesNet3 = linearFactorGraph->eliminateSequential(*ordering);
-  const GaussianConditional::shared_ptr& updatedConditional3 = updatedBayesNet3->back();
 
   // Extract the current estimate of x2 from the Bayes Network
   VectorValues updatedResult3 = updatedBayesNet3->optimize();
