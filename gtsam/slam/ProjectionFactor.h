@@ -33,7 +33,7 @@ namespace gtsam {
 
   /**
    * Non-linear factor for a constraint derived from a 2D measurement. 
-   * The calibration is known here.
+   * Calibration and sensor pose can be constants or keys.
    * The main building block for visual SLAM.
    * @ingroup slam
    */
@@ -106,6 +106,29 @@ namespace gtsam {
           Base(model, poseKey, pointKey), measured_(measured), K_(K), body_P_sensor_(body_P_sensor),
           throwCheirality_(throwCheirality), verboseCheirality_(verboseCheirality) {}
 
+    /// Estimate a shared body-to-camera transform with fixed intrinsics.
+    GenericProjectionFactor(const Point2& measured, const SharedNoiseModel& model,
+        Key poseKey, Key pointKey, const std::shared_ptr<CALIBRATION>& K, Key sensorKey)
+        : GenericProjectionFactor(measured, model, poseKey, pointKey, K) {
+      if (!K) throw std::invalid_argument("Missing camera calibration");
+      this->keys_.push_back(sensorKey);
+    }
+
+    /// Estimate camera intrinsics, optionally with a fixed sensor transform.
+    GenericProjectionFactor(const Point2& measured, const SharedNoiseModel& model,
+        Key poseKey, Key pointKey, Key calibrationKey, std::optional<POSE> sensor = {})
+        : GenericProjectionFactor(measured, model, poseKey, pointKey,
+                                  std::shared_ptr<CALIBRATION>(), sensor) {
+      this->keys_.push_back(calibrationKey);
+    }
+
+    /// Estimate both intrinsics and the sensor transform.
+    GenericProjectionFactor(const Point2& measured, const SharedNoiseModel& model,
+        Key poseKey, Key pointKey, Key calibrationKey, Key sensorKey)
+        : GenericProjectionFactor(measured, model, poseKey, pointKey, calibrationKey) {
+      this->keys_.push_back(sensorKey);
+    }
+
     /** Virtual destructor */
     ~GenericProjectionFactor() override {}
 
@@ -133,7 +156,7 @@ namespace gtsam {
       return e
           && Base::equals(p, tol)
           && traits<Point2>::Equals(this->measured_, e->measured_, tol)
-          && this->K_->equals(*e->K_, tol)
+          && ((!K_ && !e->K_) || (K_ && e->K_ && K_->equals(*e->K_, tol)))
           && ((!body_P_sensor_ && !e->body_P_sensor_) || (body_P_sensor_ && e->body_P_sensor_ && body_P_sensor_->equals(*e->body_P_sensor_)));
     }
 
@@ -141,40 +164,65 @@ namespace gtsam {
     Vector2 evaluateError(const Pose3& pose, const Point3& point,
                           OptionalMatrixType H1,
                           OptionalMatrixType H2) const override {
+      if (this->size() != 2 || !K_)
+        throw std::logic_error("Use unwhitenedError(Values) for keyed calibration");
+      return project(pose, point, *K_, body_P_sensor_ ? &*body_P_sensor_ : nullptr,
+                     H1, H2, nullptr, nullptr);
+    }
+
+    using NoiseModelFactor::unwhitenedError;
+    Vector unwhitenedError(const Values& values, OptionalMatrixVecType H = nullptr) const override {
+      if (this->size() == 2) return Base::unwhitenedError(values, H);
+      if (!this->active(values)) return Vector2::Zero();
+      const KeyVector& keys = this->keys_;
+      const auto& calibration = K_ ? *K_ : values.at(keys[2]).cast<CALIBRATION>();
+      const bool estimateSensor = keys.size() > (K_ ? 2u : 3u);
+      const POSE* sensor = estimateSensor ? &values.at(keys.back()).cast<POSE>() :
+          (body_P_sensor_ ? &*body_P_sensor_ : nullptr);
+      return project(values.at<POSE>(keys[0]), values.at<LANDMARK>(keys[1]),
+                     calibration, sensor, H ? &(*H)[0] : nullptr, H ? &(*H)[1] : nullptr,
+                     H && !K_ ? &(*H)[2] : nullptr, H && estimateSensor ? &H->back() : nullptr);
+    }
+
+    std::shared_ptr<GaussianFactor> linearize(const Values& values) const override {
+      // Only the original two-key case has the fixed Jacobian block layout.
+      if (this->size() == 2) return Base::linearize(values);
+      return NoiseModelFactor::linearize(values);
+    }
+
+   private:
+    Vector2 project(const POSE& pose, const LANDMARK& point, const CALIBRATION& calibration,
+                    const POSE* sensor, OptionalMatrixType H1, OptionalMatrixType H2,
+                    OptionalMatrixType Hcal, OptionalMatrixType Hsensor) const {
       try {
-        if(body_P_sensor_) {
-          if(H1) {
-            gtsam::Matrix H0;
-            PinholeCamera<CALIBRATION> camera(pose.compose(*body_P_sensor_, H0), *K_);
-            Point2 reprojectionError(camera.project(point, H1, H2, {}) - measured_);
-            *H1 = *H1 * H0;
-            return reprojectionError;
-          } else {
-            PinholeCamera<CALIBRATION> camera(pose.compose(*body_P_sensor_), *K_);
-            return camera.project(point, H1, H2, {}) - measured_;
-          }
-        } else {
-          PinholeCamera<CALIBRATION> camera(pose, *K_);
-          return camera.project(point, H1, H2, {}) - measured_;
-        }
-      } catch( CheiralityException& e) {
+        Matrix Hbody;
+        const auto cameraPose = sensor ? pose.compose(*sensor, H1 ? &Hbody : nullptr) : pose;
+        const PinholeCamera<CALIBRATION> camera(cameraPose, calibration);
+        const Vector2 error = camera.project(point, H1, H2, Hcal) - measured_;
+        if (Hsensor) *Hsensor = *H1;
+        if (sensor && H1) *H1 = *H1 * Hbody;
+        return error;
+      } catch (CheiralityException& e) {
         if (H1) *H1 = Matrix::Zero(2,6);
         if (H2) *H2 = Matrix::Zero(2,3);
+        if (Hsensor) *Hsensor = Matrix::Zero(2,6);
+        if (Hcal) *Hcal = Matrix::Zero(2, traits<CALIBRATION>::dimension);
         if (verboseCheirality_)
           std::cout << e.what() << ": Landmark "<< DefaultKeyFormatter(this->key2()) <<
               " moved behind camera " << DefaultKeyFormatter(this->key1()) << std::endl;
         if (throwCheirality_)
           throw CheiralityException(this->key2());
       }
-      return Vector2::Constant(2.0 * K_->fx());
+      return Vector2::Constant(2.0 * calibration.fx());
     }
 
+   public:
     /** return the measurement */
     const Point2& measured() const {
       return measured_;
     }
 
-    /** return the calibration object */
+    /** Return the fixed calibration, or nullptr when it is a key. */
     const std::shared_ptr<CALIBRATION> calibration() const {
       return K_;
     }

@@ -79,7 +79,37 @@ The constraints nest for a single direction: the heading is the azimuth part of 
 - **[GPSFactor](doc/GPSFactor.ipynb)**: Factor for incorporating GPS position measurements.
 - **[BarometricFactor](doc/BarometricFactor.ipynb)**: Incorporates barometric altitude measurements.
 
-### Sensor mounting calibration in C++
+### Sensor mounting calibration
+
+Pass constants for known parameters and keys for parameters to estimate.
+Initialize each key in `Values` and reuse it across epochs for a rigid mount.
+These constructors work in C++ and Python.
+
+```cpp
+graph.add(NhcFactor(X(k), V(k), omega, arm, reference, noise));
+graph.add(NhcFactor(X(k), V(k), omega, L(0), reference, noise));
+graph.add(NhcFactor(X(k), V(k), omega, arm, M(0), reference, noise));
+graph.add(NhcFactor(X(k), V(k), omega, L(0), M(0), reference, noise));
+```
+
+Choose one of these alternatives per observation. The lever arm `L(0)` is a
+body-frame Vector3 in meters. The mounting key `M(0)` is a Vector2 containing
+pitch and yaw in radians. The rotation is
+`reference * Rz(yaw) * Ry(pitch)`, with identity as the default reference.
+NHC alone cannot observe roll about the forward axis. Use
+`unwhitenedError(values)` to evaluate factors with calibration keys.
+
+For a camera, supply a calibration object or its key and a fixed Pose3 or
+its key. Here both intrinsics and the camera pose in the body are estimated.
+
+```python
+graph.add(gtsam.GenericProjectionFactorCal3_S2(
+    pixel, noise, body_key, landmark_key, calibration_key, mount_key))
+graph.add(gtsam.NhcFactor(
+    body_key, velocity_key, omega, arm_key, pitch_yaw_key, nhc_noise))
+```
+
+#### Composing other sensor models in C++
 
 These examples use `gtsam/nonlinear/ExpressionInputFactor.h`,
 `gtsam/nonlinear/ExpressionFactor.h` and `gtsam/slam/expressions.h`.

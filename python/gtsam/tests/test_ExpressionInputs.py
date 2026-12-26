@@ -41,6 +41,29 @@ class TestExpressionInputs(unittest.TestCase):
         values.insert(3, K)
         self.assertAlmostEqual(joint.error(values), 0.)
         self.assertEqual(joint.linearize(values).jacobian()[0].shape, (2, 20))
+        projection = gtsam.GenericProjectionFactorCal3_S2
+        for intrinsics in (K, 3):
+            for mount in (gtsam.Pose3(), 4):
+                factor = projection(np.array([420., 240.]), noise, 1, 2,
+                                    intrinsics, mount)
+                self.assertAlmostEqual(factor.error(values), 0.)
+                dim = 9 + 5 * isinstance(intrinsics, int) + 6 * isinstance(mount, int)
+                self.assertEqual(factor.linearize(values).jacobian()[0].shape, (2, dim))
+
+    def test_nhc_pitch_yaw(self):
+        noise = gtsam.noiseModel.Unit.Create(2)
+        omega = np.array([.1, .2, .3])
+        arm = np.array([.5, .2, .1])
+        values = gtsam.Values()
+        values.insert(1, gtsam.Pose3())
+        values.insert(2, np.array([3., 4., 1.]))
+        values.insert(3, arm)
+        values.insert(4, np.array([.1, -.2]))
+        expected = gtsam.NhcFactorCalib(1, 2, 4, omega, arm, noise)
+        for offset, dim in [(arm, 11), (3, 14)]:
+            factor = gtsam.NhcFactor(1, 2, omega, offset, 4, noise)
+            self.assertAlmostEqual(factor.error(values), expected.error(values))
+            self.assertEqual(factor.linearize(values).jacobian()[0].shape, (2, dim))
 
     def test_rotation_only(self):
         noise = gtsam.noiseModel.Unit.Create(6)

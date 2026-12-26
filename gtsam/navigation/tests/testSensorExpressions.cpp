@@ -13,12 +13,10 @@
 #include <gtsam/navigation/AttitudeFactor.h>
 #include <gtsam/navigation/CarrierPhaseFactor.h>
 #include <gtsam/navigation/NhcFactor.h>
-#include <gtsam/nonlinear/ExpressionFactor.h>
 #include <gtsam/nonlinear/ExpressionInputFactor.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/factorTesting.h>
 #include <gtsam/sam/RangeFactor.h>
-#include <gtsam/slam/GeneralSFMFactor.h>
 #include <gtsam/slam/ProjectionFactor.h>
 #include <gtsam/slam/StereoFactor.h>
 #include <gtsam/slam/expressions.h>
@@ -30,7 +28,6 @@ using namespace gtsam::symbol_shorthand;
 TEST(SensorExpressions, Mounting) {
   const Pose3 pose(Rot3::Ypr(.15, .1, -.2), Point3(1, 2, 3));
   const Pose3 mount(Rot3::Ypr(.1, -.08, .03), Point3(.5, .2, .1));
-  const Vector3 omega(.4, .1, -.3);
   const auto one = noiseModel::Unit::Create(1);
   const auto two = noiseModel::Unit::Create(2);
   const auto three = noiseModel::Unit::Create(3);
@@ -75,13 +72,32 @@ TEST(SensorExpressions, Mounting) {
                 AttitudeFactor<Rot3>(X(0), gravity, two, measured), X(0),
                 compose(rotation(body), rotationBS)));
 
-      values.insert(V(0), Vector3(3, 4, 1));
-      const auto speed = unrotate(rotation(body), Vector3_(V(0)));
-      const auto sensor = unrotate(rotationBS, speed + cross(Vector3_(omega), arm));
-      check(NhcFactor(X(0), V(0), omega, mount.translation(), two,
-                      mount.rotation()),
-            ExpressionFactor<Vector2>(two, Vector2::Zero(), segment<1, 2>(sensor)));
     }
+  }
+}
+
+TEST(SensorExpressions, PitchYaw) {
+  const auto noise = noiseModel::Unit::Create(2);
+  const Vector3 omega(.4, -.1, .3), arm(.5, .2, -.1);
+  const Rot3 reference = Rot3::Ypr(.2, .1, .5);
+  Values values;
+  values.insert(X(0), Pose3());
+  values.insert(V(0), Vector3(3, 4, 1));
+  values.insert(P(0), arm);
+  values.insert(M(0), Vector2(.1, -.2));
+  const NhcFactor fixed(X(0), V(0), omega, arm, reference, noise);
+  const NhcFactor keyed(X(0), V(0), omega, P(0), reference, noise);
+  EXPECT(assert_equal(fixed.unwhitenedError(values),
+                      keyed.unwhitenedError(values)));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(keyed, values, 1e-5, 1e-6);
+  const NhcFactorCalib expected(X(0), V(0), M(0), omega, arm, noise, reference);
+  for (const auto& factor :
+       {NhcFactor(X(0), V(0), omega, arm, M(0), reference, noise),
+        NhcFactor(X(0), V(0), omega, P(0), M(0), reference, noise)}) {
+    EXPECT(assert_equal(expected.unwhitenedError(values),
+                        factor.unwhitenedError(values)));
+    EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-6);
+    CHECK(factor.linearize(values));
   }
 }
 
@@ -99,19 +115,28 @@ TEST(SensorExpressions, CameraCalibration) {
       Values initial;
       if (fitMount) initial.insert(extrinsic, Pose3());
       if (fitK) initial.insert(intrinsic, Cal3_S2(500, 500, 0, 310, 230));
-      const Pose3_ offset = fitMount ? Pose3_(extrinsic) : Pose3_(mount);
+      using Camera = GenericProjectionFactor<>;
       for (int i = 0; i < 3; ++i) {
         const Pose3 body(Rot3::Ypr(.1 * i, .04 * i, -.02 * i),
                          Point3(i, .2 * i, 0));
         const PinholeCamera<Cal3_S2> camera(body.compose(mount), K);
         for (int j = 0; j < 10; ++j) {
           const Point3 point(1 + std::cos(j), std::sin(j), 5 + .3 * j);
-          const GeneralSFMFactor2<Cal3_S2> observation(
-              camera.project(point), noise, X(i), L(j), intrinsic);
-          FactorInputs inputs{{X(i), compose(Pose3_(body), offset)},
-                              {L(j), Point3_(point)}};
-          if (!fitK) inputs.emplace(intrinsic, Cal3_S2_(K));
-          const ExpressionInputFactor factor(observation, inputs);
+          if (!j) {
+            initial.insert(X(i), body);
+            graph.addPrior(X(i), body, noiseModel::Isotropic::Sigma(6, 1e-5));
+          }
+          if (!i) {
+            initial.insert(L(j), point);
+            graph.addPrior(L(j), point, noiseModel::Isotropic::Sigma(3, 1e-5));
+          }
+          const auto pixel = camera.project(point);
+          const Camera factor =
+              !fitK ? Camera(pixel, noise, X(i), L(j),
+                             std::make_shared<Cal3_S2>(K), extrinsic)
+              : fitMount
+                  ? Camera(pixel, noise, X(i), L(j), intrinsic, extrinsic)
+                  : Camera(pixel, noise, X(i), L(j), intrinsic, mount);
           if (!i && !j) {
             EXPECT_CORRECT_FACTOR_JACOBIANS(factor, initial, 1e-5, 1e-5);
           }
