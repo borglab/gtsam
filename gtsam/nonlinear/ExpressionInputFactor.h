@@ -23,15 +23,15 @@ namespace gtsam {
 /// A typed expression erased only at the boundary with Values.
 class FactorInput {
  public:
-  KeyVector keys;
   std::map<Key, int> dimensions;
   std::shared_ptr<const void> root;
   std::function<void(const Values&, Values&, Key, std::vector<Matrix>*)> insert;
 
+  bool operator==(const FactorInput& other) const { return root == other.root; }
+
   template <class T>
   FactorInput(const Expression<T>& expression) : root(expression.root()) {
     expression.dims(dimensions);
-    for (const auto& item : dimensions) keys.push_back(item.first);
     insert = [expression](const Values& x, Values& local, Key key,
                           std::vector<Matrix>* D) {
       local.insert(key, expression.value(x, D));
@@ -59,40 +59,50 @@ struct InputEvaluation {
       } else {
         const auto& input = it->second;
         std::vector<Matrix>* D = nullptr;
-        if (differentiate && !input.keys.empty()) {
+        if (differentiate && !input.dimensions.empty()) {
           D = &derivatives[key];
-          D->resize(input.keys.size());
+          D->resize(input.dimensions.size());
         }
         input.insert(x, local, key, D);
       }
     }
   }
 
-  // Apply the chain rule only to substituted columns. Shared paths add.
-  template <class Block>
-  std::vector<Matrix> pullback(const std::map<Key, size_t>& outer,
-                               const KeyVector& inner, Block block) const {
-    std::vector<Matrix> result(outer.size());
-    auto add = [&](Key key, const auto& value) {
-      const auto it = outer.find(key);
-      if (it == outer.end())
-        throw std::invalid_argument("Unexpected linearized factor key");
-      Matrix& A = result[it->second];
-      if (A.cols())
-        A.noalias() += value;
-      else
-        A.noalias() = value;
-    };
-    for (size_t i = 0; i < inner.size(); ++i) {
-      auto it = inputs.find(inner[i]);
+  // All linearization formats use the same mapping. A null block denotes
+  // an unchanged key, so direct Jacobian columns need no identity product.
+  template <class Visit>
+  void forEachBlock(const KeyVector& keys, const std::map<Key, size_t>& columns,
+                    Visit visit) const {
+    for (size_t i = 0; i < keys.size(); ++i) {
+      const Key key = keys[i];
+      auto it = inputs.find(key);
       if (it == inputs.end()) {
-        add(inner[i], block(i));
-      } else {
-        const auto& deps = it->second.keys;
-        for (size_t j = 0; j < deps.size(); ++j)
-          add(deps[j], block(i) * derivatives.at(inner[i])[j]);
+        visit(i, columns.at(key), nullptr);
+        continue;
       }
+      size_t j = 0;
+      for (const auto& [dep, dim] : it->second.dimensions)
+        visit(i, columns.at(dep), &derivatives.at(key)[j++]);
     }
+  }
+
+  template <class Block>
+  std::vector<Matrix> pullback(const std::map<Key, size_t>& columns,
+                               const KeyVector& keys, Block block) const {
+    std::vector<Matrix> result(columns.size());
+    forEachBlock(keys, columns, [&](size_t i, size_t j, const Matrix* D) {
+      Matrix& out = result[j];
+      if (!out.cols()) {
+        if (D)
+          out.noalias() = block(i) * *D;
+        else
+          out = block(i);
+      } else if (D) {
+        out.noalias() += block(i) * *D;
+      } else {
+        out += block(i);
+      }
+    });
     return result;
   }
 
@@ -100,10 +110,8 @@ struct InputEvaluation {
       const KeyVector& keys, const std::map<Key, size_t>& columns,
       const GaussianFactor::shared_ptr& linear) const {
     const auto& gf = *linear;
-    if (const auto* batch = dynamic_cast<const BatchJacobianFactorBase*>(&gf))
-      return transform(
-          keys, columns,
-          std::make_shared<JacobianFactor>(batch->toJacobianFactor()));
+    if (dynamic_cast<const BatchJacobianFactorBase*>(&gf))
+      return transform(keys, columns, std::make_shared<JacobianFactor>(gf));
     if (const auto* J = dynamic_cast<const JacobianFactor*>(&gf)) {
       auto blocks = pullback(columns, J->keys(),
                              [&](size_t i) { return J->getA(J->begin() + i); });
@@ -116,12 +124,11 @@ struct InputEvaluation {
     if (const auto* H = dynamic_cast<const HessianFactor*>(&gf)) {
       const Matrix G = H->information();
       const Vector g = H->linearTerm();
-      std::vector<Eigen::Index> offsets{0};
-      for (auto it = H->begin(); it != H->end(); ++it)
-        offsets.push_back(offsets.back() + H->getDim(it));
       auto D = pullback(columns, H->keys(), [&](size_t i) {
         return Matrix::Identity(G.rows(), G.cols())
-            .middleCols(offsets[i], offsets[i + 1] - offsets[i]);
+            .middleCols(
+                H->info().blockScalarOffset(i) - H->info().blockScalarOffset(0),
+                H->info().getDim(i));
       });
       std::vector<Matrix> blocks;
       std::vector<Vector> linear;
@@ -135,18 +142,13 @@ struct InputEvaluation {
                                              H->constantTerm());
     }
     TangentRows rows(gf.size());
-    for (size_t i = 0; i < gf.size(); ++i) {
-      const Key key = gf.keys()[i];
-      const auto it = inputs.find(key);
-      if (it == inputs.end()) {
-        const auto n = gf.getDim(gf.begin() + i);
-        rows[i].emplace_back(columns.at(key), Matrix::Identity(n, n));
-      } else {
-        const auto& deps = it->second.keys;
-        for (size_t j = 0; j < deps.size(); ++j)
-          rows[i].emplace_back(columns.at(deps[j]), derivatives.at(key)[j]);
-      }
-    }
+    forEachBlock(gf.keys(), columns, [&](size_t i, size_t j, const Matrix* D) {
+      const auto n = gf.getDim(gf.begin() + i);
+      if (D)
+        rows[i].emplace_back(j, *D);
+      else
+        rows[i].emplace_back(j, Matrix::Identity(n, n));
+    });
     return mapOperator(keys, linear, std::move(rows));
   }
 };
@@ -161,6 +163,7 @@ class ExpressionInputFactor final
   std::shared_ptr<F> factor_;
   FactorInputs inputs_;
   KeyVector original_;
+  std::vector<int> widths_;
 
   std::map<Key, size_t> columns_;
   size_t slots_ = 0;
@@ -168,19 +171,23 @@ class ExpressionInputFactor final
   void sync() {
     if constexpr (std::is_base_of_v<NoiseModelFactor, F>)
       this->noiseModel_ = factor_->noiseModel();
-    auto append = [&](Key key) {
-      if (columns_.emplace(key, original_.size()).second) {
+    auto append = [&](Key key, int width) {
+      auto [it, inserted] = columns_.emplace(key, original_.size());
+      if (inserted) {
         original_.push_back(key);
+        widths_.push_back(width);
         this->keys_.push_back(key);
+      } else if (width) {
+        widths_[it->second] = width;
       }
     };
     for (; slots_ < factor_->size(); ++slots_) {
       const Key key = factor_->keys()[slots_];
       auto it = inputs_.find(key);
       if (it == inputs_.end())
-        append(key);
+        append(key, 0);
       else
-        for (Key dependency : it->second.keys) append(dependency);
+        for (const auto& [dep, dim] : it->second.dimensions) append(dep, dim);
     }
   }
 
@@ -235,16 +242,8 @@ class ExpressionInputFactor final
   }
   bool equals(const NonlinearFactor& other, double tol = 1e-9) const override {
     const auto* rhs = dynamic_cast<const ExpressionInputFactor*>(&other);
-    if (!rhs || this->keys_ != rhs->keys_ ||
-        inputs_.size() != rhs->inputs_.size() ||
-        !factor_->equals(*rhs->factor_, tol))
-      return false;
-    for (const auto& [key, input] : inputs_) {
-      auto it = rhs->inputs_.find(key);
-      if (it == rhs->inputs_.end() || it->second.root != input.root)
-        return false;
-    }
-    return true;
+    return rhs && this->keys_ == rhs->keys_ && inputs_ == rhs->inputs_ &&
+           factor_->equals(*rhs->factor_, tol);
   }
 
   Vector unwhitenedError(const Values& x,
@@ -253,15 +252,9 @@ class ExpressionInputFactor final
       if (!dim()) {
         if (H) {
           H->clear();
-          std::map<Key, int> dims;
-          for (const auto& item : inputs_)
-            dims.insert(item.second.dimensions.begin(),
-                        item.second.dimensions.end());
-          for (size_t i = 0; i < original_.size(); ++i) {
-            const auto it = dims.find(original_[i]);
+          for (size_t i = 0; i < widths_.size(); ++i)
             H->emplace_back(
-                0, it == dims.end() ? x.at(this->keys_[i]).dim() : it->second);
-          }
+                0, widths_[i] ? widths_[i] : x.at(this->keys_[i]).dim());
         }
         return Vector(0);
       }

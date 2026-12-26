@@ -42,6 +42,12 @@ class MappedOperator final : public GaussianFactor, public FlatGaussianFactor {
       }
   }
 
+  void scatter(const VectorValues& v, const std::vector<size_t>& offsets,
+               double* out) const {
+    for (size_t i = 0; i < size(); ++i)
+      Eigen::Map<Vector>(out + offsets.at(i), dims_[i]) += v.at(keys_[i]);
+  }
+
   VectorValues zero() const {
     VectorValues x;
     for (size_t i = 0; i < size(); ++i)
@@ -49,31 +55,32 @@ class MappedOperator final : public GaussianFactor, public FlatGaussianFactor {
     return x;
   }
 
-  // Direct elimination explicitly requests the full quadratic.
+  // Apply the operator only to the columns requested by the caller.
+  template <class Store>
+  void probe(VectorValues& x, size_t j, Store store) const {
+    Vector& basis = x.at(keys_[j]);
+    for (DenseIndex c = 0; c < basis.size(); ++c) {
+      basis[c] = 1.;
+      VectorValues y;
+      multiplyHessianAdd(1., x, y);
+      basis[c] = 0.;
+      store(c, y);
+    }
+  }
+
   HessianFactor dense() const {
     auto x = zero();
-    auto g = gradientAtZero();
-    std::vector<Vector> linear;
-    std::vector<Matrix> blocks;
-    for (size_t i = 0; i < size(); ++i) {
-      linear.emplace_back(-g.at(keys_[i]));
-      for (size_t j = i; j < size(); ++j)
-        blocks.emplace_back(dims_[i], dims_[j]);
-    }
-    for (size_t j = 0; j < size(); ++j) {
-      for (DenseIndex c = 0; c < dims_[j]; ++c) {
-        x.at(keys_[j])[c] = 1.;
-        VectorValues y;
-        multiplyHessianAdd(1., x, y);
-        x.at(keys_[j])[c] = 0.;
-        size_t slot = j;
-        for (size_t i = 0; i <= j; ++i) {
-          blocks[slot].col(c) = y.at(keys_[i]);
-          slot += size() - i - 1;
-        }
-      }
-    }
-    return HessianFactor(keys_, blocks, linear, 2. * error(x));
+    const Vector g = gradientAtZero().vector(keys_);
+    const DenseIndex n = g.size();
+    Matrix H(n + 1, n + 1);
+    DenseIndex column = 0;
+    for (size_t j = 0; j < size(); ++j)
+      probe(x, j, [&](DenseIndex, const VectorValues& y) {
+        H.col(column++).head(n) = y.vector(keys_);
+      });
+    H.col(n).head(n) = -g;
+    H(n, n) = 2. * error(x);
+    return HessianFactor(keys_, SymmetricBlockMatrix(dims_, H, true));
   }
 
  public:
@@ -126,16 +133,10 @@ class MappedOperator final : public GaussianFactor, public FlatGaussianFactor {
           result[keys_[j]] = D.transpose() * diagonal.at(inner_->keys()[i]) * D;
     auto x = zero();
     for (size_t j = 0; j < size(); ++j)
-      if (count[j] > 1) {
-        const Key key = keys_[j];
-        for (DenseIndex c = 0; c < dims_[j]; ++c) {
-          x.at(key)[c] = 1.;
-          VectorValues y;
-          multiplyHessianAdd(1., x, y);
-          result[key].col(c) = y.at(key);
-          x.at(key)[c] = 0.;
-        }
-      }
+      if (count[j] > 1)
+        probe(x, j, [&](DenseIndex c, const VectorValues& y) {
+          result.at(keys_[j]).col(c) = y.at(keys_[j]);
+        });
     return result;
   }
   void hessianDiagonalAdd(VectorValues& d) const override {
@@ -152,14 +153,11 @@ class MappedOperator final : public GaussianFactor, public FlatGaussianFactor {
     for (size_t i = 0; i < size(); ++i)
       u.insert(keys_[i], Eigen::Map<const Vector>(x + offsets.at(i), dims_[i]));
     multiplyHessianAdd(alpha, u, v);
-    for (size_t i = 0; i < size(); ++i)
-      Eigen::Map<Vector>(y + offsets.at(i), dims_[i]) += v.at(keys_[i]);
+    scatter(v, offsets, y);
   }
   void gradientAtZeroAdd(const std::vector<size_t>& offsets,
                          double* g) const override {
-    auto v = gradientAtZero();
-    for (size_t i = 0; i < size(); ++i)
-      Eigen::Map<Vector>(g + offsets.at(i), dims_[i]) += v.at(keys_[i]);
+    scatter(gradientAtZero(), offsets, g);
   }
   void hessianBlockDiagonalAdd(const std::vector<size_t>& slots,
                                std::vector<Matrix>* blocks) const override {
