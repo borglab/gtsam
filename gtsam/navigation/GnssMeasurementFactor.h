@@ -114,6 +114,14 @@ class BatchKeySlots {
 template <>
 class BatchKeySlots<0> {};
 
+namespace detail {
+GTSAM_EXPORT Vector3 antennaExpression(const ArmStorage<true>& storage,
+                                       const Values& values,
+                                       const KeyVector& keys, bool velocity,
+                                       Matrix36* Dpose, Matrix3* Drot,
+                                       Matrix3* Doffset);
+}  // namespace detail
+
 /// Select how an epoch eliminates the common receiver clock.
 enum class ClockElimination { DoubleDifference, Projection };
 
@@ -161,6 +169,14 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
                     const Policy& policy = {})
       : ArmStorage<Arm>(storage), epoch_(robust), policy_(policy) {
     this->keys_.assign(keys.begin(), keys.end());
+    // Row slots insert their scalar keys before the optional trailing offset.
+    if constexpr (Arm) {
+      if (const auto key = this->arm_.offsetKey) {
+        if (std::find(keys.begin(), keys.end(), *key) != keys.end())
+          throw std::invalid_argument("GNSS offset key already in use");
+        this->keys_.push_back(*key);
+      }
+    }
     for (size_t j = 0; j < keys.size(); ++j) {
       if (std::find(keys.begin(), keys.begin() + j, keys[j]) !=
           keys.begin() + j)
@@ -192,15 +208,6 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 #endif
 
-  Point3 antennaPosition(const PositionState<Arm>& state,
-                         Matrix36* H = nullptr) const {
-    if constexpr (Arm) {
-      return this->arm_(state, H);
-    } else {
-      return state;
-    }
-  }
-
   RowKeys observationKeys(size_t row) const {
     RowKeys result{};
     if constexpr (rowKeyCount != 0) {
@@ -210,11 +217,25 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     return result;
   }
 
-  Vector3 antennaState(const States&... states) const {
-    if constexpr (sizeof...(States) == 1) {
-      return antennaPosition(states...);
+  bool estimatesOffset() const {
+    if constexpr (Arm) return this->arm_.offsetKey.has_value();
+    return false;
+  }
+
+  // Evaluate the shared geometry once per epoch, including after rekeying.
+  Vector3 antennaState(const Values& values, Matrix36* Dpose, Matrix3* Drot,
+                       Matrix3* Doffset, const States&... states) const {
+    if constexpr (!Arm) {
+      return (states, ...);
     } else {
-      return this->arm_(states...);
+      if (estimatesOffset())
+        return detail::antennaExpression(*this, values, this->keys_,
+                                         sizeof...(States) == 2, Dpose, Drot,
+                                         Doffset);
+      if constexpr (sizeof...(States) == 1)
+        return this->arm_(states..., Dpose);
+      else
+        return this->arm_(states..., Drot);
     }
   }
 
@@ -240,6 +261,10 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
         this->keys_.resize(widths.size());
         for (const auto& rowKeys : bindings)
           Slots::append(this->keys_, widths.size(), rowKeys);
+        if constexpr (Arm) {
+          if (this->keys_.size() + 1 == keys.size())
+            this->keys_.push_back(keys.back());
+        }
         if (keys != this->keys_)
           throw std::invalid_argument("Invalid GNSS batch key order");
       }
@@ -313,7 +338,8 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
           values,
           [&](const States&... states, const Clocks&... clocks) {
             Vector errors(epoch_.size());
-            const auto antenna = antennaState(states...);
+            const auto antenna =
+                antennaState(values, nullptr, nullptr, nullptr, states...);
             const auto clock = policy_.clock(clocks...);
             for (size_t i = 0; i < epoch_.size(); ++i)
               errors(i) = rowResidual(i, antenna, clock.first, nullptr, &values);
@@ -415,23 +441,25 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 
  protected:
+  int blockWidth(size_t index) const {
+    if (index < widths.size()) return widths[index];
+    return estimatesOffset() && index + 1 == this->size() ? 3 : 1;
+  }
+
   VerticalBlockMatrix allocateAugmented(Eigen::Index n) const {
     if constexpr (rowKeyCount == 0) {
-      return VerticalBlockMatrix(widths, n, true);
-    } else {
-#if EIGEN_VERSION_AT_LEAST(3, 4, 0)
-      const auto blockWidths = Eigen::VectorXi::NullaryExpr(
-          this->keys_.size(), [](Eigen::Index j) {
-            return j < static_cast<Eigen::Index>(widths.size()) ? widths[j] : 1;
-          });
-#else
-      std::vector<int> blockWidths(this->keys_.size(), 1);
-      std::copy(widths.begin(), widths.end(), blockWidths.begin());
-#endif
-      VerticalBlockMatrix result(blockWidths, n, true);
-      result.matrix().setZero();
-      return result;
+      if (!estimatesOffset()) return VerticalBlockMatrix(widths, n, true);
     }
+#if EIGEN_VERSION_AT_LEAST(3, 4, 0)
+    const auto blockWidths = Eigen::VectorXi::NullaryExpr(
+        this->size(), [this](Eigen::Index j) { return blockWidth(j); });
+#else
+    std::vector<int> blockWidths(this->size());
+    for (size_t j = 0; j < this->size(); ++j) blockWidths[j] = blockWidth(j);
+#endif
+    VerticalBlockMatrix result(blockWidths, n, true);
+    if constexpr (rowKeyCount != 0) result.matrix().setZero();
+    return result;
   }
 
   static size_t columnOffset(size_t keyIndex) {
@@ -461,16 +489,10 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     withValues(
         values,
         [&](const States&... states, const Clocks&... clocks) {
-          Vector3 antenna;
           Matrix36 Dpose;
-          Matrix3 Drot;
-          if constexpr (Arm && sizeof...(States) == 1) {
-            antenna = antennaPosition(states..., &Dpose);
-          } else if constexpr (Arm) {
-            antenna = this->arm_(states..., &Drot);
-          } else {
-            antenna = (states, ...);
-          }
+          Matrix3 Drot, Doffset;
+          const auto antenna =
+              antennaState(values, &Dpose, &Drot, &Doffset, states...);
           const auto clock = policy_.clock(clocks...);
           for (Eigen::Index i = 0; i < n; ++i) {
             Matrix13 gradient;
@@ -488,6 +510,8 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
             } else {
               writeBlock(matrix, i, 0, gradient);
             }
+            if (estimatesOffset())
+              writeBlock(matrix, i, this->size() - 1, gradient * Doffset);
             size_t j = sizeof...(States);
             auto coefficients = clock.second;
             if constexpr (Policy::rowDependentSharedJacobian) {
@@ -724,8 +748,7 @@ class ClockEliminatingMeasurementFactor
         } else {
           H->resize(this->keys_.size());
           for (size_t j = 0; j < this->keys_.size(); ++j) {
-            H->at(j) =
-                Matrix::Zero(0, j < Base::widths.size() ? Base::widths[j] : 1);
+            H->at(j) = Matrix::Zero(0, this->blockWidth(j));
           }
         }
       }

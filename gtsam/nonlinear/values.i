@@ -5,6 +5,7 @@
 namespace gtsam {
 
 #include <gtsam/geometry/Cal3_S2.h>
+#include <gtsam/geometry/Cal3_S2Stereo.h>
 #include <gtsam/geometry/Cal3Bundler.h>
 #include <gtsam/geometry/Cal3DS2.h>
 #include <gtsam/geometry/Cal3f.h>
@@ -101,6 +102,7 @@ class Values {
   void insert(gtsam::Key j, const gtsam::Unit3& unit3);
   void insert(gtsam::Key j, const gtsam::Cal3Bundler& cal3bundler);
   void insert(gtsam::Key j, const gtsam::Cal3f& cal3f);
+  void insert(gtsam::Key j, const gtsam::Cal3_S2Stereo& stereo);
   void insert(gtsam::Key j, const gtsam::Cal3_S2& cal3_s2);
   void insert(gtsam::Key j, const gtsam::Cal3DS2& cal3ds2);
   void insert(gtsam::Key j, const gtsam::Cal3Fisheye& cal3fisheye);
@@ -151,6 +153,7 @@ class Values {
   void update(gtsam::Key j, const gtsam::Unit3& unit3);
   void update(gtsam::Key j, const gtsam::Cal3Bundler& cal3bundler);
   void update(gtsam::Key j, const gtsam::Cal3f& cal3f);
+  void update(gtsam::Key j, const gtsam::Cal3_S2Stereo& stereo);
   void update(gtsam::Key j, const gtsam::Cal3_S2& cal3_s2);
   void update(gtsam::Key j, const gtsam::Cal3DS2& cal3ds2);
   void update(gtsam::Key j, const gtsam::Cal3Fisheye& cal3fisheye);
@@ -199,6 +202,7 @@ class Values {
   void insert_or_assign(gtsam::Key j, const gtsam::Unit3& unit3);
   void insert_or_assign(gtsam::Key j, const gtsam::Cal3Bundler& cal3bundler);
   void insert_or_assign(gtsam::Key j, const gtsam::Cal3f& cal3f);
+  void insert_or_assign(gtsam::Key j, const gtsam::Cal3_S2Stereo& stereo);
   void insert_or_assign(gtsam::Key j, const gtsam::Cal3_S2& cal3_s2);
   void insert_or_assign(gtsam::Key j, const gtsam::Cal3DS2& cal3ds2);
   void insert_or_assign(gtsam::Key j, const gtsam::Cal3Fisheye& cal3fisheye);
@@ -245,6 +249,7 @@ class Values {
                  gtsam::Unit3,
                  gtsam::Cal3Bundler,
                  gtsam::Cal3f, 
+                 gtsam::Cal3_S2Stereo,
                  gtsam::Cal3_S2,
                  gtsam::Cal3DS2,
                  gtsam::Cal3Fisheye,

@@ -18,6 +18,7 @@
 
 #include <gtsam/navigation/BodyVelocityFactor.h>
 #include <gtsam/navigation/NhcFactor.h>
+#include <gtsam/slam/expressions.h>
 
 #include <cmath>
 #include <iostream>
@@ -61,8 +62,69 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
       leverArm_(leverArm),
       mountRotation_(mountRotation) {}
 
+NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
+                     const Vector3& angularVelocity, Key leverArmKey,
+                     const Rot3& rotation, const SharedNoiseModel& model)
+    : NhcFactor(poseKey, velocityKey, angularVelocity, Vector3::Zero(), model,
+                rotation) {
+  variableArm_ = true;
+  keys_.push_back(leverArmKey);
+}
+
+NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
+                     const Vector3& angularVelocity, const Vector3& leverArm,
+                     Key pitchYawKey, const Rot3& reference,
+                     const SharedNoiseModel& model)
+    : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, model,
+                reference) {
+  keys_.push_back(pitchYawKey);
+}
+
+NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
+                     const Vector3& angularVelocity, Key leverArmKey,
+                     Key pitchYawKey, const Rot3& reference,
+                     const SharedNoiseModel& model)
+    : NhcFactor(poseKey, velocityKey, angularVelocity, Vector3::Zero(), model,
+                reference) {
+  variableArm_ = true;
+  keys_.push_back(leverArmKey);
+  keys_.push_back(pitchYawKey);
+}
+
+namespace {
+Rot3 pitchYaw(const Vector2& angles, OptionalJacobian<3, 2> H) {
+  if (!H) return Rot3::Ypr(angles.y(), angles.x(), 0.);
+  Vector3 yaw, pitch;
+  const Rot3 rotation = Rot3::Ypr(angles.y(), angles.x(), 0., yaw, pitch);
+  *H << pitch, yaw;
+  return rotation;
+}
+}  // namespace
+
+Vector NhcFactor::unwhitenedError(const Values& values,
+                                  OptionalMatrixVecType H) const {
+  if (size() == 2) return Base::unwhitenedError(values, H);
+  return expression_.evaluate(values, keys_, H, [&] {
+    const Vector3_ arm =
+        variableArm_ ? Vector3_(keys_[2]) : Vector3_(leverArm_);
+    Rot3_ mount(mountRotation_);
+    if (size() > 2u + variableArm_) {
+      mount =
+          compose(mount, Rot3_(pitchYaw, Expression<Vector2>(keys_.back())));
+    }
+    const auto body = unrotate(rotation(Pose3_(keys_[0])), Vector3_(keys_[1]));
+    const auto speed =
+        unrotate(mount, body + cross(Vector3_(angularVelocity_), arm));
+    return segment<1, 2>(speed);
+  });
+}
+
 void NhcFactor::print(const std::string& s,
                       const KeyFormatter& keyFormatter) const {
+  if (size() > 2) {
+    Base::print(s + " NhcFactor", keyFormatter);
+    return;
+  }
   std::cout << (s.empty() ? "" : s + " ") << "NhcFactor("
             << keyFormatter(key<1>()) << "," << keyFormatter(key<2>()) << ")\n";
   std::cout << "  angularVelocity: " << angularVelocity_.transpose() << "\n";
@@ -73,7 +135,8 @@ void NhcFactor::print(const std::string& s,
 
 bool NhcFactor::equals(const NonlinearFactor& expected, double tol) const {
   const This* other = dynamic_cast<const This*>(&expected);
-  return other != nullptr && Base::equals(*other, tol) &&
+  return other != nullptr && variableArm_ == other->variableArm_ &&
+         Base::equals(*other, tol) &&
          traits<Vector3>::Equals(angularVelocity_, other->angularVelocity_,
                                  tol) &&
          traits<Vector3>::Equals(leverArm_, other->leverArm_, tol) &&
@@ -83,6 +146,8 @@ bool NhcFactor::equals(const NonlinearFactor& expected, double tol) const {
 Vector NhcFactor::evaluateError(const Pose3& pose, const Vector3& velocity,
                                 OptionalMatrixType H_pose,
                                 OptionalMatrixType H_velocity) const {
+  if (size() != 2)
+    throw std::logic_error("Use unwhitenedError(Values) for keyed mounting");
   return lateralVerticalVelocity(pose, velocity, mountRotation_,
                                  angularVelocity_, leverArm_, H_pose,
                                  H_velocity, nullptr);

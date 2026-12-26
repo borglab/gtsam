@@ -71,6 +71,22 @@ virtual class GenericProjectionFactor : gtsam::NoiseModelFactor {
   GenericProjectionFactor(const gtsam::Point2& measured,
                           const gtsam::noiseModel::Base* noiseModel,
                           gtsam::Key poseKey, gtsam::Key pointKey,
+                          gtsam::Key calibrationKey, gtsam::Key sensorKey);
+  GenericProjectionFactor(const gtsam::Point2& measured,
+                          const gtsam::noiseModel::Base* noiseModel,
+                          gtsam::Key poseKey, gtsam::Key pointKey,
+                          gtsam::Key calibrationKey, const POSE& body_P_sensor);
+  GenericProjectionFactor(const gtsam::Point2& measured,
+                          const gtsam::noiseModel::Base* noiseModel,
+                          gtsam::Key poseKey, gtsam::Key pointKey,
+                          gtsam::Key calibrationKey);
+  GenericProjectionFactor(const gtsam::Point2& measured,
+                          const gtsam::noiseModel::Base* noiseModel,
+                          gtsam::Key poseKey, gtsam::Key pointKey,
+                          const CALIBRATION* k, gtsam::Key sensorKey);
+  GenericProjectionFactor(const gtsam::Point2& measured,
+                          const gtsam::noiseModel::Base* noiseModel,
+                          gtsam::Key poseKey, gtsam::Key pointKey,
                           const CALIBRATION* k);
   GenericProjectionFactor(const gtsam::Point2& measured,
                           const gtsam::noiseModel::Base* noiseModel,

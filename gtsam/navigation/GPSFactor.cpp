@@ -18,6 +18,9 @@
 
 #include "GPSFactor.h"
 
+#include <gtsam/navigation/expressions.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
+
 #include <stdexcept>
 
 using namespace std;
@@ -89,17 +92,39 @@ bool GPSFactorArm::equals(const NonlinearFactor& expected, double tol) const {
 }
 
 //***************************************************************************
-Vector GPSFactorArm::evaluateError(const Pose3& nTb,
-    OptionalMatrixType H) const {
-  const Matrix3 nRb = nTb.rotation().matrix();
+namespace {
+template <class State>
+Vector3 antennaError(const State& state, const Point3& arm,
+                     const Point3& measurement, OptionalMatrixType H,
+                     OptionalMatrixType Harm) {
+  const Matrix3 R = state.rotation().matrix();
   if (H) {
-    H->resize(3, 6);
-
-    H->block<3, 3>(0, 0) = -nRb * skewSymmetric(bL_);
-    H->block<3, 3>(0, 3) = nRb;
+    H->setZero(3, traits<State>::dimension);
+    H->leftCols<3>() = -R * skewSymmetric(arm);
+    H->middleCols<3>(3) = R;
   }
+  if (Harm) *Harm = R;
+  if constexpr (std::is_same_v<State, Pose3>) {
+    return state.translation() + R * arm - measurement;
+  } else {
+    return state.position() + R * arm - measurement;
+  }
+}
+}  // namespace
 
-  return nTb.translation() + nRb * bL_ - nT_;
+Vector GPSFactorArm::unwhitenedError(const Values& values,
+                                     OptionalMatrixVecType H) const {
+  if (size() == 1) return Base::unwhitenedError(values, H);
+  return antenna_.evaluate(values, keys_, H, [&]() {
+    return transformFrom(Pose3_(keys_[0]), Point3_(keys_[1]));
+  }) - nT_;
+}
+
+Vector GPSFactorArm::evaluateError(const Pose3& nTb,
+                                   OptionalMatrixType H) const {
+  if (size() != 1)
+    throw std::logic_error("Use unwhitenedError(Values) for a keyed arm");
+  return antennaError(nTb, bL_, nT_, H, nullptr);
 }
 
 //***************************************************************************
@@ -120,19 +145,7 @@ bool GPSFactorArmCalib::equals(const NonlinearFactor& expected, double tol) cons
 Vector3 GPSFactorArmCalib::evaluateError(const Pose3& nTb, const Point3& bL,
                                          OptionalMatrixType H1,
                                          OptionalMatrixType H2) const {
-  const Matrix3 nRb = nTb.rotation().matrix();
-  if (H1) {
-    H1->resize(3, 6);
-
-    H1->block<3, 3>(0, 0) = -nRb * skewSymmetric(bL);
-    H1->block<3, 3>(0, 3) = nRb;
-  }
-  if (H2){
-    H2->resize(3, 3);
-    *H2 = nRb;
-  }
-
-  return nTb.translation() + nRb * bL - nT_;
+  return antennaError(nTb, bL, nT_, H1, H2);
 }
 
 //***************************************************************************
@@ -172,18 +185,20 @@ bool GPSFactor2Arm::equals(const NonlinearFactor& expected, double tol) const {
 }
 
 //***************************************************************************
+Vector GPSFactor2Arm::unwhitenedError(const Values& values,
+                                      OptionalMatrixVecType H) const {
+  if (size() == 1) return Base::unwhitenedError(values, H);
+  return antenna_.evaluate(values, keys_, H, [&]() {
+    const NavState_ state(keys_[0]);
+    return position(state) + rotate(attitude(state), Point3_(keys_[1]));
+  }) - nT_;
+}
+
 Vector GPSFactor2Arm::evaluateError(const NavState& nTb,
-    OptionalMatrixType H) const {
-  const Matrix3 nRb = nTb.attitude().matrix();
-  if (H) {
-    H->resize(3, 9);
-
-    H->block<3, 3>(0, 0) = -nRb * skewSymmetric(bL_);
-    H->block<3, 3>(0, 3) = nRb;
-    H->block<3, 3>(0, 6).setZero();
-  }
-
-  return nTb.position() + nRb * bL_ - nT_;
+                                    OptionalMatrixType H) const {
+  if (size() != 1)
+    throw std::logic_error("Use unwhitenedError(Values) for a keyed arm");
+  return antennaError(nTb, bL_, nT_, H, nullptr);
 }
 
 //***************************************************************************
@@ -205,20 +220,7 @@ Vector3 GPSFactor2ArmCalib::evaluateError(const NavState& nTb,
                                           const Point3& bL,
                                           OptionalMatrixType H1,
                                           OptionalMatrixType H2) const {
-  const Matrix3 nRb = nTb.attitude().matrix();
-  if (H1) {
-    H1->resize(3, 9);
-
-    H1->block<3, 3>(0, 0) = -nRb * skewSymmetric(bL);
-    H1->block<3, 3>(0, 3) = nRb;
-    H1->block<3, 3>(0, 6).setZero();
-  }
-  if (H2){
-    H2->resize(3, 3);
-    *H2 = nRb;
-  }
-
-  return nTb.position() + nRb * bL - nT_;
+  return antennaError(nTb, bL, nT_, H1, H2);
 }
 
 }/// namespace gtsam

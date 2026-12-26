@@ -28,6 +28,22 @@ virtual class GenericStereoFactor : gtsam::NoiseModelFactor {
   GenericStereoFactor(const gtsam::StereoPoint2& measured,
                       const gtsam::noiseModel::Base* noiseModel,
                       gtsam::Key poseKey, gtsam::Key landmarkKey,
+                      gtsam::Key calibrationKey, gtsam::Key sensorKey);
+  GenericStereoFactor(const gtsam::StereoPoint2& measured,
+                      const gtsam::noiseModel::Base* noiseModel,
+                      gtsam::Key poseKey, gtsam::Key landmarkKey,
+                      gtsam::Key calibrationKey, const POSE& mount);
+  GenericStereoFactor(const gtsam::StereoPoint2& measured,
+                      const gtsam::noiseModel::Base* noiseModel,
+                      gtsam::Key poseKey, gtsam::Key landmarkKey,
+                      gtsam::Key calibrationKey);
+  GenericStereoFactor(const gtsam::StereoPoint2& measured,
+                      const gtsam::noiseModel::Base* noiseModel,
+                      gtsam::Key poseKey, gtsam::Key landmarkKey,
+                      const gtsam::Cal3_S2Stereo* K, gtsam::Key sensorKey);
+  GenericStereoFactor(const gtsam::StereoPoint2& measured,
+                      const gtsam::noiseModel::Base* noiseModel,
+                      gtsam::Key poseKey, gtsam::Key landmarkKey,
                       const gtsam::Cal3_S2Stereo* K);
   GenericStereoFactor(const gtsam::StereoPoint2& measured,
                       const gtsam::noiseModel::Base* noiseModel,

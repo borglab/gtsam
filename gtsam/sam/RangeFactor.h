@@ -20,6 +20,7 @@
 
 #include <gtsam/linear/FixedJacobianFactor.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
 
 #include <type_traits>
 
@@ -116,6 +117,7 @@ class RangeFactorWithTransform
   using ErrorVector = typename traits<T>::TangentVector;
 
   T measured_;        ///< The measured range
+  internal::SensorExpression<T> prediction_;
   A1 body_T_sensor_;  ///< The pose of the sensor in the body frame
 
  public:
@@ -129,6 +131,36 @@ class RangeFactorWithTransform
       : Base(model, key1, key2),
         measured_(measured),
         body_T_sensor_(body_T_sensor) {}
+
+  RangeFactorWithTransform(Key key1, Key key2, T measured, Key sensorKey,
+                           const SharedNoiseModel& model)
+      : RangeFactorWithTransform(key1, key2, measured, model, A1()) {
+    this->keys_.push_back(sensorKey);
+  }
+
+  RangeFactorWithTransform(Key key1, Key key2, T measured, const A1& sensor,
+                           const SharedNoiseModel& model)
+      : RangeFactorWithTransform(key1, key2, measured, model, sensor) {}
+
+  using NoiseModelFactor::unwhitenedError;
+  Vector unwhitenedError(const Values& values,
+                         OptionalMatrixVecType H = nullptr) const override {
+    if (this->size() == 2) return Base::unwhitenedError(values, H);
+    const auto& keys = this->keys_;
+    const auto prediction = prediction_.evaluate(values, keys, H, [&] {
+      const auto sensor =
+          compose(Expression<A1>(keys[0]), Expression<A1>(keys.back()));
+      Expression<T> range(Range<A1, A2>(), sensor, Expression<A2>(keys[1]));
+      return range;
+    });
+    return -traits<T>::Local(prediction, measured_);
+  }
+
+  std::shared_ptr<GaussianFactor> linearize(
+      const Values& values) const override {
+    if (this->size() == 2) return Base::linearize(values);
+    return NoiseModelFactor::linearize(values);
+  }
 
   /// Destroy this factor.
   ~RangeFactorWithTransform() override {}
@@ -213,6 +245,7 @@ class RangeFactorWithTransformBias
   using ErrorVector = typename traits<T>::TangentVector;
 
   T measured_;        ///< The measured range.
+  internal::SensorExpression<T> prediction_;
   A1 body_T_sensor_;  ///< The pose of the sensor in the body frame.
 
  public:
@@ -226,6 +259,38 @@ class RangeFactorWithTransformBias
       : Base(noiseModel, key1, key2, key3),
         measured_(measured),
         body_T_sensor_(body_T_sensor) {}
+
+  RangeFactorWithTransformBias(Key key1, Key key2, Key key3, T measured,
+                               Key sensorKey, const SharedNoiseModel& model)
+      : RangeFactorWithTransformBias(key1, key2, key3, measured, model, A1()) {
+    this->keys_.push_back(sensorKey);
+  }
+
+  RangeFactorWithTransformBias(Key key1, Key key2, Key key3, T measured,
+                               const A1& sensor, const SharedNoiseModel& model)
+      : RangeFactorWithTransformBias(key1, key2, key3, measured, model,
+                                     sensor) {}
+
+  using NoiseModelFactor::unwhitenedError;
+  Vector unwhitenedError(const Values& values,
+                         OptionalMatrixVecType H = nullptr) const override {
+    if (this->size() == 3) return Base::unwhitenedError(values, H);
+    const auto& keys = this->keys_;
+    const auto prediction = prediction_.evaluate(values, keys, H, [&] {
+      const auto sensor =
+          compose(Expression<A1>(keys[0]), Expression<A1>(keys.back()));
+      Expression<T> range(Range<A1, A2>(), sensor, Expression<A2>(keys[1]));
+      range += Expression<T>(keys[2]);
+      return range;
+    });
+    return -traits<T>::Local(prediction, measured_);
+  }
+
+  std::shared_ptr<GaussianFactor> linearize(
+      const Values& values) const override {
+    if (this->size() == 3) return Base::linearize(values);
+    return NoiseModelFactor::linearize(values);
+  }
 
   /// Destroy this factor.
   ~RangeFactorWithTransformBias() override = default;

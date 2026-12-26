@@ -19,6 +19,7 @@
 
 #include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
 #include <gtsam/navigation/NavState.h>
 #include <gtsam/geometry/Pose3.h>
 
@@ -129,6 +130,7 @@ private:
   typedef NoiseModelFactorN<Pose3> Base;
 
   Point3 nT_;  ///< Position measurement in cartesian coordinates (navigation frame)
+  internal::SensorExpression<Point3> antenna_;
   Point3 bL_;  ///< bL_ is a lever arm in the body frame, denoting the 3D
                ///< position of the GPS antenna in the body frame
 
@@ -158,6 +160,14 @@ public:
       Base(model, key), nT_(gpsIn), bL_(leverArm) {
   }
 
+  GPSFactorArm(Key key, const Point3& gpsIn, Key armKey, const SharedNoiseModel& model)
+      : GPSFactorArm(key, gpsIn, Point3::Zero(), model) {
+    keys_.push_back(armKey);
+  }
+
+  using NoiseModelFactor::unwhitenedError;
+  Vector unwhitenedError(const Values& values, OptionalMatrixVecType H = nullptr) const override;
+
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -181,6 +191,7 @@ public:
 
   /// return the lever arm, a position in the body frame
   inline const Point3 & leverArm() const {
+    if (size() != 1) throw std::logic_error("Lever arm is a key");
     return bL_;
   }
 
@@ -382,6 +393,7 @@ private:
   typedef NoiseModelFactorN<NavState> Base;
 
   Point3 nT_;  ///< Position measurement in cartesian coordinates (navigation frame)
+  internal::SensorExpression<Point3> antenna_;
   Point3 bL_;  ///< bL_ is a lever arm in the body frame, denoting the 3D
                ///< position of the GPS antenna in the body frame
 
@@ -411,6 +423,14 @@ public:
       Base(model, key), nT_(gpsIn), bL_(leverArm) {
   }
 
+  GPSFactor2Arm(Key key, const Point3& gpsIn, Key armKey, const SharedNoiseModel& model)
+      : GPSFactor2Arm(key, gpsIn, Point3::Zero(), model) {
+    keys_.push_back(armKey);
+  }
+
+  using NoiseModelFactor::unwhitenedError;
+  Vector unwhitenedError(const Values& values, OptionalMatrixVecType H = nullptr) const override;
+
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -434,6 +454,7 @@ public:
 
   /// return the lever arm, a position in the body frame
   inline const Point3 & leverArm() const {
+    if (size() != 1) throw std::logic_error("Lever arm is a key");
     return bL_;
   }
 

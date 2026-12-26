@@ -518,6 +518,18 @@ TEST(Expression, Subtract) {
 }
 
 /* ************************************************************************* */
+// Select the middle entries and the corresponding rows of the identity.
+TEST(Expression, Segment) {
+  const Key key(67);
+  Values values;
+  values.insert(key, Vector4{1, 2, 3, 4});
+  std::vector<Matrix> H(1);
+  const auto middle = segment<1, 2>(Vector4_(key));
+  EXPECT(assert_equal(Vector2(2, 3), middle.value(values, H)));
+  EXPECT(assert_equal((Matrix24() << 0, 1, 0, 0, 0, 0, 1, 0).finished(), H[0]));
+}
+
+/* ************************************************************************* */
 TEST(Expression, LinearExpression) {
   const Key key(67);
   const std::function<Vector3(Point3)> f = [](const Point3& p) { return (Vector3)p; };

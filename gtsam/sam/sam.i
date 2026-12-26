@@ -51,6 +51,10 @@ typedef gtsam::RangeFactor<gtsam::PinholeCamera<gtsam::Cal3_S2>,
 template <POSE, POINT>
 virtual class RangeFactorWithTransform : gtsam::NoiseModelFactor {
   RangeFactorWithTransform(gtsam::Key key1, gtsam::Key key2, double measured,
+                           gtsam::Key sensorKey, const gtsam::noiseModel::Base* model);
+  RangeFactorWithTransform(gtsam::Key key1, gtsam::Key key2, double measured,
+                           const POSE& sensor, const gtsam::noiseModel::Base* model);
+  RangeFactorWithTransform(gtsam::Key key1, gtsam::Key key2, double measured,
                            const gtsam::noiseModel::Base* noiseModel,
                            const POSE& body_T_sensor);
 
@@ -73,6 +77,12 @@ typedef gtsam::RangeFactorWithTransform<gtsam::Pose3, gtsam::Pose3>
 #include <gtsam/sam/RangeFactor.h>
 template <POSE, POINT>
 virtual class RangeFactorWithTransformBias : gtsam::NoiseModelFactor {
+  RangeFactorWithTransformBias(gtsam::Key key1, gtsam::Key key2,
+                               gtsam::Key key3, double measured, gtsam::Key sensorKey,
+                               const gtsam::noiseModel::Base* model);
+  RangeFactorWithTransformBias(gtsam::Key key1, gtsam::Key key2,
+                               gtsam::Key key3, double measured, const POSE& sensor,
+                               const gtsam::noiseModel::Base* model);
   RangeFactorWithTransformBias(gtsam::Key key1, gtsam::Key key2,
                                gtsam::Key key3, double measured,
                                const gtsam::noiseModel::Base* noiseModel,

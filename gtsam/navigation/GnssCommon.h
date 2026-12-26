@@ -23,7 +23,9 @@
 #include <gtsam/dllexport.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
+#include <gtsam/inference/Key.h>
 #include <gtsam/navigation/GnssModels.h>
+#include <gtsam/nonlinear/internal/SensorMount.h>
 
 #include <optional>
 #include <stdexcept>
@@ -143,7 +145,17 @@ struct GTSAM_EXPORT LeverArm {
   std::optional<Pose3> ecef_T_nav;    ///< Optional ECEF-from-nav transform.
   Vector3 leverVelocity = Vector3::Zero();  ///< Body-frame omega cross b (m/s).
 
+  std::optional<Key> offsetKey;               ///< Estimated body-frame Point3.
+  Vector3 angularVelocity = Vector3::Zero();  ///< Body rate for a keyed offset.
+
   LeverArm() = default;
+
+  explicit LeverArm(Key key, const std::optional<Pose3>& nav = std::nullopt)
+      : ecef_T_nav(nav), offsetKey(key) {}
+
+  LeverArm(Key key, const Vector3& omega,
+           const std::optional<Pose3>& nav = std::nullopt)
+      : ecef_T_nav(nav), offsetKey(key), angularVelocity(omega) {}
 
   /// Fix the antenna offset and optional navigation frame for the epoch.
   explicit LeverArm(const Point3& offset,
@@ -211,10 +223,14 @@ struct GTSAM_EXPORT LeverArm {
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+  void serialize(ARCHIVE& ar, const unsigned int version) {
     ar& BOOST_SERIALIZATION_NVP(b);
     ar& BOOST_SERIALIZATION_NVP(ecef_T_nav);
     ar& BOOST_SERIALIZATION_NVP(leverVelocity);
+    if (version > 0) {
+      ar& BOOST_SERIALIZATION_NVP(offsetKey);
+      ar& BOOST_SERIALIZATION_NVP(angularVelocity);
+    }
   }
 #endif
 };
@@ -227,6 +243,7 @@ struct ArmStorage {};
 template <>
 struct ArmStorage<true> {
   LeverArm arm_;
+  gtsam::internal::SensorExpression<Vector3> antenna_{};
 };
 
 /// Position measurements use either an ECEF antenna point or a body pose.
@@ -235,3 +252,7 @@ using PositionState = std::conditional_t<Arm, Pose3, Point3>;
 
 }  // namespace gnss
 }  // namespace gtsam
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+BOOST_CLASS_VERSION(gtsam::gnss::LeverArm, 1)
+#endif

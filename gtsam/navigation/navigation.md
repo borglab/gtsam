@@ -94,6 +94,100 @@ These factors connect a `Pose3` and a navigation-frame velocity, the variables o
 | `NhcFactor` | zero lateral and vertical velocity | |
 | `NhcFactorCalib` | the same | mounting pitch and yaw |
 
+### Sensor mounting calibration
+
+Pass constants for known parameters and keys for parameters to estimate.
+Initialize each key in `Values` and reuse it across epochs for a rigid mount.
+These constructors work in C++ and Python.
+
+```cpp
+graph.add(NhcFactor(X(k), V(k), omega, arm, reference, noise));
+graph.add(NhcFactor(X(k), V(k), omega, L(0), reference, noise));
+graph.add(NhcFactor(X(k), V(k), omega, arm, M(0), reference, noise));
+graph.add(NhcFactor(X(k), V(k), omega, L(0), M(0), reference, noise));
+```
+
+Choose one of these alternatives per observation. The lever arm `L(0)` is a
+body-frame Vector3 in meters. The mounting key `M(0)` is a Vector2 containing
+pitch and yaw in radians. The rotation is
+`reference * Rz(yaw) * Ry(pitch)`, with identity as the default reference.
+NHC alone cannot observe roll about the forward axis. Use
+`unwhitenedError(values)` to evaluate factors with calibration keys.
+
+For a camera, supply a calibration object or its key and a fixed Pose3 or
+its key. Here both intrinsics and the camera pose in the body are estimated.
+
+```python
+graph.add(gtsam.GenericProjectionFactorCal3_S2(
+    pixel, noise, body_key, landmark_key, calibration_key, mount_key))
+graph.add(gtsam.NhcFactor(
+    body_key, velocity_key, omega, arm_key, pitch_yaw_key, nhc_noise))
+```
+
+Fixed parameters keep the direct observation model. For calibration keys,
+the factor builds its expression on first evaluation and reuses the structure
+and Jacobian block order. Each evaluation reads the current state from
+`Values`. Calling `rekey` with different keys creates a copy that builds a
+new expression on its next evaluation. GNSS batches share the expression
+across satellite rows in the same epoch.
+
+#### Sensor calibration keys
+
+Use the same argument slot for a fixed parameter and its key.
+
+| Factor | Parameter | Value stored in the graph |
+|---|---|---|
+| `GenericProjectionFactor` | Intrinsics, camera pose in body | Calibration type, Pose3 |
+| `GenericStereoFactor` | Intrinsics, left camera pose in body | Cal3_S2Stereo, Pose3 |
+| `AttitudeFactor` | Sensor-to-body rotation | Rot3 |
+| `RangeFactorWithTransform`, `RangeFactorWithTransformBias` | Sensor pose in body | Pose2 or Pose3 |
+| `GPSFactorArm`, `GPSFactor2Arm` | Antenna offset in body | Point3 |
+| Raw GNSS Arm factors | First argument of `gnss::LeverArm` | Point3 |
+
+```cpp
+graph.add(AttitudeFactor<Pose3>(X(k), gravity, direction, R(0), noise2));
+graph.add(RangeFactorWithTransform<Pose3, Point3>(
+    X(k), landmark, distance, E(0), noise1));
+graph.add(GPSFactorArm(X(k), position, L(0), noise3));
+```
+
+One direction cannot determine all three angles. Point ranges constrain only
+the origin of the sensor. Rectified stereo projection ignores skew. Supply
+independent constraints for these unobservable components. For a random walk,
+use a different key each epoch and connect consecutive values with a between
+factor. For partial mounting calibration, see
+[composing inputs](../nonlinear/nonlinear.md#binding-factor-inputs).
+
+#### Body velocity and nonholonomic constraints
+
+Use the world velocity at the body origin and bias-corrected body rate
+`omega` (rad/s). Choose the mounting of the point where velocity is measured.
+For a vehicle with x forward, constrain the lateral and vertical speeds at
+the rear axle. Choose the applicable measurement for each sensor.
+
+```cpp
+const Pose3_ body(X(k));
+const Rot3_ mount(R(0));
+const Point3_ arm(P(0));
+const auto v = unrotate(rotation(body), Vector3_(V(k)));
+const auto speed = unrotate(mount, v + cross(Vector3_(omega), arm));
+graph.addExpressionFactor(noise3, measured, Double_(S(0)) * speed);
+const Vector2 zero = Vector2::Zero();
+graph.addExpressionFactor(noise2, zero, segment<1, 2>(speed));
+```
+
+Without an IMU, place the body origin at the rear axle. Approximate motion
+by a constant body twist over a positive interval `dt` in seconds. The last
+two components of the Pose3 logarithm give the lateral and vertical motion.
+
+```cpp
+const auto motion = logmap(body, Pose3_(X(k + 1)));
+graph.addExpressionFactor(noise2, zero, (1.0 / dt) * segment<4, 2>(motion));
+```
+
+Both constraints use velocity noise in m/s. Monocular vision and these
+zero-speed constraints alone leave metric scale undetermined.
+
 ### Magnetic Field Integration
 
 - **[MagFactor](doc/MagFactor.ipynb)**: Factor for incorporating magnetic field measurements.
@@ -360,6 +454,29 @@ In C++, Python, and MATLAB, pass one `gnss::LeverArm` (or `gtsam.gnss.LeverArm`)
 
 Both `b` (meters) and `omega` (rad/s) are expressed in body coordinates, while `ecef_T_nav` maps local coordinates into ECEF.
 Note that a single `LeverArm` instance can be shared across [code and phase factors](doc/gnss/UndifferencedGnssFactors.ipynb) and [Doppler observations](doc/gnss/DopplerFactors.ipynb) at an epoch; construct a new instance whenever the angular velocity changes.
+
+#### Fixed or estimated antenna offset in C++
+
+Pass a body-frame Point3 in meters or its key to `gnss::LeverArm`. For a
+shared offset, initialize `L(0)` once. Supply the current body rate in rad/s
+for Doppler. The optional last argument is the navigation-to-ECEF transform.
+
+```cpp
+const auto mode = gnss::ClockElimination::Projection;
+const gnss::LeverArm arm(L(0), omega);
+DoubleDifferencePseudorangeFactorArm code(X(k), arm, mode);
+DoubleDifferenceCarrierPhaseFactorArm phase(X(k), arm, mode);
+SingleDifferenceDopplerFactorArm rate(X(k), V(k), arm, mode);
+// Append observations before adding each batch to the graph.
+graph.add(code);
+graph.add(phase);
+graph.add(rate);
+```
+
+The same offset key works with explicit clocks. Each epoch evaluates its
+antenna geometry once. The body origin needs independent constraints to
+separate its translation from the offset. Doppler senses the offset through
+body rotation.
 
 (gnss-standalone)=
 ### 1. Standalone positioning

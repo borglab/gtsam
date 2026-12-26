@@ -1,3 +1,4 @@
+#include "python/gtsam/input_expressions.h"
 #include "python/gtsam/errors_pybind.h"
 
 /* Please refer to:
