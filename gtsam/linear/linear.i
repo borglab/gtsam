@@ -860,8 +860,10 @@ virtual class GaussianConditional : gtsam::JacobianFactor {
   gtsam::VectorValues solveOtherRHS(const gtsam::VectorValues& parents,
                                     const gtsam::VectorValues& rhs) const;
   void solveTransposeInPlace(gtsam::VectorValues& gy) const;
-  gtsam::GaussianConditional::constABlock R() const;
-  gtsam::GaussianConditional::constABlock S() const;
+  @pybind_lambda
+  gtsam::Matrix R() const;
+  @pybind_lambda
+  gtsam::Matrix S() const;
   @pybind_lambda
   gtsam::Vector d() const;
 

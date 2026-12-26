@@ -34,6 +34,42 @@ class TestJacobianFactor(GtsamTestCase):
         np.testing.assert_allclose(actual_A, A)
         np.testing.assert_allclose(actual_b, b)
 
+    def test_accessors_outlive_temporaries(self):
+        """Arrays stay valid after the factor that returned them is freed."""
+        A = np.array([[2.0, 1.0], [0.0, 3.0]])
+        S = np.array([[4.0, 5.0], [6.0, 7.0]])
+        b = np.array([1.0, 2.0])
+        model = gtsam.noiseModel.Unit.Create(2)
+
+        def jacobian():
+            return gtsam.JacobianFactor(0, A, b, model)
+
+        def conditional():
+            return gtsam.GaussianConditional(0, b, A, 1, S, model)
+
+        accessors = {
+            "JacobianFactor.getA": (lambda: jacobian().getA(), A),
+            "JacobianFactor.getb": (lambda: jacobian().getb(), b),
+            "HessianFactor.linearTerm":
+            (lambda: gtsam.HessianFactor(0, A, b, 0.0).linearTerm(), b),
+            "GaussianConditional.R": (lambda: conditional().R(), A),
+            "GaussianConditional.S": (lambda: conditional().S(), S),
+            "GaussianConditional.d": (lambda: conditional().d(), b),
+        }
+        for name, (accessor, expected) in accessors.items():
+            with self.subTest(name):
+                actual = accessor()  # frees the factor
+                # A view without a base would point into the freed factor.
+                self.assertTrue(actual.flags.owndata or actual.base is not None)
+                np.testing.assert_allclose(actual, expected)
+
+    def test_hessian_linear_term_shape(self):
+        """HessianFactor.linearTerm returns a vector, not a column matrix."""
+        g = np.array([1.0, 2.0])
+        factor = gtsam.HessianFactor(0, np.eye(2), g, 0.0)
+        self.assertEqual(factor.linearTerm().shape, (2,))
+        np.testing.assert_allclose(factor.linearTerm(), g)
+
     def test_eliminate(self):
         # Recommended way to specify a matrix (see python/README)
         Ax2 = np.array(

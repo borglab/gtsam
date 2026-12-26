@@ -54,11 +54,11 @@ TEST(BarometricFactor, Constructor) {
     EXPECT(assert_equal(zero, factor.evaluateError(T, baroBias), 1e-5));
 
     // Calculate numerical derivatives
-    Matrix expectedH = numericalDerivative21<Vector, Pose3, double>(
+    Matrix expectedH = numericalDerivative21<Vector1, Pose3, double>(
         [&factor](const Pose3& p, const double& d) {return factor.evaluateError(p, d);},
 		T, baroBias);
 
-    Matrix expectedH2 = numericalDerivative22<Vector, Pose3, double>(
+    Matrix expectedH2 = numericalDerivative22<Vector1, Pose3, double>(
         [&factor](const Pose3& p, const double& d) {return factor.evaluateError(p, d);},
         T, baroBias);
 
@@ -91,11 +91,11 @@ TEST(BarometricFactor, nonZero) {
     double baroBias = 5.;
 
     // Calculate numerical derivatives
-    Matrix expectedH = numericalDerivative21<Vector, Pose3, double>(
+    Matrix expectedH = numericalDerivative21<Vector1, Pose3, double>(
         [&factor](const Pose3& p, const double& d) {return factor.evaluateError(p, d);},
         T, baroBias);
 
-    Matrix expectedH2 = numericalDerivative22<Vector, Pose3, double>(
+    Matrix expectedH2 = numericalDerivative22<Vector1, Pose3, double>(
         [&factor](const Pose3& p, const double& d) {return factor.evaluateError(p, d);},
         T, baroBias);
 

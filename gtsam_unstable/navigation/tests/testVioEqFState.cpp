@@ -88,7 +88,7 @@ State MakeState0A() {
                Pose3(Rot3::RzRyRx(-0.08, 0.04, -0.03), Point3(0.1, 0.0, 0.05)),
                Lms0());
 }
-State MakeState0B() {
+[[maybe_unused]] State MakeState0B() {
   return State(
       Se23(Rot3::RzRyRx(-0.1, 0.2, -0.25), Vector3(-0.2, 0.4, -0.1),
            Point3(-0.3, 0.5, 0.8)),
@@ -103,7 +103,7 @@ State MakeState1A() {
                Pose3(Rot3::RzRyRx(-0.08, 0.04, -0.03), Point3(0.1, 0.0, 0.05)),
                Lms1A());
 }
-State MakeState1B() {
+[[maybe_unused]] State MakeState1B() {
   return State(
       Se23(Rot3::RzRyRx(-0.1, 0.2, -0.25), Vector3(-0.2, 0.4, -0.1),
            Point3(-0.3, 0.5, 0.8)),
@@ -118,7 +118,7 @@ State MakeState3A() {
                Pose3(Rot3::RzRyRx(-0.08, 0.04, -0.03), Point3(0.1, 0.0, 0.05)),
                Lms3A());
 }
-State MakeState3B() {
+[[maybe_unused]] State MakeState3B() {
   return State(
       Se23(Rot3::RzRyRx(-0.1, 0.2, -0.25), Vector3(-0.2, 0.4, -0.1),
            Point3(-0.3, 0.5, 0.8)),

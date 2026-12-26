@@ -129,10 +129,18 @@ LandmarkGroup MakeQ1B() { return LandmarkGroup({kQ2}); }
 LandmarkGroup MakeQ3A() { return LandmarkGroup({kQ1, kQ2, kQ3}); }
 LandmarkGroup MakeQ3B() { return LandmarkGroup({kQ4, kQ5, kQ6}); }
 
-VioGroup MakeG0() { return makeVioGroup(kA1, kBeta1, kB1, MakeQ0()); }
-VioGroup MakeG0b() { return makeVioGroup(kA2, kBeta2, kB2, MakeQ0()); }
-VioGroup MakeG1() { return makeVioGroup(kA1, kBeta1, kB1, MakeQ1A()); }
-VioGroup MakeG1b() { return makeVioGroup(kA2, kBeta2, kB2, MakeQ1B()); }
+[[maybe_unused]] VioGroup MakeG0() {
+  return makeVioGroup(kA1, kBeta1, kB1, MakeQ0());
+}
+[[maybe_unused]] VioGroup MakeG0b() {
+  return makeVioGroup(kA2, kBeta2, kB2, MakeQ0());
+}
+[[maybe_unused]] VioGroup MakeG1() {
+  return makeVioGroup(kA1, kBeta1, kB1, MakeQ1A());
+}
+[[maybe_unused]] VioGroup MakeG1b() {
+  return makeVioGroup(kA2, kBeta2, kB2, MakeQ1B());
+}
 VioGroup MakeG3() { return makeVioGroup(kA1, kBeta1, kB1, MakeQ3A()); }
 VioGroup MakeG3b() { return makeVioGroup(kA2, kBeta2, kB2, MakeQ3B()); }
 
