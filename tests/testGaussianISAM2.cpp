@@ -1209,6 +1209,446 @@ TEST(ISAM2, PredictUpdateInfo) {
 }
 
 /* ************************************************************************* */
+// An archive does not hold the list of robust factors on fixed variables.
+// Loading it finds them again, but not at which estimate they were weighted.
+class LoadedISAM2 : public ISAM2 {
+ public:
+  explicit LoadedISAM2(const ISAM2& saved) : ISAM2(saved) {
+    reweightedFactors_.clear();
+    findReweightedFactors();
+  }
+};
+
+// Marginalizing part of a clique keeps the weights that the clique was
+// eliminated with, even if a query has moved the estimate since. Otherwise the
+// marginal factor would disagree with the tree, and the next elimination would
+// change the estimate. An archive holds these weights in the cached factors.
+TEST(ISAM2, MarginalizeLeavesKeepsRobustWeights) {
+  const Key bias = 0;
+  const auto coarse = noiseModel::Isotropic::Sigma(1, 1.0);
+  const auto fine =
+      noiseModel::Robust::Create(noiseModel::mEstimator::Huber::Create(1.345),
+                                 noiseModel::Isotropic::Sigma(1, 0.1));
+  for (const auto& [cache, load] :
+       {std::pair{true, false}, {true, true}, {false, false}}) {
+    ISAM2Params params;
+    params.cacheLinearizedFactors = cache;
+    params.findUnusedFactorSlots = true;
+    ISAM2 isam(params);
+    double estimate = 0.0;
+    // The first leaf fixes the bias at 8. The second one disagrees with it, by
+    // 50 sigmas of the robust factor.
+    for (const Key leaf : {1, 2}) {
+      const double value = leaf == 1 ? 5.0 : 0.0;
+      NonlinearFactorGraph factors;
+      factors.addPrior(leaf, value, coarse);
+      factors.emplace_shared<BetweenFactor<double>>(leaf, bias, 3.0, fine);
+      Values values;
+      values.insert(leaf, value);
+      if (leaf == 1) values.insert(bias, 8.0);
+      FastMap<Key, int> leafFirst;
+      leafFirst[leaf] = 0;
+      leafFirst[bias] = 1;
+      isam.update(factors, values, FactorIndices(), leafFirst);
+      estimate = isam.calculateEstimate<double>(bias);
+      if (load) isam = LoadedISAM2(isam);
+      isam.marginalizeLeaves({leaf});
+    }
+
+    ISAM2UpdateParams again;
+    again.extraReelimKeys = FastList<Key>{bias};
+    isam.update(NonlinearFactorGraph(), Values(), again);
+    EXPECT_DOUBLES_EQUAL(estimate, isam.calculateEstimate<double>(bias), 1e-9);
+  }
+}
+
+/* ************************************************************************* */
+// A variable that moves is relinearized, which gives its robust factors new
+// weights. A fixed variable is not, but its factors need them just as much.
+namespace fixed_bias {
+const Key bias = 0;
+const double huberThreshold = 1.345, sigma = 0.1, poseSigma = 1e-4;
+const auto huber = noiseModel::Robust::Create(
+    noiseModel::mEstimator::Huber::Create(huberThreshold),
+    noiseModel::Isotropic::Sigma(1, sigma));
+const auto strong = noiseModel::Isotropic::Sigma(1, 1e-3);
+
+// The keys here have no character, so a threshold per type belongs to zero.
+ISAM2 emptySolver(int skip = 1, bool thresholdPerType = false,
+                  bool cache = true, bool lineSearch = false) {
+  const double threshold = 1e-4;
+  ISAM2Params params;
+  if (lineSearch) params.optimizationParams = ISAM2DoglegLineSearchParams();
+  params.cacheLinearizedFactors = cache;
+  params.findUnusedFactorSlots = true;
+  params.relinearizeSkip = skip;
+  params.relinearizeThreshold = threshold;
+  if (thresholdPerType) {
+    FastMap<char, Vector> thresholds;
+    thresholds[0] = Vector1(threshold);
+    params.relinearizeThreshold = thresholds;
+  }
+  params.enableDetailedResults = true;
+  return ISAM2(params);
+}
+
+// Marginalizing pose 1 fixes the bias.
+NonlinearFactorGraph link() {
+  const auto model = noiseModel::Isotropic::Sigma(1, 1.0);
+  NonlinearFactorGraph graph;
+  graph.addPrior(1, 0.0, model);
+  graph.emplace_shared<BetweenFactor<double>>(1, bias, 0.0, model);
+  return graph;
+}
+
+// Robust measurements of the bias: 3 at three poses and 0 at the last one. The
+// poses are known so well that they are never relinearized.
+NonlinearFactorGraph measurements() {
+  NonlinearFactorGraph graph;
+  for (const Key pose : {2, 3, 4, 5}) {
+    graph.addPrior(pose, 0.0, noiseModel::Isotropic::Sigma(1, poseSigma));
+    graph.emplace_shared<BetweenFactor<double>>(pose, bias,
+                                                pose == 5 ? 0.0 : 3.0, huber);
+  }
+  return graph;
+}
+
+// With this many other poses, an update around the bias stays incremental.
+NonlinearFactorGraph others() {
+  NonlinearFactorGraph graph;
+  for (Key pose = 10; pose < 30; ++pose) {
+    graph.addPrior(pose, 0.0, noiseModel::Isotropic::Sigma(1, poseSigma));
+  }
+  return graph;
+}
+
+// The bias comes last, so every pose can be marginalized.
+ISAM2Result add(const NonlinearFactorGraph& factors, ISAM2* isam) {
+  Values values;
+  for (const Key key : factors.keys()) {
+    if (!isam->valueExists(key)) values.insert(key, 0.0);
+  }
+  FastMap<Key, int> biasLast;
+  biasLast[bias] = 1;
+  return isam->update(factors, values, FactorIndices(), biasLast);
+}
+
+// Update without new factors until nothing changes any more. Return whether
+// predictUpdateInfo always knew what an update would eliminate again.
+bool converge(ISAM2* isam) {
+  bool predicted = true;
+  for (size_t i = 0; i < 40; ++i) {
+    auto [expected, batch] = isam->predictUpdateInfo(
+        NonlinearFactorGraph(), Values(), ISAM2UpdateParams());
+    if (batch) expected = isam->getLinearizationPoint().keySet();
+    KeySet actual;
+    ISAM2Result result = isam->update();
+    for (const auto& [key, status] : result.details()->variableStatus) {
+      if (status.isReeliminated) actual.insert(key);
+    }
+    predicted = predicted && expected == actual;
+  }
+  return predicted && isam->update().variablesReeliminated == 0;
+}
+
+// The information of an inlier, and the constant pull of an outlier
+const double inlier = 1.0 / (sigma * sigma + poseSigma * poseSigma);
+const double pull = huberThreshold / sigma;
+
+// The measurements arrive after the bias has been fixed at 0. The outlier
+// agrees with this linearization point, but loses.
+TEST(ISAM2, NewRobustFactorsOnFixedVariable) {
+  for (const bool batch : {false, true}) {
+    const bool thresholdPerType = batch;
+    ISAM2 isam = emptySolver(1, thresholdPerType);
+    add(link(), &isam);
+    if (!batch) add(others(), &isam);
+    isam.marginalizeLeaves({1});
+    const ISAM2Result result = add(measurements(), &isam);
+    EXPECT(converge(&isam));
+    EXPECT_DOUBLES_EQUAL((3 * inlier * 3.0 - pull) / (3 * inlier + 0.5),
+                         isam.calculateEstimate<double>(bias), 1e-4);
+
+    // Without the outlier, nothing pulls but the weak link.
+    isam.update(NonlinearFactorGraph(), Values(),
+                {result.newFactorsIndices.back()});
+    EXPECT(converge(&isam));
+    EXPECT_DOUBLES_EQUAL(3 * inlier * 3.0 / (3 * inlier + 0.5),
+                         isam.calculateEstimate<double>(bias), 1e-4);
+
+    // Nothing may stay behind when everything is marginalized.
+    isam.marginalizeLeaves({2, 3, 4, 5, bias});
+    add(link(), &isam);
+    EXPECT(converge(&isam));
+  }
+}
+
+// The measurements are there when the bias is fixed near 3. Then a better
+// sensor shows that the one outlier was right.
+TEST(ISAM2, OldRobustFactorsOnFixedVariable) {
+  for (const bool load : {false, true}) {
+    ISAM2 isam = emptySolver();
+    NonlinearFactorGraph all = link();
+    all.push_back(others());
+    all.push_back(measurements());
+    add(all, &isam);
+    EXPECT(converge(&isam));
+    isam.marginalizeLeaves({1});
+    // Nothing has moved yet, so the weights still hold.
+    EXPECT_LONGS_EQUAL(0, isam.update().variablesReeliminated);
+
+    NonlinearFactorGraph better;
+    better.addPrior(bias, 0.0, noiseModel::Isotropic::Sigma(1, 0.01));
+    isam.update(better);
+    if (load) isam = LoadedISAM2(isam);
+    EXPECT(converge(&isam));
+    EXPECT_DOUBLES_EQUAL(3 * pull / (inlier + 0.5 + 1e4),
+                         isam.calculateEstimate<double>(bias), 1e-4);
+  }
+}
+
+// A pose moves and is relinearized. Then its robust factor on the bias needs a
+// new linear model, and not only a new weight.
+TEST(ISAM2, RobustFactorOnRelinearizedVariable) {
+  for (const bool batch : {false, true}) {
+    ISAM2 isam = emptySolver();
+    add(link(), &isam);
+    if (!batch) add(others(), &isam);
+    isam.marginalizeLeaves({1});
+    NonlinearFactorGraph graph, better;
+    graph.addPrior(2, 0.0, noiseModel::Isotropic::Sigma(1, 1.0));
+    graph.emplace_shared<BetweenFactor<double>>(2, bias, 3.0, huber);
+    add(graph, &isam);
+    EXPECT(converge(&isam));
+
+    better.addPrior(2, 1.0, noiseModel::Isotropic::Sigma(1, poseSigma));
+    isam.update(better);
+    EXPECT(converge(&isam));
+    EXPECT_DOUBLES_EQUAL(inlier * 4.0 / (inlier + 0.5),
+                         isam.calculateEstimate<double>(bias), 1e-4);
+  }
+}
+
+// Without cached factors, the weights of the tree are not known after loading.
+// The marginal factor then takes those at the estimate.
+TEST(ISAM2, MarginalizeRobustFactorsAfterLoading) {
+  ISAM2 isam = emptySolver(1, false, false);
+  add(link(), &isam);
+  isam.marginalizeLeaves({1});
+  add(measurements(), &isam);
+  EXPECT(converge(&isam));
+  const double estimate = isam.calculateEstimate<double>(bias);
+
+  isam = LoadedISAM2(isam);
+  isam.marginalizeLeaves({2, 3, 4, 5});
+  ISAM2UpdateParams again;
+  again.extraReelimKeys = FastList<Key>{bias};
+  isam.update(NonlinearFactorGraph(), Values(), again);
+  EXPECT_DOUBLES_EQUAL(estimate, isam.calculateEstimate<double>(bias), 1e-4);
+}
+
+// A query may not change what comes later. Here, the bias moves in every
+// update, and its robust factors are eliminated again without a new one.
+TEST(ISAM2, RobustWeightsDoNotDependOnQueries) {
+  for (const bool lineSearch : {false, true}) {
+    std::vector<double> silent, queried;
+    for (std::vector<double>* estimates : {&silent, &queried}) {
+      ISAM2 isam = emptySolver(10, false, true, lineSearch);
+      // Ask a copy, so that the solver itself does not notice.
+      const auto record = [&]() {
+        estimates->push_back(ISAM2(isam).calculateEstimate<double>(bias));
+      };
+      add(link(), &isam);
+      isam.marginalizeLeaves({1});
+      add(measurements(), &isam);
+      for (const double value : {2.0, -1.0, 0.5}) {
+        if (estimates == &queried) isam.calculateEstimate();
+        NonlinearFactorGraph graph;
+        graph.addPrior(bias, value, strong);
+        isam.update(graph);
+        record();
+      }
+      isam.marginalizeLeaves({2, 3, 4, 5});
+      for (size_t i = 0; i < 40; ++i) isam.update();
+      record();
+    }
+    for (size_t i = 0; i < silent.size(); ++i)
+      EXPECT_DOUBLES_EQUAL(queried[i], silent[i], 1e-9);
+  }
+}
+
+// A wrong factor moves a variable away for one update. Good measurements that
+// arrive just then get no weight. They need a new one when the variable is
+// back.
+const auto tukey =
+    noiseModel::Robust::Create(noiseModel::mEstimator::Tukey::Create(4.6851),
+                               noiseModel::Isotropic::Sigma(1, sigma));
+// The bias is fixed all the time. For an older measurement, it has not moved.
+TEST(ISAM2, RobustFactorsWeightedAtDifferentEstimates) {
+  ISAM2 isam = emptySolver(10);
+  add(link(), &isam);
+  isam.marginalizeLeaves({1});
+  NonlinearFactorGraph old, wrong, good;
+  old.addPrior(bias, 0.0, tukey);
+  isam.update(old);
+  wrong.addPrior(bias, 1.0, strong);
+  const ISAM2Result result = isam.update(wrong);
+
+  for (size_t i = 0; i < 5; ++i) good.addPrior(bias, 0.3, tukey);
+  isam.update(good, Values(), result.newFactorsIndices);
+  EXPECT_DOUBLES_EQUAL(0.0, isam.calculateEstimate<double>(bias), 1e-4);
+
+  // The good measurements win, though the old one keeps a small weight.
+  for (size_t i = 0; i < 400; ++i) isam.update();
+  EXPECT_DOUBLES_EQUAL(0.3, isam.calculateEstimate<double>(bias), 0.05);
+}
+
+// The bias is fixed all the time, and the landmark only when it is back.
+TEST(ISAM2, RobustFactorsWithTwoFixedVariables) {
+  const Key landmark = 6;
+  ISAM2 isam = emptySolver(10);
+  NonlinearFactorGraph graph = link();
+  graph.addPrior(bias, 0.0, strong);
+  add(graph, &isam);
+  isam.marginalizeLeaves({1});
+
+  // Marginalizing pose 2 will fix the landmark near 0.
+  const auto weak = noiseModel::Isotropic::Sigma(1, 1.0);
+  FastMap<Key, int> landmarkLast;
+  landmarkLast[landmark] = landmarkLast[bias] = 1;
+  NonlinearFactorGraph far, wrong, good;
+  far.addPrior(2, 0.0, weak);
+  far.emplace_shared<BetweenFactor<double>>(2, landmark, 0.0, weak);
+  Values values;
+  values.insert(2, 0.0);
+  values.insert(landmark, 0.0);
+  isam.update(far, values, FactorIndices(), landmarkLast);
+  wrong.addPrior(landmark, 3.0, noiseModel::Isotropic::Sigma(1, 0.01));
+  const ISAM2Result result =
+      isam.update(wrong, Values(), FactorIndices(), landmarkLast);
+
+  for (size_t i = 0; i < 5; ++i)
+    good.emplace_shared<BetweenFactor<double>>(bias, landmark, 0.3, tukey);
+  isam.update(good, Values(), result.newFactorsIndices, landmarkLast);
+  EXPECT_DOUBLES_EQUAL(0.0, isam.calculateEstimate<double>(landmark), 1e-4);
+  isam.marginalizeLeaves({2});
+
+  for (size_t i = 0; i < 400; ++i) isam.update();
+  EXPECT_DOUBLES_EQUAL(0.3, isam.calculateEstimate<double>(landmark), 1e-3);
+}
+
+// The sum of all its variables is measured. Like a GNSS batch factor, it can
+// gain another variable when it is already in the solver.
+class SumFactor : public NoiseModelFactor {
+  double measured_;
+
+ public:
+  SumFactor(Key key, double measured, const SharedNoiseModel& model)
+      : NoiseModelFactor(model, KeyVector{key}), measured_(measured) {}
+
+  void add(Key key) { keys_.push_back(key); }
+
+  Vector unwhitenedError(const Values& x,
+                         OptionalMatrixVecType H = nullptr) const override {
+    double sum = 0.0;
+    for (size_t i = 0; i < size(); ++i) {
+      sum += x.at<double>(keys()[i]);
+      if (H) (*H)[i] = I_1x1;
+    }
+    return Vector1(sum - measured_);
+  }
+};
+
+// What the factor remembers from before does not cover its new variable.
+TEST(ISAM2, RobustFactorGainsVariable) {
+  ISAM2 isam = emptySolver();
+  add(link(), &isam);
+  isam.marginalizeLeaves({1});
+  const auto factor = std::make_shared<SumFactor>(bias, 3.0, huber);
+  NonlinearFactorGraph graph, prior;
+  graph.push_back(factor);
+  const ISAM2Result result = isam.update(graph);
+  EXPECT(converge(&isam));
+  EXPECT_DOUBLES_EQUAL(3.0 * 100 / 100.5, isam.calculateEstimate<double>(bias),
+                       1e-4);
+
+  const Key offset = 6;
+  factor->add(offset);
+  prior.addPrior(offset, 1.0, strong);
+  Values values;
+  values.insert(offset, 1.0);
+  ISAM2UpdateParams params;
+  params.newAffectedKeys = FastMap<FactorIndex, KeySet>();
+  (*params.newAffectedKeys)[result.newFactorsIndices.front()] = {offset};
+  EXPECT(isam.predictUpdateInfo(prior, values, params).first.exists(bias));
+  isam.update(prior, values, params);
+  EXPECT(converge(&isam));
+  EXPECT_DOUBLES_EQUAL(2.0 * 100 / 100.5, isam.calculateEstimate<double>(bias),
+                       1e-4);
+}
+
+// If the new variable is fixed, the weight depends on its estimate. Nobody has
+// asked for this estimate since it moved.
+TEST(ISAM2, RobustFactorGainsFixedVariable) {
+  ISAM2 isam = emptySolver(10);
+  add(link(), &isam);
+  isam.marginalizeLeaves({1});
+  const Key offset = 6;
+  const auto factor = std::make_shared<SumFactor>(offset, 0.0, huber);
+  NonlinearFactorGraph graph, moved;
+  graph.push_back(factor);
+  graph.addPrior(offset, 0.0, noiseModel::Isotropic::Sigma(1, 1.0));
+  const ISAM2Result result = add(graph, &isam);
+  moved.addPrior(bias, -3.0, strong);
+  isam.update(moved);
+
+  factor->add(bias);
+  ISAM2UpdateParams params;
+  params.newAffectedKeys = FastMap<FactorIndex, KeySet>();
+  (*params.newAffectedKeys)[result.newFactorsIndices.front()] = {bias};
+  isam.update(NonlinearFactorGraph(), Values(), params);
+
+  // The sum is off by 3, which gives this information.
+  const double weighted = pull / 3.0;
+  EXPECT_DOUBLES_EQUAL(3.0 * weighted / (weighted + 1.0),
+                       isam.calculateEstimate<double>(offset), 1e-4);
+}
+}  // namespace fixed_bias
+
+/* ************************************************************************* */
+// Without a query, the solution is out of date when a relinearization is due.
+// The prediction has to update it first, like the update itself.
+TEST(ISAM2, PredictUpdateInfoWithoutQuery) {
+  ISAM2Params params;
+  params.relinearizeSkip = 5;
+  params.relinearizeThreshold = 0.05;
+  params.enableDetailedResults = true;
+  ISAM2 isam(params);
+
+  // The initial estimates are off, so every fifth update relinearizes.
+  const auto model = noiseModel::Isotropic::Sigma(1, 0.1);
+  for (int k = 0; k < 30; ++k) {
+    NonlinearFactorGraph factors;
+    if (k) {
+      factors.emplace_shared<BetweenFactor<double>>(k - 1, k, 1.0, model);
+    } else {
+      factors.addPrior(0, 0.0, model);
+    }
+    Values values;
+    values.insert<double>(k, k + 0.3);
+    const KeySet predicted =
+        isam.predictUpdateInfo(factors, values, ISAM2UpdateParams()).first;
+
+    KeySet actual;
+    ISAM2Result result = isam.update(factors, values);
+    for (const auto& [key, status] : result.details()->variableStatus) {
+      if (status.isReeliminated) actual.insert(key);
+    }
+    EXPECT(predicted == actual);
+  }
+}
+
+/* ************************************************************************* */
 class FixActiveFactor : public NoiseModelFactorN<Vector2> {
   using Base = NoiseModelFactorN<Vector2>;
   bool is_active_;

@@ -1492,6 +1492,97 @@ TEST(IncrementalFixedLagSmoother, WeakPivotBeforeMarginalization) {
 }
 
 /* ************************************************************************* */
+// A smoother fixes the linearization point of the bias once a neighbor of it
+// has been marginalized. The estimate then moves on, by more than 30 sigmas of
+// the robust factors. Their errors at the estimate stay below the threshold of
+// the loss, so the loss must not change the result. The lags lead through batch
+// and incremental updates, and through whole and partly marginalized cliques.
+TEST(IncrementalFixedLagSmoother, RobustWeightsFollowEstimate) {
+  const Key bias = Symbol('b', 0);
+  const auto coarse = noiseModel::Isotropic::Sigma(1, 1.0);
+  const auto fine = noiseModel::Isotropic::Sigma(1, 0.1);
+  const auto huber = noiseModel::Robust::Create(
+      noiseModel::mEstimator::Huber::Create(1.345), fine);
+
+  for (const size_t lag : {0, 1, 10}) {
+    for (const int skip : {1, 10}) {
+      for (const bool cache : {true, false}) {
+        ISAM2Params params;
+        params.relinearizeThreshold = 1e-3;
+        params.relinearizeSkip = skip;
+        params.cacheLinearizedFactors = cache;
+        params.findUnusedFactorSlots = true;
+        const auto time = [](size_t k) { return static_cast<double>(k); };
+        IncrementalFixedLagSmoother plain(time(lag), params);
+        IncrementalFixedLagSmoother robust(time(lag), params);
+
+        // The coarse measurements of x are 5 until the bias is fixed, and 0
+        // afterwards. Every fine measurement of bias - x is 3.
+        double estimate = 8.0;
+        for (size_t k = 0; k < 40; ++k) {
+          const auto factors = [&](const SharedNoiseModel& model) {
+            NonlinearFactorGraph graph;
+            graph.addPrior(X(k), k < lag + 2 ? 5.0 : 0.0, coarse);
+            graph.emplace_shared<BetweenFactor<double>>(X(k), bias, 3.0, model);
+            if (k) {
+              graph.emplace_shared<BetweenFactor<double>>(X(k - 1), X(k), 0.0,
+                                                          coarse);
+            }
+            return graph;
+          };
+          Values values;
+          values.insert(X(k), estimate - 3.0);
+          if (!k) values.insert(bias, estimate);
+          const FixedLagSmoother::KeyTimestampMap timestamps{{X(k), time(k)},
+                                                             {bias, time(k)}};
+          plain.update(factors(fine), values, timestamps);
+          robust.update(factors(huber), values, timestamps);
+          estimate = plain.calculateEstimate<double>(bias);
+        }
+        EXPECT_DOUBLES_EQUAL(estimate, robust.calculateEstimate<double>(bias),
+                             1e-6);
+        EXPECT(assert_equal(plain.marginalCovariance(bias),
+                            robust.marginalCovariance(bias), 1e-6));
+      }
+    }
+  }
+}
+
+/* ************************************************************************* */
+// The trust region of Dogleg compares the linear model with the nonlinear error
+// at the linearization point. Weights from the estimate would shrink it until
+// the estimate gets stuck.
+TEST(IncrementalFixedLagSmoother, RobustWeightsWithDogleg) {
+  const Key bias = Symbol('b', 0);
+  const auto coarse = noiseModel::Isotropic::Sigma(1, 1.0);
+  const auto fine =
+      noiseModel::Robust::Create(noiseModel::mEstimator::Huber::Create(1.345),
+                                 noiseModel::Isotropic::Sigma(1, 0.1));
+  ISAM2Params params{ISAM2DoglegParams()};
+  params.relinearizeThreshold = 1e-3;
+  params.relinearizeSkip = 1;
+  params.findUnusedFactorSlots = true;
+  IncrementalFixedLagSmoother smoother(2.0, params);
+
+  // The first coarse measurement of x is off by 5, all others are exact. Every
+  // fine measurement of bias - x is 3.
+  const size_t n = 11;
+  double estimate = 8.0;
+  for (size_t k = 0; k < n; ++k) {
+    NonlinearFactorGraph factors;
+    factors.addPrior(X(k), k ? 0.0 : 5.0, coarse);
+    factors.emplace_shared<BetweenFactor<double>>(X(k), bias, 3.0, fine);
+    Values values;
+    values.insert(X(k), estimate - 3.0);
+    if (!k) values.insert(bias, estimate);
+    const double time = static_cast<double>(k);
+    smoother.update(factors, values, {{X(k), time}, {bias, time}});
+    estimate = smoother.calculateEstimate<double>(bias);
+  }
+  EXPECT_DOUBLES_EQUAL(3.0 + 5.0 / n, estimate, 0.1);
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

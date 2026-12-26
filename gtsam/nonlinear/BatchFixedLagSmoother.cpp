@@ -25,6 +25,7 @@
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/GaussianFactor.h>
 #include <gtsam/linear/internal/PivotCheck.h>
+#include <gtsam/nonlinear/internal/RobustLinearization.h>
 
 #include <algorithm>
 #include <stdexcept>
@@ -306,6 +307,11 @@ FixedLagSmoother::Result BatchFixedLagSmoother::optimize() {
     return result;
   }
 
+  // Variables in marginal factors keep their linearization point, but the
+  // weights of their robust factors follow the estimate
+  auto reweighted =
+      internal::findReweightedFactors(factors_, linearValues_.keySet());
+
   // Use a custom optimization loop so the linearization points can be controlled
   double previousError;
   VectorValues newDelta;
@@ -316,7 +322,8 @@ FixedLagSmoother::Result BatchFixedLagSmoother::optimize() {
     gttic(optimizer_iteration);
     {
       // Linearize graph around the linearization point
-      GaussianFactorGraph linearFactorGraph = *factors_.linearize(theta_);
+      GaussianFactorGraph linearFactorGraph =
+          *internal::linearize(factors_, theta_, delta_, &reweighted);
 
       const VectorValues diagonal =
           internal::unconstrainedHessianDiagonal(linearFactorGraph);
@@ -443,8 +450,15 @@ void BatchFixedLagSmoother::marginalize(const KeyVector& marginalizeKeys) {
   }
 
   // Calculate marginal factors on the remaining keys
-  NonlinearFactorGraph marginalFactors = CalculateMarginalFactors(
-      removedFactors, theta_, marginalizeKeys, parameters_.getEliminationFunction());
+  auto reweighted =
+      internal::findReweightedFactors(removedFactors, linearValues_.keySet());
+  const auto linearized =
+      internal::linearize(removedFactors, theta_, delta_, &reweighted);
+  const NonlinearFactorGraph marginalFactors =
+      LinearContainerFactor::ConvertLinearGraph(
+          CalculateMarginalFactors(*linearized, marginalizeKeys,
+                                   parameters_.getEliminationFunction()),
+          theta_);
 
   // Remove marginalized factors from the factor graph
   removeFactors(removedFactorSlots);

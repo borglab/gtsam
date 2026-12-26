@@ -26,6 +26,7 @@
 #include <gtsam/nonlinear/ISAM2Result.h>
 #include <gtsam/nonlinear/ISAM2UpdateParams.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
+#include <gtsam/nonlinear/internal/RobustLinearization.h>
 
 #include <vector>
 
@@ -92,6 +93,11 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
   /** Set of variables that are involved with linear factors from marginalized
    * variables and thus cannot have their linearization points changed. */
   KeySet fixedVariables_;
+
+  /** All robust factors with a fixed variable, whose weights follow the
+   * estimate. There are none with ISAM2DoglegParams. This is not serialized:
+   * after loading, the next check for relinearization renews the weights. */
+  internal::ReweightedFactors reweightedFactors_;
 
   int update_count_;  ///< Counter incremented every update(), used to determine
                       ///< periodic relinearization
@@ -189,7 +195,11 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
    * of any variables involved in this linear marginal become fixed.  The set
    * fixed variables will include any key involved with the marginalized
    * variables in the original factors, and possibly additional ones due to
-   * fill-in.
+   * fill-in.  Factors with a robust noise model on a fixed variable are still
+   * linearized at its linearization point, but take their weights from the
+   * linearized error at the current estimate, except with ISAM2DoglegParams.
+   * When update() checks for relinearization, it renews these weights if a
+   * variable of the factor has moved beyond the threshold since.
    *
    * If provided, 'marginalFactorsIndices' will be augmented with the factor
    * graph indices of the marginal factors added during the 'marginalizeLeaves'
@@ -397,6 +407,15 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
    */
   void removeVariables(const KeySet& unusedKeys);
 
+  /**
+   * Add a factor to reweightedFactors_ if it is robust and has a fixed
+   * variable. So far, its weights are those at theta_, or not known.
+   */
+  void addReweightedFactor(FactorIndex index, bool weightedAtTheta = false);
+
+  /// Fill reweightedFactors_, which is not serialized.
+  void findReweightedFactors();
+
   friend class IncrementalFixedLagSmoother;
 
   void updateDelta(bool forceFullSolve = false) const;
@@ -419,6 +438,7 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
       ar & BOOST_SERIALIZATION_NVP(doglegDelta_);
       ar & BOOST_SERIALIZATION_NVP(fixedVariables_);
       ar & BOOST_SERIALIZATION_NVP(update_count_);
+      if constexpr (ARCHIVE::is_loading::value) findReweightedFactors();
   }
 #endif
 

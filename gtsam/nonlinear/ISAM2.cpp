@@ -28,6 +28,7 @@
 #include <gtsam/linear/internal/PivotCheck.h>
 #include <gtsam/linear/GaussianBayesTreeQueries.h>
 #include <gtsam/nonlinear/LinearContainerFactor.h>
+#include <gtsam/nonlinear/internal/RobustLinearization.h>
 
 #include <algorithm>
 #include <map>
@@ -46,6 +47,17 @@ static double pivotTolerance(const ISAM2Params& params) {
   return params.factorization == ISAM2Params::QR
              ? GaussianBayesNet::qrPivotTolerance
              : GaussianBayesNet::choleskyPivotTolerance;
+}
+
+// Robust factors on these variables take their weights at the estimate,
+// theta + delta. There are none with Dogleg, because its trust region starts
+// from theta and compares the linear model with the nonlinear error there.
+static const KeySet& reweightedVariables(const ISAM2Params& params,
+                                         const KeySet& fixedVariables) {
+  static const KeySet none;
+  return std::holds_alternative<ISAM2DoglegParams>(params.optimizationParams)
+             ? none
+             : fixedVariables;
 }
 
 // Instantiate base class
@@ -112,13 +124,21 @@ GaussianFactorGraph ISAM2::relinearizeAffectedFactors(
     }
     if (inside) {
       GaussianFactor::shared_ptr linearFactor;
+      // The weights of robust factors on fixed variables change with delta.
+      const auto robust = reweightedFactors_.find(idx);
+      if (robust != reweightedFactors_.end()) useCachedLinear = false;
       if (useCachedLinear && linearFactors_[idx]) {
 #ifdef GTSAM_EXTRA_CONSISTENCY_CHECKS
         assert(linearFactors_[idx]->keys() == nonlinearFactors_[idx]->keys());
 #endif
         linearFactor = linearFactors_[idx];
       } else {
-        linearFactor = nonlinearFactors_[idx]->linearize(theta_);
+        if (robust != reweightedFactors_.end()) {
+          robust->second.moveTo(delta_);
+          linearFactor = robust->second.linearize(theta_);
+        } else {
+          linearFactor = nonlinearFactors_[idx]->linearize(theta_);
+        }
         if (params_.cacheLinearizedFactors) {
 #ifdef GTSAM_EXTRA_CONSISTENCY_CHECKS
           assert(!linearFactor ||
@@ -262,7 +282,8 @@ void ISAM2::recalculateBatch(const ISAM2UpdateParams& updateParams,
   gttoc(ordering);
 
   gttic(linearize);
-  auto linearized = nonlinearFactors_.linearize(theta_);
+  auto linearized = internal::linearize(nonlinearFactors_, theta_, delta_,
+                                        &reweightedFactors_);
   if (params_.cacheLinearizedFactors) linearFactors_ = *linearized;
   gttoc(linearize);
 
@@ -485,6 +506,23 @@ void ISAM2::removeVariables(const KeySet& unusedKeys) {
 }
 
 /* ************************************************************************* */
+void ISAM2::addReweightedFactor(FactorIndex index, bool weightedAtTheta) {
+  if (const auto robust = internal::robustOnFixedVariable(
+          nonlinearFactors_[index],
+          reweightedVariables(params_, fixedVariables_))) {
+    const size_t dim = weightedAtTheta ? delta_.totalDim(robust->keys()) : 0;
+    reweightedFactors_.emplace(
+        index, internal::ReweightedFactor(robust, Vector::Zero(dim)));
+  }
+}
+
+/* ************************************************************************* */
+void ISAM2::findReweightedFactors() {
+  reweightedFactors_ = internal::findReweightedFactors(
+      nonlinearFactors_, reweightedVariables(params_, fixedVariables_));
+}
+
+/* ************************************************************************* */
 ISAM2Result ISAM2::update(
     const NonlinearFactorGraph& newFactors, const Values& newTheta,
     const FactorIndices& removeFactorIndices,
@@ -517,14 +555,31 @@ ISAM2Result ISAM2::update(const NonlinearFactorGraph& newFactors,
   // Needed before delta update if using Dogleg optimizer.
   addVariables(newTheta, result.details());
 
-  // Update delta if we need it to check relinearization later
-  if (update.relinarizationNeeded(update_count_) && !deltaReplacedMask_.empty())
+  // Find the robust factors on fixed variables among the new factors, and among
+  // those that have gained a variable.
+  const auto newReweightedFactors = internal::findReweightedFactors(
+      newFactors, reweightedVariables(params_, fixedVariables_));
+  if (updateParams.newAffectedKeys) {
+    for (const auto& entry : *updateParams.newAffectedKeys) {
+      if (nonlinearFactors_.exists(entry.first))
+        addReweightedFactor(entry.first);
+    }
+  }
+
+  // Update delta if we need it to check relinearization later, or to weight
+  // these factors. Otherwise, their weights would depend on when somebody has
+  // asked for the estimate.
+  if (!deltaReplacedMask_.empty() &&
+      (update.relinarizationNeeded(update_count_) ||
+       !reweightedFactors_.empty() || !newReweightedFactors.empty()))
     updateDelta(updateParams.forceFullSolve);
 
   // 1. Add any new factors \Factors:=\Factors\cup\Factors'.
   update.pushBackFactors(newFactors, &nonlinearFactors_, &linearFactors_,
                          &variableIndex_, &result.newFactorsIndices,
                          &result.keysWithRemovedFactors);
+  for (const auto index : updateParams.removeFactorIndices)
+    reweightedFactors_.erase(index);
   update.computeUnusedKeys(newFactors, variableIndex_,
                            result.keysWithRemovedFactors, &result.unusedKeys);
 
@@ -550,7 +605,11 @@ ISAM2Result ISAM2::update(const NonlinearFactorGraph& newFactors,
       // 6. Update linearization point for marked variables:
       // \Theta_{J}:=\Theta_{J}+\Delta_{J}.
       theta_.retractMasked(delta_, relinKeys);
+      // Keep theta + delta at the estimate, which robust weights may need.
+      for (Key key : relinKeys) delta_.at(key).setZero();
     }
+    // Robust factors on fixed variables get new weights by the same threshold.
+    update.markReweighted(delta_, reweightedFactors_, &result.markedKeys);
     result.variablesRelinearized = result.markedKeys.size();
   }
 
@@ -559,6 +618,8 @@ ISAM2Result ISAM2::update(const NonlinearFactorGraph& newFactors,
                              result.newFactorsIndices, &linearFactors_);
   update.augmentVariableIndex(newFactors, result.newFactorsIndices,
                               &variableIndex_);
+  for (const auto& [i, robust] : newReweightedFactors)
+    reweightedFactors_.emplace(result.newFactorsIndices[i], robust);
 
   // 8. Check whether adaptive reorder should force a batch recalculation.
   // If fill-in has grown past the threshold, mark all keys so that
@@ -737,7 +798,18 @@ void ISAM2::marginalizeLeaves(
         }
         // Create factor graph from factor indices
         for (const auto index : factorsFromMarginalizedInClique_step1) {
-          graph.push_back(nonlinearFactors_[index]->linearize(theta_));
+          const auto robust = reweightedFactors_.find(index);
+          if (robust == reweightedFactors_.end()) {
+            graph.push_back(nonlinearFactors_[index]->linearize(theta_));
+          } else if (params_.cacheLinearizedFactors && linearFactors_[index]) {
+            // Keep the weights that the clique was eliminated with.
+            graph.push_back(linearFactors_[index]);
+          } else {
+            // The same without cached factors. Right after loading, these
+            // weights are not known. Then take those at the estimate.
+            if (robust->second.delta.size() == 0) robust->second.moveTo(delta_);
+            graph.push_back(robust->second.linearize(theta_));
+          }
         }
 
         // Reeliminate the linear graph to get the marginal and discard the
@@ -806,12 +878,22 @@ void ISAM2::marginalizeLeaves(
   for (const auto index : factorIndicesToRemove) {
     removedFactors.push_back(nonlinearFactors_[index]);
     nonlinearFactors_.remove(index);
+    reweightedFactors_.erase(index);
     if (params_.cacheLinearizedFactors) {
       linearFactors_.remove(index);
     }
   }
   variableIndex_.remove(factorIndicesToRemove.begin(),
                         factorIndicesToRemove.end(), removedFactors);
+
+  // From now on, the weights of robust factors on these variables follow the
+  // estimate. So far, they were computed at the linearization point, unless
+  // another variable of the factor was fixed before.
+  const auto fixVariable = [&](Key key) {
+    if (!fixedVariables_.insert(key).second) return;
+    for (const FactorIndex index : variableIndex_[key])
+      addReweightedFactor(index, true);
+  };
 
   // Gather factors to add - the new marginal factors
   GaussianFactorGraph factorsToAdd{};
@@ -822,7 +904,7 @@ void ISAM2::marginalizeLeaves(
         factorsToAdd.push_back(factor);
         nonlinearFactorsToAdd.emplace_shared<LinearContainerFactor>(factor);
         for (Key factorKey : *factor) {
-          fixedVariables_.insert(factorKey);
+          fixVariable(factorKey);
         }
       }
     }
@@ -1088,7 +1170,9 @@ std::pair<KeySet, bool> ISAM2::predictUpdateInfo(
   ISAM2Result result;
   UpdateImpl update(params_, updateParams);
 
-  if (update.relinarizationNeeded(update_count_) && !deltaReplacedMask_.empty())
+  // Note: increment by one as we are performing a one step look ahead
+  const bool relinearize = update.relinarizationNeeded(update_count_ + 1);
+  if (relinearize && !deltaReplacedMask_.empty())
     updateDelta(updateParams.forceFullSolve);
 
   // Gather the Keys involved from update params
@@ -1099,13 +1183,13 @@ std::pair<KeySet, bool> ISAM2::predictUpdateInfo(
   update.updateKeys(result.markedKeys, &result);
 
   // Gather keys involved due to relinearization threshold
-  // Note: increment by one as we are performing a one step look ahead
   KeySet relinKeys;
-  if (update.relinarizationNeeded(update_count_ + 1)) {
+  if (relinearize) {
     relinKeys = update.gatherRelinearizeKeys(roots_, delta_, fixedVariables_,
                                              &result.markedKeys);
     if (!relinKeys.empty())
       update.findFluid(roots_, relinKeys, &result.markedKeys, result.details());
+    update.markReweighted(delta_, reweightedFactors_, &result.markedKeys);
   }
   // Get the top of the bayes tree affected by all the involved keys
   KeySet affectedKeys = collectAffectedKeys(
