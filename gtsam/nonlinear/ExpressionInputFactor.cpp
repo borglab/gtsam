@@ -9,13 +9,17 @@
 
  * -------------------------------------------------------------------------- */
 
+#include <gtsam/linear/BatchJacobianFactor.h>
 #include <gtsam/linear/FlatGaussianFactor.h>
 #include <gtsam/linear/HessianFactor.h>
-#include <gtsam/linear/MappedGaussianFactor.h>
 #include <gtsam/linear/VectorValues.h>
+#include <gtsam/nonlinear/ExpressionInputFactor.h>
 
 namespace gtsam::internal {
 namespace {
+
+// One row per original key, with one block per dependency.
+using TangentRows = std::vector<std::vector<std::pair<size_t, Matrix>>>;
 
 // Apply D' H D without building the camera-camera blocks of the Schur
 // complement.
@@ -208,10 +212,48 @@ class MappedOperator final : public GaussianFactor, public FlatGaussianFactor {
 };
 }  // namespace
 
-GaussianFactor::shared_ptr mapOperator(const KeyVector& keys,
-                                       GaussianFactor::shared_ptr factor,
-                                       TangentRows rows) {
-  return std::make_shared<MappedOperator>(keys, std::move(factor),
-                                          std::move(rows));
+GaussianFactor::shared_ptr InputEvaluation::transform(
+    const KeyVector& keys, const std::map<Key, size_t>& columns,
+    const GaussianFactor::shared_ptr& linear) const {
+  const auto& gf = *linear;
+  if (dynamic_cast<const BatchJacobianFactorBase*>(&gf))
+    return transform(keys, columns, std::make_shared<JacobianFactor>(gf));
+  if (const auto* J = dynamic_cast<const JacobianFactor*>(&gf)) {
+    auto blocks = pullback(columns, J->keys(),
+                           [&](size_t i) { return J->getA(J->begin() + i); });
+    std::vector<std::pair<Key, Matrix>> terms;
+    for (size_t i = 0; i < keys.size(); ++i)
+      terms.emplace_back(keys[i], std::move(blocks[i]));
+    return std::make_shared<JacobianFactor>(terms, J->getb(), J->get_model());
+  }
+  // Preserve a potentially rank-deficient Hessian without a square root.
+  if (const auto* H = dynamic_cast<const HessianFactor*>(&gf)) {
+    const Matrix G = H->information();
+    const Vector g = H->linearTerm();
+    auto D = pullback(columns, H->keys(), [&](size_t i) {
+      return Matrix::Identity(G.rows(), G.cols())
+          .middleCols(
+              H->info().blockScalarOffset(i) - H->info().blockScalarOffset(0),
+              H->info().getDim(i));
+    });
+    std::vector<Matrix> blocks;
+    std::vector<Vector> linear;
+    for (size_t i = 0; i < keys.size(); ++i) {
+      linear.emplace_back(D[i].transpose() * g);
+      const Matrix left = D[i].transpose() * G;
+      for (size_t j = i; j < keys.size(); ++j) blocks.emplace_back(left * D[j]);
+    }
+    return std::make_shared<HessianFactor>(keys, blocks, linear,
+                                           H->constantTerm());
+  }
+  TangentRows rows(gf.size());
+  forEachBlock(gf.keys(), columns, [&](size_t i, size_t j, const Matrix* D) {
+    const auto n = gf.getDim(gf.begin() + i);
+    if (D)
+      rows[i].emplace_back(j, *D);
+    else
+      rows[i].emplace_back(j, Matrix::Identity(n, n));
+  });
+  return std::make_shared<MappedOperator>(keys, linear, std::move(rows));
 }
 }  // namespace gtsam::internal

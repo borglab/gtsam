@@ -10,6 +10,8 @@
  * -------------------------------------------------------------------------- */
 
 #include <CppUnitLite/TestHarness.h>
+#include <gtsam/linear/BatchJacobianFactor.h>
+#include <gtsam/linear/HessianFactor.h>
 #include <gtsam/nonlinear/ExpressionInputFactor.h>
 #include <gtsam/nonlinear/LinearContainerFactor.h>
 #include <gtsam/nonlinear/expressions.h>
