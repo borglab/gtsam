@@ -350,6 +350,8 @@ virtual class LevenbergMarquardtParams : gtsam::NonlinearOptimizerParams {
   double getlambdaLowerBound() const;
   double getlambdaUpperBound() const;
   bool getUseFixedLambdaFactor();
+  bool getRecomputeError() const;
+  void setRecomputeError(bool flag);
   string getLogFile() const;
   string getVerbosityLM() const;
 

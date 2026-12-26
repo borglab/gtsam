@@ -43,6 +43,11 @@ namespace internal {
 struct LevenbergMarquardtState : public NonlinearOptimizerState {
   typedef LevenbergMarquardtState This;
 
+  /// Cost at the current values, refreshed when linearization changes the model.
+  double baselineError = error;
+
+  double currentError() const override { return baselineError; }
+
   // TODO(frank): make these const once increaseLambda can be made const
   double lambda;
   double currentFactor;

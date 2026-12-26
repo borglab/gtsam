@@ -88,6 +88,9 @@ class GTSAM_EXPORT NonlinearOptimizer {
 
   std::unique_ptr<internal::NonlinearOptimizerState> state_;  ///< PIMPL'd state
 
+  /// Baseline for convergence and iterationHook, optionally refreshed by iterate().
+  double iterationStartError_ = 0.0;
+
   /// Active only during an LM lambda search, including virtual solve calls.
   const internal::PivotReference* pivotReference_ = nullptr;
 
@@ -170,6 +173,9 @@ class GTSAM_EXPORT NonlinearOptimizer {
    * until checkConvergence returns true.
    */
   void defaultOptimize();
+
+  /// Whether the cached cost can establish convergence before linearization.
+  virtual bool canCheckInitialError() const { return true; }
 
   virtual const NonlinearOptimizerParams& _params() const = 0;
 

@@ -86,7 +86,7 @@ NonlinearOptimizer::~NonlinearOptimizer() {}
 
 /* ************************************************************************* */
 double NonlinearOptimizer::error() const {
-  return state_->error;
+  return state_->currentError();
 }
 
 size_t NonlinearOptimizer::iterations() const {
@@ -102,8 +102,8 @@ void NonlinearOptimizer::defaultOptimize() {
   const NonlinearOptimizerParams& params = _params();
   double currentError = error();
 
-  // check if we're already close enough
-  if (currentError <= params.errorTol) {
+  // A cached initial cost can be stale until the first linearization.
+  if (currentError <= params.errorTol && canCheckInitialError()) {
     if (params.verbosity >= NonlinearOptimizerParams::ERROR)
       cout << "Exiting, as error = " << currentError << " < " << params.errorTol << endl;
     return;
@@ -127,8 +127,9 @@ void NonlinearOptimizer::defaultOptimize() {
   double newError = currentError; // used to avoid repeated calls to error()
   do {
     // Do next iteration
-    currentError = newError;
+    iterationStartError_ = newError;
     iterate();
+    currentError = iterationStartError_;
     tictoc_finishedIteration();
 
     // Update newError for either printouts or conditional-end checks:

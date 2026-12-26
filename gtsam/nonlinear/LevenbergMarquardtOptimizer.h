@@ -133,6 +133,8 @@ protected:
                                   double* oldError,
                                   double* newError) const;
 
+  bool canCheckInitialError() const override { return !params_.recomputeError; }
+
   /** Access the parameters (base class version) */
   const NonlinearOptimizerParams& _params() const override {
     return params_;

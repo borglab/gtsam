@@ -27,6 +27,7 @@
 #include <gtsam/linear/PCGSolver.h>
 #include <gtsam/linear/Preconditioner.h>
 #include <gtsam/linear/internal/PivotCheck.h>
+#include <gtsam/nonlinear/CustomFactor.h>
 #include <gtsam/nonlinear/DoglegOptimizer.h>
 #include <gtsam/nonlinear/GaussNewtonOptimizer.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
@@ -57,6 +58,41 @@ using symbol_shorthand::L;
 
 /* ************************************************************************* */
 namespace lm_policy_fixture {
+
+// Check that a new correspondence affects acceptance, hooks and convergence.
+TEST(LevenbergMarquardt, RecomputeError) {
+  NonlinearFactorGraph graph;
+  double target = 0.0;
+  graph.emplace_shared<CustomFactor>(
+      noiseModel::Unit::Create(1), KeyVector{0},
+      [&](const CustomFactor&, const Values& values, OptionalJacobianVector H) {
+        const double x = values.at<double>(0);
+        if (H) {
+          target = x < 0.25 ? 1.0 : 10.0;
+          H->get()[0] = Matrix11::Identity();
+        }
+        return Vector1{x - target};
+      });
+  Values initial;
+  initial.insert(0, 0.0);
+  LevenbergMarquardtParams params;
+  EXPECT(!params.getRecomputeError());
+
+  // The first step goes to 0.5. The next target change makes the second
+  // trial cost larger than the previous step's final cost, despite improvement.
+  params.setRecomputeError(true);
+  params.lambdaInitial = 1.0;
+  params.maxIterations = 3;
+  double secondBaseline = 0.0;
+  params.iterationHook = [&](size_t iteration, double before, double) {
+    if (iteration == 2) secondBaseline = before;
+  };
+  LevenbergMarquardtOptimizer optimizer(graph, initial, params);
+  optimizer.optimize();
+  DOUBLES_EQUAL(0.5 * 9.5 * 9.5, secondBaseline, 1e-10);
+  EXPECT_LONGS_EQUAL(3, optimizer.iterations());
+  DOUBLES_EQUAL(10.0, optimizer.values().at<double>(0), 0.01);
+}
 
 // A smooth residual whose first two LM steps from x = 2 succeed, then overshoot.
 class CubicFactor : public NoiseModelFactorN<double> {

@@ -212,11 +212,11 @@ bool LevenbergMarquardtOptimizer::tryLambda(const GaussianFactorGraph& linear,
       gttoc(compute_error);
 
       if (verbose)
-        cout << "old error (" << currentState->error << ") new (tentative) error (" << newError
+        cout << "old error (" << currentState->baselineError << ") new (tentative) error (" << newError
              << ")" << endl;
 
       // cost change in the original, nonlinear system (old - new)
-      costChange = currentState->error - newError;
+      costChange = currentState->baselineError - newError;
 
       if (linearizedCostChange > std::numeric_limits<double>::epsilon() * oldLinearizedError) {
         // the (linear) error has to decrease to satisfy this condition
@@ -229,7 +229,7 @@ bool LevenbergMarquardtOptimizer::tryLambda(const GaussianFactorGraph& linear,
       }  // else we consider the step non successful and we either increase lambda or stop if error
          // change is small
 
-      double minAbsoluteTolerance = params_.relativeErrorTol * currentState->error;
+      double minAbsoluteTolerance = params_.relativeErrorTol * currentState->baselineError;
       // if the change is small we terminate
       if (std::abs(costChange) < minAbsoluteTolerance) {
         if (verbose)
@@ -301,7 +301,7 @@ bool LevenbergMarquardtOptimizer::tryLambda(const GaussianFactorGraph& linear,
 
 /* ************************************************************************* */
 GaussianFactorGraph::shared_ptr LevenbergMarquardtOptimizer::iterate() {
-  auto currentState = static_cast<const State*>(state_.get());
+  auto currentState = static_cast<State*>(state_.get());
 
   gttic(LM_iterate);
 
@@ -316,6 +316,13 @@ GaussianFactorGraph::shared_ptr LevenbergMarquardtOptimizer::iterate() {
                                      linStart)
           .count();
 
+  if (params_.recomputeError) {
+    // Hold these correspondences fixed across all lambda trials.
+    iterationStartError_ = graph().error(currentState->values);
+    currentState->baselineError = iterationStartError_;
+    if (iterationStartError_ <= params_.errorTol) return linear;
+  }
+
   const bool useMultifrontal =
       ensureMultifrontalSolver(params_, currentState->values);
   if (useMultifrontal) {
@@ -323,10 +330,10 @@ GaussianFactorGraph::shared_ptr LevenbergMarquardtOptimizer::iterate() {
   }
 
   if(currentState->totalNumberInnerIterations==0) { // write initial error
-    writeLogFile(currentState->error);
+    writeLogFile(currentState->baselineError);
 
     if (params_.verbosityLM == LevenbergMarquardtParams::SUMMARY) {
-      cout << "Initial error: " << currentState->error
+      cout << "Initial error: " << currentState->baselineError
            << ", values: " << currentState->values.size() << std::endl;
     }
   }
@@ -367,7 +374,7 @@ GaussianFactorGraph::shared_ptr LevenbergMarquardtOptimizer::iterate() {
   // Keep increasing lambda until we make progress
   while (!tryLambda(*linear, sqrtHessianDiagonal)) {
     auto newState = static_cast<const State*>(state_.get());
-    writeLogFile(newState->error);
+    writeLogFile(newState->baselineError);
   }
 
   return linear;
