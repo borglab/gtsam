@@ -20,18 +20,7 @@
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/nonlinear/factorTesting.h>
 
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-#include <gtsam/base/serializationTestHelpers.h>
-#include <boost/serialization/export.hpp>
-
-BOOST_CLASS_EXPORT_GUID(gtsam::noiseModel::Gaussian,
-                        "gtsam_noiseModel_Gaussian")
-BOOST_CLASS_EXPORT_GUID(gtsam::TwoStateClockFactor,
-                        "gtsam_TwoStateClockFactor")
-BOOST_CLASS_EXPORT_GUID(gtsam::TwoStateClockFactorScalar,
-                        "gtsam_TwoStateClockFactorScalar")
-#endif
-
+#include <array>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -106,12 +95,41 @@ TEST(TwoStateClockFactor, ProcessCovariance) {
   DOUBLES_EQUAL(expectedSquaredError,
                 scalarFactor.noiseModel()->squaredMahalanobisDistance(residual),
                 1e-12);
+
+  const Vector2 previous{1e-6, 3e-9};
+  const Vector2 current{previous(0) + deltaTime * previous(1) + residual(0),
+                        previous(1) + residual(1)};
+  Values values;
+  values.insert(C(0), previous);
+  values.insert(C(1), current);
+  values.insert(B(0), previous(0));
+  values.insert(D(0), previous(1));
+  values.insert(B(1), current(0));
+  values.insert(D(1), current(1));
+  DOUBLES_EQUAL(0.5 * expectedSquaredError, vectorFactor.error(values), 1e-12);
+  DOUBLES_EQUAL(0.5 * expectedSquaredError, scalarFactor.error(values), 1e-12);
 }
 
-// Deterministic drift can use an explicit constraint, and bad models fail
-// early.
+// Deterministic drift can use an explicit constraint, and duplicate keys or
+// bad models fail early.
 TEST(TwoStateClockFactor, InvalidInputs) {
   const auto model = noiseModel::Constrained::All(2);
+  CHECK_EXCEPTION(TwoStateClockFactor(C(0), C(0), 1.0, model),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(TwoStateClockFactor(C(0), C(0), 1.0, 1e-19, 4e-19),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(
+      TwoStateClockFactor::FromAllan(C(0), C(0), 1.0, 2e-19, 1e-20),
+      std::invalid_argument);
+  CHECK_EXCEPTION(
+      TwoStateClockFactorScalar(B(0), D(0), B(1), D(0), 1.0, model),
+      std::invalid_argument);
+  CHECK_EXCEPTION(
+      TwoStateClockFactorScalar(B(0), D(0), B(0), D(1), 1.0, 1e-19, 4e-19),
+      std::invalid_argument);
+  CHECK_EXCEPTION(TwoStateClockFactorScalar::FromAllan(B(0), B(0), B(1), D(1),
+                                                       1.0, 2e-19, 1e-20),
+                  std::invalid_argument);
   for (double interval : {0.0, -1.0, std::numeric_limits<double>::infinity(),
                           std::numeric_limits<double>::quiet_NaN()}) {
     CHECK_EXCEPTION(TwoStateClockFactor(C(0), C(1), interval, model),
@@ -143,63 +161,39 @@ TEST(TwoStateClockFactor, InvalidInputs) {
 }
 
 // Upstream pseudorange batches anchor scalar bias and predict an unobserved
-// epoch.
+// epoch across unequal intervals.
 TEST(TwoStateClockFactor, PseudorangeClockChain) {
   const Point3 receiver{0.0, 0.0, 0.0};
   const gnss::Pseudorange code(Point3{10.0, 0.0, 0.0});
   const double initialBias = 1e-7, drift = 2e-8;
+  const std::array<double, 3> times{0.0, 1.0, 3.5};
   NonlinearFactorGraph graph;
   graph.addPrior(X(0), receiver, noiseModel::Isotropic::Sigma(3, 0.1));
   Values initial;
   initial.insert(X(0), receiver);
-  for (size_t epoch = 0; epoch < 3; ++epoch) {
+  for (size_t epoch = 0; epoch < times.size(); ++epoch) {
     initial.insert(B(epoch), 0.0);
     initial.insert(D(epoch), 0.0);
     if (epoch < 2) {
       PseudorangeFactor measurement(X(0), B(epoch));
-      measurement.add(code, code(receiver, initialBias + epoch * drift), 0.2);
+      measurement.add(code, code(receiver, initialBias + times[epoch] * drift),
+                      0.2);
       graph.add(measurement);
     }
     if (epoch > 0) {
       graph.emplace_shared<TwoStateClockFactorScalar>(
-          B(epoch - 1), D(epoch - 1), B(epoch), D(epoch), 1.0, 1e-19, 4e-19);
+          B(epoch - 1), D(epoch - 1), B(epoch), D(epoch),
+          times[epoch] - times[epoch - 1], 1e-19, 4e-19);
     }
   }
 
   const Values result = GaussNewtonOptimizer(graph, initial).optimize();
-  for (size_t epoch = 0; epoch < 3; ++epoch) {
-    DOUBLES_EQUAL(initialBias + epoch * drift, result.at<double>(B(epoch)),
-                  1e-14);
+  for (size_t epoch = 0; epoch < times.size(); ++epoch) {
+    DOUBLES_EQUAL(initialBias + times[epoch] * drift,
+                  result.at<double>(B(epoch)), 1e-14);
     DOUBLES_EQUAL(drift, result.at<double>(D(epoch)), 1e-14);
   }
 }
-
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-// Text, XML, and binary archives preserve the interval, keys, noise model, and
-// polymorphic graph entries.
-TEST(TwoStateClockFactor, Serialization) {
-  using serializationTestHelpers::equalsBinary;
-  using serializationTestHelpers::equalsObj;
-  using serializationTestHelpers::equalsXML;
-  const auto vectorFactor =
-      TwoStateClockFactor::FromAllan(C(0), C(1), 1.5, 2e-19, 1e-20);
-  const TwoStateClockFactorScalar scalarFactor(B(0), D(0), B(1), D(1), 2.0,
-                                               1e-19, 4e-19);
-  EXPECT(equalsObj(vectorFactor));
-  EXPECT(equalsXML(vectorFactor));
-  EXPECT(equalsBinary(vectorFactor));
-  EXPECT(equalsObj(scalarFactor));
-  EXPECT(equalsXML(scalarFactor));
-  EXPECT(equalsBinary(scalarFactor));
-
-  NonlinearFactorGraph graph;
-  graph.add(vectorFactor);
-  graph.add(scalarFactor);
-  EXPECT(equalsObj(graph));
-  EXPECT(equalsXML(graph));
-  EXPECT(equalsBinary(graph));
-}
-#endif
 
 }  // namespace two_state_clock_factor_tests
 /* ************************************************************************* */

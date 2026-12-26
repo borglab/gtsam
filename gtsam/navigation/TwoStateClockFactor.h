@@ -12,7 +12,7 @@
 /**
  * @file TwoStateClockFactor.h
  * @brief Receiver clock bias and drift dynamics
- * @author 
+ * @author Scott Baker
  */
 
 #pragma once
@@ -51,10 +51,12 @@ class GTSAM_EXPORT TwoStateClockFactor
   /**
    * Construct a clock transition with a supplied noise model.
    * @param previousClockKey Previous [bias, drift] state key.
-   * @param currentClockKey Current [bias, drift] state key.
+   * @param currentClockKey Current [bias, drift] state key, distinct from
+   * previousClockKey.
    * @param deltaTime Positive finite interval in seconds.
    * @param model Two-dimensional noise model in [bias, drift] residual order.
-   * @throws std::invalid_argument if the interval or noise model is invalid.
+   * @throws std::invalid_argument if the keys are not distinct, or if the
+   * interval or noise model is invalid.
    */
   TwoStateClockFactor(Key previousClockKey, Key currentClockKey,
                       double deltaTime, const SharedNoiseModel& model);
@@ -62,14 +64,20 @@ class GTSAM_EXPORT TwoStateClockFactor
   /**
    * Construct a transition with the discrete oscillator process covariance.
    * @param previousClockKey Previous [bias, drift] state key.
-   * @param currentClockKey Current [bias, drift] state key.
+   * @param currentClockKey Current [bias, drift] state key, distinct from
+   * previousClockKey.
    * @param deltaTime Positive finite interval in seconds.
    * @param biasSpectralDensity Nonnegative finite white frequency noise
    * intensity S_b in seconds.
    * @param driftSpectralDensity Positive finite random-walk frequency noise
    * intensity S_d in inverse seconds.
-   * @throws std::invalid_argument if the interval or noise parameters are
-   * invalid. Use a supplied constrained noise model for deterministic drift.
+   * @throws std::invalid_argument if the keys are not distinct, or if the
+   * interval or noise parameters are invalid. For a fully deterministic
+   * transition, use the supplied-model overload with
+   * noiseModel::Constrained::All(2). For noisy bias with exact drift equality,
+   * use separate bias and drift factors rather than
+   * noiseModel::Constrained::MixedSigmas in a single factor, which can trigger
+   * IndeterminateSystemException in sequential and multifrontal QR solvers.
    */
   TwoStateClockFactor(Key previousClockKey, Key currentClockKey,
                       double deltaTime, double biasSpectralDensity,
@@ -79,13 +87,14 @@ class GTSAM_EXPORT TwoStateClockFactor
    * Construct a transition using fractional-frequency noise coefficients
    * S_b = h_0/2 and S_d = 2*pi^2*h_{-2}.
    * @param previousClockKey Previous [bias, drift] state key.
-   * @param currentClockKey Current [bias, drift] state key.
+   * @param currentClockKey Current [bias, drift] state key, distinct from
+   * previousClockKey.
    * @param deltaTime Positive finite interval in seconds.
    * @param whiteFrequencyCoefficient Nonnegative finite h_0 in seconds.
    * @param randomWalkFrequencyCoefficient Positive finite h_{-2} in inverse
    * seconds.
-   * @throws std::invalid_argument if the interval or noise parameters are
-   * invalid.
+   * @throws std::invalid_argument if the keys are not distinct, or if the
+   * interval or noise parameters are invalid.
    */
   static TwoStateClockFactor FromAllan(Key previousClockKey,
                                        Key currentClockKey, double deltaTime,
@@ -151,13 +160,15 @@ class GTSAM_EXPORT TwoStateClockFactorScalar
 
   /**
    * Construct a scalar-key clock transition with a supplied noise model.
+   * All four keys must be distinct.
    * @param previousBiasKey Previous clock bias key.
    * @param previousDriftKey Previous clock drift key.
    * @param currentBiasKey Current clock bias key.
    * @param currentDriftKey Current clock drift key.
    * @param deltaTime Positive finite interval in seconds.
    * @param model Two-dimensional noise model in [bias, drift] residual order.
-   * @throws std::invalid_argument if the interval or noise model is invalid.
+   * @throws std::invalid_argument if the four keys are not distinct, or if the
+   * interval or noise model is invalid.
    */
   TwoStateClockFactorScalar(Key previousBiasKey, Key previousDriftKey,
                             Key currentBiasKey, Key currentDriftKey,
@@ -165,6 +176,7 @@ class GTSAM_EXPORT TwoStateClockFactorScalar
 
   /**
    * Construct a scalar-key transition with the discrete oscillator covariance.
+   * All four keys must be distinct.
    * @param previousBiasKey Previous clock bias key.
    * @param previousDriftKey Previous clock drift key.
    * @param currentBiasKey Current clock bias key.
@@ -174,8 +186,13 @@ class GTSAM_EXPORT TwoStateClockFactorScalar
    * intensity S_b in seconds.
    * @param driftSpectralDensity Positive finite random-walk frequency noise
    * intensity S_d in inverse seconds.
-   * @throws std::invalid_argument if the interval or noise parameters are
-   * invalid. Use a supplied constrained noise model for deterministic drift.
+   * @throws std::invalid_argument if the four keys are not distinct, or if the
+   * interval or noise parameters are invalid. For a fully deterministic
+   * transition, use the supplied-model overload with
+   * noiseModel::Constrained::All(2). For noisy bias with exact drift equality,
+   * use separate bias and drift factors rather than
+   * noiseModel::Constrained::MixedSigmas in a single factor, which can trigger
+   * IndeterminateSystemException in sequential and multifrontal QR solvers.
    */
   TwoStateClockFactorScalar(Key previousBiasKey, Key previousDriftKey,
                             Key currentBiasKey, Key currentDriftKey,
@@ -185,6 +202,7 @@ class GTSAM_EXPORT TwoStateClockFactorScalar
   /**
    * Construct a scalar-key transition using fractional-frequency noise
    * coefficients S_b = h_0/2 and S_d = 2*pi^2*h_{-2}.
+   * All four keys must be distinct.
    * @param previousBiasKey Previous clock bias key.
    * @param previousDriftKey Previous clock drift key.
    * @param currentBiasKey Current clock bias key.
@@ -193,8 +211,8 @@ class GTSAM_EXPORT TwoStateClockFactorScalar
    * @param whiteFrequencyCoefficient Nonnegative finite h_0 in seconds.
    * @param randomWalkFrequencyCoefficient Positive finite h_{-2} in inverse
    * seconds.
-   * @throws std::invalid_argument if the interval or noise parameters are
-   * invalid.
+   * @throws std::invalid_argument if the four keys are not distinct, or if the
+   * interval or noise parameters are invalid.
    */
   static TwoStateClockFactorScalar FromAllan(
       Key previousBiasKey, Key previousDriftKey, Key currentBiasKey,

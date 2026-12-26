@@ -20,6 +20,26 @@
 namespace gtsam {
 namespace {
 
+void checkDistinctKeys(Key previousClockKey, Key currentClockKey) {
+  if (previousClockKey == currentClockKey) {
+    throw std::invalid_argument(
+        "Clock transition requires distinct previous and current keys.");
+  }
+}
+
+void checkDistinctKeys(Key previousBiasKey, Key previousDriftKey,
+                       Key currentBiasKey, Key currentDriftKey) {
+  if (previousBiasKey == previousDriftKey ||
+      previousBiasKey == currentBiasKey ||
+      previousBiasKey == currentDriftKey ||
+      previousDriftKey == currentBiasKey ||
+      previousDriftKey == currentDriftKey ||
+      currentBiasKey == currentDriftKey) {
+    throw std::invalid_argument(
+        "Scalar clock transition requires four distinct keys.");
+  }
+}
+
 void checkDeltaTime(double deltaTime) {
   if (!(deltaTime > 0.0) || !std::isfinite(deltaTime)) {
     throw std::invalid_argument("Clock interval must be positive and finite.");
@@ -88,6 +108,7 @@ TwoStateClockFactor::TwoStateClockFactor(Key previousClockKey,
                                          Key currentClockKey, double deltaTime,
                                          const SharedNoiseModel& model)
     : Base(model, previousClockKey, currentClockKey), deltaTime_(deltaTime) {
+  checkDistinctKeys(previousClockKey, currentClockKey);
   checkModel(deltaTime, model);
 }
 
@@ -141,6 +162,8 @@ TwoStateClockFactorScalar::TwoStateClockFactorScalar(
     : Base(model, previousBiasKey, previousDriftKey, currentBiasKey,
            currentDriftKey),
       deltaTime_(deltaTime) {
+  checkDistinctKeys(previousBiasKey, previousDriftKey, currentBiasKey,
+                    currentDriftKey);
   checkModel(deltaTime, model);
 }
 

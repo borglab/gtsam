@@ -71,8 +71,42 @@ class TestTwoStateClockFactor(GtsamTestCase):
                 atol=1e-12,
             )
 
+    def test_weighted_error_through_values(self):
+        dt = 2.0
+        bias_density = 1e-19
+        drift_density = 4e-19
+        vector_factor = gtsam.TwoStateClockFactor(
+            C(0), C(1), dt, bias_density, drift_density)
+        scalar_factor = gtsam.TwoStateClockFactorScalar.FromAllan(
+            B(0), D(0), B(1), D(1), dt, 2.0 * bias_density,
+            drift_density / (2.0 * math.pi * math.pi))
+
+        previous = np.array([1e-6, 3e-9])
+        residual = np.array([1e-9, -2e-9])
+        current = np.array([
+            previous[0] + dt * previous[1] + residual[0],
+            previous[1] + residual[1],
+        ])
+        values = gtsam.Values()
+        values.insert(C(0), previous)
+        values.insert(C(1), current)
+        values.insertDouble(B(0), float(previous[0]))
+        values.insertDouble(D(0), float(previous[1]))
+        values.insertDouble(B(1), float(current[0]))
+        values.insertDouble(D(1), float(current[1]))
+
+        expected_twice_error = 170.0 / 7.0
+        for factor in (vector_factor, scalar_factor):
+            self.assertAlmostEqual(
+                2.0 * factor.error(values), expected_twice_error, places=10)
+
     def test_invalid_inputs_throw(self):
         model = gtsam.noiseModel.Unit.Create(2)
+        with self.assertRaises((ValueError, RuntimeError)):
+            gtsam.TwoStateClockFactor(C(0), C(0), 1.0, model)
+        with self.assertRaises((ValueError, RuntimeError)):
+            gtsam.TwoStateClockFactorScalar(
+                B(0), D(0), B(1), D(0), 1.0, model)
         for bad_dt in (0.0, -1.0, math.inf, math.nan):
             with self.assertRaises((ValueError, RuntimeError)):
                 gtsam.TwoStateClockFactor(C(0), C(1), bad_dt, model)
