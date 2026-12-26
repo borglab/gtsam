@@ -11,6 +11,9 @@
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/navigation/AttitudeFactor.h>
+#include <gtsam/navigation/CarrierPhaseFactor.h>
+#include <gtsam/navigation/NhcFactor.h>
+#include <gtsam/nonlinear/ExpressionFactor.h>
 #include <gtsam/nonlinear/ExpressionInputFactor.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/factorTesting.h>
@@ -27,6 +30,7 @@ using namespace gtsam::symbol_shorthand;
 TEST(SensorExpressions, Mounting) {
   const Pose3 pose(Rot3::Ypr(.15, .1, -.2), Point3(1, 2, 3));
   const Pose3 mount(Rot3::Ypr(.1, -.08, .03), Point3(.5, .2, .1));
+  const Vector3 omega(.4, .1, -.3);
   const auto one = noiseModel::Unit::Create(1);
   const auto two = noiseModel::Unit::Create(2);
   const auto three = noiseModel::Unit::Create(3);
@@ -70,6 +74,13 @@ TEST(SensorExpressions, Mounting) {
             ExpressionInputFactor(
                 AttitudeFactor<Rot3>(X(0), gravity, two, measured), X(0),
                 compose(rotation(body), rotationBS)));
+
+      values.insert(V(0), Vector3(3, 4, 1));
+      const auto speed = unrotate(rotation(body), Vector3_(V(0)));
+      const auto sensor = unrotate(rotationBS, speed + cross(Vector3_(omega), arm));
+      check(NhcFactor(X(0), V(0), omega, mount.translation(), two,
+                      mount.rotation()),
+            ExpressionFactor<Vector2>(two, Vector2::Zero(), segment<1, 2>(sensor)));
     }
   }
 }
@@ -114,6 +125,61 @@ TEST(SensorExpressions, CameraCalibration) {
       if (fitK) EXPECT(assert_equal(K, result.at<Cal3_S2>(intrinsic), 1e-5));
     }
   }
+}
+
+// An empty batch needs no state. Reusing an ambiguity adds only one column.
+TEST(SensorExpressions, BatchKeys) {
+  const auto antenna = transformFrom(Pose3_(X(0)), Point3_(L(0)));
+  DoubleDifferenceCarrierPhaseFactor batch(X(0), gnss::ClockElimination::Projection);
+  const ExpressionInputFactor initial(batch, X(0), antenna);
+  const Values empty;
+  EXPECT_DOUBLES_EQUAL(0.0, initial.error(empty), 1e-12);
+  EXPECT(initial.linearize(empty) != nullptr);
+  const Point3 sat(2e7, 0, 0);
+  const gnss::DifferencedCarrierPhase cp(.19, Point3::Zero(), sat, sat);
+  batch.add(N(0), cp, 0.0);
+  batch.add(N(0), cp, 1.0);
+  const ExpressionInputFactor phase(batch, X(0), antenna);
+  EXPECT(phase.size() == 3);
+  EXPECT(phase.keys().back() == N(0));
+  EXPECT(phase.dim() == 2);
+}
+
+// Binding the receiver must preserve the projected, robust linearization.
+TEST(SensorExpressions, ProjectedCarrierPhase) {
+  const auto mode = gnss::ClockElimination::Projection;
+  const auto huber = noiseModel::mEstimator::Huber::Create(
+      1.345, noiseModel::mEstimator::Base::Scalar);
+  const Pose3 pose(Rot3::Ypr(.7, .1, -.2), Point3(100, 20, 10));
+  const Point3 arm(.5, -.4, 1.2);
+  const auto antenna = transformFrom(Pose3_(X(0)), Point3_(L(0)));
+  DoubleDifferenceCarrierPhaseFactor batch(X(0), mode, huber);
+  DoubleDifferenceCarrierPhaseFactorArm fixed(X(0), gnss::LeverArm(arm), mode,
+                                             huber);
+  Values values;
+  values.insert(X(0), pose);
+  values.insert(L(0), arm);
+  for (size_t i = 0; i < 5; ++i) {
+    const Point3 sat(2e7 * std::cos(i), 2e7 * std::sin(i), 1.5e7);
+    const gnss::DifferencedCarrierPhase cp(.19, Point3::Zero(), sat, sat);
+    values.insert(N(i), double(i));
+    const double observed = cp(pose.transformFrom(arm), i) + 2;
+    batch.add(N(i), cp, observed, .2);
+    fixed.add(N(i), cp, observed, .2);
+  }
+  EXPECT_CORRECT_FACTOR_JACOBIANS(ExpressionInputFactor(batch, X(0), antenna),
+                                  values, 1e-3, 5e-5);
+
+  // Perturb one ambiguity to activate Huber weighting.
+  values.update(N(0), 30.);
+  const ExpressionInputFactor bound(batch, X(0), antenna);
+  EXPECT_DOUBLES_EQUAL(fixed.error(values), bound.error(values), 1e-9);
+  const auto a = std::dynamic_pointer_cast<JacobianFactor>(fixed.linearize(values));
+  const auto b = std::dynamic_pointer_cast<JacobianFactor>(bound.linearize(values));
+  CHECK(a && b);
+  EXPECT(assert_equal(Vector(a->getb()), Vector(b->getb()), 1e-9));
+  for (Key key : fixed.keys())
+    EXPECT(assert_equal(Matrix(a->getA(key)), Matrix(b->getA(key)), 1e-9));
 }
 
 int main() {
