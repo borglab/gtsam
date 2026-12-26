@@ -26,6 +26,7 @@
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/PriorFactor.h>
 #include <gtsam/nonlinear/expressionTesting.h>
+#include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/slam/GeneralSFMFactor.h>
 #include <gtsam/slam/ProjectionFactor.h>
 #include <gtsam/slam/expressions.h>
@@ -769,6 +770,58 @@ TEST(ExpressionFactor, dotProduct) {
 }
 
 
+/* ************************************************************************* */
+#ifdef GTSAM_SLOW_BUT_CORRECT_BETWEENFACTOR
+namespace nonzero_error {
+
+const Pose3 pose1(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3(1, 2, 3));
+const Pose3 pose2(Rot3::RzRyRx(-0.4, 0.5, 0.6), Point3(3, 1, -2));
+const Pose3 measured(Rot3::RzRyRx(0.7, 0.2, -0.5), Point3(1, -1, 2));
+
+Values poses() {
+  Values values;
+  values.insert(1, pose1);
+  values.insert(2, pose2);
+  return values;
+}
+
+// Checks that an expression on poses linearizes like the equivalent
+// BetweenFactor when the prediction is far from the measurement.
+TEST(ExpressionFactor, BetweenPosesNonzeroError) {
+  const auto model = noiseModel::Isotropic::Sigma(6, 0.5);
+  const ExpressionFactor<Pose3> factor(model, measured,
+                                       between(Pose3_(1), Pose3_(2)));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, poses(), 1e-5, 1e-6);
+
+  const BetweenFactor<Pose3> expected(1, 2, measured, model);
+  EXPECT(assert_equal(*expected.linearize(poses()), *factor.linearize(poses()),
+                      1e-9));
+}
+
+// Checks that unwhitenedError returns the same Jacobians as linearize.
+TEST(ExpressionFactor, UnwhitenedErrorJacobiansNonzeroError) {
+  const ExpressionFactor<Pose3> factor(noiseModel::Unit::Create(6), measured,
+                                       between(Pose3_(1), Pose3_(2)));
+  std::vector<Matrix> H(2);
+  const Vector error = factor.unwhitenedError(poses(), H);
+  const JacobianFactor expected(1, H[0], 2, H[1], -error);
+  EXPECT(assert_equal(expected,
+                      *std::dynamic_pointer_cast<JacobianFactor>(
+                          factor.linearize(poses())),
+                      1e-9));
+}
+
+// Checks a manifold that is not a Lie group: a unit direction.
+TEST(ExpressionFactor, DirectionNonzeroError) {
+  Values values;
+  values.insert(1, Unit3(1, 0.2, 0.3));
+  const ExpressionFactor<Unit3> factor(noiseModel::Unit::Create(2),
+                                       Unit3(0.3, 1, -0.2), Unit3_(1));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-6);
+}
+
+}  // namespace nonzero_error
+#endif
 /* ************************************************************************* */
 int main() {
   TestResult tr;
