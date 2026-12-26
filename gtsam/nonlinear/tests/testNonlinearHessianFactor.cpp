@@ -34,6 +34,8 @@ class ProductFactor : public NonlinearHessianFactor {
   explicit ProductFactor(double scale = 1.0)
       : NonlinearHessianFactor({9, 2}, scale) {}
 
+  using NonlinearHessianFactor::setInformationScale;
+
   size_t dim() const override { return 2; }
 
   bool active(const Values& values) const override { return values.exists(9); }
@@ -93,6 +95,21 @@ TEST(NonlinearHessianFactor, Scale) {
   DOUBLES_EQUAL(1.0, factor.informationScale(), 1e-12);
   EXPECT(factor.equals(ProductFactor(1.0)));
   EXPECT(!factor.equals(ProductFactor(0.25)));
+}
+
+// Recalibration changes both costs and preserves the previous weight on failure.
+TEST(NonlinearHessianFactor, Recalibrate) {
+  ProductFactor factor;
+  Values values;
+  values.insert(9, Vector2{2, -1});
+  values.insert(2, 3.0);
+  const Matrix original = factor.linearize(values)->augmentedInformation();
+  factor.setInformationScale(0.25);
+  CHECK_EXCEPTION(factor.setInformationScale(-1.0), std::invalid_argument);
+  DOUBLES_EQUAL(0.25, factor.informationScale(), 1e-12);
+  DOUBLES_EQUAL(0.25 * 30.5, factor.error(values), 1e-12);
+  const Matrix expected = 0.25 * original;
+  EXPECT(assert_equal(expected, factor.linearize(values)->augmentedInformation()));
 }
 
 // Inactive factors skip both evaluation and dimension lookup.

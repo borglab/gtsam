@@ -41,6 +41,14 @@ class GTSAM_EXPORT NonlinearHessianFactor : public NonlinearFactor {
                                   double informationScale = 1.0);
 
   /**
+   * Set the information multiplier before adding this factor to a solver.
+   * This does not invalidate cached linearizations.
+   * @param informationScale Positive finite multiplier of the squared error.
+   * @throws std::invalid_argument for nonpositive or nonfinite weights.
+   */
+  void setInformationScale(double informationScale);
+
+  /**
    * Return the sum of squared whitened residuals, before scaling or halving.
    * @param values Linearization point.
    * @param system When non-null, accumulate J'J in the upper triangle and

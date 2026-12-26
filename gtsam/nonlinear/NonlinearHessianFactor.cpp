@@ -26,10 +26,15 @@ namespace gtsam {
 
 NonlinearHessianFactor::NonlinearHessianFactor(const KeyVector& keys,
                                                double informationScale)
-    : NonlinearFactor(keys), informationScale_(informationScale) {
+    : NonlinearFactor(keys) {
+  setInformationScale(informationScale);
+}
+
+void NonlinearHessianFactor::setInformationScale(double informationScale) {
   if (!std::isfinite(informationScale) || informationScale <= 0.0) {
     throw std::invalid_argument("Information scale must be finite and positive");
   }
+  informationScale_ = informationScale;
 }
 
 bool NonlinearHessianFactor::equals(const NonlinearFactor& other,
