@@ -105,7 +105,7 @@ void NonlinearOptimizer::defaultOptimize() {
   // A cached initial cost can be stale until the first linearization.
   const auto* lm = dynamic_cast<const LevenbergMarquardtParams*>(&params);
   if (currentError <= params.errorTol &&
-      !(lm && lm->recomputeErrorAfterLinearization)) {
+      !(lm && lm->recomputeError)) {
     if (params.verbosity >= NonlinearOptimizerParams::ERROR)
       cout << "Exiting, as error = " << currentError << " < " << params.errorTol << endl;
     return;

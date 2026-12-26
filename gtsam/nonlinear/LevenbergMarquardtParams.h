@@ -59,7 +59,7 @@ public:
    * Enable for factors that update correspondences during linearization.
    * Adds one graph error evaluation per outer iteration. Default is false.
    */
-  bool recomputeErrorAfterLinearization = false;
+  bool recomputeError = false;
   bool useFixedLambdaFactor; ///< if true applies constant increase (or decrease) to lambda according to lambdaFactor
   /// Parameters controlling LM damping behavior (legacy and `MULTIFRONTAL_SOLVER`).
   LMDampingParams dampingParams;
@@ -80,7 +80,7 @@ public:
     p->lambdaUpperBound = 1e5;
     p->lambdaLowerBound = 0.0;
     p->minModelFidelity = 1e-3;
-    p->recomputeErrorAfterLinearization = false;
+    p->recomputeError = false;
     p->useFixedLambdaFactor = true;
     p->dampingParams.diagonalDamping = false;
     p->dampingParams.exactHessianDiagonal = false;
@@ -100,7 +100,7 @@ public:
     p->lambdaInitial = 1e-04;
     p->lambdaFactor = 2.0;
     p->minModelFidelity = 1e-3;  // options.min_relative_decrease in CERES
-    p->recomputeErrorAfterLinearization = false;
+    p->recomputeError = false;
     p->useFixedLambdaFactor = false;  // This is important
     p->dampingParams.diagonalDamping = true;
     p->dampingParams.exactHessianDiagonal = false;
@@ -139,12 +139,12 @@ public:
   /// @name Getters/Setters, mainly for wrappers. Use fields above in C++.
   /// @{
   /// Return whether LM refreshes the baseline after linearization.
-  bool getRecomputeErrorAfterLinearization() const {
-    return recomputeErrorAfterLinearization;
+  bool getRecomputeError() const {
+    return recomputeError;
   }
   /// Enable or disable baseline cost evaluation after linearization.
-  void setRecomputeErrorAfterLinearization(bool flag) {
-    recomputeErrorAfterLinearization = flag;
+  void setRecomputeError(bool flag) {
+    recomputeError = flag;
   }
   bool getDiagonalDamping() const { return dampingParams.diagonalDamping; }
   double getlambdaFactor() const { return lambdaFactor; }

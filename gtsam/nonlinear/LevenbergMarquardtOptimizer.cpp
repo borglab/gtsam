@@ -316,7 +316,7 @@ GaussianFactorGraph::shared_ptr LevenbergMarquardtOptimizer::iterate() {
                                      linStart)
           .count();
 
-  if (params_.recomputeErrorAfterLinearization) {
+  if (params_.recomputeError) {
     // Hold these correspondences fixed across all lambda trials.
     iterationStartError_ = graph().error(currentState->values);
     state_->error = iterationStartError_;

@@ -77,20 +77,20 @@ class ChangingTargetFactor : public NoiseModelFactorN<double> {
 };
 
 // Use the refreshed baseline for step acceptance, hooks and convergence.
-TEST(LevenbergMarquardt, RecomputeErrorAfterLinearization) {
+TEST(LevenbergMarquardt, RecomputeError) {
   NonlinearFactorGraph graph;
   graph.emplace_shared<ChangingTargetFactor>();
   Values initial;
   initial.insert(0, 0.0);
   LevenbergMarquardtParams params;
-  EXPECT(!params.getRecomputeErrorAfterLinearization());
+  EXPECT(!params.getRecomputeError());
   LevenbergMarquardtOptimizer cached(graph, initial, params);
   cached.optimize();
   EXPECT_LONGS_EQUAL(0, cached.iterations());
 
   // The first step goes to 0.5. The next target change makes the second
   // trial cost larger than the previous step's final cost, despite improvement.
-  params.setRecomputeErrorAfterLinearization(true);
+  params.setRecomputeError(true);
   params.lambdaInitial = 1.0;
   params.maxIterations = 3;
   std::vector<double> before, after;
