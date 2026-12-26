@@ -126,12 +126,12 @@ GnssBand GnssConstellation::band(size_t id, size_t index) const {
 }
 
 double GnssConstellation::frequency(GnssBand band) {
-  using gnss::FixedSignal;
-  constexpr std::array<FixedSignal, 8> signals = {
-      FixedSignal::GpsL1,      FixedSignal::GpsL2,
-      FixedSignal::GpsL5,      FixedSignal::GalileoE1,
-      FixedSignal::GalileoE5a, FixedSignal::GalileoE5b,
-      FixedSignal::GalileoE5,  FixedSignal::GalileoE6};
+  using gnss::CdmaSignal;
+  constexpr std::array<CdmaSignal, 8> signals = {
+      CdmaSignal::GpsL1,      CdmaSignal::GpsL2,
+      CdmaSignal::GpsL5,      CdmaSignal::GalileoE1,
+      CdmaSignal::GalileoE5a, CdmaSignal::GalileoE5b,
+      CdmaSignal::GalileoE5,  CdmaSignal::GalileoE6};
   return gnss::frequency(signals.at(static_cast<size_t>(band)));
 }
 

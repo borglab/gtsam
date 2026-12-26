@@ -176,7 +176,7 @@ TEST(AmbiguityGraph, BatchAndIsam2ResolveDoubleDifferenceRtk) {
     const auto fPr = std::make_shared<DoubleDifferencePseudorangeFactor>(X(1));
     fPr->add({basePos, sats[0], sats[0]}, rhoRover0 - rhoBase0, 0.0);
     const auto fCp = std::make_shared<DoubleDifferenceCarrierPhaseFactor>(X(1));
-    fCp->add(N(0), {kLambdaL1, basePos, sats[0], sats[0]},
+    fCp->add(N(0), {gnss::CdmaSignal::GpsL1, basePos, sats[0], sats[0]},
              rhoRover0 + kLambdaL1 * trueN[0] - rhoBase0, 0.0);
 
     for (size_t s = 1; s < S; ++s) {
@@ -188,7 +188,7 @@ TEST(AmbiguityGraph, BatchAndIsam2ResolveDoubleDifferenceRtk) {
       const double noiseP = 0.0015 * std::cos(1.7 * ds + 2.3 * dt);
 
       fPr->add({basePos, sats[s], sats[s]}, rhoRoverS + noiseC - rhoBaseS, 0.5);
-      fCp->add(N(s), {kLambdaL1, basePos, sats[s], sats[s]},
+      fCp->add(N(s), {gnss::CdmaSignal::GpsL1, basePos, sats[s], sats[s]},
                rhoRoverS + kLambdaL1 * trueN[s] + noiseP - rhoBaseS, 0.004);
     }
     batchGraph.push_back(fPr);

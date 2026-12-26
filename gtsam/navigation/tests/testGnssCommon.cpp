@@ -577,7 +577,7 @@ TEST(GnssEpoch, SingleObservationDoubleDifferenceUnwhitenedError) {
   const gnss::DifferencedPseudorange codeModel(
       base, kSatelliteEcef, kSatelliteEcef);
   const gnss::DifferencedCarrierPhase phaseModel(
-      0.19029367, base, kSatelliteEcef, kSatelliteEcef);
+      gnss::CdmaSignal::GpsL1, base, kSatelliteEcef, kSatelliteEcef);
 
   DoubleDifferencePseudorangeFactor code(0);
   code.add(codeModel, 0.3, 0.5);

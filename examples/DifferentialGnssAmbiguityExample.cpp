@@ -60,7 +60,7 @@ namespace {
 void runHybridRtkDemo(size_t numEpochs, bool injectCycleSlip) {
   // The Atlanta scenario uses GPS L1 for both receivers.
   constexpr auto band = gtsam::GnssBand::L1;
-  constexpr auto signal = gnss::FixedSignal::GpsL1;
+  constexpr auto signal = gnss::CdmaSignal::GpsL1;
   // A single position key is shared across epochs, so add a stationary rover.
   gtsam::GnssSimulationParams params;
   params.minElevation = M_PI / 12;

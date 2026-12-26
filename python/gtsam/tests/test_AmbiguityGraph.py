@@ -93,7 +93,7 @@ class TestAmbiguityGraph(unittest.TestCase):
             f_cp = gtsam.DoubleDifferenceCarrierPhaseFactor(X(1))
             f_cp.add(
                 N(0),
-                gtsam.gnss.DifferencedCarrierPhase(lam_l1, p_base, p_s0, p_s0),
+                gtsam.gnss.DifferencedCarrierPhase.WithGpsL1(p_base, p_s0, p_s0),
                 rr0 + lam_l1 * true_n[0] - rb0,
                 0.0,
             )
@@ -110,7 +110,7 @@ class TestAmbiguityGraph(unittest.TestCase):
                 )
                 f_cp.add(
                     N(s),
-                    gtsam.gnss.DifferencedCarrierPhase(lam_l1, p_base, p_ss, p_ss),
+                    gtsam.gnss.DifferencedCarrierPhase.WithGpsL1(p_base, p_ss, p_ss),
                     rrs + lam_l1 * true_n[s] + noise_p - rbs,
                     0.004,
                 )

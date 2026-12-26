@@ -36,6 +36,7 @@ static_assert(
 
 constexpr double kLightSpeed = 299792458.0;
 constexpr double kEarthRate = 7.2921151467e-5;
+constexpr auto kGpsL1 = gnss::CdmaSignal::GpsL1;
 constexpr double kWavelength = 0.190293672798365;
 constexpr double kSatelliteClock = -2.1e-5;
 constexpr double kClock = 1.4e-6;
@@ -99,7 +100,7 @@ TEST(GnssModels, CoincidentPositions) {
 // The phase prediction adds a signed cycle ambiguity to the code prediction.
 TEST(GnssModels, CarrierPhase) {
   const gnss::Pseudorange code(kSatellite, kSatelliteClock);
-  const gnss::CarrierPhase phase(kWavelength, kSatellite, kSatelliteClock);
+  const gnss::CarrierPhase phase(kGpsL1, kSatellite, kSatelliteClock);
   Matrix13 Hposition;
   Matrix1 Hclock, Hambiguity;
   const double predicted =
@@ -186,7 +187,7 @@ TEST(GnssModels, ZeroBaseline) {
 // Wet delays agree for code and phase while the ionospheric signs differ.
 TEST(GnssModels, AtmosphericDelays) {
   const gnss::Pseudorange code(kSatellite, kSatelliteClock);
-  const gnss::CarrierPhase phase(kWavelength, kSatellite, kSatelliteClock);
+  const gnss::CarrierPhase phase(kGpsL1, kSatellite, kSatelliteClock);
   const gnss::AtmosphericPseudorange p{code, 2.0, 1.5};
   const gnss::AtmosphericCarrierPhase l{phase, 2.0, 1.5};
   Matrix1 Hwet, Hiono, Hcycles;
@@ -211,7 +212,7 @@ TEST(GnssModels, EpochStorageAndNoise) {
   static_assert(!std::is_constructible_v<Phase, const Point3&, double, double,
                                          double, double>);
   static_assert(std::is_constructible_v<Phase, gnss::CarrierPhase>);
-  const gnss::CarrierPhase phase{kWavelength, kSatellite, kSatelliteClock};
+  const gnss::CarrierPhase phase{kGpsL1, kSatellite, kSatelliteClock};
   const Phase zenith{phase};
   EXPECT_DOUBLES_EQUAL(1.0, zenith.tropoMapping, 1e-12);
   EXPECT_DOUBLES_EQUAL(1.0, zenith.ionoCoefficient, 1e-12);
@@ -256,10 +257,10 @@ TEST(GnssModels, UnweightedResidual) {
 // The ambiguity derivative is positive for rover minus base.
 TEST(GnssModels, PhaseDifference) {
   const Point3 satelliteAtBase = kSatellite - 0.2 * kSatelliteVelocity;
-  const gnss::DifferencedCarrierPhase phase(kWavelength, kBase, satelliteAtBase,
+  const gnss::DifferencedCarrierPhase phase(kGpsL1, kBase, satelliteAtBase,
                                             kSatellite);
-  const gnss::CarrierPhase rover(kWavelength, kSatellite, kSatelliteClock);
-  const gnss::CarrierPhase base(kWavelength, satelliteAtBase, kSatelliteClock);
+  const gnss::CarrierPhase rover(kGpsL1, kSatellite, kSatelliteClock);
+  const gnss::CarrierPhase base(kGpsL1, satelliteAtBase, kSatelliteClock);
   Matrix13 Hposition;
   Matrix1 Hambiguity;
   const double roverRange = rover(kReceiver, kClock, kAmbiguity);
@@ -287,25 +288,25 @@ TEST(GnssModels, InvalidParameters) {
 }
 
 // A signal cannot stand in for a wavelength or take the wrong channel count.
-static_assert(!std::is_convertible_v<gnss::FixedSignal, double>);
+static_assert(!std::is_convertible_v<gnss::CdmaSignal, double>);
 static_assert(!std::is_convertible_v<gnss::FdmaSignal, double>);
 static_assert(
     !std::is_constructible_v<gnss::CarrierPhase, gnss::FdmaSignal, Point3>);
-static_assert(!std::is_constructible_v<gnss::CarrierPhase, gnss::FixedSignal,
+static_assert(!std::is_constructible_v<gnss::CarrierPhase, gnss::CdmaSignal,
                                        int, Point3>);
 static_assert(
     !std::is_constructible_v<gnss::DifferencedCarrierPhase, gnss::FdmaSignal,
                              Point3, Point3, Point3>);
 static_assert(
-    !std::is_constructible_v<gnss::DifferencedCarrierPhase, gnss::FixedSignal,
+    !std::is_constructible_v<gnss::DifferencedCarrierPhase, gnss::CdmaSignal,
                              int, Point3, Point3, Point3>);
 
 // Both constructor forms convert the selected signal to meters per cycle.
 TEST(GnssModels, SignalConstructors) {
   using gnss::CarrierPhase;
+  using gnss::CdmaSignal;
   using gnss::DifferencedCarrierPhase;
   using gnss::FdmaSignal;
-  using gnss::FixedSignal;
   const Point3 satelliteAtBase = kSatellite - 0.2 * kSatelliteVelocity;
   const auto check = [&](double frequency, const CarrierPhase& phase,
                          const DifferencedCarrierPhase& difference) {
@@ -315,15 +316,15 @@ TEST(GnssModels, SignalConstructors) {
                              1e-12));
   };
 
-  check(1575.42e6, {FixedSignal::GpsL1, kSatellite, kSatelliteClock},
-        {FixedSignal::GpsL1, kBase, satelliteAtBase, kSatellite});
+  check(1575.42e6, {CdmaSignal::GpsL1, kSatellite, kSatelliteClock},
+        {CdmaSignal::GpsL1, kBase, satelliteAtBase, kSatellite});
   check(1561.098e6,
-        CarrierPhase::With<FixedSignal::BeidouB1I>(kSatellite, kSatelliteClock),
-        DifferencedCarrierPhase::With<FixedSignal::BeidouB1I>(
+        CarrierPhase::With<CdmaSignal::BeidouB1I>(kSatellite, kSatelliteClock),
+        DifferencedCarrierPhase::With<CdmaSignal::BeidouB1I>(
             kBase, satelliteAtBase, kSatellite));
 
   // The satellite clock bias defaults to zero for both signal types.
-  EXPECT(CarrierPhase::With<FixedSignal::GpsL1>(kSatellite)
+  EXPECT(CarrierPhase::With<CdmaSignal::GpsL1>(kSatellite)
              .equals({kWavelength, kSatellite, 0.0}, 1e-12));
   EXPECT(CarrierPhase::With<FdmaSignal::GlonassG1>(-7, kSatellite)
              .equals({kLightSpeed / 1598.0625e6, kSatellite, 0.0}, 1e-12));

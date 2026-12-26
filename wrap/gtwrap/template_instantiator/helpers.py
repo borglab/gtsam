@@ -28,6 +28,38 @@ def is_scoped_template(template_typenames: Sequence[str],
     return False, -1
 
 
+def instantiate_template_args(ctype: parser.TemplatedType,
+                              template_typenames: Sequence[str],
+                              instantiations: Sequence[parser.Typename],
+                              cpp_typename: parser.Typename):
+    """
+    Instantiate the template arguments of `ctype` in place and at any depth,
+    e.g. `T` in `std::vector<std::vector<T>>`.
+
+    `This` is one more template parameter here, which stands for the class.
+    """
+    names = [*template_typenames, 'This']
+    types = [*instantiations, cpp_typename]
+
+    for param in ctype.template_params:
+        # This object is also in `ctype.typename`, where the MATLAB names
+        # come from. They contain the full name of the instantiation.
+        arg = param.typename
+        if arg.name in names:  # E.g. `T`
+            arg.name = types[names.index(arg.name)]
+            if not arg.namespaces:
+                param.typename = arg.name
+        for idx, scope in enumerate(arg.namespaces):
+            if scope in names:  # E.g. `T::Value`
+                owner = types[names.index(scope)]
+                arg.namespaces = (owner.namespaces + [owner.templated_name()] +
+                                  arg.namespaces[idx + 1:])
+                break
+        if isinstance(param, parser.TemplatedType):
+            instantiate_template_args(param, template_typenames,
+                                      instantiations, cpp_typename)
+
+
 def instantiate_type(
         ctype: parser.Type,
         template_typenames: Sequence[str],
@@ -55,19 +87,15 @@ def instantiate_type(
     # make a deep copy so that there is no overwriting of original template params
     ctype = deepcopy(ctype)
 
-    # Check if the return type has template parameters as the typename's name
-    if ctype.typename.instantiations:
-        for idx, instantiation in enumerate(ctype.typename.instantiations):
-            if instantiation.name in template_typenames:
-                template_idx = template_typenames.index(instantiation.name)
-                ctype.typename.instantiations[idx].name =\
-                    instantiations[template_idx]
+    if isinstance(ctype, parser.TemplatedType):
+        instantiate_template_args(ctype, template_typenames, instantiations,
+                                  cpp_typename)
 
     str_arg_typename = str(ctype.typename)
 
     # Check if template is a scoped template e.g. T::Value where T is the template
-    scoped_template, scoped_idx = is_scoped_template(template_typenames,
-                                                     str_arg_typename)
+    scoped_template, scoped_idx = is_scoped_template(
+        template_typenames, ctype.typename.qualified_name())
 
     # Instantiate templates which have enumerated instantiations in the template.
     # E.g. `template<T={double}>`.
@@ -79,9 +107,10 @@ def instantiate_type(
 
         # Replace the part of the template with the instantiation
         # This new typename has the updated name, previous namespaces and no instantiations
+        name = instantiation.templated_name()
         new_typename = parser.type.Typename(
-            name=str_arg_typename.replace(scoped_template,
-                                          instantiation.templated_name()),
+            name='::'.join(name if part == scoped_template else part
+                           for part in str_arg_typename.split('::')),
             namespaces=instantiation.namespaces,
         )
 
@@ -126,19 +155,12 @@ def instantiate_type(
         )
 
     # Case when 'This' is present in the type namespace, e.g `This::Subclass`.
-    elif 'This' in str_arg_typename:
-        # Check if `This` is in the namespaces
-        if 'This' in ctype.typename.namespaces:
-            # Simply get the index of `This` in the namespace and
-            # replace it with the instantiated name.
-            namespace_idx = ctype.typename.namespaces.index('This')
-            ctype.typename.namespaces[namespace_idx] = cpp_typename.name
-        # Else check if it is in the template namespace, e.g vector<This::Value>
-        else:
-            for idx, instantiation in enumerate(ctype.typename.instantiations):
-                if 'This' in instantiation.namespaces:
-                    ctype.typename.instantiations[idx].namespaces = \
-                        cpp_typename.namespaces + [cpp_typename.name]
+    elif 'This' in ctype.typename.namespaces:
+        # Simply get the index of `This` in the namespace and
+        # replace everything up to it with the instantiated name.
+        namespace_idx = ctype.typename.namespaces.index('This')
+        ctype.typename.namespaces[:namespace_idx + 1] = \
+            cpp_typename.namespaces + [cpp_typename.name]
         return ctype
 
     else:
