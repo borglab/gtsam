@@ -42,6 +42,8 @@ BOOST_CLASS_EXPORT_GUID(noiseModel::Unit, "gtsam_noiseModel_Unit")
 BOOST_CLASS_EXPORT_GUID(noiseModel::Isotropic, "gtsam_noiseModel_Isotropic")
 BOOST_CLASS_EXPORT_GUID(SharedNoiseModel, "gtsam_SharedNoiseModel")
 BOOST_CLASS_EXPORT_GUID(SharedDiagonal, "gtsam_SharedDiagonal")
+BOOST_CLASS_EXPORT_GUID(JacobianFactor, "gtsam_JacobianFactor")
+BOOST_CLASS_EXPORT_GUID(HessianFactor, "gtsam_HessianFactor")
 
 /* ************************************************************************* */
 TEST(SmartFactorBase, serialize) {
@@ -95,6 +97,54 @@ TEST(SerializationSlam, SmartProjectionPoseFactor2) {
   EXPECT(equalsObj(factor));
   EXPECT(equalsXML(factor));
   EXPECT(equalsBinary(factor));
+}
+
+/* ************************************************************************* */
+namespace {
+// A smart factor that measures a landmark in three cameras.
+vanillaPose::SmartFactor createSmartFactor(LinearizationMode mode = HESSIAN) {
+  using namespace vanillaPose;
+  Point2Vector measurements;
+  projectToMultipleCameras(cam1, cam2, cam3, landmark1, measurements);
+  measurements[0] += Point2(3.0, -2.0);
+  SmartFactor factor(model, sharedK, SmartProjectionParams(mode));
+  factor.add(measurements, KeyVector{1, 2, 3});
+  return factor;
+}
+
+Values createCameraPoses() {
+  Values values;
+  values.insert(1, vanillaPose::cam1.pose());
+  values.insert(2, vanillaPose::cam2.pose());
+  values.insert(3, vanillaPose::cam3.pose());
+  return values;
+}
+}  // namespace
+
+/* ************************************************************************* */
+// Each mode gives linear factors of another type that is not registered.
+TEST(SerializationSlam, LinearizedSmartFactor) {
+  using namespace serializationTestHelpers;
+  for (const LinearizationMode mode : {HESSIAN, JACOBIAN_Q, JACOBIAN_SVD}) {
+    GaussianFactorGraph graph;
+    graph.push_back(createSmartFactor(mode).linearize(createCameraPoses()));
+    EXPECT(equalsObj(graph));
+    EXPECT(equalsXML(graph));
+    EXPECT(equalsBinary(graph));
+  }
+}
+
+/* ************************************************************************* */
+// A factor that has already triangulated its landmark must do so again.
+TEST(SerializationSlam, SmartFactorAfterUse) {
+  const vanillaPose::SmartFactor factor = createSmartFactor();
+  const Values values = createCameraPoses();
+  const auto linear = factor.linearize(values);
+
+  vanillaPose::SmartFactor loaded;
+  serializationTestHelpers::roundtrip(factor, loaded);
+  EXPECT_DOUBLES_EQUAL(factor.error(values), loaded.error(values), 1e-9);
+  EXPECT(assert_equal(*linear, *loaded.linearize(values)));
 }
 
 /* ************************************************************************* */

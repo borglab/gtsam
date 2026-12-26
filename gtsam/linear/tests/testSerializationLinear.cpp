@@ -19,10 +19,12 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/MatrixConstants.h>
 #include <gtsam/base/serializationTestHelpers.h>
+#include <gtsam/linear/FixedJacobianFactor.h>
 #include <gtsam/linear/GaussianISAM.h>
 #include <gtsam/linear/HessianFactor.h>
 #include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/linear/NoiseModel.h>
+#include <gtsam/linear/RegularHessianFactor.h>
 #include <gtsam/linear/VectorValues.h>
 
 using namespace std;
@@ -225,6 +227,72 @@ TEST(Serialization, tukeyLossFunctions) {
   }
 }
 
+/* ************************************************************************* */
+namespace diagonal_models {
+
+// Whether every format restores all numbers of a model. Its equals() compares
+// only the sigmas.
+bool restoresNumbers(const SharedDiagonal& expected) {
+  SharedDiagonal text, xml, binary;
+  roundtrip(expected, text);
+  roundtripXML(expected, xml);
+  roundtripBinary(expected, binary);
+  for (const SharedDiagonal& actual : {text, xml, binary}) {
+    if (!assert_equal(expected->sigmas(), actual->sigmas(), 0.0) ||
+        !assert_equal(expected->invsigmas(), actual->invsigmas(), 0.0) ||
+        !assert_equal(expected->precisions(), actual->precisions(), 0.0))
+      return false;
+  }
+  return true;
+}
+
+// Loading a model also restores its precisions.
+TEST(Serialization, diagonalModelsKeepTheirPrecisions) {
+  EXPECT(restoresNumbers(diag3));
+  EXPECT(restoresNumbers(iso3));
+  EXPECT(restoresNumbers(unit3));
+  EXPECT(restoresNumbers(constrained3));
+}
+
+// The information matrix of a hard constraint uses the precisions.
+TEST(Serialization, hardConstraintKeepsItsInformation) {
+  const JacobianFactor expected(0, I_3x3, Vector3::Zero(), constrained3);
+  JacobianFactor actual;
+  roundtrip(expected, actual);
+  EXPECT(assert_equal(expected.information(), actual.information(), 0.0));
+}
+
+// In a constrained model, a sigma that is NaN counts as a hard constraint.
+TEST(Serialization, constrainedModelWithNaN) {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT(restoresNumbers(
+      noiseModel::Constrained::MixedSigmas(Vector3(1.0, nan, 0.2))));
+}
+
+// A component without information has an infinite sigma.
+TEST(Serialization, diagonalModelsWithZeroPrecision) {
+  const double inf = std::numeric_limits<double>::infinity();
+  EXPECT(restoresNumbers(
+      noiseModel::Diagonal::Precisions(Vector3(1.0, 0.0, 25.0))));
+  EXPECT(restoresNumbers(noiseModel::Isotropic::Precision(3, 0.0)));
+  EXPECT(restoresNumbers(
+      noiseModel::Constrained::MixedSigmas(Vector3(0.0, inf, 1.0))));
+
+  // After loading, it still adds nothing to the information and the cost.
+  const Vector3 precisions(100.0, 0.0, 0.0);
+  const JacobianFactor expected(0, I_3x3, Vector3(1.0, 2.0, 3.0),
+                                noiseModel::Diagonal::Precisions(precisions));
+  JacobianFactor actual;
+  roundtrip(expected, actual);
+  EXPECT(
+      assert_equal(Matrix(precisions.asDiagonal()), actual.information(), 0.0));
+  const VectorValues zero{{0, Vector3::Zero()}};
+  EXPECT_DOUBLES_EQUAL(50.0, actual.error(zero), 1e-12);
+}
+
+}  // namespace diagonal_models
+/* ************************************************************************* */
+
 /* Create GUIDs for factors */
 /* ************************************************************************* */
 BOOST_CLASS_EXPORT_GUID(gtsam::JacobianFactor, "gtsam::JacobianFactor")
@@ -294,6 +362,84 @@ TEST (Serialization, gaussian_factor_graph) {
   EXPECT(equalsObj(graph));
   EXPECT(equalsXML(graph));
   EXPECT(equalsBinary(graph));
+}
+
+/* ************************************************************************* */
+// Factors whose dimensions are known at compile time linearize to these types.
+// They are not registered, but add no data to JacobianFactor and HessianFactor.
+TEST(Serialization, fixed_size_factors) {
+  const KeyVector keys{4, 7};
+  const std::vector<Matrix> A{2.0 * I_3x3, -1.0 * I_3x3};
+  const Vector3 b(1.0, 2.0, 3.0);
+
+  GaussianFactorGraph graph;
+  graph.emplace_shared<FixedJacobianFactor<3, 3, 3>>(keys, A, b, diag3);
+  graph.emplace_shared<RegularHessianFactor<3>>(4, 7, 5.0 * I_3x3, I_3x3, b,
+                                                4.0 * I_3x3, b, 6.0);
+  EXPECT(equalsObj(graph));
+  EXPECT(equalsXML(graph));
+  EXPECT(equalsBinary(graph));
+}
+
+/* ************************************************************************* */
+// Boost also knows a type that some code only archives by value. It still
+// cannot save one through a pointer to its base class.
+TEST(Serialization, fixed_size_factor_known_to_boost) {
+  const auto factor = std::make_shared<FixedJacobianFactor<2, 2>>(
+      KeyVector{4}, std::vector<Matrix>{2.0 * I_2x2}, Vector2(1.0, 2.0));
+  EXPECT(!serialize(*factor).empty());
+
+  GaussianFactorGraph graph;
+  graph.push_back(factor);
+  EXPECT(equalsObj(graph));
+  EXPECT(equalsXML(graph));
+  EXPECT(equalsBinary(graph));
+}
+
+/* ************************************************************************* */
+namespace {
+struct RegisteredFactor : JacobianFactor {
+  double weight = 0.0;
+  template <class ARCHIVE>
+  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(JacobianFactor);
+    ar& BOOST_SERIALIZATION_NVP(weight);
+  }
+};
+}  // namespace
+
+// Registered types are still stored as they are, also without an export key.
+TEST(Serialization, registered_factor) {
+  auto factor = std::make_shared<RegisteredFactor>();
+  factor->weight = 2.0;
+  GaussianFactorGraph graph, loaded;
+  graph.push_back(factor);
+
+  std::stringstream stream;
+  {
+    boost::archive::text_oarchive archive(stream);
+    archive.register_type<RegisteredFactor>();
+    archive << graph;
+  }
+  boost::archive::text_iarchive archive(stream);
+  archive.register_type<RegisteredFactor>();
+  archive >> loaded;
+
+  const auto actual = std::dynamic_pointer_cast<RegisteredFactor>(loaded.at(0));
+  CHECK(actual);
+  EXPECT_DOUBLES_EQUAL(2.0, actual->weight, 0.0);
+}
+
+/* ************************************************************************* */
+// A class derived from one of them may add data, which would be lost.
+TEST(Serialization, class_derived_from_fixed_size_factor) {
+  struct Weighted : FixedJacobianFactor<1, 1> {
+    using FixedJacobianFactor<1, 1>::FixedJacobianFactor;
+    double weight = 2.0;
+  };
+  GaussianFactorGraph graph;
+  graph.push_back(std::make_shared<Weighted>(KeyVector{0}));
+  CHECK_EXCEPTION(serialize(graph), boost::archive::archive_exception);
 }
 
 /* ****************************************************************************/

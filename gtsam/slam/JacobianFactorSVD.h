@@ -83,6 +83,15 @@ public:
     }
     JacobianFactor::fillTerms(QF, Enull.transpose() * b, model);
   }
+
+private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  /// Archives store a JacobianFactor, as this class adds no data to it.
+  const std::type_info& archivedType() const override {
+    return typeid(*this) == typeid(JacobianFactorSVD) ? typeid(JacobianFactor)
+                                                      : typeid(*this);
+  }
+#endif
 };
 
 }

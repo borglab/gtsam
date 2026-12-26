@@ -79,6 +79,7 @@ class Values {
 
   // The order is important: gtsam::Vector has to precede Point2/Point3 so `atVector`
   // can work for those fixed-size vectors. Same apparently for Cal3Bundler and Cal3f.
+  // To archive Values with a new type, also add it to GenericValue in base.i.
   void insert(gtsam::Key j, const gtsam::Vector& vector);
   void insert(gtsam::Key j, const gtsam::Matrix& matrix);
   void insert(gtsam::Key j, const gtsam::Point2& point2);
