@@ -1209,6 +1209,39 @@ TEST(ISAM2, PredictUpdateInfo) {
 }
 
 /* ************************************************************************* */
+// Without a query, the solution is out of date when a relinearization is due.
+// The prediction has to update it first, like the update itself.
+TEST(ISAM2, PredictUpdateInfoWithoutQuery) {
+  ISAM2Params params;
+  params.relinearizeSkip = 5;
+  params.relinearizeThreshold = 0.05;
+  params.enableDetailedResults = true;
+  ISAM2 isam(params);
+
+  // The initial estimates are off, so every fifth update relinearizes.
+  const auto model = noiseModel::Isotropic::Sigma(1, 0.1);
+  for (int k = 0; k < 30; ++k) {
+    NonlinearFactorGraph factors;
+    if (k) {
+      factors.emplace_shared<BetweenFactor<double>>(k - 1, k, 1.0, model);
+    } else {
+      factors.addPrior(0, 0.0, model);
+    }
+    Values values;
+    values.insert<double>(k, k + 0.3);
+    const KeySet predicted =
+        isam.predictUpdateInfo(factors, values, ISAM2UpdateParams()).first;
+
+    KeySet actual;
+    ISAM2Result result = isam.update(factors, values);
+    for (const auto& [key, status] : result.details()->variableStatus) {
+      if (status.isReeliminated) actual.insert(key);
+    }
+    EXPECT(predicted == actual);
+  }
+}
+
+/* ************************************************************************* */
 class FixActiveFactor : public NoiseModelFactorN<Vector2> {
   using Base = NoiseModelFactorN<Vector2>;
   bool is_active_;
