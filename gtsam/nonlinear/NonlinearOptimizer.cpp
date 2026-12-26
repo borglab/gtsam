@@ -86,7 +86,7 @@ NonlinearOptimizer::~NonlinearOptimizer() {}
 
 /* ************************************************************************* */
 double NonlinearOptimizer::error() const {
-  return state_->error;
+  return state_->currentError();
 }
 
 size_t NonlinearOptimizer::iterations() const {
@@ -103,9 +103,7 @@ void NonlinearOptimizer::defaultOptimize() {
   double currentError = error();
 
   // A cached initial cost can be stale until the first linearization.
-  const auto* lm = dynamic_cast<const LevenbergMarquardtParams*>(&params);
-  if (currentError <= params.errorTol &&
-      !(lm && lm->recomputeError)) {
+  if (currentError <= params.errorTol && canCheckInitialError()) {
     if (params.verbosity >= NonlinearOptimizerParams::ERROR)
       cout << "Exiting, as error = " << currentError << " < " << params.errorTol << endl;
     return;

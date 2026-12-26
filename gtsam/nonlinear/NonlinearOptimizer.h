@@ -174,6 +174,9 @@ class GTSAM_EXPORT NonlinearOptimizer {
    */
   void defaultOptimize();
 
+  /// Whether the cached cost can establish convergence before linearization.
+  virtual bool canCheckInitialError() const { return true; }
+
   virtual const NonlinearOptimizerParams& _params() const = 0;
 
   /**

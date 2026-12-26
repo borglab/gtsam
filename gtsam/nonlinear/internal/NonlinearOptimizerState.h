@@ -37,7 +37,10 @@ struct NonlinearOptimizerState {
   const Values values;
 
   /** The factor graph error on the current values. */
-  double error;
+  const double error;
+
+  /// Return the cost used for the current estimate.
+  virtual double currentError() const { return error; }
 
   /** The number of optimization iterations performed. */
   const size_t iterations;
