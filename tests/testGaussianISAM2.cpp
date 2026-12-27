@@ -1567,5 +1567,114 @@ TEST(ISAM2, OriginalDiagonalAcrossOrphanBoundary) {
 }
 
 /* ************************************************************************* */
+// Marginalization fixes the linearization point of a bias. The weights of its
+// robust factors still have to follow the estimate.
+namespace fixed_bias {
+const Key bias = 0;
+const auto weak = noiseModel::Isotropic::Sigma(1, 1.0);
+const auto strong = noiseModel::Isotropic::Sigma(1, 1e-3);
+const auto huber =
+    noiseModel::Robust::Create(noiseModel::mEstimator::Huber::Create(1.345),
+                               noiseModel::Isotropic::Sigma(1, 0.1));
+
+// Add factors, with new variables at 0. The bias comes last in the elimination,
+// so that every other variable can be marginalized.
+void add(const NonlinearFactorGraph& factors, ISAM2* isam) {
+  Values values;
+  for (const Key key : factors.keys()) {
+    if (!isam->valueExists(key)) values.insert(key, 0.0);
+  }
+  FastMap<Key, int> biasLast;
+  biasLast[bias] = 1;
+  isam->update(factors, values, FactorIndices(), biasLast);
+}
+
+// Marginalizing pose 1 leaves a weak prior on the bias, with information 0.5.
+void addAndFixBias(ISAM2* isam) {
+  NonlinearFactorGraph graph;
+  graph.addPrior(1, 0.0, weak);
+  graph.emplace_shared<BetweenFactor<double>>(1, bias, 0.0, weak);
+  add(graph, isam);
+  isam->marginalizeLeaves({1});
+}
+
+// Three good measurements win against an outlier, although it agrees with the
+// linearization point. Then a better sensor shows that the outlier was right.
+TEST(ISAM2, RobustWeightsOnFixedVariable) {
+  for (const bool batch : {false, true}) {
+    ISAM2 isam(ISAM2Params(ISAM2GaussNewtonParams(0.0)));
+    NonlinearFactorGraph others, graph, better;
+    // With many other poses, an update around the bias stays incremental.
+    for (Key pose = 10; !batch && pose < 30; ++pose)
+      others.addPrior(pose, 0.0, strong);
+    add(others, &isam);
+    addAndFixBias(&isam);
+    for (const Key pose : {2, 3, 4, 5}) {
+      graph.addPrior(pose, 0.0, strong);
+      graph.emplace_shared<BetweenFactor<double>>(pose, bias,
+                                                  pose == 5 ? 0.0 : 3.0, huber);
+    }
+    add(graph, &isam);
+
+    // The weights follow whenever these factors are eliminated again.
+    ISAM2UpdateParams again;
+    again.extraReelimKeys = FastList<Key>{bias, 2, 3, 4, 5};
+    const auto converge = [&]() {
+      for (size_t i = 0; i < 40; ++i)
+        isam.update(NonlinearFactorGraph(), Values(), again);
+      return isam.calculateEstimate<double>(bias);
+    };
+
+    // A good measurement has the information of its sigma, 1 / 0.1^2. An
+    // outlier pulls with a constant force, 1.345 / 0.1.
+    EXPECT_DOUBLES_EQUAL((300 * 3.0 - 13.45) / 300.5, converge(), 1e-4);
+    better.addPrior(bias, 0.0, noiseModel::Isotropic::Sigma(1, 0.01));
+    isam.update(better);
+    EXPECT_DOUBLES_EQUAL(3 * 13.45 / (100 + 0.5 + 1e4), converge(), 1e-4);
+  }
+}
+
+// A new robust factor is weighted at the current estimate, even if nobody asked
+// for it and no check for relinearization is due.
+TEST(ISAM2, NewRobustFactorOnFixedVariable) {
+  ISAM2 isam;
+  addAndFixBias(&isam);
+  NonlinearFactorGraph moved, graph;
+  moved.addPrior(bias, 3.0, strong);
+  isam.update(moved);
+  graph.addPrior(2, 0.0, weak);
+  graph.emplace_shared<BetweenFactor<double>>(2, bias, 3.0, huber);
+  add(graph, &isam);
+  EXPECT_DOUBLES_EQUAL(101.0, isam.marginalInformation(2)(0, 0), 0.1);
+}
+
+// Marginalizing part of a clique keeps the weights that the clique was
+// eliminated with, even if the estimate has moved since. Otherwise the marginal
+// factor would disagree with the tree.
+TEST(ISAM2, MarginalizeLeavesKeepsRobustWeights) {
+  for (const bool cache : {true, false}) {
+    ISAM2Params params;
+    params.cacheLinearizedFactors = cache;
+    ISAM2 isam(params);
+    addAndFixBias(&isam);
+    NonlinearFactorGraph graph, moved;
+    moved.addPrior(bias, 1.0, weak);
+    isam.update(moved);
+    graph.addPrior(2, 0.0, weak);
+    graph.emplace_shared<BetweenFactor<double>>(2, bias, 5.0, huber);
+    add(graph, &isam);
+    EXPECT(isam[2] == isam[bias]);
+    const double estimate = isam.calculateEstimate<double>(bias);
+    isam.marginalizeLeaves({2});
+
+    ISAM2UpdateParams again;
+    again.extraReelimKeys = FastList<Key>{bias};
+    isam.update(NonlinearFactorGraph(), Values(), again);
+    EXPECT_DOUBLES_EQUAL(estimate, isam.calculateEstimate<double>(bias), 1e-9);
+  }
+}
+}  // namespace fixed_bias
+
+/* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr);}
 /* ************************************************************************* */

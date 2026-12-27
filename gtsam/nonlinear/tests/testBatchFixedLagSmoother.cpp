@@ -910,5 +910,45 @@ TEST(BatchFixedLagSmoother, RetryIndeterminateSolve) {
 }
 
 /* ************************************************************************* */
+// A smoother fixes the linearization point of the bias once a neighbor of it
+// has been marginalized. A robust loss still has to weight by the error at the
+// estimate. Here that error stays below the threshold of the loss, so the loss
+// must not change the result. The error at the linearization point grows to 12
+// sigmas.
+TEST(BatchFixedLagSmoother, RobustWeightsFollowEstimate) {
+  const Key bias = Symbol('b', 0);
+  const auto coarse = noiseModel::Isotropic::Sigma(1, 1.0);
+  const auto fine =
+      noiseModel::Robust::Create(noiseModel::mEstimator::Huber::Create(1.345),
+                                 noiseModel::Isotropic::Sigma(1, 0.1));
+
+  for (const bool enforceConsistency : {true, false}) {
+    BatchFixedLagSmoother smoother(2.0, LevenbergMarquardtParams(),
+                                   enforceConsistency);
+
+    // The first coarse measurement of x is off by 5, all others are exact.
+    // Every fine measurement of bias - x is 3.
+    const size_t n = 11;
+    double estimate = 8.0;
+    for (size_t k = 0; k < n; ++k) {
+      NonlinearFactorGraph factors;
+      factors.addPrior(X(k), k ? 0.0 : 5.0, coarse);
+      factors.emplace_shared<BetweenFactor<double>>(X(k), bias, 3.0, fine);
+      Values values;
+      values.insert(X(k), estimate - 3.0);
+      if (!k) values.insert(bias, estimate);
+      const double time = static_cast<double>(k);
+      smoother.update(factors, values, {{X(k), time}, {bias, time}});
+      estimate = smoother.calculateEstimate<double>(bias);
+    }
+    EXPECT_DOUBLES_EQUAL(3.0 + 5.0 / n, estimate, 1e-6);
+    const Marginals marginals(smoother.getFactors(),
+                              smoother.calculateEstimate());
+    EXPECT_DOUBLES_EQUAL((1.0 + 0.01) / n,
+                         marginals.marginalCovariance(bias)(0, 0), 1e-6);
+  }
+}
+
+/* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr);}
 /* ************************************************************************* */

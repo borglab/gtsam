@@ -80,7 +80,8 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
    * relinearization */
   NonlinearFactorGraph nonlinearFactors_;
 
-  /** The current linear factors, which are only updated as needed */
+  /** The current linear factors, which are only updated as needed. Without
+   * cacheLinearizedFactors, only marginalizeLeaves() uses them again. */
   mutable GaussianFactorGraph linearFactors_;
 
   /** The current parameters */
@@ -92,6 +93,9 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
   /** Set of variables that are involved with linear factors from marginalized
    * variables and thus cannot have their linearization points changed. */
   KeySet fixedVariables_;
+
+  /// Whether there may be factors with a robust noise model. Not archived.
+  bool hasRobustFactors_ = false;
 
   int update_count_;  ///< Counter incremented every update(), used to determine
                       ///< periodic relinearization
@@ -189,7 +193,11 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
    * of any variables involved in this linear marginal become fixed.  The set
    * fixed variables will include any key involved with the marginalized
    * variables in the original factors, and possibly additional ones due to
-   * fill-in.
+   * fill-in.  Factors with a robust noise model on a fixed variable are still
+   * linearized at its linearization point.  But whenever update() eliminates
+   * them again, they take their weights at the estimate, except with
+   * ISAM2DoglegParams.  Marginal factors keep the weights that the marginalized
+   * factors had in the last elimination.
    *
    * If provided, 'marginalFactorsIndices' will be augmented with the factor
    * graph indices of the marginal factors added during the 'marginalizeLeaves'
@@ -397,6 +405,20 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
    */
   void removeVariables(const KeySet& unusedKeys);
 
+  /// Whether one of these factors has a robust noise model
+  static bool anyRobust(const NonlinearFactorGraph& factors);
+
+  /**
+   * Robust factors on these variables take their weights at the estimate,
+   * theta + delta. They are the fixed variables. There are none with Dogleg,
+   * because its trust region starts from theta and compares the linear model
+   * with the nonlinear error there.
+   */
+  const KeySet& reweightedVariables() const;
+
+  /// Linearize all factors, and store the result in linearFactors_
+  void linearizeAll();
+
   friend class IncrementalFixedLagSmoother;
 
   void updateDelta(bool forceFullSolve = false) const;
@@ -419,6 +441,11 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
       ar & BOOST_SERIALIZATION_NVP(doglegDelta_);
       ar & BOOST_SERIALIZATION_NVP(fixedVariables_);
       ar & BOOST_SERIALIZATION_NVP(update_count_);
+      if constexpr (ARCHIVE::is_loading::value) {
+        hasRobustFactors_ = anyRobust(nonlinearFactors_);
+        // Older versions didn't keep them up to date without caching.
+        if (!params_.cacheLinearizedFactors) linearizeAll();
+      }
   }
 #endif
 
