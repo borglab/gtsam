@@ -13,7 +13,7 @@ namespace gtsam {
 #include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
-#include <gtsam/navigation/GPSFactor.h>
+#include <gtsam/gnss/GPSFactor.h>
 virtual class GPSFactor : gtsam::NoiseModelFactor{
   GPSFactor(gtsam::Key key, const gtsam::Point3& gpsIn,
             const gtsam::noiseModel::Base* model);
@@ -102,8 +102,8 @@ virtual class GPSFactor2ArmCalib : gtsam::NoiseModelFactor{
   void serialize() const;
 };
 
-#include <gtsam/navigation/GnssCommon.h>
-#include <gtsam/navigation/GnssEpoch.h>
+#include <gtsam/gnss/GnssCommon.h>
+#include <gtsam/gnss/GnssEpoch.h>
 #include <gtsam/navigation/TwoStateClockFactor.h>
 
 virtual class TwoStateClockFactor : gtsam::NoiseModelFactor {
@@ -254,7 +254,7 @@ class Epoch {
 };
 }
 
-#include <gtsam/navigation/PseudorangeFactor.h>
+#include <gtsam/gnss/PseudorangeFactor.h>
 
 virtual class PseudorangeFactor : gtsam::NoiseModelFactor {
   PseudorangeFactor(
@@ -511,7 +511,7 @@ virtual class SatelliteDifferencePseudorangeFactorArm : gtsam::NoiseModelFactor 
   void serialize() const;
 };
 
-#include <gtsam/navigation/DopplerFactor.h>
+#include <gtsam/gnss/DopplerFactor.h>
 
 virtual class DopplerFactor : gtsam::NoiseModelFactor {
   DopplerFactor(gtsam::Key velocityKey, gtsam::Key clockBiasPrevKey,
@@ -600,7 +600,7 @@ virtual class SingleDifferenceDopplerFactorArm : gtsam::NoiseModelFactor {
   void serialize() const;
 };
 
-#include <gtsam/navigation/CarrierPhaseFactor.h>
+#include <gtsam/gnss/CarrierPhaseFactor.h>
 virtual class CarrierPhaseFactor : gtsam::NoiseModelFactor {
   CarrierPhaseFactor(gtsam::Key receiverPositionKey,
       gtsam::Key receiverClockBiasKey,
@@ -867,7 +867,7 @@ virtual class SatelliteDifferenceCarrierPhaseFactorArm : gtsam::NoiseModelFactor
   void serialize() const;
 };
 
-#include <gtsam/navigation/AmbiguityGraph.h>
+#include <gtsam/gnss/AmbiguityGraph.h>
 virtual class AmbiguityCutSpaceFactor : gtsam::NoiseModelFactor {
   AmbiguityCutSpaceFactor(const gtsam::KeyVector& ambiguityKeys,
                           const gtsam::noiseModel::Base* model,
@@ -913,7 +913,7 @@ class GnssPartialAmbiguityResult {
   void print(string s = "") const;
 };
 
-#include <gtsam/navigation/GnssConstellation.h>
+#include <gtsam/gnss/GnssConstellation.h>
 enum class GnssSystem { GPS, Galileo };
 enum class GnssBand { L1, L2, L5, E1, E5a, E5b, E5, E6 };
 
@@ -945,7 +945,7 @@ class GnssConstellation {
   double elevation(const gtsam::Pose3& ecef_T_enu, size_t id, double t) const;
 };
 
-#include <gtsam/navigation/GnssScenarioRunner.h>
+#include <gtsam/gnss/GnssScenarioRunner.h>
 class GnssSimulationParams {
   GnssSimulationParams();
   double sigmaCode;

@@ -382,7 +382,7 @@ struct AtmosphericCarrierPhase {
  * terms are fixed at construction. The receiver clock drift is in seconds
  * per second. Compare the prediction to a Doppler shift @f$f_D@f$ in hertz
  * by converting the observation to @f$-\lambda f_D@f$.
- * @ingroup navigation
+ * @ingroup gnss
  */
 struct RangeRate {
   Vector3 velocityGradient{0, 0, 0};  ///< Input-frame gradient with Sagnac.

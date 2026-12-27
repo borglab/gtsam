@@ -19,8 +19,8 @@
 #include <gtsam/base/std_optional_serialization.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/linear/LossFunctions.h>
-#include <gtsam/navigation/GnssCommon.h>
-#include <gtsam/navigation/GnssMeasurementFactor.h>
+#include <gtsam/gnss/GnssCommon.h>
+#include <gtsam/gnss/GnssMeasurementFactor.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <cmath>
@@ -114,7 +114,7 @@ struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
  *        receiver clock bias at epoch k-1 (double, s),
  *        receiver clock bias at epoch k   (double, s)].
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT DopplerFactor
     : public gnss::MeasurementFactor<gnss::RangeRate> {
@@ -125,7 +125,7 @@ class GTSAM_EXPORT DopplerFactor
   typedef std::shared_ptr<DopplerFactor> shared_ptr;
   typedef DopplerFactor This;
 
-  /** default constructor - only use for serialization */
+  /// Default constructor for serialization only.
   DopplerFactor() = default;
   ~DopplerFactor() override = default;
 
@@ -194,7 +194,7 @@ struct traits<DopplerFactor> : public Testable<DopplerFactor> {};
  * Keys: [pose (Pose3), velocity (Vector3, ECEF m/s; nav-frame with ecef_T_nav),
  *        clock bias k-1 (double, s), clock bias k (double, s)].
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT DopplerFactorArm
     : public gnss::MeasurementFactor<gnss::RangeRate, true> {
@@ -205,7 +205,7 @@ class GTSAM_EXPORT DopplerFactorArm
   typedef std::shared_ptr<DopplerFactorArm> shared_ptr;
   typedef DopplerFactorArm This;
 
-  /** default constructor - only use for serialization */
+  /// Default constructor for serialization only.
   DopplerFactorArm() = default;
   ~DopplerFactorArm() override = default;
 
@@ -314,7 +314,7 @@ using SingleDifferenceDopplerBatch = ClockEliminatingMeasurementFactor<
  *
  * Keys: [velocity (Vector3, ECEF m/s)].
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactor
     : public gnss::SingleDifferenceDopplerBatch<false> {
@@ -380,7 +380,7 @@ struct traits<SingleDifferenceDopplerFactor>
  * Keys: [pose (Pose3), velocity (Vector3, ECEF m/s; nav-frame with
  * ecef_T_nav)].
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
     : public gnss::SingleDifferenceDopplerBatch<true> {

@@ -16,7 +16,7 @@
  */
 #pragma once
 
-#include <gtsam/navigation/GnssConstellation.h>
+#include <gtsam/gnss/GnssConstellation.h>
 #include <gtsam/navigation/Scenario.h>
 
 #include <map>

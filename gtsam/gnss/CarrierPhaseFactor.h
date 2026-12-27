@@ -18,8 +18,8 @@
 
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
-#include <gtsam/navigation/GnssCommon.h>
-#include <gtsam/navigation/GnssMeasurementFactor.h>
+#include <gtsam/gnss/GnssCommon.h>
+#include <gtsam/gnss/GnssMeasurementFactor.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <optional>
@@ -51,7 +51,7 @@ using CarrierPhaseBase = GnssMeasurementBase;
  * Use UndifferencedCarrierPhaseFactor for explicit atmospheric delays.
  * CarrierPhaseFactorArm uses a body pose.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
  private:
@@ -73,7 +73,7 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
   typedef std::shared_ptr<CarrierPhaseFactor> shared_ptr;
   typedef CarrierPhaseFactor This;
 
-  /** default constructor - only use for serialization */
+  /// Default constructor for serialization only.
   CarrierPhaseFactor() = default;
 
   virtual ~CarrierPhaseFactor() = default;
@@ -148,7 +148,7 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  *
  * @see gnss::MeasurementFactor for the receiver and observable models.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
     : public gnss::PppBatch<gnss::AtmosphericCarrierPhase, false> {
@@ -236,7 +236,7 @@ struct traits<UndifferencedCarrierPhaseFactor>
  *
  * @see gnss::MeasurementFactor for the receiver and observable models.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
     : public gnss::PppBatch<gnss::AtmosphericCarrierPhase, true> {
@@ -358,7 +358,7 @@ struct traits<UndifferencedCarrierPhaseFactorArm>
  * Supply the observation in meters, the wavelength in meters per cycle and
  * the ambiguity in cycles. Use UndifferencedCarrierPhaseFactorArm for PPP.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT CarrierPhaseFactorArm
     : public gnss::CarrierPhaseBatch<true> {
@@ -381,7 +381,7 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
   typedef std::shared_ptr<CarrierPhaseFactorArm> shared_ptr;
   typedef CarrierPhaseFactorArm This;
 
-  /** default constructor - only use for serialization */
+  /// Default constructor for serialization only.
   CarrierPhaseFactorArm() = default;
 
   virtual ~CarrierPhaseFactorArm() = default;
@@ -502,7 +502,7 @@ inline void checkDoubleDifferencePhase(
  * differences and assumes one wavelength per frequencyIndex, so keep GLONASS
  * ambiguities from different channels float.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
     : public gnss::ClockEliminatingMeasurementFactor<
@@ -584,7 +584,7 @@ struct traits<DoubleDifferenceCarrierPhaseFactor>
  * The derivatives with respect to the reference and target ambiguities are
  * +lamRef and -lamTarget. Only the rover pose uses the antenna Jacobian.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
     : public gnss::ClockEliminatingMeasurementFactor<

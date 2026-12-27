@@ -33,7 +33,7 @@ namespace gtsam {
  *   NED: North-East-Down navigation frame at some local origin
  *   ECEF: Earth-centered Earth-fixed, origin at Earth's center
  * See Farrell08book or e.g. http://www.dirsig.org/docs/new/coordinates.html
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT GPSFactor: public NoiseModelFactorN<Pose3> {
 
@@ -54,7 +54,7 @@ public:
   /// Typedef to this class
   typedef GPSFactor This;
 
-  /** default constructor - only use for serialization */
+  /// Default constructor for serialization only.
   GPSFactor(): nT_(0, 0, 0) {}
 
   ~GPSFactor() override {}
@@ -120,7 +120,7 @@ private:
  * Because the actual location of the antenna depends on both position and
  * attitude, providing a lever arm makes components of the attitude observable
  * and accounts for position measurement vs state discrepancies while turning.
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT GPSFactorArm: public NoiseModelFactorN<Pose3> {
 
@@ -211,7 +211,7 @@ struct traits<GPSFactorArm> : public Testable<GPSFactorArm> {};
  * position and attitude, providing a lever arm makes components of the attitude
  * observable and accounts for position measurement vs state discrepancies while
  * turning.
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT GPSFactorArmCalib
     : public NoiseModelFactorT<Vector3, Pose3, Point3> {
@@ -296,7 +296,7 @@ struct traits<GPSFactorArmCalib> : public Testable<GPSFactorArmCalib> {};
  * Version of GPSFactor for NavState, assuming zero lever arm between body frame
  * and GPS. If there exists a non-zero lever arm between body frame and GPS
  * antenna, instead use GPSFactor2Arm.
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT GPSFactor2: public NoiseModelFactorN<NavState> {
 
@@ -373,7 +373,7 @@ private:
  * Because the actual location of the antenna depends on both position and
  * attitude, providing a lever arm makes components of the attitude observable
  * and accounts for position measurement vs state discrepancies while turning.
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT GPSFactor2Arm: public NoiseModelFactorN<NavState> {
 
@@ -463,7 +463,7 @@ struct traits<GPSFactor2Arm> : public Testable<GPSFactor2Arm> {};
  * Because the actual location of the antenna depends on both position and
  * attitude, providing a lever arm makes components of the attitude observable
  * and accounts for position measurement vs state discrepancies while turning.
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT GPSFactor2ArmCalib
     : public NoiseModelFactorT<Vector3, NavState, Point3> {

@@ -21,11 +21,11 @@
 #include <gtsam/discrete/DiscreteValues.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/inference/Symbol.h>
-#include <gtsam/navigation/AmbiguityGraph.h>
-#include <gtsam/navigation/CarrierPhaseFactor.h>
-#include <gtsam/navigation/GnssCommon.h>
-#include <gtsam/navigation/GnssScenarioRunner.h>
-#include <gtsam/navigation/PseudorangeFactor.h>
+#include <gtsam/gnss/AmbiguityGraph.h>
+#include <gtsam/gnss/CarrierPhaseFactor.h>
+#include <gtsam/gnss/GnssCommon.h>
+#include <gtsam/gnss/GnssScenarioRunner.h>
+#include <gtsam/gnss/PseudorangeFactor.h>
 #include <gtsam/nonlinear/GaussNewtonOptimizer.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/Values.h>

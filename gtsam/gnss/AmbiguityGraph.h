@@ -62,7 +62,7 @@ namespace gtsam {
  * integer cycle unbiased (note that the incidence rows B are orthogonal to D
  * but not orthonormal).
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT AmbiguityCutSpaceFactor : public NoiseModelFactor {
  private:
@@ -143,7 +143,7 @@ struct traits<AmbiguityCutSpaceFactor>
  * restarts, the two intervals have independent offsets. Reusing the same
  * receiver index then introduces an unobservable cycle.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 struct GTSAM_EXPORT AmbiguityEdge {
   size_t receiverIndex = 0;   ///< Receiver index (0..R-1).
@@ -181,7 +181,7 @@ struct GTSAM_EXPORT AmbiguityEdge {
  * runner-up squared Mahalanobis distance for ratio validation without building
  * a hybrid mixture; otherwise it is NaN.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 struct GTSAM_EXPORT GnssAmbiguityResult {
   Vector integerCycles;     ///< Best integer cycle vector u_0 in Z^n.
@@ -207,7 +207,7 @@ struct GTSAM_EXPORT GnssAmbiguityResult {
  * (e.g. `MLAMBDA` orders components by precision, whereas `None` keeps the
  * cycle-basis order).
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 struct GTSAM_EXPORT GnssPartialAmbiguityParams {
   /// Optional callback `(numFixed, successRate) -> ratioThreshold` (e.g. FFRT).
@@ -242,7 +242,7 @@ struct GTSAM_EXPORT GnssPartialAmbiguityParams {
  * `targetState` and `targetCovariance`. When `fixed` is false, `targetState`
  * and `targetCovariance` hold the float estimate and covariance.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 struct GTSAM_EXPORT GnssPartialAmbiguityResult {
   bool fixed = false;       ///< True if a Z-space subset passed validation.
@@ -275,7 +275,7 @@ struct GTSAM_EXPORT GnssPartialAmbiguityResult {
  * directly to row `m` of `integerCandidates` and entry `m` of
  * `squaredDistances` (sorted by increasing squared distance, so `m = 0` is MAP).
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 struct GTSAM_EXPORT GnssHybridAmbiguityResult {
   HybridBayesNet posterior;  ///< Joint P(x, m | Z) = P(x | m, Z) P(m | Z).
@@ -306,7 +306,7 @@ struct GTSAM_EXPORT GnssHybridAmbiguityResult {
  * construction (`resolveHybrid()`), each supporting both batch
  * `NonlinearFactorGraph` and incremental `ISAM2` float estimates.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT AmbiguityGraph {
  private:

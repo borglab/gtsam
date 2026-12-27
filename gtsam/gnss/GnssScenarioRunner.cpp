@@ -14,9 +14,9 @@
  * Simulate link observations using the same models as the GNSS factors.
  * Author: Frank Dellaert
  */
-#include <gtsam/navigation/GnssCommon.h>
-#include <gtsam/navigation/GnssModels.h>
-#include <gtsam/navigation/GnssScenarioRunner.h>
+#include <gtsam/gnss/GnssCommon.h>
+#include <gtsam/gnss/GnssModels.h>
+#include <gtsam/gnss/GnssScenarioRunner.h>
 
 #include <algorithm>
 #include <cmath>

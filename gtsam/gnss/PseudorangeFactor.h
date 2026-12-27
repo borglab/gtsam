@@ -21,8 +21,8 @@
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/linear/LossFunctions.h>
-#include <gtsam/navigation/GnssCommon.h>
-#include <gtsam/navigation/GnssMeasurementFactor.h>
+#include <gtsam/gnss/GnssCommon.h>
+#include <gtsam/gnss/GnssMeasurementFactor.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -73,7 +73,7 @@ struct EpochPolicy<Pseudorange> : RangePolicy<Pseudorange, 0, true> {
  * Use UndifferencedPseudorangeFactor to estimate atmospheric delays or
  * PseudorangeFactorArm when a body pose determines the antenna position.
  *
- * @ingroup navigation
+ * @ingroup gnss
  *
  * REFERENCES:
  * [1] P. Misra et. al., "Global Positioning Systems: Signals, Measurements, and
@@ -91,7 +91,7 @@ class GTSAM_EXPORT PseudorangeFactor
   /// Typedef to this class
   typedef PseudorangeFactor This;
 
-  /** default constructor - only use for serialization */
+  /// Default constructor for serialization only.
   PseudorangeFactor() = default;
 
   ~PseudorangeFactor() override = default;
@@ -178,7 +178,7 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
  *
  * @see gnss::MeasurementFactor for the receiver and observable models.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactor
     : public gnss::PppBatch<gnss::AtmosphericPseudorange, false> {
@@ -264,7 +264,7 @@ struct traits<UndifferencedPseudorangeFactor>
  *
  * @see gnss::MeasurementFactor for the receiver and observable models.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
     : public gnss::PppBatch<gnss::AtmosphericPseudorange, true> {
@@ -379,7 +379,7 @@ struct traits<UndifferencedPseudorangeFactorArm>
  * The residuals, standard deviations and robust weights follow
  * PseudorangeFactor, with one row per satellite.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT PseudorangeFactorArm
     : public gnss::MeasurementFactor<gnss::Pseudorange, true> {
@@ -393,7 +393,7 @@ class GTSAM_EXPORT PseudorangeFactorArm
   /// Typedef to this class
   typedef PseudorangeFactorArm This;
 
-  /** default constructor - only use for serialization */
+  /// Default constructor for serialization only.
   PseudorangeFactorArm() = default;
 
   ~PseudorangeFactorArm() override = default;
@@ -499,7 +499,7 @@ struct traits<PseudorangeFactorArm>
  * The only key is the rover's ECEF Point3 in meters. Use
  * DifferentialPseudorangeFactor to estimate a correction explicitly.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
     : public gnss::ClockEliminatingMeasurementFactor<
@@ -582,7 +582,7 @@ struct traits<DoubleDifferencePseudorangeFactor>
  * residual and covariance. All target rows use the same antenna position
  * Jacobian to differentiate with respect to the rover pose.
  *
- * @ingroup navigation
+ * @ingroup gnss
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
     : public gnss::ClockEliminatingMeasurementFactor<

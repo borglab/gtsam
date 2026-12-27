@@ -26,7 +26,7 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/navigation/CombinedImuFactor.h>
-#include <gtsam/navigation/GPSFactor.h>
+#include <gtsam/gnss/GPSFactor.h>
 #include <gtsam/navigation/Scenario.h>
 #include <gtsam/navigation/ScenarioRunner.h>
 #include <gtsam/nonlinear/IncrementalFixedLagSmoother.h>

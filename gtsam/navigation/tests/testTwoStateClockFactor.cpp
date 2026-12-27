@@ -13,7 +13,7 @@
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/inference/Symbol.h>
-#include <gtsam/navigation/PseudorangeFactor.h>
+#include <gtsam/gnss/PseudorangeFactor.h>
 #include <gtsam/navigation/TwoStateClockFactor.h>
 #include <gtsam/nonlinear/GaussNewtonOptimizer.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>

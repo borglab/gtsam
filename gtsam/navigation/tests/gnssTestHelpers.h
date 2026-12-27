@@ -21,7 +21,7 @@
 
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
-#include <gtsam/navigation/GnssCommon.h>
+#include <gtsam/gnss/GnssCommon.h>
 
 #include <cmath>
 

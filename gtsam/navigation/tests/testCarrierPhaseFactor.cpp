@@ -17,8 +17,8 @@
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/TestableAssertions.h>
-#include <gtsam/navigation/CarrierPhaseFactor.h>
-#include <gtsam/navigation/PseudorangeFactor.h>
+#include <gtsam/gnss/CarrierPhaseFactor.h>
+#include <gtsam/gnss/PseudorangeFactor.h>
 #include <gtsam/navigation/tests/gnssTestHelpers.h>
 #include <gtsam/nonlinear/GncOptimizer.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>

@@ -41,7 +41,8 @@ MODULE_DEPENDENCIES = {
     "sam": ("constrained",),
     "slam": ("sam",),
     "sfm": ("slam",),
-    "navigation": ("slam", "hybrid", "basis"),
+    "navigation": ("slam", "basis"),
+    "gnss": ("navigation", "hybrid"),
     "planning": ("geometry", "nonlinear"),
 }
 

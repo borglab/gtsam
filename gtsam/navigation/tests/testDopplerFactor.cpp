@@ -17,7 +17,7 @@
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/linear/JacobianFactor.h>
-#include <gtsam/navigation/DopplerFactor.h>
+#include <gtsam/gnss/DopplerFactor.h>
 #include <gtsam/navigation/tests/gnssTestHelpers.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>

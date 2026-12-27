@@ -10,13 +10,10 @@ namespace gtsam {
 #include <gtsam/navigation/AHRSFactor.h>
 #include <gtsam/navigation/AttitudeFactor.h>
 #include <gtsam/navigation/BarometricFactor.h>
-#include <gtsam/navigation/CarrierPhaseFactor.h>
 #include <gtsam/navigation/CombinedImuFactor.h>
 #include <gtsam/navigation/CombinedImuFactorWithGravity.h>
 #include <gtsam/navigation/ConstantVelocityFactor.h>
-#include <gtsam/navigation/DopplerFactor.h>
 #include <gtsam/navigation/GalileanImuFactor.h>
-#include <gtsam/navigation/GPSFactor.h>
 #include <gtsam/navigation/ImuBias.h>
 #include <gtsam/navigation/ImuFactor.h>
 #include <gtsam/navigation/ImuFactorWithGravity.h>
@@ -25,7 +22,6 @@ namespace gtsam {
 #include <gtsam/navigation/NavState.h>
 #include <gtsam/navigation/PreintegratedRotation.h>
 #include <gtsam/navigation/PreintegrationParams.h>
-#include <gtsam/navigation/PseudorangeFactor.h>
 #include <gtsam/navigation/Scenario.h>
 #include <gtsam/navigation/ScenarioRunner.h>
 // ---------------------------------------------------------------------------

@@ -22,7 +22,7 @@
 #include <gtsam/dllexport.h>
 #include <gtsam/linear/LossFunctions.h>
 #include <gtsam/linear/NoiseModel.h>
-#include <gtsam/navigation/GnssModels.h>
+#include <gtsam/gnss/GnssModels.h>
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 #include <gtsam/base/MatrixSerialization.h>

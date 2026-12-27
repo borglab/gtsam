@@ -15,9 +15,9 @@
  * Author: Frank Dellaert
  */
 #include <CppUnitLite/TestHarness.h>
-#include <gtsam/navigation/DopplerFactor.h>
-#include <gtsam/navigation/GnssModels.h>
-#include <gtsam/navigation/GnssScenarioRunner.h>
+#include <gtsam/gnss/DopplerFactor.h>
+#include <gtsam/gnss/GnssModels.h>
+#include <gtsam/gnss/GnssScenarioRunner.h>
 
 #include <cmath>
 

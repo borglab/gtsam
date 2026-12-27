@@ -21,7 +21,7 @@
 #include <gtsam/hybrid/HybridGaussianConditional.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/GaussianConditional.h>
-#include <gtsam/navigation/AmbiguityGraph.h>
+#include <gtsam/gnss/AmbiguityGraph.h>
 #include <gtsam/nonlinear/Marginals.h>
 
 #include <Eigen/QR>

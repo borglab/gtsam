@@ -18,10 +18,10 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/numericalDerivative.h>
-#include <gtsam/navigation/CarrierPhaseFactor.h>
-#include <gtsam/navigation/GnssCommon.h>
-#include <gtsam/navigation/GnssEpoch.h>
-#include <gtsam/navigation/PseudorangeFactor.h>
+#include <gtsam/gnss/CarrierPhaseFactor.h>
+#include <gtsam/gnss/GnssCommon.h>
+#include <gtsam/gnss/GnssEpoch.h>
+#include <gtsam/gnss/PseudorangeFactor.h>
 
 #include <array>
 #include <cmath>

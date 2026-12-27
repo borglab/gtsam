@@ -14,7 +14,7 @@
 namespace gtsam {
 
 #include <gtsam/base/Lattice.h>
-#include <gtsam/navigation/AmbiguityGraph.h>
+#include <gtsam/gnss/AmbiguityGraph.h>
 #include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 

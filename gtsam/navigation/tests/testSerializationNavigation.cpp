@@ -26,17 +26,17 @@
 #include <gtsam/navigation/AttitudeFactor.h>
 #include <gtsam/navigation/AHRSFactor.h>
 #include <gtsam/navigation/BodyVelocityFactor.h>
-#include <gtsam/navigation/CarrierPhaseFactor.h>
+#include <gtsam/gnss/CarrierPhaseFactor.h>
 #include <gtsam/navigation/CombinedImuFactor.h>
 #include <gtsam/navigation/CombinedImuFactorWithGravity.h>
-#include <gtsam/navigation/DopplerFactor.h>
-#include <gtsam/navigation/GPSFactor.h>
+#include <gtsam/gnss/DopplerFactor.h>
+#include <gtsam/gnss/GPSFactor.h>
 #include <gtsam/navigation/GalileanImuFactor.h>
 #include <gtsam/navigation/HeadingFactor.h>
 #include <gtsam/navigation/ImuFactor.h>
 #include <gtsam/navigation/ImuFactorWithGravity.h>
 #include <gtsam/navigation/NhcFactor.h>
-#include <gtsam/navigation/PseudorangeFactor.h>
+#include <gtsam/gnss/PseudorangeFactor.h>
 #include <gtsam/navigation/TwoStateClockFactor.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 

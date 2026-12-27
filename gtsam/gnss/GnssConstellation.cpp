@@ -14,8 +14,8 @@
  * Nominal circular GPS and Galileo orbit propagation in ECEF.
  * Author: Frank Dellaert
  */
-#include <gtsam/navigation/GnssConstellation.h>
-#include <gtsam/navigation/GnssModels.h>
+#include <gtsam/gnss/GnssConstellation.h>
+#include <gtsam/gnss/GnssModels.h>
 
 #include <algorithm>
 #include <array>

@@ -15,8 +15,8 @@
  */
 #pragma once
 
-#include <gtsam/navigation/GnssCommon.h>
-#include <gtsam/navigation/GnssEpoch.h>
+#include <gtsam/gnss/GnssCommon.h>
+#include <gtsam/gnss/GnssEpoch.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION

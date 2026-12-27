@@ -15,8 +15,8 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/numericalDerivative.h>
-#include <gtsam/navigation/GnssEpoch.h>
-#include <gtsam/navigation/GnssModels.h>
+#include <gtsam/gnss/GnssEpoch.h>
+#include <gtsam/gnss/GnssModels.h>
 
 #include <limits>
 #include <stdexcept>
