@@ -92,10 +92,11 @@ Vector NhcFactor::unwhitenedError(const Values& values,
   if (H && H->size() != size()) {
     throw std::invalid_argument("NhcFactor: Jacobian vector size must match keys");
   }
-  const auto [pose, H_pose] =
-      internal::valueAndJacobian<Pose3>(values, keys_, H, 0);
-  const auto [velocity, H_velocity] =
-      internal::valueAndJacobian<Vector3>(values, keys_, H, 1);
+  constexpr size_t kPose = 0, kVelocity = 1;
+  const Pose3 pose = values.at<Pose3>(keys_[kPose]);
+  const Vector3 velocity = values.at<Vector3>(keys_[kVelocity]);
+  auto* H_pose = H ? &(*H)[kPose] : nullptr;
+  auto* H_velocity = H ? &(*H)[kVelocity] : nullptr;
   if (size() == 2) return evaluateError(pose, velocity, H_pose, H_velocity);
   const auto [arm, H_arm] = armKey_.resolve(values, keys_, H, leverArm_);
   const auto [angles, H_angles] =

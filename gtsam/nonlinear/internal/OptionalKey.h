@@ -19,13 +19,6 @@
 
 namespace gtsam::internal {
 
-/// Resolve a value and its derivative block from the same key slot.
-template <class T>
-auto valueAndJacobian(const Values& values, const KeyVector& keys,
-                      OptionalMatrixVecType H, size_t index) {
-  return std::pair{values.at<T>(keys.at(index)), H ? &H->at(index) : nullptr};
-}
-
 /// Store a one-based key slot so rekey() preserves the Jacobian mapping.
 /// Slot zero denotes a constant supplied by the factor.
 template <class T>
@@ -49,7 +42,8 @@ class OptionalKey {
                                            OptionalMatrixVecType H,
                                            const T& fixed) const {
     if (!slot_) return {fixed, nullptr};
-    return valueAndJacobian<T>(values, keys, H, slot_ - 1);
+    const size_t index = slot_ - 1;
+    return {values.at<T>(keys.at(index)), H ? &H->at(index) : nullptr};
   }
 
   bool operator==(const OptionalKey& rhs) const { return slot_ == rhs.slot_; }
