@@ -89,6 +89,21 @@ TEST(NhcFactor, CalibrationKeys) {
   }
 }
 
+// A rekeyed factor must read both calibration inputs from the new keys.
+TEST(NhcFactor, RekeyCalibration) {
+  const NhcFactor original(X(0), V(0), kAngularVelocity, symbol_shorthand::L(0),
+                           M(0), kMountRotation, kModel);
+  const auto copy = original.rekey(
+      KeyVector{X(1), V(1), symbol_shorthand::L(1), M(1)});
+  Values values;
+  values.insert(X(1), kPose);
+  values.insert(V(1), kVelocity);
+  values.insert(symbol_shorthand::L(1), kLeverArm);
+  values.insert(M(1), Vector2(0.2, -0.1));
+  const auto& factor = dynamic_cast<const NhcFactor&>(*copy);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
+}
+
 // Analytic Jacobians of NhcFactorCalib match numerical derivatives (both
 // default identity and non-trivial reference mountRotation).
 TEST(NhcFactorCalib, Jacobians) {

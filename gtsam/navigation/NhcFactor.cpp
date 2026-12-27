@@ -41,7 +41,7 @@ Vector2 lateralVerticalVelocity(const Pose3& pose, const Vector3& velocity,
                                 const Vector2* angles = nullptr,
                                 OptionalMatrixType H_angles = nullptr,
                                 OptionalMatrixType H_arm = nullptr) {
-  const Rot3 bRv = angles ? NhcFactorCalib::MountRotation(*angles, mountRotation)
+  const Rot3 bRv = angles ? NhcFactor::MountRotation(*angles, mountRotation)
                           : mountRotation;
   Matrix36 D_pose, D_mount;
   Matrix3 D_velocity;
@@ -83,8 +83,7 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
                      const Rot3& rotation, const SharedNoiseModel& model)
     : NhcFactor(poseKey, velocityKey, angularVelocity, Vector3::Zero(), model,
                 rotation) {
-  variableArm_ = true;
-  keys_.push_back(leverArmKey);
+  armKey_.bind(keys_, leverArmKey);
 }
 
 NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
@@ -93,7 +92,7 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
                      const SharedNoiseModel& model)
     : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, model,
                 reference) {
-  keys_.push_back(pitchYawKey);
+  pitchYawKey_.bind(keys_, pitchYawKey);
 }
 
 NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
@@ -102,23 +101,19 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
                      const SharedNoiseModel& model)
     : NhcFactor(poseKey, velocityKey, angularVelocity, leverArmKey, reference,
                 model) {
-  keys_.push_back(pitchYawKey);
+  pitchYawKey_.bind(keys_, pitchYawKey);
 }
 
 Vector NhcFactor::unwhitenedError(const Values& values,
                                   OptionalMatrixVecType H) const {
   if (size() == 2) return Base::unwhitenedError(values, H);
-  const Vector3& arm = variableArm_ ? values.at<Vector3>(keys_[2]) : leverArm_;
-  const size_t mountIndex = variableArm_ ? 3 : 2;
-  const bool estimateMount = size() > mountIndex;
-  Vector2 angles;
-  if (estimateMount) angles = values.at<Vector2>(keys_[mountIndex]);
+  const Vector3 arm = armKey_.valueOr(values, keys_, leverArm_);
+  const Vector2 angles = pitchYawKey_.valueOr(values, keys_, Vector2::Zero());
   return lateralVerticalVelocity(
       values.at<Pose3>(keys_[0]), values.at<Vector3>(keys_[1]), mountRotation_,
       angularVelocity_, arm, H ? &(*H)[0] : nullptr, H ? &(*H)[1] : nullptr,
-      estimateMount ? &angles : nullptr,
-      H && estimateMount ? &(*H)[mountIndex] : nullptr,
-      H && variableArm_ ? &(*H)[2] : nullptr);
+      pitchYawKey_ ? &angles : nullptr, pitchYawKey_.jacobian(H),
+      armKey_.jacobian(H));
 }
 
 void NhcFactor::print(const std::string& s,
@@ -137,7 +132,8 @@ void NhcFactor::print(const std::string& s,
 
 bool NhcFactor::equals(const NonlinearFactor& expected, double tol) const {
   const This* other = dynamic_cast<const This*>(&expected);
-  return other != nullptr && variableArm_ == other->variableArm_ &&
+  return other != nullptr && armKey_ == other->armKey_ &&
+         pitchYawKey_ == other->pitchYawKey_ &&
          Base::equals(*other, tol) &&
          traits<Vector3>::Equals(angularVelocity_, other->angularVelocity_,
                                  tol) &&
@@ -156,46 +152,13 @@ Vector NhcFactor::evaluateError(const Pose3& pose, const Vector3& velocity,
 }
 
 /* ************************************************************************* */
-NhcFactorCalib::NhcFactorCalib(Key poseKey, Key velocityKey,
-                               Key mountPitchYawCorrectionKey,
-                               const Vector3& angularVelocity,
-                               const Vector3& leverArm,
-                               const SharedNoiseModel& model,
-                               const Rot3& mountRotation)
-    : Base(model, poseKey, velocityKey, mountPitchYawCorrectionKey),
-      angularVelocity_(angularVelocity),
-      leverArm_(leverArm),
-      mountRotation_(mountRotation) {}
-
-void NhcFactorCalib::print(const std::string& s,
-                           const KeyFormatter& keyFormatter) const {
-  std::cout << (s.empty() ? "" : s + " ") << "NhcFactorCalib("
-            << keyFormatter(key<1>()) << "," << keyFormatter(key<2>()) << ","
-            << keyFormatter(key<3>()) << ")\n";
-  std::cout << "  angularVelocity: " << angularVelocity_.transpose() << "\n";
-  std::cout << "  leverArm:        " << leverArm_.transpose() << "\n";
-  mountRotation_.print("  mountRotation: ");
-  if (noiseModel_) noiseModel_->print("  noise model: ");
-}
-
-bool NhcFactorCalib::equals(const NonlinearFactor& expected, double tol) const {
-  const This* other = dynamic_cast<const This*>(&expected);
-  return other != nullptr && Base::equals(*other, tol) &&
-         traits<Vector3>::Equals(angularVelocity_, other->angularVelocity_,
-                                 tol) &&
-         traits<Vector3>::Equals(leverArm_, other->leverArm_, tol) &&
-         mountRotation_.equals(other->mountRotation_, tol);
-}
-
 Vector NhcFactorCalib::evaluateError(
-    const Pose3& pose, const Vector3& velocity,
-    const Vector2& mountPitchYawCorrection, OptionalMatrixType H_pose,
-    OptionalMatrixType H_velocity,
-    OptionalMatrixType H_mountPitchYawCorrection) const {
-  return lateralVerticalVelocity(pose, velocity, mountRotation_, angularVelocity_,
-                                 leverArm_, H_pose, H_velocity,
-                                 &mountPitchYawCorrection,
-                                 H_mountPitchYawCorrection);
+    const Pose3& pose, const Vector3& velocity, const Vector2& angles,
+    OptionalMatrixType H_pose, OptionalMatrixType H_velocity,
+    OptionalMatrixType H_angles) const {
+  return lateralVerticalVelocity(pose, velocity, mountRotation(),
+                                 angularVelocity(), leverArm(), H_pose,
+                                 H_velocity, &angles, H_angles);
 }
 
 }  // namespace gtsam

@@ -21,6 +21,7 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/geometry/Rot3.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
+#include <gtsam/nonlinear/internal/OptionalKey.h>
 
 #include <string>
 
@@ -65,7 +66,8 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactorN<Pose3, Vector3> {
 
   Vector3 angularVelocity_;  ///< body-frame angular velocity [rad/s]
   Vector3 leverArm_;         ///< body origin -> vehicle reference point [m]
-  bool variableArm_ = false;  ///< The first extra key is the lever arm.
+  internal::OptionalKey<Vector3> armKey_;
+  internal::OptionalKey<Vector2> pitchYawKey_;
   Rot3 mountRotation_;       ///< fixed vehicle-to-body rotation bRv
 
  public:
@@ -129,6 +131,19 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactorN<Pose3, Vector3> {
   Vector unwhitenedError(const Values& values,
                          OptionalMatrixVecType H = nullptr) const override;
 
+  /// Compose mountRotation with [pitch, yaw] [rad] correction:
+  ///   mountRotation * Rz(yaw) * Ry(pitch).
+  static Rot3 MountRotation(const Vector2& mountPitchYawCorrection,
+                            const Rot3& mountRotation) {
+    return mountRotation.compose(
+        Rot3::Ypr(mountPitchYawCorrection.y(), mountPitchYawCorrection.x(),
+                  0.0));
+  }
+  static Rot3 MountRotation(const Vector2& mountPitchYawCorrection) {
+    return Rot3::Ypr(mountPitchYawCorrection.y(), mountPitchYawCorrection.x(),
+                     0.0);
+  }
+
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
     return std::static_pointer_cast<gtsam::NonlinearFactor>(
@@ -152,7 +167,7 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactorN<Pose3, Vector3> {
   const Vector3& angularVelocity() const { return angularVelocity_; }
   /// Body origin to vehicle reference point [m].
   const Vector3& leverArm() const {
-    if (variableArm_) throw std::logic_error("lever arm is a key");
+    if (armKey_) throw std::logic_error("lever arm is a key");
     return leverArm_;
   }
   /// Fixed vehicle-to-body rotation bRv.
@@ -162,14 +177,13 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactorN<Pose3, Vector3> {
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int version) {
+  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
     ar& BOOST_SERIALIZATION_NVP(angularVelocity_);
     ar& BOOST_SERIALIZATION_NVP(leverArm_);
     ar& BOOST_SERIALIZATION_NVP(mountRotation_);
-    if (version > 0) {
-      ar& BOOST_SERIALIZATION_NVP(variableArm_);
-    }
+    ar& BOOST_SERIALIZATION_NVP(armKey_);
+    ar& BOOST_SERIALIZATION_NVP(pitchYawKey_);
   }
 #endif
 };
@@ -214,99 +228,51 @@ struct traits<NhcFactor> : public Testable<NhcFactor> {};
  *
  * @ingroup navigation
  */
-class GTSAM_EXPORT NhcFactorCalib
-    : public NoiseModelFactorN<Pose3, Vector3, Vector2> {
- private:
-  typedef NoiseModelFactorN<Pose3, Vector3, Vector2> Base;
-
-  Vector3 angularVelocity_;  ///< body-frame angular velocity [rad/s]
-  Vector3 leverArm_;         ///< body origin -> vehicle reference point [m]
-  Rot3 mountRotation_;       ///< fixed reference vehicle-to-body rotation
-
+class GTSAM_EXPORT NhcFactorCalib : public NhcFactor {
  public:
-  using Base::evaluateError;
+  using shared_ptr = std::shared_ptr<NhcFactorCalib>;
+  using This = NhcFactorCalib;
+  using NhcFactor::evaluateError;
 
-  typedef std::shared_ptr<NhcFactorCalib> shared_ptr;
-  typedef NhcFactorCalib This;
+  NhcFactorCalib() = default;
 
-  /// Default constructor, for serialization only.
-  NhcFactorCalib()
-      : angularVelocity_(Vector3::Zero()), leverArm_(Vector3::Zero()) {}
-
-  ~NhcFactorCalib() override = default;
-
-  /**
-   * Construct an NhcFactorCalib with an estimated [pitch, yaw] correction.
-   *
-   * @param poseKey                    key of the body pose wTb.
-   * @param velocityKey                key of the world-frame velocity.
-   * @param mountPitchYawCorrectionKey key of the Vector2 mounting correction
-   *                                   [pitch, yaw] [rad].
-   * @param angularVelocity            bias-corrected body-frame angular
-   *                                   velocity [rad/s].
-   * @param leverArm                   body origin to vehicle reference point
-   *                                   [m], body frame.
-   * @param model                      2-D noise model (lateral, vertical) in
-   *                                   the vehicle frame.
-   * @param mountRotation              fixed reference vehicle-to-body rotation;
-   *                                   total rotation is
-   *                                   mountRotation * Rz(yaw) * Ry(pitch).
-   */
+  /// Preserve the original pitch/yaw constructor order.
   NhcFactorCalib(Key poseKey, Key velocityKey, Key mountPitchYawCorrectionKey,
                  const Vector3& angularVelocity, const Vector3& leverArm,
                  const SharedNoiseModel& model,
-                 const Rot3& mountRotation = Rot3());
+                 const Rot3& mountRotation = Rot3())
+      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm,
+                  mountPitchYawCorrectionKey, mountRotation, model) {}
 
-  /// Compose mountRotation with [pitch, yaw] [rad] correction:
-  ///   mountRotation * Rz(yaw) * Ry(pitch).
-  static Rot3 MountRotation(const Vector2& mountPitchYawCorrection,
-                            const Rot3& mountRotation) {
-    return mountRotation.compose(
-        Rot3::Ypr(mountPitchYawCorrection.y(), mountPitchYawCorrection.x(),
-                  0.0));
-  }
-  static Rot3 MountRotation(const Vector2& mountPitchYawCorrection) {
-    return Rot3::Ypr(mountPitchYawCorrection.y(), mountPitchYawCorrection.x(),
-                     0.0);
-  }
-
-  /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+    return std::make_shared<This>(*this);
   }
 
-  /// Print the factor.
-  void print(const std::string& s = "", const KeyFormatter& keyFormatter =
-                                            DefaultKeyFormatter) const override;
+  template <int I = 1>
+  Key key() const {
+    static_assert(I >= 1 && I <= 3, "Invalid NHC key index");
+    return keys_[I - 1];
+  }
+  Key key3() const { return key<3>(); }
 
-  /// Check equality up to a tolerance.
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override;
-
-  /// Return the lateral and vertical velocity of the vehicle reference point.
   Vector evaluateError(const Pose3& pose, const Vector3& velocity,
-                       const Vector2& mountPitchYawCorrection,
-                       OptionalMatrixType H_pose,
-                       OptionalMatrixType H_velocity,
-                       OptionalMatrixType H_mountPitchYawCorrection) const override;
+                       const Vector2& angles, OptionalMatrixType H_pose = nullptr,
+                       OptionalMatrixType H_velocity = nullptr,
+                       OptionalMatrixType H_angles = nullptr) const;
 
-  /// Body-frame angular velocity [rad/s].
-  const Vector3& angularVelocity() const { return angularVelocity_; }
-  /// Body origin to vehicle reference point [m].
-  const Vector3& leverArm() const { return leverArm_; }
-  /// Fixed reference vehicle-to-body rotation.
-  const Rot3& mountRotation() const { return mountRotation_; }
+  template <class... Matrices>
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       const Vector2& angles, Matrix& H_pose,
+                       Matrices&... other) const {
+    return evaluateError(pose, velocity, angles, &H_pose, &other...);
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
-  template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-    ar& BOOST_SERIALIZATION_NVP(angularVelocity_);
-    ar& BOOST_SERIALIZATION_NVP(leverArm_);
-    ar& BOOST_SERIALIZATION_NVP(mountRotation_);
+  template <class Archive>
+  void serialize(Archive& ar, const unsigned int /*version*/) {
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(NhcFactor);
   }
 #endif
 };
@@ -316,7 +282,3 @@ template <>
 struct traits<NhcFactorCalib> : public Testable<NhcFactorCalib> {};
 
 }  // namespace gtsam
-
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::NhcFactor, 1)
-#endif
