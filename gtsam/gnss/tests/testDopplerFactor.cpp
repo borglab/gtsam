@@ -16,10 +16,13 @@
  */
 
 #include <CppUnitLite/TestHarness.h>
-#include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/gnss/DopplerFactor.h>
 #include <gtsam/gnss/tests/gnssTestHelpers.h>
+#include <gtsam/linear/JacobianFactor.h>
+#include <gtsam/nonlinear/BatchFixedLagSmoother.h>
+#include <gtsam/nonlinear/DoglegOptimizer.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
+#include <gtsam/nonlinear/Marginals.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/PriorFactor.h>
 #include <gtsam/nonlinear/factorTesting.h>
@@ -1155,6 +1158,31 @@ TEST(SingleDifferenceDopplerFactor, OneSatelliteHasNoVelocityInformation) {
   EXPECT_LONGS_EQUAL(0, factor.unwhitenedError(values).size());
   EXPECT_DOUBLES_EQUAL(0.0, factor.error(values), 1e-12);
   EXPECT(factor.linearize(values)->augmentedJacobian().isZero(1e-10));
+}
+
+// Empty batches and single satellites must preserve the variable index.
+TEST(SingleDifferenceDopplerFactor, ZeroRowElimination) {
+  const SingleDiffTestFixture fixture;
+  const auto sample = fixture.sampleObservation();
+  SingleDifferenceDopplerFactor singleton(0);
+  singleton.add(sample.reference, sample.refRate, fixture.kSigma);
+  NonlinearFactorGraph graph;
+  graph.add(singleton);
+  graph.add(DopplerFactor(0, 1, 2, 1.0));
+  graph.addPrior<Vector3>(0, Vector3::Zero(), noiseModel::Unit::Create(3));
+  graph.addPrior<double>(1, 0.0, noiseModel::Unit::Create(1));
+  graph.addPrior<double>(2, 0.0, noiseModel::Unit::Create(1));
+  Values initial;
+  initial.insert(0, fixture.kVelocity);
+  initial.insert(1, 0.0);
+  initial.insert(2, 0.0);
+  const Marginals marginals(graph, initial);
+  EXPECT(assert_equal(Matrix3::Identity(), marginals.marginalCovariance(0)));
+  EXPECT(
+      DoglegOptimizer(graph, initial).optimize().at<Vector3>(0).isZero(1e-8));
+  BatchFixedLagSmoother smoother(2.0);
+  smoother.update(graph, initial, {{0, 0.0}, {1, 0.0}, {2, 0.0}});
+  EXPECT(smoother.calculateEstimate().at<Vector3>(0).isZero(1e-6));
 }
 
 // Verifies empty batched SD Doppler factor behavior and invalid sigma check.

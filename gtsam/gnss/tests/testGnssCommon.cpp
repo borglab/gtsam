@@ -562,7 +562,12 @@ TEST(GnssEpoch, SingleObservationDoubleDifferenceUnwhitenedError) {
     }
     EXPECT_LONGS_EQUAL(0, factor->unwhitenedError(Values{}).size());
     EXPECT_DOUBLES_EQUAL(0.0, factor->error(Values{}), 0.0);
-    EXPECT(factor->linearize(Values{})->empty());
+    const auto linear = factor->linearize(Values{});
+    EXPECT(linear->keys() == factor->keys());
+    EXPECT_LONGS_EQUAL(0, linear->augmentedJacobian().rows());
+    for (size_t i = 0; i < H.size(); ++i) {
+      EXPECT_LONGS_EQUAL(H[i].cols(), linear->getDim(linear->begin() + i));
+    }
   }
 }
 

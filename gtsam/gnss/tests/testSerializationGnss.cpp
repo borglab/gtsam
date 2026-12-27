@@ -29,6 +29,7 @@
 #include <gtsam/gnss/PseudorangeFactor.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
+#include <sstream>
 #include <vector>
 
 using namespace gtsam;
@@ -44,6 +45,29 @@ BOOST_CLASS_EXPORT_GUID(noiseModel::mEstimator::Huber,
                         "gtsam_noiseModel_mEstimator_Huber")
 BOOST_CLASS_EXPORT_GUID(SharedNoiseModel, "gtsam_SharedNoiseModel")
 BOOST_CLASS_EXPORT_GUID(SharedDiagonal, "gtsam_SharedDiagonal")
+
+/* ************************************************************************* */
+// Reject the previous mode-bearing layouts before reading any payload.
+TEST(GnssMeasurementBatch, RejectsClockModeArchives) {
+  std::istringstream input;
+  boost::archive::text_iarchive archive(input, boost::archive::no_header);
+  const auto check = [&](auto factor, unsigned int oldVersion) {
+    CHECK_EXCEPTION(
+        boost::serialization::access::serialize(archive, factor, oldVersion),
+        std::invalid_argument);
+    EXPECT(input.good());
+  };
+  check(DoubleDifferencePseudorangeFactor(), 4);
+  check(DoubleDifferencePseudorangeFactorArm(), 4);
+  check(DoubleDifferenceCarrierPhaseFactor(), 7);
+  check(DoubleDifferenceCarrierPhaseFactorArm(), 7);
+  check(SatelliteDifferencePseudorangeFactor(), 1);
+  check(SatelliteDifferencePseudorangeFactorArm(), 1);
+  check(SatelliteDifferenceCarrierPhaseFactor(), 1);
+  check(SatelliteDifferenceCarrierPhaseFactorArm(), 1);
+  check(SingleDifferenceDopplerFactor(), 2);
+  check(SingleDifferenceDopplerFactorArm(), 2);
+}
 
 /* ************************************************************************* */
 // GPS lever-arm factors: verify the measurement (nT_) and lever arm (bL_)

@@ -354,7 +354,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 2)
+    if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -427,7 +427,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 2)
+    if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -444,6 +444,6 @@ struct traits<SingleDifferenceDopplerFactorArm>
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 BOOST_CLASS_VERSION(gtsam::DopplerFactor, 1)
 BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 1)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 2)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 2)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 3)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 3)
 #endif

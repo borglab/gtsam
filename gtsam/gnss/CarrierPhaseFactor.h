@@ -563,7 +563,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 7)
+    if (version != 8)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -677,7 +677,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 7)
+    if (version != 8)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -914,7 +914,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 1)
+    if (version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -969,7 +969,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 1)
+    if (version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -987,8 +987,8 @@ BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactor, 2)
 BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactorArm, 3)
 BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactor, 3)
 BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactorArm, 3)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactor, 7)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactorArm, 7)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactor, 1)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactor, 8)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactorArm, 8)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactor, 2)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactorArm, 2)
 #endif
