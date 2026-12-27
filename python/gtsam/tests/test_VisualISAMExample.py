@@ -61,6 +61,19 @@ class TestVisualISAMExample(GtsamTestCase):
             point_j = result.atPoint3(symbol('l', j))
             self.gtsamAssertEquals(point_j, expected_point, 1e-5)
 
+    def test_stationary_pose_without_visual_measurements(self):
+        """A stop after the first motion should leave the camera at pose 1."""
+        isam, result, nextPose = visual_isam.initialize(
+            self.data, self.truth, self.isamOptions)
+        previous = result.atPose3(symbol('x', nextPose - 1))
+        self.gtsamAssertEquals(previous, self.truth.cameras[1].pose(), 1e-5)
+
+        self.data.odometry[nextPose] = gtsam.Pose3()
+        self.data.Z[nextPose] = []
+        self.data.J[nextPose] = []
+        _, result = visual_isam.step(self.data, isam, result, self.truth, nextPose)
+        self.gtsamAssertEquals(result.atPose3(symbol('x', nextPose)), previous, 1e-5)
+
     def test_isam2_error(self):
         """Test for isam2 error() method."""
         # Initialize iSAM with the first pose and points

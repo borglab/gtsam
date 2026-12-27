@@ -95,7 +95,7 @@ def step(data, isam, result, truth, currPoseIndex, isamArgs=()):
 
     # Add odometry
     prevPoseIndex = currPoseIndex - 1
-    odometry = data.odometry[prevPoseIndex]
+    odometry = data.odometry[currPoseIndex]
     newFactors.add(
         gtsam.BetweenFactorPose3(
             symbol('x', prevPoseIndex),
