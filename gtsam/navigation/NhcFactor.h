@@ -232,7 +232,9 @@ struct traits<NhcFactor> : public Testable<NhcFactor> {};
 
 /**
  * Compatibility wrapper for the original mounting-only calibration factor.
- * New code can construct NhcFactor with a pitch/yaw key directly.
+ *
+ * @deprecated Use NhcFactor with a pitch/yaw key after the lever arm.
+ * This wrapper is intended for removal in a future release.
  *
  * @ingroup navigation
  */
