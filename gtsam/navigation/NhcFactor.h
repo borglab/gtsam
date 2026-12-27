@@ -30,45 +30,46 @@ namespace gtsam {
 /**
  * Non-holonomic constraint (NHC) factor for a car or other non-holonomic robot.
  *
- * A wheeled vehicle that does not slip has no lateral or vertical velocity at
- * its reference point (typically the center of the rear axle). This factor
- * expresses the velocity of that point in the vehicle frame and constrains its
- * lateral and vertical components to zero:
+ * The vehicle constraint frame is rigidly attached to the body, typically at
+ * the midpoint of the rear axle, with its x-axis pointing forward. A wheeled
+ * vehicle that does not slip has zero lateral and vertical velocity in this
+ * frame. This factor constrains those two components to zero, independently
+ * of how the body velocity and angular velocity were obtained:
  *
  *   v_point   = wRb^T * v_world + omega x leverArm     (body frame)
- *   v_vehicle = bRv^T * v_point                         (vehicle frame)
+ *   v_vehicle = bRv^T * v_point                         (vehicle constraint frame)
  *   error     = [v_vehicle.y, v_vehicle.z]              (2-vector)
  *
  * Frames and inputs:
- *   - The pose is the body (e.g. IMU) frame in the world, wTb; only its
+ *   - The pose is the body frame in the world, wTb; only its
  *     rotation wRb enters the error.
  *   - The velocity is the world-frame velocity of the body-frame origin.
- *   - omega is the bias-corrected body-frame angular velocity.
- *   - leverArm is the vector from the body-frame origin to the vehicle
- *     reference point, expressed in the body frame.
- *   - bRv is the mounting rotation: the orientation of the vehicle frame
+ *   - omega is the body-frame angular velocity.
+ *   - leverArm is the vector from the body-frame origin to the vehicle constraint
+ *     frame origin, expressed in the body frame.
+ *   - bRv is the orientation of the vehicle constraint frame
  *     (x forward, y lateral, z vertical) relative to the body frame.
  *
  * The forward speed is not constrained; combine this factor with a
  * wheel-odometry or other velocity measurement, see BodyVelocityFactor, to
- * observe it. The 2-D noise model is expressed in the vehicle frame (lateral,
- * vertical).
+ * observe it. The 2-D noise model is expressed in the vehicle constraint frame
+ * (lateral, vertical).
  *
  * Pass a Vector3 key for the lever arm and/or a Vector2 [pitch, yaw] key
- * for the correction to a fixed mounting rotation. The effective rotation
+ * for the correction to a fixed reference orientation. The effective rotation
  * is mountRotation * Rz(yaw) * Ry(pitch). Use unwhitenedError(values)
  * to evaluate factors with calibration keys.
  *
  * Roll about the vehicle's forward axis is unobservable from NHC alone. Keeping
- * any large/coarse mounting orientation (e.g. 90/180-deg mounting) in
- * mountRotation and estimating only a local [pitch, yaw] correction initialized
+ * any coarse reference orientation (e.g. 90/180 degrees) in mountRotation and
+ * estimating only a local [pitch, yaw] correction initialized
  * near [0, 0] removes that gauge freedom while preserving lateral/vertical axes
  * (supporting anisotropic noise) and standard PriorFactor<Vector2> /
  * BetweenFactor<Vector2>. At a solution with nonzero forward speed, yaw
  * sensitivity is proportional to cos(pitch) and vanishes at a +/-90-deg
- * correction pitch. Mounting pitch and yaw also remain correlated with errors
- * in the body attitude, so other measurements must still constrain the body
- * attitude.
+ * correction pitch. Pitch and yaw of the constraint frame remain correlated
+ * with errors in the body attitude, so other measurements must still constrain
+ * the body attitude.
  *
  * Under the forward/backward flip [-pitch, yaw + pi], the forward axis
  * reverses and the lateral residual changes sign while the vertical residual is
@@ -84,10 +85,10 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   typedef NoiseModelFactor Base;
 
   Vector3 angularVelocity_;  ///< body-frame angular velocity [rad/s]
-  Vector3 leverArm_;         ///< body origin -> vehicle reference point [m]
+  Vector3 leverArm_;         ///< body origin -> constraint frame origin [m]
   internal::OptionalKey<Vector3> armKey_;
   internal::OptionalKey<Vector2> pitchYawKey_;
-  Rot3 mountRotation_;       ///< fixed vehicle-to-body rotation bRv
+  Rot3 mountRotation_;       ///< fixed vehicle-constraint-frame orientation bRv
 
  public:
   typedef std::shared_ptr<NhcFactor> shared_ptr;
@@ -100,16 +101,16 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   ~NhcFactor() override = default;
 
   /**
-   * Construct an NhcFactor with a fixed mounting rotation.
+   * Construct an NhcFactor with a fixed constraint-frame orientation.
    *
    * @param poseKey         key of the body pose wTb.
    * @param velocityKey     key of the world-frame velocity.
-   * @param angularVelocity bias-corrected body-frame angular velocity [rad/s].
-   * @param leverArm        body origin to vehicle reference point [m], body
+   * @param angularVelocity body-frame angular velocity [rad/s].
+   * @param leverArm        body origin to constraint frame origin [m], body
    *                        frame.
    * @param model           2-D noise model (lateral, vertical) in the vehicle
-   *                        frame.
-   * @param mountRotation   fixed vehicle-to-body rotation bRv.
+   *                        constraint frame.
+   * @param mountRotation   fixed constraint-frame orientation bRv.
    */
   NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
             const Vector3& leverArm, const SharedNoiseModel& model,
@@ -183,7 +184,7 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override;
 
-  /// Return the lateral and vertical velocity of the vehicle reference point.
+  /// Return lateral and vertical velocity in the vehicle constraint frame.
   /// For keyed calibration, use unwhitenedError(Values) instead.
   Vector evaluateError(const Pose3& pose, const Vector3& velocity,
                        OptionalMatrixType H_pose,
@@ -211,12 +212,12 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
 
   /// Body-frame angular velocity [rad/s].
   const Vector3& angularVelocity() const { return angularVelocity_; }
-  /// Body origin to vehicle reference point [m].
+  /// Body origin to constraint frame origin [m].
   const Vector3& leverArm() const {
     if (armKey_) throw std::logic_error("lever arm is a key");
     return leverArm_;
   }
-  /// Fixed vehicle-to-body rotation bRv.
+  /// Fixed vehicle-constraint-frame orientation bRv.
   const Rot3& mountRotation() const { return mountRotation_; }
 
  private:

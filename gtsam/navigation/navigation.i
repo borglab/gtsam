@@ -1024,6 +1024,14 @@ virtual class NhcFactor : gtsam::NoiseModelFactor {
   void serialize() const;
 };
 
+#include <gtsam/navigation/VelocityAtFrame.h>
+gtsam::Vector3 VelocityAtFrame(
+    const gtsam::Pose3& pose, const gtsam::Vector3& velocity,
+    const gtsam::Vector3& angularVelocity, const gtsam::Pose3& body_P_frame,
+    gtsam::OptionalJacobian<3, 6> H_pose = nullptr,
+    gtsam::OptionalJacobian<3, 3> H_velocity = nullptr,
+    gtsam::OptionalJacobian<3, 6> H_body_P_frame = nullptr);
+
 #include <gtsam/navigation/BodyVelocityFactor.h>
 virtual class BodyVelocityFactor : gtsam::NoiseModelFactor {
   BodyVelocityFactor(gtsam::Key poseKey, gtsam::Key velocityKey,

@@ -16,8 +16,8 @@
  *  @date   July 4, 2026
  **/
 
-#include <gtsam/navigation/BodyVelocityFactor.h>
 #include <gtsam/navigation/NhcFactor.h>
+#include <gtsam/navigation/VelocityAtFrame.h>
 
 #include <cmath>
 #include <iostream>
@@ -26,11 +26,11 @@ namespace gtsam {
 
 namespace {
 /**
- * Lateral and vertical velocity of the vehicle reference point,
+ * Lateral and vertical velocity in the vehicle constraint frame,
  *   v_vehicle = bRv^T * (wRb^T * v_world + omega x leverArm),
  * returning the last two components of v_vehicle, with analytic Jacobians.
- * The pose and mounting Jacobians are for right perturbations of the
- * rotations; the pose translation block is zero.
+ * The pose and constraint-frame orientation Jacobians use right perturbations;
+ * the pose translation block is zero.
  */
 Vector2 lateralVerticalVelocity(const Pose3& pose, const Vector3& velocity,
                                 const Rot3& mountRotation,
@@ -43,17 +43,18 @@ Vector2 lateralVerticalVelocity(const Pose3& pose, const Vector3& velocity,
                                 OptionalMatrixType H_arm = nullptr) {
   const Rot3 bRv = angles ? NhcFactor::MountRotation(*angles, mountRotation)
                           : mountRotation;
-  Matrix36 D_pose, D_mount;
+  const Pose3 body_P_vehicle(bRv, leverArm);
+  Matrix36 D_pose, D_vehicle;
   Matrix3 D_velocity;
-  const Vector3 vehicleVelocity = BodyVelocityFactor::SensorVelocity(
-      pose, velocity, angularVelocity, Pose3(bRv, leverArm),
-      H_pose ? &D_pose : nullptr, H_velocity ? &D_velocity : nullptr,
-      (H_angles || H_arm) ? &D_mount : nullptr);
+  const Vector3 vehicleVelocity = VelocityAtFrame(
+      pose, velocity, angularVelocity, body_P_vehicle, H_pose ? &D_pose : nullptr,
+      H_velocity ? &D_velocity : nullptr,
+      (H_angles || H_arm) ? &D_vehicle : nullptr);
   if (H_pose) *H_pose = D_pose.bottomRows<2>();
   if (H_velocity) *H_velocity = D_velocity.bottomRows<2>();
   if (H_arm) {
     // Pose3 perturbs translation in vehicle axes, but the arm is in body axes.
-    *H_arm = D_mount.bottomRightCorner<2, 3>() * bRv.transpose();
+    *H_arm = D_vehicle.bottomRightCorner<2, 3>() * bRv.transpose();
   }
   if (H_angles) {
     // Right-perturbation Jacobian of mountRotation * Rz(yaw) * Ry(pitch)
@@ -63,7 +64,7 @@ Vector2 lateralVerticalVelocity(const Pose3& pose, const Vector3& velocity,
     J_mount << 0.0, -std::sin(pitch),
                1.0,  0.0,
                0.0,  std::cos(pitch);
-    *H_angles = D_mount.bottomLeftCorner<2, 3>() * J_mount;
+    *H_angles = D_vehicle.bottomLeftCorner<2, 3>() * J_mount;
   }
   return vehicleVelocity.tail<2>();
 }

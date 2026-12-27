@@ -78,9 +78,11 @@ The constraints nest for a single direction: the heading is the azimuth part of 
 ### Body-Frame Velocity
 
 - **[BodyVelocityFactor](doc/BodyVelocityFactor.ipynb)**: Velocity over ground, measured by a body-fixed sensor such as a Doppler radar, a Doppler velocity log (DVL), or wheel odometry, with `BodyVelocityFactorCalib` for estimating the pose of the sensor and its scale.
-- **[NhcFactor](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/NhcFactor.h)**: Non-holonomic constraint of a wheeled vehicle, with optional lever arm and mounting calibration.
+- **[NhcFactor](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/NhcFactor.h)**: Non-holonomic constraint in a vehicle constraint frame, with optional lever arm and orientation calibration.
 
-These factors connect a `Pose3` and a navigation-frame velocity, the variables of `ImuFactor`. They share one model, the velocity of a body-fixed point in a frame fixed to the body, and differ in what they measure and which constants they estimate:
+These factors connect a `Pose3` and a navigation-frame velocity, the variables of `ImuFactor`. They share the rigid-body kinematics function [`VelocityAtFrame`](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/VelocityAtFrame.h), which computes velocity at the origin of a rigidly attached frame in its axes. NHC constrains the lateral and vertical velocity in the vehicle constraint frame, typically at the midpoint of the rear axle, independently of how the body velocity and angular velocity were obtained.
+
+They differ in what they measure and which inputs they estimate:
 
 | Factor | Measurement | Also estimates |
 |---|---|---|

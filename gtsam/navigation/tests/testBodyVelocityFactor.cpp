@@ -17,12 +17,14 @@
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
+#include <gtsam/base/numericalDerivative.h>
 #include <gtsam/geometry/Unit3.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/HessianFactor.h>
 #include <gtsam/navigation/BodyVelocityFactor.h>
 #include <gtsam/navigation/NhcFactor.h>
 #include <gtsam/navigation/Scenario.h>
+#include <gtsam/navigation/VelocityAtFrame.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/Values.h>
@@ -71,6 +73,48 @@ Vector3 differencedSensorVelocity(double t) {
       (after.translation() - before.translation()) / (2.0 * h);
   const Pose3 now = scenario().pose(t).compose(bodyPoseOfSensor());
   return now.rotation().unrotate(velocity);
+}
+
+// The shared operation is independent of either factor and its derivatives
+// agree with numerical derivatives in the corresponding local coordinates.
+TEST(VelocityAtFrame, ValueAndJacobians) {
+  const double t = 1.0;
+  const Pose3 pose = scenario().pose(t), frame = bodyPoseOfSensor();
+  const Vector3 velocity = scenario().velocity_n(t), omega = scenario().omega_b(t);
+  Matrix36 H_pose, H_frame;
+  Matrix3 H_velocity;
+  const Vector3 predicted = VelocityAtFrame(pose, velocity, omega, frame,
+                                             H_pose, H_velocity, H_frame);
+  EXPECT(assert_equal(differencedSensorVelocity(t), predicted, 1e-6));
+  EXPECT(assert_equal(
+      numericalDerivative11<Vector3, Pose3>(
+          [&](const Pose3& p) {
+            return VelocityAtFrame(p, velocity, omega, frame);
+          }, pose),
+      H_pose, 1e-6));
+  EXPECT(assert_equal(
+      numericalDerivative11<Vector3, Vector3>(
+          [&](const Vector3& v) {
+            return VelocityAtFrame(pose, v, omega, frame);
+          }, velocity),
+      H_velocity, 1e-6));
+  EXPECT(assert_equal(
+      numericalDerivative11<Vector3, Pose3>(
+          [&](const Pose3& f) {
+            return VelocityAtFrame(pose, velocity, omega, f);
+          }, frame),
+      H_frame, 1e-6));
+  Matrix36 H_sensor_pose, H_sensor_frame;
+  Matrix3 H_sensor_velocity;
+  EXPECT(assert_equal(
+      predicted,
+      BodyVelocityFactor::SensorVelocity(pose, velocity, omega, frame,
+                                         H_sensor_pose, H_sensor_velocity,
+                                         H_sensor_frame),
+      1e-12));
+  EXPECT(assert_equal(H_pose, H_sensor_pose, 1e-12));
+  EXPECT(assert_equal(H_velocity, H_sensor_velocity, 1e-12));
+  EXPECT(assert_equal(H_frame, H_sensor_frame, 1e-12));
 }
 
 // The error is zero for the velocity with which the sensor really moves, and

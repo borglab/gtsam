@@ -16,6 +16,7 @@
  */
 
 #include <gtsam/navigation/BodyVelocityFactor.h>
+#include <gtsam/navigation/VelocityAtFrame.h>
 
 #include <iostream>
 
@@ -42,22 +43,8 @@ Vector3 BodyVelocityFactor::SensorVelocity(
     const Pose3& pose, const Vector3& velocity, const Vector3& angularVelocity,
     const Pose3& body_P_sensor, OptionalJacobian<3, 6> H_pose,
     OptionalJacobian<3, 3> H_velocity, OptionalJacobian<3, 6> H_body_P_sensor) {
-  const Matrix3 bRn = pose.rotation().transpose();
-  const Matrix3 sRb = body_P_sensor.rotation().transpose();
-  const Vector3 bodyVelocity = bRn * velocity;
-  const Vector3 sensorVelocity =
-      sRb * (bodyVelocity + angularVelocity.cross(body_P_sensor.translation()));
-
-  // For nRb * Exp(phi), nRb^T * velocity changes by [nRb^T * velocity]x phi.
-  // The translation of the body does not enter.
-  if (H_pose) *H_pose << sRb * skewSymmetric(bodyVelocity), Z_3x3;
-  if (H_velocity) *H_velocity = sRb * bRn;
-  // Both blocks perturb the sensor pose along the axes of the sensor.
-  if (H_body_P_sensor) {
-    *H_body_P_sensor << skewSymmetric(sensorVelocity),
-        skewSymmetric(sRb * angularVelocity);
-  }
-  return sensorVelocity;
+  return VelocityAtFrame(pose, velocity, angularVelocity, body_P_sensor, H_pose,
+                         H_velocity, H_body_P_sensor);
 }
 
 void BodyVelocityFactor::print(const std::string& s,
@@ -84,8 +71,8 @@ Vector3 BodyVelocityFactor::evaluateError(const Pose3& pose,
                                           const Vector3& velocity,
                                           OptionalMatrixType H_pose,
                                           OptionalMatrixType H_velocity) const {
-  return SensorVelocity(pose, velocity, angularVelocity_, body_P_sensor_,
-                        H_pose, H_velocity) -
+  return VelocityAtFrame(pose, velocity, angularVelocity_, body_P_sensor_,
+                         H_pose, H_velocity) -
          measured_;
 }
 
@@ -124,7 +111,7 @@ Vector3 BodyVelocityFactorCalib::evaluateError(
     const double& scale, OptionalMatrixType H_pose,
     OptionalMatrixType H_velocity, OptionalMatrixType H_body_P_sensor,
     OptionalMatrixType H_scale) const {
-  const Vector3 predicted = BodyVelocityFactor::SensorVelocity(
+  const Vector3 predicted = VelocityAtFrame(
       pose, velocity, angularVelocity_, body_P_sensor, H_pose, H_velocity,
       H_body_P_sensor);
   if (H_pose) *H_pose *= scale;
