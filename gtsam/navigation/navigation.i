@@ -1024,6 +1024,37 @@ virtual class NhcFactor : gtsam::NoiseModelFactor {
   void serialize() const;
 };
 
+virtual class NhcFactorCalib : gtsam::NoiseModelFactor {
+  NhcFactorCalib(gtsam::Key poseKey, gtsam::Key velocityKey,
+                 gtsam::Key mountPitchYawCorrectionKey,
+                 const gtsam::Vector3& angularVelocity,
+                 const gtsam::Vector3& leverArm,
+                 const gtsam::noiseModel::Base* model);
+  NhcFactorCalib(gtsam::Key poseKey, gtsam::Key velocityKey,
+                 gtsam::Key mountPitchYawCorrectionKey,
+                 const gtsam::Vector3& angularVelocity,
+                 const gtsam::Vector3& leverArm,
+                 const gtsam::noiseModel::Base* model,
+                 const gtsam::Rot3& mountRotation);
+
+  static gtsam::Rot3 MountRotation(
+      const gtsam::Vector2& mountPitchYawCorrection);
+  static gtsam::Rot3 MountRotation(
+      const gtsam::Vector2& mountPitchYawCorrection,
+      const gtsam::Rot3& mountRotation);
+
+  // Standard Interface
+  gtsam::Vector evaluateError(
+      const gtsam::Pose3& pose, const gtsam::Vector3& velocity,
+      const gtsam::Vector2& mountPitchYawCorrection) const;
+  const gtsam::Vector3& angularVelocity() const;
+  const gtsam::Vector3& leverArm() const;
+  const gtsam::Rot3& mountRotation() const;
+
+  // enabling serialization functionality
+  void serialize() const;
+};
+
 #include <gtsam/navigation/BodyVelocityFactor.h>
 virtual class BodyVelocityFactor : gtsam::NoiseModelFactor {
   BodyVelocityFactor(gtsam::Key poseKey, gtsam::Key velocityKey,

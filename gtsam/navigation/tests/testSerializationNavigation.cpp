@@ -1084,6 +1084,17 @@ TEST(NhcFactor, CalibrationSerialization) {
 }
 
 /* ************************************************************************* */
+// The old constructor/type remains a serializable compatibility wrapper.
+TEST(NhcFactorCalib, Serialization) {
+  SharedNoiseModel model = noiseModel::Isotropic::Sigma(2, 0.25);
+  NhcFactorCalib f(0, 1, 2, Vector3(0.01, -0.02, 0.05),
+                   Vector3(-1.3, 0.1, 0.2), model, Rot3::Rx(M_PI / 2.0));
+  EXPECT(equalsObj(f));
+  EXPECT(equalsXML(f));
+  EXPECT(equalsBinary(f));
+}
+
+/* ************************************************************************* */
 // All fields survive a round-trip, also with tiny precisions for unmeasured
 // components. Text and XML archives cannot restore those of zero precision.
 TEST(BodyVelocityFactor, Serialization) {

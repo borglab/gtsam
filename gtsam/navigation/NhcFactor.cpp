@@ -73,7 +73,7 @@ Vector2 lateralVerticalVelocity(const Pose3& pose, const Vector3& velocity,
 NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
                      const Vector3& angularVelocity, const Vector3& leverArm,
                      const SharedNoiseModel& model, const Rot3& mountRotation)
-    : Base(model, poseKey, velocityKey),
+    : Base(model, KeyVector{poseKey, velocityKey}),
       angularVelocity_(angularVelocity),
       leverArm_(leverArm),
       mountRotation_(mountRotation) {}
@@ -106,7 +106,13 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
 
 Vector NhcFactor::unwhitenedError(const Values& values,
                                   OptionalMatrixVecType H) const {
-  if (size() == 2) return Base::unwhitenedError(values, H);
+  if (!active(values)) return Vector::Zero(dim());
+  if (H && H->size() != size())
+    throw std::invalid_argument("NhcFactor: Jacobian vector size must match keys");
+  if (size() == 2)
+    return evaluateError(values.at<Pose3>(keys_[0]),
+                         values.at<Vector3>(keys_[1]),
+                         H ? &(*H)[0] : nullptr, H ? &(*H)[1] : nullptr);
   const Vector3 arm = armKey_.valueOr(values, keys_, leverArm_);
   const Vector2 angles = pitchYawKey_.valueOr(values, keys_, Vector2::Zero());
   return lateralVerticalVelocity(
@@ -149,6 +155,22 @@ Vector NhcFactor::evaluateError(const Pose3& pose, const Vector3& velocity,
   return lateralVerticalVelocity(pose, velocity, mountRotation_,
                                  angularVelocity_, leverArm_, H_pose,
                                  H_velocity);
+}
+
+NhcFactorCalib::NhcFactorCalib(
+    Key poseKey, Key velocityKey, Key mountPitchYawCorrectionKey,
+    const Vector3& angularVelocity, const Vector3& leverArm,
+    const SharedNoiseModel& model, const Rot3& mountRotation)
+    : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm,
+                mountPitchYawCorrectionKey, mountRotation, model) {}
+
+Vector NhcFactorCalib::evaluateError(
+    const Pose3& pose, const Vector3& velocity, const Vector2& angles,
+    OptionalMatrixType H_pose, OptionalMatrixType H_velocity,
+    OptionalMatrixType H_angles) const {
+  return lateralVerticalVelocity(pose, velocity, mountRotation(),
+                                 angularVelocity(), leverArm(), H_pose,
+                                 H_velocity, &angles, H_angles);
 }
 
 }  // namespace gtsam

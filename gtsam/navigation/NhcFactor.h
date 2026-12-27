@@ -20,7 +20,7 @@
 
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/geometry/Rot3.h>
-#include <gtsam/nonlinear/NoiseModelFactorN.h>
+#include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam/nonlinear/internal/OptionalKey.h>
 
 #include <string>
@@ -79,9 +79,9 @@ namespace gtsam {
  *
  * @ingroup navigation
  */
-class GTSAM_EXPORT NhcFactor : public NoiseModelFactorN<Pose3, Vector3> {
+class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
  private:
-  typedef NoiseModelFactorN<Pose3, Vector3> Base;
+  typedef NoiseModelFactor Base;
 
   Vector3 angularVelocity_;  ///< body-frame angular velocity [rad/s]
   Vector3 leverArm_;         ///< body origin -> vehicle reference point [m]
@@ -90,8 +90,6 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactorN<Pose3, Vector3> {
   Rot3 mountRotation_;       ///< fixed vehicle-to-body rotation bRv
 
  public:
-  using Base::evaluateError;
-
   typedef std::shared_ptr<NhcFactor> shared_ptr;
   typedef NhcFactor This;
 
@@ -178,9 +176,30 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactorN<Pose3, Vector3> {
               double tol = 1e-9) const override;
 
   /// Return the lateral and vertical velocity of the vehicle reference point.
+  /// For keyed calibration, use unwhitenedError(Values) instead.
   Vector evaluateError(const Pose3& pose, const Vector3& velocity,
                        OptionalMatrixType H_pose,
-                       OptionalMatrixType H_velocity) const override;
+                       OptionalMatrixType H_velocity = nullptr) const;
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity) const {
+    return evaluateError(pose, velocity, nullptr);
+  }
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       Matrix& H_pose, Matrix& H_velocity) const {
+    return evaluateError(pose, velocity, &H_pose, &H_velocity);
+  }
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       Matrix& H_pose) const {
+    return evaluateError(pose, velocity, &H_pose);
+  }
+
+  /// One-based key accessor, including optional calibration keys.
+  template <int I = 1>
+  Key key() const {
+    static_assert(I >= 1, "Key indices are one-based");
+    return keys_.at(I - 1);
+  }
+  Key key1() const { return key<1>(); }
+  Key key2() const { return key<2>(); }
 
   /// Body-frame angular velocity [rad/s].
   const Vector3& angularVelocity() const { return angularVelocity_; }
@@ -210,5 +229,64 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactorN<Pose3, Vector3> {
 /// traits
 template <>
 struct traits<NhcFactor> : public Testable<NhcFactor> {};
+
+/**
+ * Compatibility wrapper for the original mounting-only calibration factor.
+ * New code can construct NhcFactor with a pitch/yaw key directly.
+ *
+ * @ingroup navigation
+ */
+class GTSAM_EXPORT NhcFactorCalib : public NhcFactor {
+ public:
+  using shared_ptr = std::shared_ptr<NhcFactorCalib>;
+  using This = NhcFactorCalib;
+
+  NhcFactorCalib() = default;
+  NhcFactorCalib(Key poseKey, Key velocityKey, Key mountPitchYawCorrectionKey,
+                 const Vector3& angularVelocity, const Vector3& leverArm,
+                 const SharedNoiseModel& model,
+                 const Rot3& mountRotation = Rot3());
+
+  Key key3() const { return key<3>(); }
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<NhcFactorCalib>(*this);
+  }
+
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       const Vector2& mountPitchYawCorrection,
+                       OptionalMatrixType H_pose,
+                       OptionalMatrixType H_velocity = nullptr,
+                       OptionalMatrixType H_angles = nullptr) const;
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       const Vector2& angles) const {
+    return evaluateError(pose, velocity, angles, nullptr);
+  }
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       const Vector2& angles, Matrix& H_pose) const {
+    return evaluateError(pose, velocity, angles, &H_pose);
+  }
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       const Vector2& angles, Matrix& H_pose,
+                       Matrix& H_velocity) const {
+    return evaluateError(pose, velocity, angles, &H_pose, &H_velocity);
+  }
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       const Vector2& angles, Matrix& H_pose,
+                       Matrix& H_velocity, Matrix& H_angles) const {
+    return evaluateError(pose, velocity, angles, &H_pose, &H_velocity, &H_angles);
+  }
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class ARCHIVE>
+  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(NhcFactor);
+  }
+#endif
+};
+
+template <>
+struct traits<NhcFactorCalib> : public Testable<NhcFactorCalib> {};
 
 }  // namespace gtsam

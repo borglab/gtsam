@@ -89,6 +89,31 @@ TEST(NhcFactor, CalibrationKeys) {
   }
 }
 
+// The legacy class forwards to the same residual and analytic Jacobians.
+TEST(NhcFactor, LegacyCalibration) {
+  const Vector2 angles(-0.13, 0.24);
+  const NhcFactor unified(X(0), V(0), kAngularVelocity, kLeverArm, M(0),
+                          kMountRotation, kModel);
+  const NhcFactorCalib legacy(X(0), V(0), M(0), kAngularVelocity, kLeverArm,
+                              kModel, kMountRotation);
+  Values values;
+  values.insert(X(0), kPose);
+  values.insert(V(0), kVelocity);
+  values.insert(M(0), angles);
+  std::vector<Matrix> H(legacy.size());
+  Matrix Hp, Hv, Ha;
+  EXPECT(assert_equal(unified.unwhitenedError(values, H),
+                      legacy.evaluateError(kPose, kVelocity, angles, Hp, Hv, Ha),
+                      1e-12));
+  EXPECT(assert_equal(H[0], Hp, 1e-12));
+  EXPECT(assert_equal(H[1], Hv, 1e-12));
+  EXPECT(assert_equal(H[2], Ha, 1e-12));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(legacy, values, 1e-5, 1e-5);
+  EXPECT(dynamic_cast<NhcFactorCalib*>(legacy.clone().get()) != nullptr);
+  EXPECT_LONGS_EQUAL(M(0), legacy.key3());
+  EXPECT(assert_equal(*unified.linearize(values), *legacy.linearize(values)));
+}
+
 // A rekeyed factor must read both calibration inputs from the new keys.
 TEST(NhcFactor, RekeyCalibration) {
   const NhcFactor original(X(0), V(0), kAngularVelocity, symbol_shorthand::L(0),
