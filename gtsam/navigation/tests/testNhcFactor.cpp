@@ -89,6 +89,14 @@ TEST(NhcFactor, CalibrationKeys) {
   }
 }
 
+// Velocity and arm are both Vector3 but must occupy distinct key slots.
+TEST(NhcFactor, DuplicateCalibrationKey) {
+  CHECK_EXCEPTION(NhcFactor(X(0), V(0), kAngularVelocity, V(0), kModel),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(NhcFactor(X(0), V(0), kAngularVelocity, M(0), M(0), kModel),
+                  std::invalid_argument);
+}
+
 // The legacy class forwards to the same residual and analytic Jacobians.
 TEST(NhcFactor, LegacyCalibration) {
   const Vector2 angles(-0.13, 0.24);

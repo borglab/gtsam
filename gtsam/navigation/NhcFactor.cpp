@@ -83,7 +83,7 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
                      const Rot3& rotation, const SharedNoiseModel& model)
     : NhcFactor(poseKey, velocityKey, angularVelocity, Vector3::Zero(), model,
                 rotation) {
-  armKey_.bind(keys_, leverArmKey);
+  addLeverArm(leverArmKey);
 }
 
 NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
@@ -92,7 +92,7 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
                      const SharedNoiseModel& model)
     : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, model,
                 reference) {
-  pitchYawKey_.bind(keys_, pitchYawKey);
+  addPitchYaw(pitchYawKey);
 }
 
 NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
@@ -101,7 +101,7 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
                      const SharedNoiseModel& model)
     : NhcFactor(poseKey, velocityKey, angularVelocity, leverArmKey, reference,
                 model) {
-  pitchYawKey_.bind(keys_, pitchYawKey);
+  addPitchYaw(pitchYawKey);
 }
 
 Vector NhcFactor::unwhitenedError(const Values& values,
@@ -110,17 +110,17 @@ Vector NhcFactor::unwhitenedError(const Values& values,
   if (H && H->size() != size()) {
     throw std::invalid_argument("NhcFactor: Jacobian vector size must match keys");
   }
-  const Pose3 pose = values.at<Pose3>(keys_[0]);
-  const Vector3 velocity = values.at<Vector3>(keys_[1]);
-  auto* H_pose = internal::jacobian(H, 0);
-  auto* H_velocity = internal::jacobian(H, 1);
+  const auto [pose, H_pose] =
+      internal::valueAndJacobian<Pose3>(values, keys_, H, 0);
+  const auto [velocity, H_velocity] =
+      internal::valueAndJacobian<Vector3>(values, keys_, H, 1);
   if (size() == 2) return evaluateError(pose, velocity, H_pose, H_velocity);
-  const Vector3 arm = armKey_.valueOr(values, keys_, leverArm_);
-  const Vector2 angles = pitchYawKey_.valueOr(values, keys_, Vector2::Zero());
+  const auto [arm, H_arm] = armKey_.resolve(values, keys_, H, leverArm_);
+  const auto [angles, H_angles] =
+      pitchYawKey_.resolve(values, keys_, H, Vector2::Zero());
   return lateralVerticalVelocity(
       pose, velocity, mountRotation_, angularVelocity_, arm, H_pose, H_velocity,
-      pitchYawKey_ ? &angles : nullptr, pitchYawKey_.jacobian(H),
-      armKey_.jacobian(H));
+      pitchYawKey_ ? &angles : nullptr, H_angles, H_arm);
 }
 
 void NhcFactor::print(const std::string& s,

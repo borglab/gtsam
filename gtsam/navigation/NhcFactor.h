@@ -89,6 +89,9 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   internal::OptionalKey<Vector2> pitchYawKey_;
   Rot3 mountRotation_;       ///< fixed vehicle-to-body rotation bRv
 
+  void addLeverArm(Key key) { armKey_.bind(keys_, key); }
+  void addPitchYaw(Key key) { pitchYawKey_.bind(keys_, key); }
+
  public:
   typedef std::shared_ptr<NhcFactor> shared_ptr;
   typedef NhcFactor This;
