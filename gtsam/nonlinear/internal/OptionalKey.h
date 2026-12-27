@@ -9,14 +9,9 @@
 
  * -------------------------------------------------------------------------- */
 
-/**
- * @file OptionalKey.h
- * @brief An optional factor input indexed into the factor's own key vector.
- */
 #pragma once
 
 #include <gtsam/nonlinear/NonlinearFactor.h>
-#include <gtsam/nonlinear/Values.h>
 
 #include <algorithm>
 #include <stdexcept>
@@ -26,17 +21,13 @@ namespace gtsam::internal {
 
 /// Resolve a value and its derivative block from the same key slot.
 template <class T>
-std::pair<T, OptionalMatrixType> valueAndJacobian(const Values& values,
-                                                  const KeyVector& keys,
-                                                  OptionalMatrixVecType H,
-                                                  size_t index) {
-  return {values.at<T>(keys.at(index)), H ? &H->at(index) : nullptr};
+auto valueAndJacobian(const Values& values, const KeyVector& keys,
+                      OptionalMatrixVecType H, size_t index) {
+  return std::pair{values.at<T>(keys.at(index)), H ? &H->at(index) : nullptr};
 }
 
-/**
- * An unbound input uses a constant supplied by the factor. Store a one-based
- * slot so rekeying the factor also changes the lookup and Jacobian ordering.
- */
+/// Store a one-based key slot so rekey() preserves the Jacobian mapping.
+/// Slot zero denotes a constant supplied by the factor.
 template <class T>
 class OptionalKey {
   size_t slot_ = 0;
@@ -53,7 +44,6 @@ class OptionalKey {
 
   explicit operator bool() const { return slot_ != 0; }
 
-  /// A constant has no derivative block in the linearized factor.
   std::pair<T, OptionalMatrixType> resolve(const Values& values,
                                            const KeyVector& keys,
                                            OptionalMatrixVecType H,
@@ -62,9 +52,7 @@ class OptionalKey {
     return valueAndJacobian<T>(values, keys, H, slot_ - 1);
   }
 
-  bool operator==(const OptionalKey& other) const {
-    return slot_ == other.slot_;
-  }
+  bool operator==(const OptionalKey& rhs) const { return slot_ == rhs.slot_; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
