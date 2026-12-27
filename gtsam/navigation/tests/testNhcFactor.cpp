@@ -272,8 +272,8 @@ TEST(NhcFactor, RecoverSharedLeverArm) {
   EXPECT(assert_equal(offset, result.at<Vector3>(arm), 1e-6));
 }
 
-// Epochs at several headings recover the mounting [pitch, yaw] without any
-// prior on the mounting angles (no unobservable roll DoF).
+// Recover pitch and yaw without a mounting prior. A reversed initial heading
+// selects the opposite forward axis under diagonal noise.
 TEST(NhcFactor, RecoverMountAngles) {
   const double speed = 4.0;
   const Vector2 trueMountAngles(-0.05, 0.08);
@@ -300,46 +300,12 @@ TEST(NhcFactor, RecoverMountAngles) {
 
   const Values result = LevenbergMarquardtOptimizer(graph, initial).optimize();
   EXPECT(assert_equal(trueMountAngles, result.at<Vector2>(M(0)), 1e-3));
-}
 
-// A mounting that differs in both pitch and yaw has its forward axis recovered.
-// Initializing rotated by pi in yaw converges to the flipped forward axis
-// [-pitch, yaw + pi], since the NHC cannot tell forward from backward.
-TEST(NhcFactor, RecoverPitchAndYawMountingUpToForwardSign) {
-  const double speed = 4.0;
-  const Vector2 trueMountAngles(-0.05, 0.08);
-  const Rot3 trueMountRotation = NhcFactor::MountRotation(trueMountAngles);
-  const Unit3 trueForwardAxis(trueMountRotation.rotate(Vector3::UnitX()));
-
-  NonlinearFactorGraph graph;
-  Values initial;
-  const double headings[] = {0.0, 0.5, 1.0, -0.7, 2.0};
-  for (size_t i = 0; i < 5; ++i) {
-    const Pose3 pose(Rot3::Yaw(headings[i]), Point3::Zero());
-    const Vector3 worldVelocity =
-        pose.rotation().rotate(trueMountRotation.rotate(Vector3(speed, 0, 0)));
-    graph.addPrior(X(i), pose, noiseModel::Isotropic::Sigma(6, 1e-6));
-    graph.addPrior(V(i), worldVelocity, noiseModel::Isotropic::Sigma(3, 1e-6));
-    graph.emplace_shared<NhcFactor>(
-        X(i), V(i), Vector3::Zero(), Vector3::Zero(), M(0),
-        noiseModel::Isotropic::Sigma(2, 1e-2));
-    initial.insert(X(i), pose);
-    initial.insert(V(i), worldVelocity);
-  }
-
-  const auto estimatedForwardAxis = [&](const Vector2& initialMountAngles) {
-    Values values = initial;
-    values.insert(M(0), initialMountAngles);
-    const Values result =
-        LevenbergMarquardtOptimizer(graph, values).optimize();
-    const Rot3 estRot = NhcFactor::MountRotation(result.at<Vector2>(M(0)));
-    return Unit3(estRot.rotate(Vector3::UnitX()));
-  };
-
-  EXPECT(assert_equal(trueForwardAxis, estimatedForwardAxis(Vector2(0.0, 0.0)),
-                      1e-3));
-  EXPECT(assert_equal(Unit3(-trueForwardAxis.unitVector()),
-                      estimatedForwardAxis(Vector2(0.0, M_PI)), 1e-3));
+  initial.update(M(0), Vector2(0.0, M_PI));
+  const Values flipped = LevenbergMarquardtOptimizer(graph, initial).optimize();
+  const Rot3 rotation = NhcFactor::MountRotation(flipped.at<Vector2>(M(0)));
+  EXPECT(assert_equal(Unit3(-trueMountRotation.rotate(Vector3::UnitX())),
+                      Unit3(rotation.rotate(Vector3::UnitX())), 1e-3));
 }
 
 }  // namespace optimization

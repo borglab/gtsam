@@ -83,25 +83,7 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
                      const Rot3& rotation, const SharedNoiseModel& model)
     : NhcFactor(poseKey, velocityKey, angularVelocity, Vector3::Zero(), model,
                 rotation) {
-  addLeverArm(leverArmKey);
-}
-
-NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
-                     const Vector3& angularVelocity, const Vector3& leverArm,
-                     Key pitchYawKey, const Rot3& reference,
-                     const SharedNoiseModel& model)
-    : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, model,
-                reference) {
-  addPitchYaw(pitchYawKey);
-}
-
-NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
-                     const Vector3& angularVelocity, Key leverArmKey,
-                     Key pitchYawKey, const Rot3& reference,
-                     const SharedNoiseModel& model)
-    : NhcFactor(poseKey, velocityKey, angularVelocity, leverArmKey, reference,
-                model) {
-  addPitchYaw(pitchYawKey);
+  armKey_.bind(keys_, leverArmKey);
 }
 
 Vector NhcFactor::unwhitenedError(const Values& values,
@@ -151,8 +133,9 @@ bool NhcFactor::equals(const NonlinearFactor& expected, double tol) const {
 Vector NhcFactor::evaluateError(const Pose3& pose, const Vector3& velocity,
                                 OptionalMatrixType H_pose,
                                 OptionalMatrixType H_velocity) const {
-  if (size() != 2)
+  if (size() != 2) {
     throw std::logic_error("Use unwhitenedError(Values) for keyed mounting");
+  }
   return lateralVerticalVelocity(pose, velocity, mountRotation_,
                                  angularVelocity_, leverArm_, H_pose,
                                  H_velocity);

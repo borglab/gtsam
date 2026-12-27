@@ -89,9 +89,6 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   internal::OptionalKey<Vector2> pitchYawKey_;
   Rot3 mountRotation_;       ///< fixed vehicle-to-body rotation bRv
 
-  void addLeverArm(Key key) { armKey_.bind(keys_, key); }
-  void addPitchYaw(Key key) { pitchYawKey_.bind(keys_, key); }
-
  public:
   typedef std::shared_ptr<NhcFactor> shared_ptr;
   typedef NhcFactor This;
@@ -123,15 +120,6 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
             const SharedNoiseModel& model)
       : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, model,
                   rotation) {}
-  /// Estimate a Vector2 [pitch, yaw] correction to the reference mount.
-  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            const Vector3& leverArm, Key pitchYawKey,
-            const SharedNoiseModel& model)
-      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, pitchYawKey,
-                  Rot3(), model) {}
-  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            const Vector3& leverArm, Key pitchYawKey, const Rot3& reference,
-            const SharedNoiseModel& model);
   NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
             Key leverArmKey, const SharedNoiseModel& model)
       : NhcFactor(poseKey, velocityKey, angularVelocity, leverArmKey, Rot3(),
@@ -139,13 +127,22 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
             Key leverArmKey, const Rot3& rotation,
             const SharedNoiseModel& model);
+
+  /// Estimate pitch and yaw with either a fixed Vector3 arm or an arm key.
+  template <class Arm>
   NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            Key leverArmKey, Key pitchYawKey, const SharedNoiseModel& model)
-      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArmKey,
-                  pitchYawKey, Rot3(), model) {}
+            const Arm& leverArm, Key pitchYawKey, const Rot3& reference,
+            const SharedNoiseModel& model)
+      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, reference,
+                  model) {
+    pitchYawKey_.bind(keys_, pitchYawKey);
+  }
+
+  template <class Arm>
   NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            Key leverArmKey, Key pitchYawKey, const Rot3& reference,
-            const SharedNoiseModel& model);
+            const Arm& leverArm, Key pitchYawKey, const SharedNoiseModel& model)
+      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, pitchYawKey,
+                  Rot3(), model) {}
 
   using NoiseModelFactor::unwhitenedError;
   Vector unwhitenedError(const Values& values,
@@ -155,9 +152,7 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   ///   mountRotation * Rz(yaw) * Ry(pitch).
   static Rot3 MountRotation(const Vector2& mountPitchYawCorrection,
                             const Rot3& mountRotation) {
-    return mountRotation.compose(
-        Rot3::Ypr(mountPitchYawCorrection.y(), mountPitchYawCorrection.x(),
-                  0.0));
+    return mountRotation.compose(MountRotation(mountPitchYawCorrection));
   }
   static Rot3 MountRotation(const Vector2& mountPitchYawCorrection) {
     return Rot3::Ypr(mountPitchYawCorrection.y(), mountPitchYawCorrection.x(),
@@ -166,8 +161,7 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
 
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+    return std::make_shared<This>(*this);
   }
 
   /// Print the factor.
@@ -266,19 +260,12 @@ class GTSAM_EXPORT NhcFactorCalib : public NhcFactor {
                        const Vector2& angles) const {
     return evaluateError(pose, velocity, angles, nullptr);
   }
-  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
-                       const Vector2& angles, Matrix& H_pose) const {
-    return evaluateError(pose, velocity, angles, &H_pose);
-  }
+  /// Forward the legacy overloads taking one to three Jacobian references.
+  template <class... Rest>
   Vector evaluateError(const Pose3& pose, const Vector3& velocity,
                        const Vector2& angles, Matrix& H_pose,
-                       Matrix& H_velocity) const {
-    return evaluateError(pose, velocity, angles, &H_pose, &H_velocity);
-  }
-  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
-                       const Vector2& angles, Matrix& H_pose,
-                       Matrix& H_velocity, Matrix& H_angles) const {
-    return evaluateError(pose, velocity, angles, &H_pose, &H_velocity, &H_angles);
+                       Rest&... others) const {
+    return evaluateError(pose, velocity, angles, &H_pose, &others...);
   }
 
  private:
