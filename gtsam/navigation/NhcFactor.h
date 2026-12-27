@@ -128,21 +128,32 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
             Key leverArmKey, const Rot3& rotation,
             const SharedNoiseModel& model);
 
-  /// Estimate pitch and yaw with either a fixed Vector3 arm or an arm key.
-  template <class Arm>
+  /// Estimate a pitch/yaw correction with a fixed body-frame lever arm.
   NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            const Arm& leverArm, Key pitchYawKey, const Rot3& reference,
+            const Vector3& leverArm, Key pitchYawKey,
+            const SharedNoiseModel& model)
+      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, pitchYawKey,
+                  Rot3(), model) {}
+  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
+            const Vector3& leverArm, Key pitchYawKey, const Rot3& reference,
             const SharedNoiseModel& model)
       : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, reference,
                   model) {
     pitchYawKey_.bind(keys_, pitchYawKey);
   }
 
-  template <class Arm>
+  /// Estimate both the body-frame lever arm and the pitch/yaw correction.
   NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            const Arm& leverArm, Key pitchYawKey, const SharedNoiseModel& model)
-      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, pitchYawKey,
-                  Rot3(), model) {}
+            Key leverArmKey, Key pitchYawKey, const SharedNoiseModel& model)
+      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArmKey,
+                  pitchYawKey, Rot3(), model) {}
+  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
+            Key leverArmKey, Key pitchYawKey, const Rot3& reference,
+            const SharedNoiseModel& model)
+      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArmKey, reference,
+                  model) {
+    pitchYawKey_.bind(keys_, pitchYawKey);
+  }
 
   using NoiseModelFactor::unwhitenedError;
   Vector unwhitenedError(const Values& values,
@@ -260,12 +271,19 @@ class GTSAM_EXPORT NhcFactorCalib : public NhcFactor {
                        const Vector2& angles) const {
     return evaluateError(pose, velocity, angles, nullptr);
   }
-  /// Forward the legacy overloads taking one to three Jacobian references.
-  template <class... Rest>
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       const Vector2& angles, Matrix& H_pose) const {
+    return evaluateError(pose, velocity, angles, &H_pose);
+  }
   Vector evaluateError(const Pose3& pose, const Vector3& velocity,
                        const Vector2& angles, Matrix& H_pose,
-                       Rest&... others) const {
-    return evaluateError(pose, velocity, angles, &H_pose, &others...);
+                       Matrix& H_velocity) const {
+    return evaluateError(pose, velocity, angles, &H_pose, &H_velocity);
+  }
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       const Vector2& angles, Matrix& H_pose,
+                       Matrix& H_velocity, Matrix& H_angles) const {
+    return evaluateError(pose, velocity, angles, &H_pose, &H_velocity, &H_angles);
   }
 
  private:

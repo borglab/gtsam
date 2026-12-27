@@ -108,6 +108,10 @@ gtsam.NhcFactorCalib(x, v, pitch_yaw_key, omega, arm, noise, reference)
 gtsam.NhcFactor(x, v, omega, arm, pitch_yaw_key, reference, noise)
 ```
 
+The archive format changed for both NHC classes. Factors saved by earlier
+`develop` builds may need to be rebuilt from the original measurements and
+calibration parameters.
+
 Reuse the same `arm_key` across epochs to estimate one fixed lever arm.
 For aligned body and vehicle frames, yaw alone constrains only the longitudinal
 offset. Roll motion also constrains the lateral and vertical offsets.
