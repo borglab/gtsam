@@ -14,6 +14,8 @@
  * @author Frank Dellaert
  */
 
+#include <gtsam/geometry/Pose2.h>
+#include <gtsam/geometry/Pose3.h>
 #include <gtsam/geometry/Rot3.h>
 #include <gtsam/geometry/SO4.h>
 #include <gtsam/nonlinear/GaussNewtonOptimizer.h>
@@ -40,6 +42,32 @@ TEST(KarcherMean, FindRot3) {
   Rot3 expected;
   auto actual = FindKarcherMean(rotations);
   EXPECT(assert_equal(expected, actual));
+}
+
+/* ************************************************************************* */
+// Nearby headings across the cut must average along the shorter arc.
+TEST(KarcherMean, AcrossPi) {
+  const Rot2 left = Rot2::fromAngle(M_PI - 0.04);
+  const Rot2 right = Rot2::fromAngle(-M_PI + 0.04);
+  const Rot2 expected = Rot2::fromAngle(M_PI);
+  EXPECT(assert_equal(expected, FindKarcherMean<Rot2>({left, right})));
+  const Point2 point(3, 4);
+  EXPECT(assert_equal(Pose2(expected, point),
+                      FindKarcherMean<Pose2>({Pose2(right, point),
+                                              Pose2(left, point)})));
+}
+
+/* ************************************************************************* */
+// The same wraparound applies to spatial rotations and translated poses.
+TEST(KarcherMean, AcrossPi3D) {
+  const Rot3 left = Rot3::Yaw(M_PI - 0.04);
+  const Rot3 right = Rot3::Yaw(-M_PI + 0.04);
+  const Rot3 expected = Rot3::Yaw(M_PI);
+  EXPECT(assert_equal(expected, FindKarcherMean<Rot3>({left, right})));
+  const Point3 point(3, 4, 5);
+  EXPECT(assert_equal(Pose3(expected, point),
+                      FindKarcherMean<Pose3>({Pose3(right, point),
+                                              Pose3(left, point)})));
 }
 
 /* ************************************************************************* */

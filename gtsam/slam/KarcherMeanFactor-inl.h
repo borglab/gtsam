@@ -17,12 +17,55 @@
 
 #pragma once
 
+#include <gtsam/geometry/Pose2.h>
+#include <gtsam/geometry/Pose3.h>
 #include <gtsam/nonlinear/GaussNewtonOptimizer.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/slam/KarcherMeanFactor.h>
 #include <optional>
+#include <type_traits>
 
 namespace gtsam {
+
+namespace internal {
+
+template <class T, class ALLOC>
+T karcherMeanSeed(const std::vector<T, ALLOC>& samples) {
+  constexpr bool isPose = std::is_same_v<T, Pose2> || std::is_same_v<T, Pose3>;
+  if constexpr (isPose || std::is_same_v<T, Rot2> || std::is_same_v<T, Rot3>) {
+    if (samples.size() < 2) return T();
+    const auto rotation = [](const T& sample) {
+      if constexpr (isPose)
+        return sample.rotation();
+      else
+        return sample;
+    };
+    using R = decltype(rotation(samples.front()));
+    auto sum = rotation(samples.front()).matrix();
+    for (size_t i = 1; i < samples.size(); ++i) sum += rotation(samples[i]).matrix();
+    const R center = R::ClosestTo(sum);
+    const auto centerLog = R::Logmap(center);
+
+    // Use the chordal center only for a tight cluster split by the identity chart.
+    bool crossesCut = false;
+    for (const auto& sample : samples) {
+      const R r = rotation(sample);
+      if (R::Logmap(center.between(r)).norm() >= M_PI_2) return T();
+      if ((R::Logmap(r) - centerLog).norm() > M_PI) crossesCut = true;
+    }
+    if (!crossesCut) return T();
+    if constexpr (isPose) {
+      typename T::Translation translation = T::Translation::Zero();
+      for (const auto& sample : samples) translation += sample.translation();
+      return T(center, translation / static_cast<double>(samples.size()));
+    } else {
+      return center;
+    }
+  }
+  return T();
+}
+
+}  // namespace internal
 
 template <class T, class ALLOC>
 T FindKarcherMeanImpl(const std::vector<T, ALLOC>& rotations) {
@@ -36,7 +79,7 @@ T FindKarcherMeanImpl(const std::vector<T, ALLOC>& rotations) {
     graph.addPrior<T>(kKey, R, noiseModel::Unit::Create(R));
   }
   Values initial;
-  initial.insert<T>(kKey, T());
+  initial.insert<T>(kKey, internal::karcherMeanSeed(rotations));
   auto result = GaussNewtonOptimizer(graph, initial).optimize();
   return result.at<T>(kKey);
 }
