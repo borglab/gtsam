@@ -25,6 +25,7 @@ numerical algorithms, and execution backends can evolve independently.
 | [slam](gtsam/slam) | SLAM-specific factors, smart projection factors, pose-graph initialization, synchronization, and dataset I/O. |
 | [sfm](gtsam/sfm) | Structure-from-motion algorithms, global positioning, rotation and translation recovery, and specialized bundle adjustment. |
 | [navigation](gtsam/navigation) | Navigation states, IMU preintegration, navigation measurement factors, geometric filters, and scenarios. |
+| [gnss](gtsam/gnss) | GPS fixes, raw satellite measurements, constellation simulation, and ambiguity resolution. |
 | [planning](gtsam/planning) | `SamplingPlanner` scores control trajectories against a factor graph. Proposals such as `GaussianProposal` generate candidates, and `MPPI`, `CEM`, or `PredictiveSampling` update the search. `ILQRTracking` and `DDPTracking` compute feedback along a reference trajectory. |
 
 The [CMake module list](gtsam/CMakeLists.txt) defines the stable library.
@@ -39,7 +40,7 @@ by following the dependencies in this table. For example,
 directly. `hybrid` can use both the discrete and nonlinear stacks.
 
 Arrows point from an including module to its immediate dependencies. SfM,
-SAM, SLAM, and navigation form the application tier, with arrows showing
+SAM, SLAM, navigation, and GNSS form the application tier, with arrows showing
 their dependencies within that tier.
 
 ```mermaid
@@ -47,7 +48,8 @@ flowchart TD
     subgraph APP["Application tier"]
         SFM["sfm"] --> SLAM["slam"]
         NAV["navigation"] --> SLAM
-        NAV --> HYB
+        GNSS["gnss"] --> NAV
+        GNSS --> HYB
         NAV --> BASIS
         SLAM --> SAM["sam"]
     end
@@ -82,7 +84,8 @@ flowchart TD
 | `certifiable`, `sam` | `constrained` |
 | `slam` | `sam` |
 | `sfm` | `slam` |
-| `navigation` | `slam`, `hybrid`, `basis` |
+| `navigation` | `slam`, `basis` |
+| `gnss` | `navigation`, `hybrid` |
 
 The graph captures GTSAM's intended layering. For example, camera sets use
 inference keys, range factors can construct constrained problems, and navigation
@@ -92,7 +95,7 @@ needs behavior from a higher one, put the integration in the higher module or
 extract the shared operation into a lower module that both can use.
 
 Several existing includes cross this boundary. Compatibility headers in `base`,
-`nonlinear`, and `slam` forward to relocated implementations. Other exceptions
+`navigation`, `nonlinear`, and `slam` forward to relocated implementations. Other exceptions
 include inference's indexed symbolic elimination, geometry's optimized
 triangulation and Karcher means, and `HybridValues` overloads in discrete,
 linear, and nonlinear factors. The [checker](scripts/check_code_quality.py)

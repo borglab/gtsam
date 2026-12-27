@@ -105,7 +105,7 @@ Standalone Markdown files need no notice. Preserve existing attribution and
 leave third-party and generated files alone.
 
 * **C++ headers and sources**, including tests, start with the copyright and
-  license block from [GPSFactor.h](../gtsam/navigation/GPSFactor.h), before
+  license block from [GPSFactor.h](../gtsam/gnss/GPSFactor.h), before
   the file documentation or `#pragma once`.
 * In new public C++ API headers, put a multiline Doxygen block immediately
   below the copyright block and before `#pragma once` or the include guard.
@@ -238,9 +238,12 @@ since sibling files also include headers for dependencies.
 * `gtsam/nonlinear/values.i`: `Values` and its typed accessors.
   `gtsam/nonlinear/custom.i`: `CustomFactor`.
 * `gtsam/navigation/navigation.i`: navigation state and IMU bias,
-  preintegration and IMU/AHRS factors, navigation measurement factors (GPS,
-  pseudorange, carrier phase, Doppler, attitude, barometric, constant velocity,
-  and magnetic), and scenarios and scenario runners.
+  preintegration and IMU/AHRS factors, clock dynamics, attitude, barometric,
+  constant velocity and magnetic factors, and navigation scenarios.
+* `gtsam/gnss/gnss.i.in`: GPS factors, raw GNSS factors, measurement models,
+  constellation and satellite simulation. Python wraps hybrid ambiguity
+  resolution in `gtsam/gnss/gnss_ambiguity.i` and MATLAB uses
+  `matlab/ambiguity_graph.i` for MAP resolution.
 * `gtsam/navigation/navigation_geometric.i`: manifold, Lie-group, invariant,
   and equivariant filters (`ManifoldEKF`, `LieGroupEKF`, `LeftLinearEKF`,
   `InvariantEKF`, and `AbcEquivariantFilter`), specialized IMU EKFs

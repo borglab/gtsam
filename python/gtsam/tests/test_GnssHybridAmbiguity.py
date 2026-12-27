@@ -8,8 +8,8 @@ import unittest
 import numpy as np
 
 import gtsam
-from gtsam.examples.navigation.gnss import gnss_hybrid_ambiguity as gha
-from gtsam.examples.navigation.gnss import real_rinex_example as rre
+from gtsam.examples.gnss import gnss_hybrid_ambiguity as gha
+from gtsam.examples.gnss import real_rinex_example as rre
 
 
 class TestGnssHybridAmbiguity(unittest.TestCase):

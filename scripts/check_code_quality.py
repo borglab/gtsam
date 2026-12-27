@@ -41,12 +41,19 @@ MODULE_DEPENDENCIES = {
     "sam": ("constrained",),
     "slam": ("sam",),
     "sfm": ("slam",),
-    "navigation": ("slam", "hybrid", "basis"),
+    "navigation": ("slam", "basis"),
+    "gnss": ("navigation", "hybrid"),
     "planning": ("geometry", "nonlinear"),
 }
 
 # Existing upward includes. Keep each exception scoped to one file and header.
 MODULE_INCLUDE_EXCEPTIONS = {
+    # Version-gated 4.3 compatibility paths for GNSS headers.
+    ("gtsam/navigation/CarrierPhaseFactor.h", "gtsam/gnss/CarrierPhaseFactor.h"),
+    ("gtsam/navigation/DopplerFactor.h", "gtsam/gnss/DopplerFactor.h"),
+    ("gtsam/navigation/GnssCommon.h", "gtsam/gnss/GnssCommon.h"),
+    ("gtsam/navigation/GPSFactor.h", "gtsam/gnss/GPSFactor.h"),
+    ("gtsam/navigation/PseudorangeFactor.h", "gtsam/gnss/PseudorangeFactor.h"),
     # Version-gated 4.3 compatibility paths for the Kruskal header move.
     ("gtsam/base/kruskal-inl.h", "gtsam/inference/kruskal-inl.h"),
     ("gtsam/base/kruskal.h", "gtsam/inference/kruskal.h"),
