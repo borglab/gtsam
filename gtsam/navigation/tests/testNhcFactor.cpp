@@ -113,19 +113,23 @@ TEST(NhcFactor, CloneCalibration) {
   EXPECT(assert_equal(*factor.linearize(values), *copy->linearize(values)));
 }
 
-// A rekeyed factor must read both calibration inputs from the new keys.
-TEST(NhcFactor, RekeyCalibration) {
-  const NhcFactor original(X(0), V(0), kAngularVelocity, symbol_shorthand::L(0),
-                           M(0), kMountRotation, kModel);
-  const auto copy = original.rekey(
-      KeyVector{X(1), V(1), symbol_shorthand::L(1), M(1)});
-  Values values;
-  values.insert(X(1), kPose);
-  values.insert(V(1), kVelocity);
-  values.insert(symbol_shorthand::L(1), kLeverArm);
-  values.insert(M(1), Vector2(0.2, -0.1));
-  const auto& factor = dynamic_cast<const NhcFactor&>(*copy);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
+// The single calibration slot distinguishes arm-only and angle-only factors,
+// even if they use the same key and the same fixed member values.
+TEST(NhcFactor, CalibrationModes) {
+  const Key c = M(0), arm = symbol_shorthand::L(0);
+  const NhcFactor armOnly(X(0), V(0), kAngularVelocity, c,
+                          kMountRotation, kModel);
+  const NhcFactor anglesOnly(X(0), V(0), kAngularVelocity, Vector3::Zero(),
+                             c, kMountRotation, kModel);
+  EXPECT(!armOnly.equals(anglesOnly));
+  EXPECT(armOnly.keys() == KeyVector({X(0), V(0), c}));
+  EXPECT(anglesOnly.keys() == KeyVector({X(0), V(0), c}));
+  const NhcFactor both(X(0), V(0), kAngularVelocity, arm, c,
+                       kMountRotation, kModel);
+  EXPECT(both.keys() == KeyVector({X(0), V(0), arm, c}));
+  EXPECT(assert_equal(Vector(kLeverArm), Vector(
+      NhcFactor(X(0), V(0), kAngularVelocity, kLeverArm, c, kModel).leverArm())));
+  CHECK_EXCEPTION(armOnly.leverArm(), std::logic_error);
 }
 
 // A rolled reference mount must preserve the pitch/yaw chain rule.

@@ -19,6 +19,7 @@
 #include <gtsam/navigation/NhcFactor.h>
 #include <gtsam/navigation/VelocityAtFrame.h>
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 
@@ -84,7 +85,15 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
                      const Rot3& rotation, const SharedNoiseModel& model)
     : NhcFactor(poseKey, velocityKey, angularVelocity, Vector3::Zero(), model,
                 rotation) {
-  armKey_.bind(keys_, leverArmKey);
+  appendCalibrationKey(leverArmKey);
+  estimateArm_ = true;
+}
+
+void NhcFactor::appendCalibrationKey(Key key) {
+  if (std::find(keys_.begin(), keys_.end(), key) != keys_.end()) {
+    throw std::invalid_argument("Duplicate factor input");
+  }
+  keys_.push_back(key);
 }
 
 Vector NhcFactor::unwhitenedError(const Values& values,
@@ -99,12 +108,22 @@ Vector NhcFactor::unwhitenedError(const Values& values,
   auto* H_pose = H ? &(*H)[kPose] : nullptr;
   auto* H_velocity = H ? &(*H)[kVelocity] : nullptr;
   if (size() == 2) return evaluateError(pose, velocity, H_pose, H_velocity);
-  const auto [arm, H_arm] = armKey_.resolve(values, keys_, H, leverArm_);
-  const auto [angles, H_angles] =
-      pitchYawKey_.resolve(values, keys_, H, Vector2::Zero());
+  size_t i = 2;
+  Vector3 arm = leverArm_;
+  Vector2 angles;
+  OptionalMatrixType H_arm = nullptr, H_angles = nullptr;
+  if (estimateArm_) {
+    arm = values.at<Vector3>(keys_[i]);
+    if (H) H_arm = &(*H)[i];
+    ++i;
+  }
+  if (estimateAngles_) {
+    angles = values.at<Vector2>(keys_[i]);
+    if (H) H_angles = &(*H)[i];
+  }
   return lateralVerticalVelocity(
       pose, velocity, mountRotation_, angularVelocity_, arm, H_pose, H_velocity,
-      pitchYawKey_ ? &angles : nullptr, H_angles, H_arm);
+      estimateAngles_ ? &angles : nullptr, H_angles, H_arm);
 }
 
 void NhcFactor::print(const std::string& s,
@@ -123,8 +142,8 @@ void NhcFactor::print(const std::string& s,
 
 bool NhcFactor::equals(const NonlinearFactor& expected, double tol) const {
   const This* other = dynamic_cast<const This*>(&expected);
-  return other != nullptr && armKey_ == other->armKey_ &&
-         pitchYawKey_ == other->pitchYawKey_ &&
+  return other != nullptr && estimateArm_ == other->estimateArm_ &&
+         estimateAngles_ == other->estimateAngles_ &&
          Base::equals(*other, tol) &&
          traits<Vector3>::Equals(angularVelocity_, other->angularVelocity_,
                                  tol) &&

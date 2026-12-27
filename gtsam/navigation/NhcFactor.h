@@ -21,7 +21,10 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/geometry/Rot3.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
-#include <gtsam/nonlinear/internal/OptionalKey.h>
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+#include <boost/serialization/version.hpp>
+#endif
 
 #include <string>
 
@@ -86,8 +89,9 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
 
   Vector3 angularVelocity_;  ///< body-frame angular velocity [rad/s]
   Vector3 leverArm_;         ///< body origin -> constraint frame origin [m]
-  internal::OptionalKey<Vector3> armKey_;
-  internal::OptionalKey<Vector2> pitchYawKey_;
+  // Calibration keys follow pose and velocity: arm first, then pitch/yaw.
+  bool estimateArm_ = false;
+  bool estimateAngles_ = false;
   Rot3 mountRotation_;       ///< fixed vehicle-constraint-frame orientation bRv
 
  public:
@@ -140,7 +144,8 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
             const SharedNoiseModel& model)
       : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, reference,
                   model) {
-    pitchYawKey_.bind(keys_, pitchYawKey);
+    appendCalibrationKey(pitchYawKey);
+    estimateAngles_ = true;
   }
 
   /// Estimate both the body-frame lever arm and the pitch/yaw correction.
@@ -153,7 +158,8 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
             const SharedNoiseModel& model)
       : NhcFactor(poseKey, velocityKey, angularVelocity, leverArmKey, reference,
                   model) {
-    pitchYawKey_.bind(keys_, pitchYawKey);
+    appendCalibrationKey(pitchYawKey);
+    estimateAngles_ = true;
   }
 
   using NoiseModelFactor::unwhitenedError;
@@ -214,23 +220,27 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   const Vector3& angularVelocity() const { return angularVelocity_; }
   /// Body origin to constraint frame origin [m].
   const Vector3& leverArm() const {
-    if (armKey_) throw std::logic_error("lever arm is a key");
+    if (estimateArm_) throw std::logic_error("lever arm is a key");
     return leverArm_;
   }
   /// Fixed vehicle-constraint-frame orientation bRv.
   const Rot3& mountRotation() const { return mountRotation_; }
 
  private:
+  void appendCalibrationKey(Key key);
+
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+  void serialize(ARCHIVE& ar, const unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported NHC archive version");
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
     ar& BOOST_SERIALIZATION_NVP(angularVelocity_);
     ar& BOOST_SERIALIZATION_NVP(leverArm_);
     ar& BOOST_SERIALIZATION_NVP(mountRotation_);
-    ar& BOOST_SERIALIZATION_NVP(armKey_);
-    ar& BOOST_SERIALIZATION_NVP(pitchYawKey_);
+    ar& BOOST_SERIALIZATION_NVP(estimateArm_);
+    ar& BOOST_SERIALIZATION_NVP(estimateAngles_);
   }
 #endif
 };
@@ -240,3 +250,7 @@ template <>
 struct traits<NhcFactor> : public Testable<NhcFactor> {};
 
 }  // namespace gtsam
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+BOOST_CLASS_VERSION(gtsam::NhcFactor, 1)
+#endif
