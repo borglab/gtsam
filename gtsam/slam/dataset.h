@@ -227,6 +227,8 @@ readG2o(const std::string& g2oFile, const bool is3D = false,
 /**
  * @brief This function writes a g2o file from
  * NonlinearFactorGraph and a Values structure
+ * @note g2o stores the underlying Gaussian information but omits robust kernels,
+ * so callers must specify the kernel again on reload.
  * @param filename The name of the g2o file to write
  * @param graph NonlinearFactor graph storing the measurements
  * @param estimate Values

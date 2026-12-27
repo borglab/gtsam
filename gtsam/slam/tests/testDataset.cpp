@@ -675,6 +675,49 @@ TEST(dataSet, readG2o3DRobustKernels) {
 }
 
 /* ************************************************************************* */
+// Huber edges retain the original measurements and precisions on plain reload.
+TEST(dataSet, writeG2oHuber) {
+  const string input = findExampleDataFile("pose2example");
+  const auto [expected, initial] = readG2o(input);
+  const auto [robust, values] = readG2o(input, false, KernelFunctionTypeHUBER);
+  const string filename = outputFile(".huber.g2o");
+  writeG2o(*robust, *values, filename);
+  const auto [actual, reloaded] = readG2o(filename);
+  EXPECT(assert_equal(*expected, *actual, 1e-5));
+}
+
+/* ************************************************************************* */
+// Tukey edges retain the full Pose3 information matrix, including cross terms.
+TEST(dataSet, writeG2o3DTukey) {
+  const auto [expected, values] =
+      readG2o(findExampleDataFile("pose3example-offdiagonal"), true);
+  const auto edge = expected->at<BetweenFactor<Pose3>>(0);
+  const auto model = noiseModel::Robust::Create(
+      noiseModel::mEstimator::Tukey::Create(4.6851), edge->noiseModel());
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BetweenFactor<Pose3>>(edge->key1(), edge->key2(),
+                                             edge->measured(), model);
+  const string filename = outputFile(".tukey.g2o");
+  DatasetWriteOptions options;
+  options.measurementPrecision = DatasetPrecision::MaxDigits10;
+  writeG2o(graph, *values, filename, options);
+  const auto [actual, reloaded] = readG2o(filename, true);
+  EXPECT(assert_equal(*expected, *actual, 1e-9));
+}
+
+/* ************************************************************************* */
+// A second robust wrapper is still non-Gaussian after one unwrap.
+TEST(dataSet, writeG2oRejectsNestedRobust) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+  const auto model = noiseModel::Robust::Create(
+      huber, noiseModel::Robust::Create(huber, noiseModel::Unit::Create(3)));
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BetweenFactor<Pose2>>(0, 1, Pose2(), model);
+  CHECK_EXCEPTION(writeG2o(graph, values2D(), outputFile(".nested.g2o")),
+                  std::invalid_argument);
+}
+
+/* ************************************************************************* */
 // With default options the writers keep their historical six significant
 // digits, so committed datasets stay reproducible.
 TEST(dataSet, writeG2oDefaultPrecisionIsUnchanged) {
