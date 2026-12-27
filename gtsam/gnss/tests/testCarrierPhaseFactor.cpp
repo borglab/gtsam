@@ -19,7 +19,7 @@
 #include <gtsam/base/TestableAssertions.h>
 #include <gtsam/gnss/CarrierPhaseFactor.h>
 #include <gtsam/gnss/PseudorangeFactor.h>
-#include <gtsam/navigation/tests/gnssTestHelpers.h>
+#include <gtsam/gnss/tests/gnssTestHelpers.h>
 #include <gtsam/nonlinear/GncOptimizer.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>

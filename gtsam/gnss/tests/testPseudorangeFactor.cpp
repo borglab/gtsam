@@ -18,13 +18,17 @@
 
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
-#include <gtsam/linear/JacobianFactor.h>
 #include <gtsam/gnss/PseudorangeFactor.h>
-#include <gtsam/navigation/tests/gnssTestHelpers.h>
+#include <gtsam/gnss/tests/gnssTestHelpers.h>
+#include <gtsam/inference/Symbol.h>
+#include <gtsam/linear/JacobianFactor.h>
+#include <gtsam/navigation/TwoStateClockFactor.h>
+#include <gtsam/nonlinear/GaussNewtonOptimizer.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/factorTesting.h>
 
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -1396,6 +1400,44 @@ TEST(TestPseudorangeFactor, EmptyAndValidation) {
 
 }  // namespace batched_pseudorange
 /* ************************************************************************* */
+
+// Upstream pseudorange batches anchor scalar bias and predict an unobserved
+// epoch across unequal intervals.
+TEST(TwoStateClockFactor, PseudorangeClockChain) {
+  using symbol_shorthand::B;
+  using symbol_shorthand::D;
+  using symbol_shorthand::X;
+  const Point3 receiver{0.0, 0.0, 0.0};
+  const gnss::Pseudorange code(Point3{10.0, 0.0, 0.0});
+  const double initialBias = 1e-7, drift = 2e-8;
+  const std::array<double, 3> times{0.0, 1.0, 3.5};
+  NonlinearFactorGraph graph;
+  graph.addPrior(X(0), receiver, noiseModel::Isotropic::Sigma(3, 0.1));
+  Values initial;
+  initial.insert(X(0), receiver);
+  for (size_t epoch = 0; epoch < times.size(); ++epoch) {
+    initial.insert(B(epoch), 0.0);
+    initial.insert(D(epoch), 0.0);
+    if (epoch < 2) {
+      PseudorangeFactor measurement(X(0), B(epoch));
+      measurement.add(code, code(receiver, initialBias + times[epoch] * drift),
+                      0.2);
+      graph.add(measurement);
+    }
+    if (epoch > 0) {
+      graph.emplace_shared<TwoStateClockFactorScalar>(
+          B(epoch - 1), D(epoch - 1), B(epoch), D(epoch),
+          times[epoch] - times[epoch - 1], 1e-19, 4e-19);
+    }
+  }
+
+  const Values result = GaussNewtonOptimizer(graph, initial).optimize();
+  for (size_t epoch = 0; epoch < times.size(); ++epoch) {
+    DOUBLES_EQUAL(initialBias + times[epoch] * drift,
+                  result.at<double>(B(epoch)), 1e-14);
+    DOUBLES_EQUAL(drift, result.at<double>(D(epoch)), 1e-14);
+  }
+}
 
 // *************************************************************************
 int main() {
