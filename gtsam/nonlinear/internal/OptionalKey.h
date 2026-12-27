@@ -20,6 +20,11 @@
 
 namespace gtsam::internal {
 
+/// Return the Jacobian block for a zero-based key index, if requested.
+inline OptionalMatrixType jacobian(OptionalMatrixVecType H, size_t index) {
+  return H ? &(*H)[index] : nullptr;
+}
+
 /**
  * An unbound input uses a constant supplied by the factor. Store a one-based
  * slot so rekeying the factor also changes the lookup and Jacobian ordering.
@@ -42,7 +47,7 @@ class OptionalKey {
   }
 
   OptionalMatrixType jacobian(OptionalMatrixVecType H) const {
-    return H && slot_ ? &(*H)[slot_ - 1] : nullptr;
+    return slot_ ? internal::jacobian(H, slot_ - 1) : nullptr;
   }
 
   bool operator==(const OptionalKey& other) const { return slot_ == other.slot_; }

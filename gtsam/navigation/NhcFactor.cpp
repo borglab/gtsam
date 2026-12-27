@@ -107,17 +107,18 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
 Vector NhcFactor::unwhitenedError(const Values& values,
                                   OptionalMatrixVecType H) const {
   if (!active(values)) return Vector::Zero(dim());
-  if (H && H->size() != size())
+  if (H && H->size() != size()) {
     throw std::invalid_argument("NhcFactor: Jacobian vector size must match keys");
-  if (size() == 2)
-    return evaluateError(values.at<Pose3>(keys_[0]),
-                         values.at<Vector3>(keys_[1]),
-                         H ? &(*H)[0] : nullptr, H ? &(*H)[1] : nullptr);
+  }
+  const Pose3 pose = values.at<Pose3>(keys_[0]);
+  const Vector3 velocity = values.at<Vector3>(keys_[1]);
+  auto* H_pose = internal::jacobian(H, 0);
+  auto* H_velocity = internal::jacobian(H, 1);
+  if (size() == 2) return evaluateError(pose, velocity, H_pose, H_velocity);
   const Vector3 arm = armKey_.valueOr(values, keys_, leverArm_);
   const Vector2 angles = pitchYawKey_.valueOr(values, keys_, Vector2::Zero());
   return lateralVerticalVelocity(
-      values.at<Pose3>(keys_[0]), values.at<Vector3>(keys_[1]), mountRotation_,
-      angularVelocity_, arm, H ? &(*H)[0] : nullptr, H ? &(*H)[1] : nullptr,
+      pose, velocity, mountRotation_, angularVelocity_, arm, H_pose, H_velocity,
       pitchYawKey_ ? &angles : nullptr, pitchYawKey_.jacobian(H),
       armKey_.jacobian(H));
 }
