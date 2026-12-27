@@ -109,9 +109,10 @@ public:
 
   /** Check for equality within tolerance to implement Testable */
   bool equals(const FastSet<VALUE>& other, double tol = 1e-9) const {
+    if (this->size() != other.size()) return false;
     typename Base::const_iterator it1 = this->begin(), it2 = other.begin();
     while (it1 != this->end()) {
-      if (it2 == other.end() || !traits<VALUE>::Equals(*it2, *it2, tol))
+      if (!traits<VALUE>::Equals(*it1, *it2, tol))
       return false;
       ++it1;
       ++it2;

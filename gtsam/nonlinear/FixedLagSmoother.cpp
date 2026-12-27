@@ -42,7 +42,8 @@ void FixedLagSmoother::print(const std::string& s, const KeyFormatter& keyFormat
 /* ************************************************************************* */
 bool FixedLagSmoother::equals(const FixedLagSmoother& rhs, double tol) const {
   return std::abs(smootherLag_ - rhs.smootherLag_) < tol
-      && std::equal(timestampKeyMap_.begin(), timestampKeyMap_.end(), rhs.timestampKeyMap_.begin())
+      && std::equal(timestampKeyMap_.begin(), timestampKeyMap_.end(),
+                    rhs.timestampKeyMap_.begin(), rhs.timestampKeyMap_.end())
       && retainedKeys_ == rhs.retainedKeys_;
 }
 

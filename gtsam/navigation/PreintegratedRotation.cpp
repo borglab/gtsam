@@ -39,16 +39,14 @@ void PreintegratedRotationParams::print(const string& s) const {
 
 bool PreintegratedRotationParams::equals(
     const PreintegratedRotationParams& other, double tol) const {
-  if (body_P_sensor) {
-    if (!other.body_P_sensor
-        || !assert_equal(*body_P_sensor, *other.body_P_sensor, tol))
-      return false;
-  }
-  if (omegaCoriolis) {
-    if (!other.omegaCoriolis
-        || !equal_with_abs_tol(*omegaCoriolis, *other.omegaCoriolis, tol))
-      return false;
-  }
+  if (body_P_sensor.has_value() != other.body_P_sensor.has_value() ||
+      omegaCoriolis.has_value() != other.omegaCoriolis.has_value())
+    return false;
+  if (body_P_sensor && !body_P_sensor->equals(*other.body_P_sensor, tol))
+    return false;
+  if (omegaCoriolis &&
+      !equal_with_abs_tol(*omegaCoriolis, *other.omegaCoriolis, tol))
+    return false;
   return equal_with_abs_tol(gyroscopeCovariance, other.gyroscopeCovariance, tol);
 }
 

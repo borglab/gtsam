@@ -91,12 +91,10 @@ class CameraSet : public std::vector<CAMERA, Eigen::aligned_allocator<CAMERA>> {
   /// equals
   bool equals(const CameraSet& p, double tol = 1e-9) const {
     if (this->size() != p.size()) return false;
-    bool camerasAreEqual = true;
     for (size_t i = 0; i < this->size(); i++) {
-      if (this->at(i).equals(p.at(i), tol) == false) camerasAreEqual = false;
-      break;
+      if (!this->at(i).equals(p.at(i), tol)) return false;
     }
-    return camerasAreEqual;
+    return true;
   }
 
   /**

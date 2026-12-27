@@ -910,5 +910,27 @@ TEST(BatchFixedLagSmoother, RetryIndeterminateSolve) {
 }
 
 /* ************************************************************************* */
+// Checks that smoothers with a different number of timestamps are not equal.
+TEST(BatchFixedLagSmoother, EqualsTimestamps) {
+  auto smoother = [](size_t numKeys) {
+    NonlinearFactorGraph graph;
+    Values values;
+    FixedLagSmoother::KeyTimestampMap timestamps;
+    for (size_t j = 0; j < numKeys; ++j) {
+      graph.addPrior<double>(j, 0.0);
+      values.insert(j, 0.0);
+      timestamps[j] = static_cast<double>(j);
+    }
+    BatchFixedLagSmoother result(10.0);
+    result.update(graph, values, timestamps);
+    return result;
+  };
+  const BatchFixedLagSmoother two = smoother(2), three = smoother(3);
+  EXPECT(two.FixedLagSmoother::equals(two));
+  EXPECT(!two.FixedLagSmoother::equals(three));
+  EXPECT(!three.FixedLagSmoother::equals(two));
+}
+
+/* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr);}
 /* ************************************************************************* */
