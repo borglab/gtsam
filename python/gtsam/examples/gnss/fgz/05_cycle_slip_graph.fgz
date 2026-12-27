@@ -2,7 +2,7 @@ fgz 1
 theme classic
 style node_size=8.8mm factor_size=3.6mm
 
-# Cycle slip on Satellite 2 between t=1 and t=2 with clock-projected double-difference factors
+# Cycle slip on Satellite 2 between t=1 and t=2 with double-difference factors
 # N_2 splits into N_2 (t=1) and N_2' (t=2), spawning one exact integer 2-cycle
 x1 = x(1)
 x2 = x(2)

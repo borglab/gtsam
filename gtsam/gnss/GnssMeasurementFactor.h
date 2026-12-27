@@ -114,9 +114,6 @@ class BatchKeySlots {
 template <>
 class BatchKeySlots<0> {};
 
-/// Select how an epoch eliminates the common receiver clock.
-enum class ClockElimination { DoubleDifference, Projection };
-
 /// The first keys describe an ECEF position or velocity, or the body states
 /// needed to compute them. Policy supplies any remaining shared and per-row
 /// keys.
@@ -579,20 +576,6 @@ class ClockEliminatingMeasurementFactor
   using typename Base::RowKeys;
 
  private:
-  ClockElimination mode_ = ClockElimination::DoubleDifference;
-
-  /// Whiten every observation, then optionally project out the clock.
-  template <class Derived>
-  void projectRows(Eigen::MatrixBase<Derived>& rows,
-                   bool removeClock = true) const {
-    const Eigen::Map<const Vector> sigmas(
-        this->epoch_.sigmas().data(),
-        static_cast<Eigen::Index>(this->epoch_.size()));
-    const Vector weights = sigmas.cwiseInverse();
-    rows.array().colwise() *= weights.array();
-    if (removeClock) projectClock(rows, weights);
-  }
-
   template <class Derived>
   void differenceRows(Eigen::MatrixBase<Derived>& rows) const {
     if (rows.rows()) {
@@ -601,42 +584,17 @@ class ClockEliminatingMeasurementFactor
     }
   }
 
-  Vector eliminateErrors(Vector errors) const {
-    if (doubleDifferenceMode()) {
-      if (errors.size()) {
-        differenceRows(errors);
-        return errors.tail(errors.size() - 1);
-      }
-    } else if (errors.size()) {
-      projectRows(errors);
-    }
-    return errors;
-  }
-
-  void eliminateJacobian(Matrix& jacobian) const {
-    if (doubleDifferenceMode()) {
-      if (jacobian.rows()) {
-        differenceRows(jacobian);
-        jacobian = jacobian.bottomRows(jacobian.rows() - 1).eval();
-      }
-    } else if (jacobian.rows()) {
-      projectRows(jacobian);
-    }
-  }
-
  protected:
   ClockEliminatingMeasurementFactor() = default;
 
   ClockEliminatingMeasurementFactor(
       const std::array<Key, std::tuple_size_v<States>>& keys,
-      ClockElimination mode, const Robust& robust,
-      const ArmStorage<Arm>& arm = {})
-      : Base(keys, robust, arm), mode_(mode) {}
+      const Robust& robust, const ArmStorage<Arm>& arm = {})
+      : Base(keys, robust, arm) {}
 
-  ClockEliminatingMeasurementFactor(Key key, ClockElimination mode,
-                                    const Robust& robust,
+  ClockEliminatingMeasurementFactor(Key key, const Robust& robust,
                                     const ArmStorage<Arm>& arm = {})
-      : Base({key}, robust, arm), mode_(mode) {}
+      : Base({key}, robust, arm) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   ClockEliminatingMeasurementFactor(const SharedNoiseModel& noise, Key key,
@@ -646,8 +604,7 @@ class ClockEliminatingMeasurementFactor
                                     const Model& targetModel,
                                     double targetMeasured,
                                     const ArmStorage<Arm>& arm = {})
-      : ClockEliminatingMeasurementFactor(
-            key, ClockElimination::DoubleDifference, nullptr, arm) {
+      : ClockEliminatingMeasurementFactor(key, nullptr, arm) {
     if (noise && noise->dim() != 1)
       throw std::invalid_argument("Expected a scalar DD noise model");
     Base::appendObservation(refKeys, refModel, refMeasured, 0.0, true);
@@ -657,20 +614,15 @@ class ClockEliminatingMeasurementFactor
   }
 #endif
 
-  bool doubleDifferenceMode() const {
-    return mode_ == ClockElimination::DoubleDifference;
-  }
-
   /// Append one observation and update the clock-eliminated noise model.
   void addClockEliminated(const RowKeys& keys, const Model& model,
                           double measured, double sigma = 1.0) {
     if (this->keys_.empty())
       throw std::logic_error("Use an epoch constructor to add observations");
-    const bool allowZero = this->epoch_.empty() && doubleDifferenceMode();
+    const bool allowZero = this->epoch_.empty();
     Epoch<Model>::checkedSigma(sigma, allowZero);
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-    if (doubleDifferenceMode() && this->epoch_.size() == 2 &&
-        this->epoch_.sigma(0) == 0.0) {
+    if (this->epoch_.size() == 2 && this->epoch_.sigma(0) == 0.0) {
       double targetSigma;
       Robust robust;
       extractScalarNoiseModel(this->noiseModel_, targetSigma, robust);
@@ -686,8 +638,7 @@ class ClockEliminatingMeasurementFactor
       return;
     }
 #endif
-    SharedNoiseModel noise =
-        this->epoch_.clockEliminatedNoiseWith(sigma, doubleDifferenceMode());
+    SharedNoiseModel noise = this->epoch_.clockEliminatedNoiseWith(sigma);
     Base::appendObservation(keys, model, measured, sigma, allowZero);
     this->noiseModel_ = std::move(noise);
   }
@@ -698,8 +649,7 @@ class ClockEliminatingMeasurementFactor
     ar.template register_type<SharedReferenceGaussian>();
     ar.template register_type<SharedClockRobust>();
     Base::serializeBase(ar, derived);
-    ar& boost::serialization::make_nvp("mode", mode_);
-    this->serializeObservations(ar, doubleDifferenceMode());
+    this->serializeObservations(ar, /*allowZeroFirst=*/true);
     if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
   }
 #endif
@@ -707,12 +657,9 @@ class ClockEliminatingMeasurementFactor
  public:
   using NoiseModelFactor::unwhitenedError;
 
-  /// Return the receiver-clock elimination mode for this epoch.
-  ClockElimination clockElimination() const { return mode_; }
-
   size_t dim() const override {
     const size_t n = this->epoch_.size();
-    return doubleDifferenceMode() && n ? n - 1 : n;
+    return n ? n - 1 : 0;
   }
 
   Vector unwhitenedError(const Values& values,
@@ -732,9 +679,14 @@ class ClockEliminatingMeasurementFactor
       return Vector(0);
     }
     Vector errors = Base::batchUnwhitened(values, H);
-    if (H)
-      for (auto& jacobian : *H) eliminateJacobian(jacobian);
-    return eliminateErrors(std::move(errors));
+    if (H) {
+      for (auto& jacobian : *H) {
+        differenceRows(jacobian);
+        jacobian = jacobian.bottomRows(dim()).eval();
+      }
+    }
+    differenceRows(errors);
+    return errors.tail(dim());
   }
 
   double error(const Values& values) const override {
@@ -746,16 +698,8 @@ class ClockEliminatingMeasurementFactor
     if (!dim()) return std::make_shared<JacobianFactor>();
     if (!this->active(values)) return nullptr;
     auto augmented = this->assemble(values);
-    if (doubleDifferenceMode()) {
-      differenceRows(augmented.matrix());
-      augmented.rowStart() = 1;
-    } else {
-      // SharedClockRobust removes the clock itself, after weighting. Removing
-      // it before as well would spread a rejected observation over all rows.
-      const auto* noise = this->noiseModel().get();
-      projectRows(augmented.matrix(),
-                  !dynamic_cast<const SharedClockRobust*>(noise));
-    }
+    differenceRows(augmented.matrix());
+    augmented.rowStart() = 1;
     return this->linearizeWithNoise(values, std::move(augmented));
   }
 
@@ -763,7 +707,7 @@ class ClockEliminatingMeasurementFactor
               double tol = 1e-9) const override {
     const auto* other =
         dynamic_cast<const ClockEliminatingMeasurementFactor*>(&expected);
-    return other && mode_ == other->mode_ && Base::equals(expected, tol);
+    return other && Base::equals(expected, tol);
   }
 };
 
@@ -863,8 +807,3 @@ using PppBatch =
                       std::tuple<double, double>, PppPolicy<Model>>;
 
 }  // namespace gtsam::gnss
-
-namespace gtsam {
-/// Alias for the shared Python and MATLAB enum.
-using ClockElimination = gnss::ClockElimination;
-}  // namespace gtsam

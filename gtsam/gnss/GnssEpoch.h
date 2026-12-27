@@ -168,9 +168,6 @@ class GTSAM_EXPORT IndependentRobust final : public noiseModel::Robust {
  * The result matches an explicit clock that is local to the factor and has no
  * prior. An observation with zero weight adds no information.
  *
- * Projected rows may still contain the clock. Removing it beforehand adds
- * rounding errors, which leave a trace of every rejected observation.
- *
  * noise() is the Gaussian model of the same rows. Dimensions and unwhitened
  * errors therefore do not depend on the loss, and GNC can remove it.
  */
@@ -201,8 +198,7 @@ class GTSAM_EXPORT SharedClockRobust final : public noiseModel::Robust {
   SharedClockRobust() = default;
 
   /// Construct from the observation sigmas, which must be positive, and the
-  /// Gaussian model of their clock-eliminated rows. That model has one row less
-  /// for differences from the first observation than for projected residuals.
+  /// Gaussian model of the n - 1 reference-minus-target differences.
   SharedClockRobust(const noiseModel::mEstimator::Base::shared_ptr& robust,
                     const SharedNoiseModel& eliminated, const Vector& sigmas);
 
@@ -234,17 +230,6 @@ inline double robustArgument(const noiseModel::mEstimator::Base& robust,
   return robust.reweightScheme() == noiseModel::mEstimator::Base::Block
              ? std::abs(rhs)
              : rhs;
-}
-
-/// Remove a shared clock from whitened residuals or augmented Jacobians.
-/// The right-hand projection must be evaluated before modifying the rows.
-template <class Derived, class Clock>
-void projectClock(Eigen::MatrixBase<Derived>& rows,
-                  const Eigen::MatrixBase<Clock>& invSigmas) {
-  if (invSigmas.size() == 0) return;
-  const auto mean =
-      ((invSigmas.transpose() * rows) / invSigmas.squaredNorm()).eval();
-  rows.noalias() -= invSigmas * mean;
 }
 
 /// Internal struct-of-arrays storage for one epoch of GNSS observations.
@@ -326,24 +311,16 @@ class Epoch {
   /// Build the clock-eliminated noise model after appending one more sigma.
   /// Scalar estimators weight each satellite. With a fixed reference, every
   /// difference already holds a single satellite, so its rows are weighted.
-  SharedNoiseModel clockEliminatedNoiseWith(double nextSigma,
-                                            bool ddMode) const {
+  SharedNoiseModel clockEliminatedNoiseWith(double nextSigma) const {
     const double firstSigma = sigmas_.empty() ? nextSigma : sigmas_.front();
     if (robust_ && firstSigma > 0.0 &&
         robust_->reweightScheme() == noiseModel::mEstimator::Base::Scalar) {
       Vector all(sigmas_.size() + 1);
       std::copy(sigmas_.begin(), sigmas_.end(), all.data());
       all(all.size() - 1) = nextSigma;
-      const SharedNoiseModel eliminated =
-          ddMode ? sharedReferenceNoise(firstSigma, all.tail(all.size() - 1),
-                                        nullptr)
-                 : SharedNoiseModel(noiseModel::Unit::Create(all.size()));
+      const auto eliminated =
+          sharedReferenceNoise(firstSigma, all.tail(all.size() - 1), nullptr);
       return std::make_shared<SharedClockRobust>(robust_, eliminated, all);
-    }
-    if (!ddMode) {
-      auto unit = noiseModel::Unit::Create(sigmas_.size() + 1);
-      return robust_ ? noiseModel::Robust::Create(robust_, unit)
-                     : SharedNoiseModel(unit);
     }
     if (sigmas_.empty()) {
       return sharedReferenceNoise(nextSigma, Vector(0), robust_);

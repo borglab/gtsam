@@ -2,7 +2,7 @@ fgz 1
 theme classic
 style node_size=8.8mm factor_size=3.6mm
 
-# Multi-epoch chain of clock-projected double-difference factors: shared SD ambiguities across epochs
+# Multi-epoch chain of double-difference factors: shared SD ambiguities across epochs
 x1 = x(1)
 x2 = x(2)
 x3 = x(3)
@@ -27,7 +27,7 @@ variable n1 (8.2, 4.6) color=violet!18
 variable n2 (8.2, 2.6) color=violet!18
 variable n3 (8.2, 0.6) color=violet!18
 
-# Middle column: Per-epoch clock-projected double-difference factors (zero nuisance variables)
+# Middle column: Per-epoch double-difference factors (zero nuisance variables)
 factor {x1, n1, n2, n3} (4.1, 4.6) color=teal!75!black
 factor {x2, n1, n2, n3} (4.1, 2.6) color=teal!75!black
 factor {x3, n1, n2, n3} (4.1, 0.6) color=teal!75!black

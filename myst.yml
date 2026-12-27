@@ -62,7 +62,7 @@ project:
         - file: ./gtsam/gnss/doc/ReceiverDifferenceGnssFactors.ipynb
         - file: ./gtsam/gnss/doc/SatelliteDifferenceGnssFactors.ipynb
         - file: ./gtsam/gnss/doc/DifferentialGnssFactors.ipynb
-        - file: ./gtsam/gnss/doc/ClockProjectionGnssFactors.ipynb
+        - file: ./gtsam/gnss/doc/SharedClockGnssFactors.ipynb
         - file: ./gtsam/gnss/doc/AmbiguityGraph.ipynb
       - file: ./gtsam/planning/doc/PlanningOverview.md
         title: Planning

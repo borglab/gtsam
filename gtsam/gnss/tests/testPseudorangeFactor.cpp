@@ -1025,8 +1025,7 @@ TEST(DoubleDifferencePseudorangeFactor, IndependentTargets) {
   fixed.sigma = 0.0;
   const auto huber = noiseModel::mEstimator::Huber::Create(
       1.345, noiseModel::mEstimator::Base::Scalar);
-  DoubleDifferencePseudorangeFactor batch(
-      0, gnss::ClockElimination::DoubleDifference, huber);
+  DoubleDifferencePseudorangeFactor batch(0, huber);
   batch.add(fixed.model, fixed.measured, fixed.sigma);
   batch.add(first.model, first.measured, first.sigma);
   batch.add(second.model, second.measured, second.sigma);
@@ -1037,8 +1036,7 @@ TEST(DoubleDifferencePseudorangeFactor, IndependentTargets) {
   double cost = 0;
   int i = 0;
   for (const auto& target : {first, second}) {
-    DoubleDifferencePseudorangeFactor scalar(
-        0, gnss::ClockElimination::DoubleDifference, huber);
+    DoubleDifferencePseudorangeFactor scalar(0, huber);
     scalar.add(fixed.model, fixed.measured, fixed.sigma);
     scalar.add(target.model, target.measured, target.sigma);
     const auto [Ai, bi] = scalar.linearize(values)->jacobian();

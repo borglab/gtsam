@@ -276,12 +276,9 @@ $$
 For `SingleDifferenceDopplerFactor` and its `Arm` variant, call
 `add(rangeRate, measured, sigma)` once per satellite. Convert each Doppler
 shift using its own wavelength and supply its own standard deviation in m/s.
-The `DoubleDifference` mode uses the first row as reference and
-accounts for the covariance shared by the differences. For Doppler this is
-one satellite difference, with no base receiver required.
-The default `Projection` mode removes the common receiver drift after whitening
-without choosing a reference satellite. A single observation contributes no velocity information.
-Both modes retain the individual satellite clock corrections.
+The first row supplies the reference. Subtracting each target cancels receiver drift
+while retaining each satellite clock correction. The noise model accounts for the
+shared reference. A single satellite produces no rows. No base receiver is needed.
 
 ## 3. Observations
 
@@ -322,7 +319,7 @@ Its leading keys supply the antenna state either directly or through a body pose
 | Row layout | Storage and key binding | Weighting |
 | --- | --- | --- |
 | Epoch batch | Struct-of-arrays epoch (`Epoch<Model>`) with shared keys and optional per-row keys | Independent observation sigmas and optional robust weighting (`Diagonal` or `IndependentRobust`) |
-| Clock-eliminating epoch | The same raw rows, with a dedicated intermediate factor layer | Correlated double-difference covariance or weighted projection, with `SharedClockRobust` for per-satellite weights |
+| Clock-eliminating epoch | The same raw rows, with a dedicated intermediate factor layer | Shared-reference covariance, with `SharedClockRobust` for per-satellite weights |
 
 ```cpp
 template <class Model, bool Arm, class States, class Clocks, class Policy>
@@ -363,24 +360,16 @@ $$
 
 Base and rover factors can share correction keys while keeping separate position and clock keys, with a survey prior optionally anchoring the base position.
 For `Differential*`, shifting every $\delta_s$ by a constant cancels a uniform receiver-clock shift, so anchor one clock or constrain the corrections.
-For `SatelliteDifference*`, each residual is evaluated at zero receiver clock and the clock is eliminated internally via `ClockElimination` (defaulting to `DoubleDifference`, with `Projection` also supported).
+For `SatelliteDifference*`, each residual is evaluated at zero receiver clock before taking reference-minus-target differences.
 By contrast, the `ReceiverDifference` epoch adds $c\Delta b$ directly to each single-difference prediction, where $\Delta b=b_r-b_B$ is in seconds.
 
 (gnss-clock-elimination)=
 ### 4.2. Clock elimination
 
-`ClockEliminatingMeasurementFactor` extends the shared raw row evaluator with the clock-elimination mode, reference covariance, projection weights, and residual/Jacobian transforms.
-Both `DoubleDifference*` and `SatelliteDifference*` reuse this layer for code and phase, defaulting to `ClockElimination::DoubleDifference` with `ClockElimination::Projection` also supported.
-[Single-difference Doppler](SingleDifferenceDopplerFactors.ipynb) uses the same layer to eliminate receiver clock drift.
-Both Doppler variants default to projection. Call `add(rangeRate, measured, sigma)` once per satellite, with the measured rate and sigma in m/s.
-
-```cpp
-enum class ClockElimination { DoubleDifference, Projection };
-```
-
-Both modes store one row per satellite and evaluate the same raw residual and Jacobian rows.
-Require at least two observations per batch. For a single satellite, reference differencing produces zero rows and projection produces one zero row.
-Construct the factor with the receiver key (plus `LeverArm` for `Arm` variants), then append each `(model, measured, sigma)` row and, for phase, its ambiguity key; in reference-differencing mode, the first observation becomes the reference.
+`ClockEliminatingMeasurementFactor` applies the same reference-minus-target transform to residuals and Jacobians for code, phase and [single-difference Doppler](SingleDifferenceDopplerFactors.ipynb).
+Construct the batch with the receiver key or keys, a `LeverArm` for Arm variants and an optional robust estimator.
+Call `add` once per satellite with its model, measurement and standard deviation, including any correction and ambiguity keys.
+The first observation is the reference. For $M$ observations, `epoch().size()` is $M$ and `dim()` is $\max(0,M-1)$. At least two observations are needed to constrain the state.
 
 For **double differences**, group observations by epoch, constellation, and frequency, because inter-constellation biases introduce fractional cycles even at identical carrier frequencies.
 Each observation $z_s$ is **rover minus base** in meters, which cancels the common satellite clock term.
@@ -417,16 +406,12 @@ If the rest of the graph leaves this direction unconstrained, anchor one referen
 With a common wavelength, the shift cancels in the unweighted cycle differences that `AmbiguityGraph` resolves.
 With distinct wavelengths (GLONASS FDMA) it does not, so keep ambiguities from different channels float.
 
-In projection mode, let $v_i=1/\sigma_i$; the factor whitens every single-difference residual and Jacobian row and applies
+With positive independent observation sigmas, changing the reference preserves Gaussian cost and information.
+The noise model also retains the covariance determinant for comparing Gaussian likelihoods with different noise levels.
+For satellite diagnostics, let `d = factor.unwhitenedError(values)`. In Python, `r = np.r_[0., -d]` recovers one residual per satellite relative to the reference, in meters or m/s.
+To recover the former centered residuals, subtract `np.average(r, weights=1 / sigmas**2)` from `r`, then divide by `sigmas` only if standardized coordinates are needed.
 
-$$
-P=I-\frac{vv^\mathsf{T}}{v^\mathsf{T}v}.
-$$
-
-Every $\sigma_i$ must be strictly positive in projection mode.
-For $M$ observations, reference differencing produces $M-1$ rows while projection produces $M$ rows of rank $M-1$, yet both modes yield identical Gaussian information and cost.
-
-**Robust weighting.** With `ReweightScheme::Block` (the default for Huber and Cauchy), `DoubleDifference*` and `SatelliteDifference*` eliminate the clock first. Both modes then compute one weight from the norm of the factor's whitened residual vector.
+**Robust weighting.** With `ReweightScheme::Block` (the default for Huber and Cauchy), `DoubleDifference*` and `SatelliteDifference*` eliminate the clock first. The factors then compute one weight from the norm of the factor's whitened residual vector.
 A single outlier can therefore reduce the influence of every satellite in that batch while preserving their relative weights.
 
 `Scalar` gives each satellite its own weight. The eliminated rows mix satellites, so `SharedClockRobust` recovers each residual $r_i$ up to the common clock $b$ and minimizes

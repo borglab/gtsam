@@ -268,13 +268,13 @@
       <p>
         GTSAM organizes its differential GNSS factors by which nuisance variables they eliminate.
         The <code>Differential*</code> factors keep both receiver clocks and satellite corrections explicit.
-        With a surveyed base, <code>ReceiverDifference*</code> eliminates satellite corrections and retains the differential clock; the examples below use <code>DoubleDifference*</code> in clock-projection mode to eliminate both.
-        For independent Gaussian noise, this projection matches correlated double differencing without choosing a pivot satellite.
+        With a surveyed base, <code>ReceiverDifference*</code> eliminates satellite corrections and retains the differential clock.
+        <code>DoubleDifference*</code> also eliminates that clock by subtracting each target from the reference.
         <code>AmbiguityGraph</code> and <code>gtsam::Lattice</code> then rank the most likely integer hypotheses.
         Six examples follow, moving from a single-epoch cold start to a real NOAA CORS baseline.
       </p>
       <div class="metrics" id="hero-metrics">
-        <div class="metric"><div class="val" id="m-eq">--</div><div class="lbl">Clock-projection vs. classical DD float difference</div></div>
+        <div class="metric"><div class="val" id="m-eq">--</div><div class="lbl">Batched vs. classical DD float difference</div></div>
         <div class="metric"><div class="val" id="m-lll">--</div><div class="lbl">LLL condition-number reduction (Example 1)</div></div>
         <div class="metric"><div class="val" id="m-multi">--</div><div class="lbl">10-epoch Hybrid MAP / BIE 3D error</div></div>
         <div class="metric"><div class="val" id="m-canyon">--</div><div class="lbl">Dual-frequency urban canyon max 3D error</div></div>
@@ -296,7 +296,7 @@
           <button class="fg-tab active" data-fg="0">1. Full Latent Model (1 Sat)</button>
           <button class="fg-tab" data-fg="1">2. Eliminate Satellite Bias &delta;u<sup>s</sup></button>
           <button class="fg-tab" data-fg="2">3. ReceiverDifference* (Explicit &Delta;c)</button>
-          <button class="fg-tab" data-fg="3">4. DoubleDifference* (Clock Projection)</button>
+          <button class="fg-tab" data-fg="3">4. DoubleDifference* (Shared Clock Elimination)</button>
         </div>
         <div class="fg-stage">
           <img id="fg-img" src="fgz/01_single_sat_anatomy.svg" alt="Factor graph diagram" />
@@ -306,7 +306,7 @@
           <strong>Summary.</strong>
           First, <code>ReceiverDifference*</code> (and its <code>*Arm</code> variants) differences each rover and base observation per satellite to cancel <em>&delta;u<sup>s</sup>(t)</em> while keeping the scalar differential clock <em>&Delta;c(t)</em> explicit in seconds, scaled by the speed of light in meters.
           This means temporal clock-smoothness, Doppler, or OCXO priors attach directly to the clock node.
-          Second, <code>DoubleDifference*</code> defaults to row-0 reference differencing (<code>ClockElimination::DoubleDifference</code>), whereas these examples explicitly pass <code>ClockElimination::Projection</code> to apply a closed-form <em>O(M)</em> rank-1 weighted centering <em>P<sub>c</sub> = I - v v<sup>T</sup> / &Vert;v&Vert;<sup>2</sup></em> (<em>v<sub>s</sub> = 1/&sigma;<sub>s</sub></em>) and eliminate <em>&Delta;c(t)</em> analytically without choosing a reference satellite; zero nuisance variables remain on the rover's IMU backbone.
+          Second, <code>DoubleDifference*</code> subtracts each target from the first observation and accounts for their shared reference noise. This eliminates the differential clock at each epoch.
           In both families, <code>AmbiguityCutSpaceFactor</code> (<em>f<sub>cut</sub></em>) pins the single zero-sum gauge mode <em>&sum;<sub>s</sub> N<sub>r,s</sub> = 0</em> per rover and frequency.
           All six examples below solve the resulting batched differential factor graphs directly.
         </p>
@@ -387,14 +387,14 @@
       <h2>Example 4: Cooperative Multi-Rover Network (R = 3, S = 8)</h2>
       <p class="section-lead">
         Surveyed Base B and Rovers A<sub>1</sub> and A<sub>2</sub> share 8 satellites with a weak 8 cm cooperative baseline factor <em>f<sub>base</sub></em>.
-        Each rover keeps its own decoupled IMU and odometry backbone, pairs it with independent <code>DoubleDifference*</code> projection factors against known <em>x<sub>B</sub></em>, and carries its own zero-sum <code>AmbiguityCutSpaceFactor</code> prior.
+        Each rover keeps its own decoupled IMU and odometry backbone, pairs it with independent <code>DoubleDifference*</code> factors against known <em>x<sub>B</sub></em>, and carries its own zero-sum <code>AmbiguityCutSpaceFactor</code> prior.
         <code>AmbiguityGraph</code> resolves all (3 - 1)(8 - 1) = 14 integer cycles jointly with weight <em>w<sub>0</sub> = 1.0</em>.
         At the final epoch, the 3D position errors decrease from 1.88 cm and 5.31 cm (float) to 0.50 cm and 1.19 cm.
       </p>
       <div class="card">
         <div class="fg-inline">
           <img src="fgz/07_multi_rover_network.svg" alt="Multi-rover factor graph" />
-          <div class="cap">In this decoupled multi-rover factor graph, each rover pairs its own IMU backbone with <code>DoubleDifference*</code> projection factors against known <em>x<sub>B</sub></em>, coupled only through cooperative baseline factors <em>f<sub>base</sub></em>.</div>
+          <div class="cap">In this decoupled multi-rover factor graph, each rover pairs its own IMU backbone with <code>DoubleDifference*</code> factors against known <em>x<sub>B</sub></em>, coupled only through cooperative baseline factors <em>f<sub>base</sub></em>.</div>
         </div>
         <div class="grid-2">
           <div id="plot-ex4-traj" class="plot-box"></div>
@@ -615,7 +615,7 @@
         const ts2 = data.ex2.steps.map(s => s.T);
         Plotly.newPlot("plot-ex2-conv", [
           { x: ts2, y: data.ex2.steps.map(s => s.err_spp_cm), mode: "lines+markers", name: "Coarse SPP" },
-          { x: ts2, y: data.ex2.steps.map(s => s.err_float_cm), mode: "lines+markers", name: "Clock-Projected Float" },
+          { x: ts2, y: data.ex2.steps.map(s => s.err_float_cm), mode: "lines+markers", name: "Double Difference Float" },
           { x: ts2, y: data.ex2.steps.map(s => s.err_bie_cm), mode: "lines+markers", name: "Hybrid BIE Mixture" },
           { x: ts2, y: data.ex2.steps.map(s => s.err_map_cm), mode: "lines+markers", name: "Hybrid MAP", line: { width: 3 } }
         ], {
@@ -694,7 +694,7 @@
 
         Plotly.newPlot("plot-ex5-err", [
           { x: data.ex5.epochs, y: data.ex5.err_spp_cm, mode: "lines+markers", name: "Coarse SPP", line: { color: "#94a3b8", dash: "dot" } },
-          { x: data.ex5.epochs, y: data.ex5.err_float_cm, mode: "lines+markers", name: "Clock-Projected Float", line: { color: "#d97706" } },
+          { x: data.ex5.epochs, y: data.ex5.err_float_cm, mode: "lines+markers", name: "Double Difference Float", line: { color: "#d97706" } },
           { x: data.ex5.epochs, y: data.ex5.err_map_cm, mode: "lines+markers", name: "Dual-Freq Hybrid MAP", line: { color: "#16a34a", width: 3 } }
         ], {
           title: "Urban Canyon 3D Error (3 Sats Dropped Epochs 5-10 + 2 Cycle Slips)",
@@ -718,7 +718,7 @@
           const ts6 = ex6.steps.map(s => s.T);
           Plotly.newPlot("plot-ex6-conv", [
             { x: ts6, y: ex6.steps.map(s => s.horiz_spp_cm), mode: "lines+markers", name: "Coarse SPP", line: { color: "#94a3b8", dash: "dot" } },
-            { x: ts6, y: ex6.steps.map(s => s.horiz_float_cm), mode: "lines+markers", name: "Clock-Projected Float", line: { color: "#d97706" } },
+            { x: ts6, y: ex6.steps.map(s => s.horiz_float_cm), mode: "lines+markers", name: "Double Difference Float", line: { color: "#d97706" } },
             { x: ts6, y: ex6.steps.map(s => s.horiz_bie_cm), mode: "lines+markers", name: "Hybrid BIE Mixture", line: { color: "#2563eb" } },
             { x: ts6, y: ex6.steps.map(s => s.horiz_map_cm), mode: "lines+markers", name: `Hybrid MAP (${ex6.steps[ex6.steps.length - 1].horiz_map_cm.toFixed(2)} cm @ T=${ex6.steps[ex6.steps.length - 1].T})`, line: { color: "#16a34a", width: 3 } }
           ], {

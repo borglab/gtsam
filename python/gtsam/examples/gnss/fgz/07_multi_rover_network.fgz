@@ -2,7 +2,7 @@ fgz 1
 theme classic
 style node_size=8.8mm factor_size=3.6mm
 
-# Multi-rover RTK with decoupled per-rover chains of clock-projected double-difference factors + inter-rover baseline
+# Multi-rover RTK with decoupled per-rover chains of double-difference factors + inter-rover baseline
 xA1 = x_A(1)
 xA2 = x_A(2)
 xB1 = x_B(1)
@@ -37,7 +37,7 @@ variable nA2 (9.4, 3.6) color=violet!18
 variable nB1 (9.4, 1.2) color=violet!18
 variable nB2 (9.4, -0.2) color=violet!18
 
-# Independent per-rover clock-projected double-difference factors (relative to known basePos)
+# Independent per-rover double-difference factors (relative to known basePos)
 factor {xA1, nA1, nA2} (6.2, 4.8) color=blue!75!black
 factor {xA2, nA1, nA2} (6.2, 3.8) color=blue!75!black
 factor {xB1, nB1, nB2} (6.2, 1.0) color=teal!75!black
