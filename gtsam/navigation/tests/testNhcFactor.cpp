@@ -66,6 +66,29 @@ TEST(NhcFactor, Jacobians) {
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
 }
 
+// Keyed calibration must reproduce the fixed residual and its derivatives.
+TEST(NhcFactor, CalibrationKeys) {
+  const Key arm = symbol_shorthand::L(0);
+  const Vector2 angles(-0.13, 0.24);
+  const Rot3 mount = NhcFactorCalib::MountRotation(angles, kMountRotation);
+  const NhcFactor fixed(X(0), V(0), kAngularVelocity, kLeverArm, kModel, mount);
+  Values values;
+  values.insert(X(0), kPose);
+  values.insert(V(0), kVelocity);
+  values.insert(arm, kLeverArm);
+  values.insert(M(0), angles);
+  for (const auto& factor : {
+           NhcFactor(X(0), V(0), kAngularVelocity, arm, mount, kModel),
+           NhcFactor(X(0), V(0), kAngularVelocity, kLeverArm, M(0),
+                     kMountRotation, kModel),
+           NhcFactor(X(0), V(0), kAngularVelocity, arm, M(0), kMountRotation,
+                     kModel)}) {
+    EXPECT(assert_equal(fixed.unwhitenedError(values),
+                        factor.unwhitenedError(values), 1e-12));
+    EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
+  }
+}
+
 // Analytic Jacobians of NhcFactorCalib match numerical derivatives (both
 // default identity and non-trivial reference mountRotation).
 TEST(NhcFactorCalib, Jacobians) {

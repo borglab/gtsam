@@ -978,6 +978,35 @@ virtual class NhcFactor : gtsam::NoiseModelFactor {
             const gtsam::noiseModel::Base* model,
             const gtsam::Rot3& mountRotation);
 
+  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
+            const gtsam::Vector3& angularVelocity,
+            const gtsam::Vector3& leverArm, const gtsam::Rot3& rotation,
+            const gtsam::noiseModel::Base* model);
+  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
+            const gtsam::Vector3& angularVelocity,
+            const gtsam::Vector3& leverArm, gtsam::Key pitchYawKey,
+            const gtsam::noiseModel::Base* model);
+  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
+            const gtsam::Vector3& angularVelocity,
+            const gtsam::Vector3& leverArm, gtsam::Key pitchYawKey, const gtsam::Rot3& reference,
+            const gtsam::noiseModel::Base* model);
+  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
+            const gtsam::Vector3& angularVelocity,
+            gtsam::Key leverArmKey,
+            const gtsam::noiseModel::Base* model);
+  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
+            const gtsam::Vector3& angularVelocity,
+            gtsam::Key leverArmKey, const gtsam::Rot3& rotation,
+            const gtsam::noiseModel::Base* model);
+  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
+            const gtsam::Vector3& angularVelocity,
+            gtsam::Key leverArmKey, gtsam::Key pitchYawKey,
+            const gtsam::noiseModel::Base* model);
+  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
+            const gtsam::Vector3& angularVelocity,
+            gtsam::Key leverArmKey, gtsam::Key pitchYawKey, const gtsam::Rot3& reference,
+            const gtsam::noiseModel::Base* model);
+
   // Standard Interface
   gtsam::Vector evaluateError(const gtsam::Pose3& pose,
                               const gtsam::Vector3& velocity) const;

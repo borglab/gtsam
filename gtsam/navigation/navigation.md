@@ -83,7 +83,7 @@ The constraints nest for a single direction: the heading is the azimuth part of 
 ### Body-Frame Velocity
 
 - **[BodyVelocityFactor](doc/BodyVelocityFactor.ipynb)**: Velocity over ground, measured by a body-fixed sensor such as a Doppler radar, a Doppler velocity log (DVL), or wheel odometry, with `BodyVelocityFactorCalib` for estimating the pose of the sensor and its scale.
-- **[NhcFactor](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/NhcFactor.h)**: Non-holonomic constraint of a wheeled vehicle, with `NhcFactorCalib` for estimating the pitch and yaw of its mounting.
+- **[NhcFactor](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/NhcFactor.h)**: Non-holonomic constraint of a wheeled vehicle, with optional lever arm and mounting calibration.
 
 These factors connect a `Pose3` and a navigation-frame velocity, the variables of `ImuFactor`. They share one model, the velocity of a body-fixed point in a frame fixed to the body, and differ in what they measure and which constants they estimate:
 
@@ -91,8 +91,17 @@ These factors connect a `Pose3` and a navigation-frame velocity, the variables o
 |---|---|---|
 | [`BodyVelocityFactor`](doc/BodyVelocityFactor.ipynb) | velocity; the noise model says which components | |
 | [`BodyVelocityFactorCalib`](doc/BodyVelocityFactor.ipynb) | the same | sensor pose and scale |
-| `NhcFactor` | zero lateral and vertical velocity | |
+| `NhcFactor` | zero lateral and vertical velocity | optional lever arm, mounting pitch and yaw, or both |
 | `NhcFactorCalib` | the same | mounting pitch and yaw |
+
+Pass a body-frame `Vector3` or its key for the lever arm. For the mounting,
+pass a fixed `Rot3` or a key for a `Vector2` correction in radians, ordered
+as pitch and yaw. An optional reference rotation follows the correction key.
+The effective rotation is `reference * Rz(yaw) * Ry(pitch)`.
+
+```python
+graph.add(gtsam.NhcFactor(x, v, omega, arm_key, pitch_yaw_key, reference, noise))
+```
 
 ### Magnetic Field Integration
 
