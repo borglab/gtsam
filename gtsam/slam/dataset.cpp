@@ -218,6 +218,11 @@ GTSAM_EXPORT std::map<size_t, Point2> parseVariables<Point2>(
 }
 
 /* ************************************************************************* */
+static SharedNoiseModel wrapNoiseModel(const SharedNoiseModel &model,
+                                       KernelFunctionType kernelFunctionType,
+                                       const char *loader);
+
+/* ************************************************************************* */
 // Interpret noise parameters according to flags
 static SharedNoiseModel createNoiseModel(
     const Vector6 &v, bool smart, NoiseFormat noiseFormat,
@@ -284,20 +289,24 @@ static SharedNoiseModel createNoiseModel(
     throw std::invalid_argument("load2D: invalid noise format");
   }
 
+  return wrapNoiseModel(model, kernelFunctionType, "load2D");
+}
+
+static SharedNoiseModel wrapNoiseModel(const SharedNoiseModel &model,
+                                       KernelFunctionType kernelFunctionType,
+                                       const char *loader) {
   switch (kernelFunctionType) {
   case KernelFunctionTypeNONE:
     return model;
-    break;
   case KernelFunctionTypeHUBER:
     return noiseModel::Robust::Create(
         noiseModel::mEstimator::Huber::Create(1.345), model);
-    break;
   case KernelFunctionTypeTUKEY:
     return noiseModel::Robust::Create(
         noiseModel::mEstimator::Tukey::Create(4.6851), model);
-    break;
   default:
-    throw std::invalid_argument("load2D: invalid kernel function type");
+    throw std::invalid_argument(std::string(loader) +
+                                ": invalid kernel function type");
   }
 }
 
@@ -767,10 +776,13 @@ void save2D(const NonlinearFactorGraph &graph, const Values &config,
 }
 
 /* ************************************************************************* */
+static GraphAndValues load3DWithKernel(const std::string &filename,
+                                       KernelFunctionType kernelFunctionType);
+
 GraphAndValues readG2o(const std::string &g2oFile, const bool is3D,
                        KernelFunctionType kernelFunctionType) {
   if (is3D) {
-    return load3D(g2oFile);
+    return load3DWithKernel(g2oFile, kernelFunctionType);
   } else {
     // just call load2D
     size_t maxIndex = 0;
@@ -1128,6 +1140,7 @@ template <> struct ParseMeasurement<Pose3> {
   // The arguments
   std::shared_ptr<Sampler> sampler;
   size_t maxIndex;
+  KernelFunctionType kernelFunctionType = KernelFunctionTypeNONE;
 
   // The actual parser
   std::optional<BinaryMeasurement<Pose3>> operator()(std::istream &is,
@@ -1151,8 +1164,9 @@ template <> struct ParseMeasurement<Pose3> {
       if (sampler)
         T12 = sampler->perturb(T12);
 
-      return BinaryMeasurement<Pose3>(id1, id2, T12,
-                                      noiseModel::Gaussian::Information(m));
+      const auto model = noiseModel::Gaussian::Information(m);
+      return BinaryMeasurement<Pose3>(
+          id1, id2, T12, wrapNoiseModel(model, kernelFunctionType, "load3D"));
     } else if (tag == "EDGE_SE3:QUAT") {
       double x, y, z;
       Quaternion q;
@@ -1172,7 +1186,7 @@ template <> struct ParseMeasurement<Pose3> {
       SharedNoiseModel model = noiseModel::Gaussian::Information(mgtsam);
 
       return BinaryMeasurement<Pose3>(
-          id1, id2, T12, noiseModel::Gaussian::Information(mgtsam));
+          id1, id2, T12, wrapNoiseModel(model, kernelFunctionType, "load3D"));
     } else
       return std::nullopt;
   }
@@ -1236,6 +1250,11 @@ parseFactors<Pose3>(const std::string &filename,
 
 /* ************************************************************************* */
 GraphAndValues load3D(const std::string &filename) {
+  return load3DWithKernel(filename, KernelFunctionTypeNONE);
+}
+
+static GraphAndValues load3DWithKernel(const std::string &filename,
+                                       KernelFunctionType kernelFunctionType) {
   auto graph = std::make_shared<NonlinearFactorGraph>();
   auto initial = std::make_shared<Values>();
   std::map<size_t, Pose3> offsets;
@@ -1254,7 +1273,7 @@ GraphAndValues load3D(const std::string &filename) {
   parseLines(filename, parseVertex);
 
   // Parse factors without synthesizing any missing vertices.
-  ParseFactor<Pose3> parseFactor({nullptr, 0});
+  ParseFactor<Pose3> parseFactor({nullptr, 0, kernelFunctionType});
   ParseMeasurement<BearingRange3D> parseTrackMeasurement{&offsets};
   Parser<int> parseFactorLine = [&](std::istream &is, const std::string &tag) {
     if (auto factor = parseFactor(is, tag)) {
