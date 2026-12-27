@@ -224,7 +224,7 @@ class TestAmbiguityGraph(unittest.TestCase):
 
     def test_ambiguity_signals(self):
         """Only tracked, estimated signals above the mask enter their system and band."""
-        from gtsam.examples.navigation.gnss import gnss_frontend as frontend
+        from gtsam.examples.gnss import gnss_frontend as frontend
 
         def key(sat, band):
             return N(2 * sat + band)
@@ -248,7 +248,7 @@ class TestAmbiguityGraph(unittest.TestCase):
 
     def test_frontend_map_default_vs_opt_in_ratio_and_par(self):
         """Distinguishes MAP default from opt-in ratio validation, PAR singularity recovery, and ties."""
-        from gtsam.examples.navigation.gnss.gnss_frontend import _resolve_grouped_sd_lattice
+        from gtsam.examples.gnss.gnss_frontend import _resolve_grouped_sd_lattice
 
         x_float = np.zeros(3)
         p_xn = np.array([[1.0, 0.0, 0.0, 0.0],
