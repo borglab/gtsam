@@ -35,6 +35,9 @@
 \defgroup navigation Navigation
 @{ @}
 
+\defgroup gnss GNSS
+@{ @}
+
 \defgroup nonlinear Nonlinear
 @{ @}
 

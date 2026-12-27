@@ -6,7 +6,6 @@ if(GTSAM_HAVE_GEOGRAPHICLIB)
 else()
   list(APPEND tests_excluded
        testGeographicLib.cpp
-       testGPSFactor.cpp
        testMagFactor.cpp)
 endif()
 

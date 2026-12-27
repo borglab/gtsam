@@ -38,6 +38,7 @@ if (GTSAM_BUILD_DOCS)
         gtsam/inference
         gtsam/linear
         gtsam/navigation
+        gtsam/gnss
         gtsam/nonlinear
         gtsam/sam
         gtsam/sfm
