@@ -649,6 +649,32 @@ string outputFile(const string& name) {
 }  // namespace
 
 /* ************************************************************************* */
+// Both Pose3 edge formats give a whitened translation error of 10.
+TEST(dataSet, readG2o3DRobustKernels) {
+  const string filename = outputFile(".robust.g2o");
+  {
+    ofstream file(filename);
+    file << "VERTEX_SE3:QUAT 0 0 0 0 0 0 0 1\n"
+         << "VERTEX_SE3:QUAT 1 5 0 0 0 0 0 1\n"
+         << "EDGE_SE3:QUAT 0 1 0 0 0 0 0 0 1 "
+         << "4 0 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0 0 1 0 1\n"
+         << "EDGE3 0 1 0 0 0 0 0 0 "
+         << "1 0 0 0 0 0 1 0 0 0 0 1 0 0 0 4 0 0 1 0 1\n";
+  }
+
+  const auto [plain, values] = readG2o(filename, true);
+  const auto huber = readG2o(filename, true, KernelFunctionTypeHUBER).first;
+  const auto tukey = readG2o(filename, true, KernelFunctionTypeTUKEY).first;
+  for (size_t i = 0; i < 2; ++i) {
+    EXPECT_DOUBLES_EQUAL(50.0, plain->at(i)->error(*values), 1e-10);
+    EXPECT_DOUBLES_EQUAL(1.345 * (10 - 1.345 / 2), huber->at(i)->error(*values),
+                         1e-10);
+    EXPECT_DOUBLES_EQUAL(4.6851 * 4.6851 / 6, tukey->at(i)->error(*values),
+                         1e-10);
+  }
+}
+
+/* ************************************************************************* */
 // With default options the writers keep their historical six significant
 // digits, so committed datasets stay reproducible.
 TEST(dataSet, writeG2oDefaultPrecisionIsUnchanged) {
