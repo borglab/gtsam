@@ -91,7 +91,7 @@ Point2 Cal3Bundler::calibrate(const Point2& pi, OptionalJacobian<2, 3> Dcal,
   Point2 pn;
 
   // iterate until the uncalibrate is close to the actual pixel coordinate
-  const int maxIterations = 10;
+  const int maxIterations = 25;
   int iteration = 0;
   do {
     // initialize pn with distortion included

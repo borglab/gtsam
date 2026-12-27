@@ -56,6 +56,14 @@ TEST(Cal3Bundler, Calibrate) {
 }
 
 /* ************************************************************************* */
+// Barrel distortion of a typical wide lens, towards the corner of the image.
+TEST(Cal3Bundler, CalibrateStrongDistortion) {
+  const Cal3Bundler wide(1500, -0.3, 0.054, 1000, 2000);
+  const Point2 pn(0.55, 0.4);
+  EXPECT(assert_equal(pn, wide.calibrate(wide.uncalibrate(pn)), 1e-5));
+}
+
+/* ************************************************************************* */
 Point2 uncalibrate_(const Cal3Bundler& k, const Point2& pt) {
   return k.uncalibrate(pt);
 }

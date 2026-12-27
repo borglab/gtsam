@@ -190,6 +190,16 @@ Point2 calibrate_(const Cal3Fisheye& k, const Point2& pt) {
 }
 
 /* ************************************************************************* */
+// With positive distortion, a ray 80 degrees off the optical axis has a
+// distorted angle of more than 90 degrees.
+TEST(Cal3Fisheye, calibrateWideAngle) {
+  const Cal3Fisheye wide(fx, fy, s, u0, v0, 0.1, 0, 0, 0);
+  const double r = tan(80 * M_PI / 180);
+  const Point2 pi(r * cos(0.4), r * sin(0.4));
+  EXPECT(assert_equal(pi, wide.calibrate(wide.uncalibrate(pi)), 1e-5));
+}
+
+/* ************************************************************************* */
 TEST(Cal3Fisheye, Dcalibrate) {
   Point2 p(0.5, 0.5);
   Point2 pi = K.uncalibrate(p);

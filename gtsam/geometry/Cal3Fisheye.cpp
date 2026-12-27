@@ -110,14 +110,33 @@ Point2 Cal3Fisheye::calibrate(const Point2& uv, OptionalJacobian<2, 9> Dcal,
   const double u = uv.x(), v = uv.y();
   const double yd = (v - v0_) / fy_;
   const double xd = (u - s_ * yd - u0_) / fx_;
-  const double theta = sqrt(xd * xd + yd * yd);
-  
+  const double thetaD = sqrt(xd * xd + yd * yd);
+
+  // thetaD includes the distortion. Remove it by solving
+  //   thetaD = theta * (1 + k1*theta^2 + k2*theta^4 + k3*theta^6 + k4*theta^8)
+  // for the angle theta of the incoming ray. Otherwise, positive distortion
+  // could push the angle past 90 degrees, where tan() changes sign.
+  double theta = thetaD;
+  bool solved = false;
+  for (int i = 0; i < 10 && !solved; ++i) {
+    const double t2 = theta * theta;
+    const double f =
+        theta * (1 + t2 * (k1_ + t2 * (k2_ + t2 * (k3_ + t2 * k4_)))) - thetaD;
+    const double df =
+        1 + t2 * (3 * k1_ + t2 * (5 * k2_ + t2 * (7 * k3_ + t2 * 9 * k4_)));
+    if (df <= 0) break;
+    theta -= f / df;
+    solved = std::abs(f) < 1e-9;
+  }
+  // Without a solution in front of the camera, use the distorted angle.
+  if (!solved || theta < 0 || theta >= M_PI_2) theta = thetaD;
+
   // Provide initial guess for the Gauss-Newton search.
   // The angular coordinates given by (xd, yd) are mapped back to
   // the focal plane of the perspective undistorted projection pi.
   // See Cal3Unified.calibrate() using the same pattern for the 
   // undistortion of omnidirectional fisheye projection.
-  const double scale = (theta > 0) ? tan(theta) / theta : 1.0;
+  const double scale = (thetaD > 0) ? tan(theta) / thetaD : 1.0;
   Point2 pi(scale * xd, scale * yd);
 
   // Perform newtons method, break when solution converges past tol_,
