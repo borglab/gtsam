@@ -629,6 +629,27 @@ TEST(GncOptimizer, calculateWeightsTLSSuperLinear2) {
 }
 
 /* ************************************************************************* */
+// Empty measurements leave an inactive slot and preserve subsequent indices.
+TEST(GncOptimizer, ZeroDimensionalFactor) {
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<PriorFactor<Vector>>(X(0), Vector(0),
+                                            noiseModel::Unit::Create(0));
+  graph.emplace_shared<PriorFactor<Point3>>(X(1), Point3::Zero(),
+                                            noiseModel::Unit::Create(3));
+  Values values;
+  values.insert(X(1), Point3(1, 2, 3));
+  GncParams<LevenbergMarquardtParams> params;
+  GncOptimizer<decltype(params)> optimizer(graph, values, params);
+  const Vector& thresholds = optimizer.getInlierCostThresholds();
+  EXPECT_LONGS_EQUAL(2, thresholds.size());
+  DOUBLES_EQUAL(5.67243, thresholds(1), 1e-5);
+  const auto weighted = optimizer.makeWeightedGraph(Vector2(1, 0.5));
+  EXPECT(!weighted[0]);
+  DOUBLES_EQUAL(3.5, weighted.error(values), 1e-10);
+  EXPECT(optimizer.optimize().at<Point3>(X(1)).norm() < 1e-5);
+}
+
+/* ************************************************************************* */
 // A scalar loop weight must preserve the weak direction of a correlated factor.
 TEST(GncOptimizer, CorrelatedLoopWeight) {
   Values values;
