@@ -55,8 +55,27 @@ namespace gtsam {
  * vertical).
  *
  * Pass a Vector3 key for the lever arm and/or a Vector2 [pitch, yaw] key
- * for the correction to a fixed mounting rotation. Roll about the forward
- * axis is unobservable from NHC alone.
+ * for the correction to a fixed mounting rotation. The effective rotation
+ * is mountRotation * Rz(yaw) * Ry(pitch). Use unwhitenedError(values)
+ * to evaluate factors with calibration keys.
+ *
+ * Roll about the vehicle's forward axis is unobservable from NHC alone. Keeping
+ * any large/coarse mounting orientation (e.g. 90/180-deg mounting) in
+ * mountRotation and estimating only a local [pitch, yaw] correction initialized
+ * near [0, 0] removes that gauge freedom while preserving lateral/vertical axes
+ * (supporting anisotropic noise) and standard PriorFactor<Vector2> /
+ * BetweenFactor<Vector2>. At a solution with nonzero forward speed, yaw
+ * sensitivity is proportional to cos(pitch) and vanishes at a +/-90-deg
+ * correction pitch. Mounting pitch and yaw also remain correlated with errors
+ * in the body attitude, so other measurements must still constrain the body
+ * attitude.
+ *
+ * Under the forward/backward flip [-pitch, yaw + pi], the forward axis
+ * reverses and the lateral residual changes sign while the vertical residual is
+ * unchanged: both orientations give zero residual for ideal forward motion and
+ * identical squared cost for diagonal lateral/vertical noise (including unequal
+ * sigmas), though not in general for correlated (non-diagonal) noise.
+ * Initialize within 90 degrees of the true forward axis.
  *
  * @ingroup navigation
  */
@@ -191,94 +210,5 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactorN<Pose3, Vector3> {
 /// traits
 template <>
 struct traits<NhcFactor> : public Testable<NhcFactor> {};
-
-/**
- * Non-holonomic constraint factor that also estimates a 2-DoF mounting
- * correction.
- *
- * Uses the same error model as NhcFactor, with the vehicle-to-body rotation
- * parameterized as a fixed reference rotation mountRotation (default identity)
- * composed with a local 2-vector correction m = [pitch, yaw]^T [rad] (roll
- * fixed to zero):
- *   bRv(m) = mountRotation * Rz(yaw) * Ry(pitch)
- *          = mountRotation * Rot3::Ypr(yaw, pitch, 0.0).
- *
- * Roll about the vehicle's forward axis is unobservable from NHC alone. Keeping
- * any large/coarse mounting orientation (e.g. 90/180-deg mounting) in
- * mountRotation and estimating only a local [pitch, yaw] correction initialized
- * near [0, 0] removes that gauge freedom while preserving lateral/vertical axes
- * (supporting anisotropic noise) and standard PriorFactor<Vector2> /
- * BetweenFactor<Vector2>. At a solution with nonzero forward speed, yaw
- * sensitivity is proportional to cos(pitch) and vanishes at a +/-90-deg
- * correction pitch. Mounting pitch and yaw also remain correlated with errors
- * in the body attitude, so other measurements must still constrain the body
- * attitude.
- *
- * Under the forward/backward flip [-pitch, yaw + pi], the forward axis
- * reverses and the lateral residual changes sign while the vertical residual is
- * unchanged: both orientations give zero residual for ideal forward motion and
- * identical squared cost for diagonal lateral/vertical noise (including unequal
- * sigmas), though not in general for correlated (non-diagonal) noise.
- * Initialize within 90 degrees of the true forward axis.
- *
- * Note: This 2-DoF Vector2 parameterization replaces the earlier 3-DoF Rot3
- * calibration variable; the calibration key, its initial value, and any priors
- * or between factors on that key must use Vector2 rather than Rot3, and
- * previously serialized Rot3 archives are not compatible.
- *
- * @ingroup navigation
- */
-class GTSAM_EXPORT NhcFactorCalib : public NhcFactor {
- public:
-  using shared_ptr = std::shared_ptr<NhcFactorCalib>;
-  using This = NhcFactorCalib;
-  using NhcFactor::evaluateError;
-
-  NhcFactorCalib() = default;
-
-  /// Preserve the original pitch/yaw constructor order.
-  NhcFactorCalib(Key poseKey, Key velocityKey, Key mountPitchYawCorrectionKey,
-                 const Vector3& angularVelocity, const Vector3& leverArm,
-                 const SharedNoiseModel& model,
-                 const Rot3& mountRotation = Rot3())
-      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm,
-                  mountPitchYawCorrectionKey, mountRotation, model) {}
-
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
-  }
-
-  template <int I = 1>
-  Key key() const {
-    static_assert(I >= 1 && I <= 3, "Invalid NHC key index");
-    return keys_[I - 1];
-  }
-  Key key3() const { return key<3>(); }
-
-  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
-                       const Vector2& angles, OptionalMatrixType H_pose = nullptr,
-                       OptionalMatrixType H_velocity = nullptr,
-                       OptionalMatrixType H_angles = nullptr) const;
-
-  template <class... Matrices>
-  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
-                       const Vector2& angles, Matrix& H_pose,
-                       Matrices&... other) const {
-    return evaluateError(pose, velocity, angles, &H_pose, &other...);
-  }
-
- private:
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-  friend class boost::serialization::access;
-  template <class Archive>
-  void serialize(Archive& ar, const unsigned int /*version*/) {
-    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(NhcFactor);
-  }
-#endif
-};
-
-/// traits
-template <>
-struct traits<NhcFactorCalib> : public Testable<NhcFactorCalib> {};
 
 }  // namespace gtsam

@@ -225,7 +225,7 @@ struct traits<BodyVelocityFactor> : public Testable<BodyVelocityFactor> {};
  *
  * Do not use this factor if all measured velocities are zero by assumption,
  * because they pull the scale toward zero. For the non-holonomic constraint,
- * use NhcFactorCalib.
+ * use NhcFactor.
  *
  * To leave a part out of the estimation, such as the scale or the lever arm,
  * hold it at its prior value with a small sigma, e.g., 1e-6.

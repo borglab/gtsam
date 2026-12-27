@@ -70,7 +70,7 @@ TEST(NhcFactor, Jacobians) {
 TEST(NhcFactor, CalibrationKeys) {
   const Key arm = symbol_shorthand::L(0);
   const Vector2 angles(-0.13, 0.24);
-  const Rot3 mount = NhcFactorCalib::MountRotation(angles, kMountRotation);
+  const Rot3 mount = NhcFactor::MountRotation(angles, kMountRotation);
   const NhcFactor fixed(X(0), V(0), kAngularVelocity, kLeverArm, kModel, mount);
   Values values;
   values.insert(X(0), kPose);
@@ -104,50 +104,30 @@ TEST(NhcFactor, RekeyCalibration) {
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
 }
 
-// Analytic Jacobians of NhcFactorCalib match numerical derivatives (both
-// default identity and non-trivial reference mountRotation).
-TEST(NhcFactorCalib, Jacobians) {
-  const Vector2 mountAngles(-0.01, 0.03);  // [pitch, yaw]
-  const NhcFactorCalib factor(X(0), V(0), M(0), kAngularVelocity, kLeverArm,
-                              kModel);
+// A rolled reference mount must preserve the pitch/yaw chain rule.
+TEST(NhcFactor, RolledMountJacobian) {
+  const Rot3 base = Rot3::Rx(M_PI / 2.0) * Rot3::RzRyRx(0.05, -0.04, 0.03);
+  const NhcFactor factor(X(0), V(0), kAngularVelocity, kLeverArm, M(0), base,
+                         kModel);
   Values values;
   values.insert(X(0), kPose);
   values.insert(V(0), kVelocity);
-  values.insert(M(0), mountAngles);
+  values.insert(M(0), Vector2(-0.01, 0.03));
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
-
-  const Rot3 rolledBase = Rot3::Rx(M_PI / 2.0) * Rot3::RzRyRx(0.05, -0.04, 0.03);
-  const NhcFactorCalib rolledFactor(X(0), V(0), M(0), kAngularVelocity,
-                                    kLeverArm, kModel, rolledBase);
-  EXPECT_CORRECT_FACTOR_JACOBIANS(rolledFactor, values, 1e-5, 1e-5);
 }
 
-// NhcFactor with a fixed mounting rotation gives the same error as
-// NhcFactorCalib evaluated at the corresponding [pitch, yaw] correction.
-TEST(NhcFactor, MatchesCalibAtFixedMounting) {
-  const Vector2 mountAngles(-0.01, 0.03);  // [pitch, yaw]
-  const Rot3 baseMount = Rot3::Rx(M_PI / 2.0);
-  const Rot3 totalMount = NhcFactorCalib::MountRotation(mountAngles, baseMount);
-  const NhcFactor fixedFactor(X(0), V(0), kAngularVelocity, kLeverArm, kModel,
-                              totalMount);
-  const NhcFactorCalib calibFactor(X(0), V(0), M(0), kAngularVelocity,
-                                   kLeverArm, kModel, baseMount);
-  EXPECT(assert_equal(fixedFactor.evaluateError(kPose, kVelocity),
-                      calibFactor.evaluateError(kPose, kVelocity, mountAngles),
-                      1e-12));
-}
-
-// With non-zero forward speed, both mounting angles [pitch, yaw] are
-// observable: the 2x2 mounting Jacobian has full rank.
-TEST(NhcFactorCalib, MountJacobianFullRank) {
-  const NhcFactorCalib factor(X(0), V(0), M(0), Vector3::Zero(),
-                              Vector3::Zero(), kModel);
-  const Vector3 forwardVelocity = kPose.rotation().rotate(Vector3(7.0, 0, 0));
-  Matrix H_pose, H_velocity, H_mountAngles;
-  factor.evaluateError(kPose, forwardVelocity, Vector2::Zero(), H_pose,
-                       H_velocity, H_mountAngles);
+// Forward motion makes both mounting angles observable.
+TEST(NhcFactor, MountJacobianFullRank) {
+  const NhcFactor factor(X(0), V(0), Vector3::Zero(), Vector3::Zero(), M(0),
+                         kModel);
+  Values values;
+  values.insert(X(0), kPose);
+  values.insert(V(0), kPose.rotation().rotate(Vector3(7.0, 0, 0)));
+  values.insert(M(0), Vector2(0, 0));
+  std::vector<Matrix> H(factor.size());
+  factor.unwhitenedError(values, &H);
   EXPECT(assert_equal(Matrix((Matrix22() << 0.0, -7.0, 7.0, 0.0).finished()),
-                      H_mountAngles, 1e-9));
+                      H.at(2), 1e-9));
 }
 
 }  // namespace generic_state
@@ -261,10 +241,10 @@ TEST(NhcFactor, RecoverSharedLeverArm) {
 
 // Epochs at several headings recover the mounting [pitch, yaw] without any
 // prior on the mounting angles (no unobservable roll DoF).
-TEST(NhcFactorCalib, RecoverMountAngles) {
+TEST(NhcFactor, RecoverMountAngles) {
   const double speed = 4.0;
   const Vector2 trueMountAngles(-0.05, 0.08);
-  const Rot3 trueMountRotation = NhcFactorCalib::MountRotation(trueMountAngles);
+  const Rot3 trueMountRotation = NhcFactor::MountRotation(trueMountAngles);
 
   NonlinearFactorGraph graph;
   Values initial;
@@ -278,8 +258,8 @@ TEST(NhcFactorCalib, RecoverMountAngles) {
 
     graph.addPrior(X(i), pose, noiseModel::Isotropic::Sigma(6, 1e-6));
     graph.addPrior(V(i), worldVelocity, noiseModel::Isotropic::Sigma(3, 1e-6));
-    graph.emplace_shared<NhcFactorCalib>(
-        X(i), V(i), M(0), Vector3::Zero(), Vector3::Zero(),
+    graph.emplace_shared<NhcFactor>(
+        X(i), V(i), Vector3::Zero(), Vector3::Zero(), M(0),
         noiseModel::Diagonal::Sigmas(Vector2(0.03, 0.02)));
     initial.insert(X(i), pose);
     initial.insert(V(i), worldVelocity);
@@ -292,10 +272,10 @@ TEST(NhcFactorCalib, RecoverMountAngles) {
 // A mounting that differs in both pitch and yaw has its forward axis recovered.
 // Initializing rotated by pi in yaw converges to the flipped forward axis
 // [-pitch, yaw + pi], since the NHC cannot tell forward from backward.
-TEST(NhcFactorCalib, RecoverPitchAndYawMountingUpToForwardSign) {
+TEST(NhcFactor, RecoverPitchAndYawMountingUpToForwardSign) {
   const double speed = 4.0;
   const Vector2 trueMountAngles(-0.05, 0.08);
-  const Rot3 trueMountRotation = NhcFactorCalib::MountRotation(trueMountAngles);
+  const Rot3 trueMountRotation = NhcFactor::MountRotation(trueMountAngles);
   const Unit3 trueForwardAxis(trueMountRotation.rotate(Vector3::UnitX()));
 
   NonlinearFactorGraph graph;
@@ -307,8 +287,8 @@ TEST(NhcFactorCalib, RecoverPitchAndYawMountingUpToForwardSign) {
         pose.rotation().rotate(trueMountRotation.rotate(Vector3(speed, 0, 0)));
     graph.addPrior(X(i), pose, noiseModel::Isotropic::Sigma(6, 1e-6));
     graph.addPrior(V(i), worldVelocity, noiseModel::Isotropic::Sigma(3, 1e-6));
-    graph.emplace_shared<NhcFactorCalib>(
-        X(i), V(i), M(0), Vector3::Zero(), Vector3::Zero(),
+    graph.emplace_shared<NhcFactor>(
+        X(i), V(i), Vector3::Zero(), Vector3::Zero(), M(0),
         noiseModel::Isotropic::Sigma(2, 1e-2));
     initial.insert(X(i), pose);
     initial.insert(V(i), worldVelocity);
@@ -319,7 +299,7 @@ TEST(NhcFactorCalib, RecoverPitchAndYawMountingUpToForwardSign) {
     values.insert(M(0), initialMountAngles);
     const Values result =
         LevenbergMarquardtOptimizer(graph, values).optimize();
-    const Rot3 estRot = NhcFactorCalib::MountRotation(result.at<Vector2>(M(0)));
+    const Rot3 estRot = NhcFactor::MountRotation(result.at<Vector2>(M(0)));
     return Unit3(estRot.rotate(Vector3::UnitX()));
   };
 

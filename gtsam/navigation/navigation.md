@@ -92,7 +92,6 @@ These factors connect a `Pose3` and a navigation-frame velocity, the variables o
 | [`BodyVelocityFactor`](doc/BodyVelocityFactor.ipynb) | velocity; the noise model says which components | |
 | [`BodyVelocityFactorCalib`](doc/BodyVelocityFactor.ipynb) | the same | sensor pose and scale |
 | `NhcFactor` | zero lateral and vertical velocity | optional lever arm, mounting pitch and yaw, or both |
-| `NhcFactorCalib` | the same | mounting pitch and yaw |
 
 Pass a body-frame `Vector3` or its key for the lever arm. For the mounting,
 pass a fixed `Rot3` or a key for a `Vector2` correction in radians, ordered

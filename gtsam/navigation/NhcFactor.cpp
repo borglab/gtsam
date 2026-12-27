@@ -151,14 +151,4 @@ Vector NhcFactor::evaluateError(const Pose3& pose, const Vector3& velocity,
                                  H_velocity);
 }
 
-/* ************************************************************************* */
-Vector NhcFactorCalib::evaluateError(
-    const Pose3& pose, const Vector3& velocity, const Vector2& angles,
-    OptionalMatrixType H_pose, OptionalMatrixType H_velocity,
-    OptionalMatrixType H_angles) const {
-  return lateralVerticalVelocity(pose, velocity, mountRotation(),
-                                 angularVelocity(), leverArm(), H_pose,
-                                 H_velocity, &angles, H_angles);
-}
-
 }  // namespace gtsam
