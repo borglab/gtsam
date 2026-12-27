@@ -337,6 +337,7 @@ NonlinearFactorGraph NonlinearFactorGraph::clone() const {
   return result;
 }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 /* ************************************************************************* */
 NonlinearFactorGraph NonlinearFactorGraph::rekey(const std::map<Key,Key>& rekey_mapping) const {
   NonlinearFactorGraph result;
@@ -348,6 +349,7 @@ NonlinearFactorGraph NonlinearFactorGraph::rekey(const std::map<Key,Key>& rekey_
   }
   return result;
 }
+#endif
 
 /* ************************************************************************* */
 

@@ -13,3 +13,9 @@ endif()
 
 # Build tests
 add_subdirectory(tests)
+
+# The wrapper parser does not run the C++ preprocessor.
+if(NOT GTSAM_ALLOW_DEPRECATED_SINCE_V43)
+  set(NONLINEAR_LEGACY_PREFIX "//")
+endif()
+configure_file(nonlinear.i.in nonlinear.i @ONLY)

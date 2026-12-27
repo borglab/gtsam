@@ -126,6 +126,7 @@ QpCost::shared_ptr QpCost::withColumnDimension(size_t columnDim) const {
   return result;
 }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 /* ************************************************************************* */
 NonlinearFactor::shared_ptr QpCost::rekey(
     const std::map<Key, Key>& mapping) const {
@@ -158,6 +159,7 @@ NonlinearFactor::shared_ptr QpCost::rekey(const KeyVector& newKeys) const {
   }
   return result;
 }
+#endif
 
 /* ************************************************************************* */
 const HessianFactor& QpCost::hessianFactor() const {

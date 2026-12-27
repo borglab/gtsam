@@ -173,6 +173,7 @@ namespace gtsam {
     /// Clone() performs a deep-copy of the graph, including all of the factors
     NonlinearFactorGraph clone() const;
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
     /**
      * Rekey() performs a deep-copy of all of the factors, and changes
      * keys according to a mapping.
@@ -181,8 +182,10 @@ namespace gtsam {
      *
      * @param rekey_mapping is a map of old->new keys
      * @result a cloned graph with updated keys
+     * @deprecated Rebuild the graph with the desired factor keys.
      */
     NonlinearFactorGraph rekey(const std::map<Key,Key>& rekey_mapping) const;
+#endif
 
     /**
      * Directly add ExpressionFactor that implements |h(x)-z|^2_R

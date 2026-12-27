@@ -315,6 +315,8 @@ TEST(TestLinearContainerFactor, hessian_relinearize)
 }
 
 /* ************************************************************************* */
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+// A full mapping renames the stored keys in factor order.
 TEST(TestLinearContainerFactor, Rekey) {
   // Make an example factor
   auto nonlinear_factor =
@@ -335,8 +337,7 @@ TEST(TestLinearContainerFactor, Rekey) {
   key_map[gtsam::Symbol('x', 0)] = gtsam::Symbol('x', 4);
   key_map[gtsam::Symbol('l', 0)] = gtsam::Symbol('l', 4);
 
-  // Rekey (Calls NonlinearFactor::rekey() which should probably be overridden)
-  // This of type boost_ptr<NonlinearFactor>
+  // Rename the linear factor and its linearization point together.
   auto lcf_factor_rekeyed = lcf_factor.rekey(key_map);
 
   // Cast back to LCF ptr
@@ -409,6 +410,7 @@ TEST(TestLinearContainerFactor, RekeyWithoutLinearizationPoint) {
   CHECK(rekeyed2);
   EXPECT(rekeyed2->keys()[0] == new_key2);
 }
+#endif
 
 /* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr); }

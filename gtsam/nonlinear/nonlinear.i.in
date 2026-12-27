@@ -156,7 +156,7 @@ virtual class NonlinearFactor : gtsam::Factor {
   bool active(const gtsam::Values& c) const;
   gtsam::GaussianFactor* linearize(const gtsam::Values& c) const;
   gtsam::NonlinearFactor* clone() const;
-  gtsam::NonlinearFactor* rekey(const gtsam::KeyVector& newKeys) const;
+@NONLINEAR_LEGACY_PREFIX@  gtsam::NonlinearFactor* rekey(const gtsam::KeyVector& newKeys) const;
 };
 
 #include <gtsam/nonlinear/NonlinearFactor.h>

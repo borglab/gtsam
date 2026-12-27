@@ -729,6 +729,7 @@ TEST( NonlinearFactor, clone_rekey )
   EXPECT(actClone.get() != init.get()); // Ensure different pointers
   EXPECT(assert_equal(*init, *actClone));
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   // Re-key factor - clones with different keys
   KeyVector new_keys {X(5),X(6),X(7),X(8)};
   shared_nlf actRekey = init->rekey(new_keys);
@@ -745,6 +746,7 @@ TEST( NonlinearFactor, clone_rekey )
   EXPECT_LONGS_EQUAL((long)X(6), (long)actRekey->keys()[1]);
   EXPECT_LONGS_EQUAL((long)X(7), (long)actRekey->keys()[2]);
   EXPECT_LONGS_EQUAL((long)X(8), (long)actRekey->keys()[3]);
+#endif
 }
 
 /* ************************************************************************* */
