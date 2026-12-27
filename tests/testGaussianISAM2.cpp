@@ -824,6 +824,129 @@ namespace {
 }
 
 /* ************************************************************************* */
+namespace wildfire {
+
+// A chain of six numbers that should all be equal, with a prior on the last one
+ISAM2 createChain() {
+  ISAM2Params params;
+  params.enableRelinearization = false;
+  ISAM2 isam(params);
+  NonlinearFactorGraph graph;
+  Values values;
+  for (int i = 0; i < 6; ++i) {
+    values.insert(i, 0.0);
+    if (i > 0) {
+      graph.emplace_shared<BetweenFactor<double>>(
+          i - 1, i, 0.0, noiseModel::Isotropic::Sigma(1, 0.01));
+    }
+  }
+  graph.addPrior(5, 0.0, noiseModel::Unit::Create(1));
+  isam.update(graph, values);
+  return isam;
+}
+
+// Changes below the wildfire threshold add up until they reach all variables.
+TEST(ISAM2, SmallChangesAddUp) {
+  ISAM2 isam = createChain();
+  // Each update raises the mean by 0.0008. The default threshold is 0.001.
+  for (int k = 1; k < 20; ++k) {
+    NonlinearFactorGraph graph;
+    graph.addPrior(5, 0.0016 * k, noiseModel::Unit::Create(1));
+    isam.update(graph);
+    const Values estimate = isam.calculateEstimate();
+    for (int i = 0; i < 6; ++i)
+      EXPECT_DOUBLES_EQUAL(0.0008 * k, estimate.at<double>(i), 0.001);
+  }
+}
+
+// All variables also follow an estimate that returns after a full solve.
+TEST(ISAM2, ReturnAfterFullSolve) {
+  ISAM2 isam = createChain();
+  isam.calculateEstimate();
+  NonlinearFactorGraph graph;
+  graph.addPrior(5, 1.0, noiseModel::Isotropic::Sigma(1, 1e-3));
+  const auto added = isam.update(graph);
+  const Values moved = isam.calculateBestEstimate();
+  isam.update({}, {}, added.newFactorsIndices);
+  const Values returned = isam.calculateEstimate();
+  for (int i = 0; i < 6; ++i) {
+    EXPECT_DOUBLES_EQUAL(1.0, moved.at<double>(i), 1e-4);
+    EXPECT_DOUBLES_EQUAL(0.0, returned.at<double>(i), 0.001);
+  }
+}
+
+// So does a clique that has lost a variable by marginalization.
+TEST(ISAM2, WildfireAfterMarginalization) {
+  ISAM2 isam;
+  NonlinearFactorGraph graph, moved;
+  Values values;
+  FastMap<Key, int> order;
+  for (int i = 0; i < 10; ++i) {
+    values.insert(i, 0.0);
+    graph.addPrior(i, 0.0, noiseModel::Unit::Create(1));
+    order[i] = i;
+  }
+  // 0 and 1 are in one clique below 2 and 3. The others stay on their own, so
+  // that an update of 3 is not a batch update.
+  for (const auto& keys : {KeyVector{0, 1}, KeyVector{0, 2}, KeyVector{1, 2},
+                           KeyVector{2, 3}}) {
+    graph.emplace_shared<BetweenFactor<double>>(
+        keys[0], keys[1], 0.0, noiseModel::Isotropic::Sigma(1, 1e-4));
+  }
+  isam.update(graph, values, {}, order);
+  isam.calculateEstimate();
+  EXPECT(isam[0] == isam[1]);
+  EXPECT(isam[1] != isam[2]);
+  isam.marginalizeLeaves({0});
+  moved.addPrior(3, 1.0, noiseModel::Isotropic::Sigma(1, 1e-3));
+  isam.update(moved);
+  EXPECT_DOUBLES_EQUAL(1.0, isam.calculateEstimate<double>(1), 0.001);
+}
+
+// One change makes 0 solve again, while another one is still below the threshold.
+// When that one reverses, 0 must not be left behind.
+TEST(ISAM2, ReversalOfASmallChange) {
+  const auto noise = [](double sigma) {
+    return noiseModel::Isotropic::Sigma(1, sigma);
+  };
+  for (const int steps : {1, 2, 3}) {
+    // 0 follows 2 and depends on 1 as well. 1 follows 3, and 2 follows 4.
+    ISAM2 isam;
+    NonlinearFactorGraph graph;
+    Values values;
+    FastMap<Key, int> order;
+    for (int i = 0; i < 10; ++i) {
+      values.insert(i, 0.0);
+      graph.addPrior(i, 0.0, noise(1));
+      order[i] = i;
+    }
+    for (const int i : {0, 1, 2})
+      graph.emplace_shared<BetweenFactor<double>>(i, i + 2, 0.0, noise(1e-3));
+    for (const int i : {0, 1, 2, 3, 4})
+      graph.emplace_shared<BetweenFactor<double>>(i, i + 1, 0.0, noise(1));
+    graph.emplace_shared<BetweenFactor<double>>(3, 5, 0.0, noise(1));
+    isam.update(graph, values, {}, order);
+    isam.calculateEstimate();
+
+    // 3 moves once, above the threshold of 0.001. 4 moves by 0.0009, and then
+    // to the other side in one or more steps.
+    FactorIndices last;
+    for (int step = 0; step <= steps; ++step) {
+      NonlinearFactorGraph moved;
+      moved.addPrior(3, 0.003, noise(1e-5));
+      moved.addPrior(4, 0.0009 - 0.0018 * step / steps, noise(1e-5));
+      last = isam.update(moved, Values(), last).newFactorsIndices;
+      isam.calculateEstimate();
+    }
+    const double estimate = isam.calculateEstimate<double>(0);
+    const Values exact = isam.calculateBestEstimate();
+    EXPECT_DOUBLES_EQUAL(-0.0009, exact.at<double>(0), 1e-6);
+    EXPECT_DOUBLES_EQUAL(exact.at<double>(0), estimate, 0.001);
+  }
+}
+
+}  // namespace wildfire
+/* ************************************************************************* */
 TEST(ISAM2, marginalizeLeaves1) {
   ISAM2 isam;
   NonlinearFactorGraph factors;
