@@ -57,7 +57,7 @@ useful API or infrastructure redesigns in separate PRs.
   [`Using-GTSAM-EXPORT.md`](../Using-GTSAM-EXPORT.md), including its template
   specialization and header-only rules.
 
-### Deprecating C++ APIs
+### Deprecating C++ APIs and wrapper bindings
 
 * Use GTSAM's versioned deprecation mechanism rather than adding a standalone
   `[[deprecated]]` attribute. For APIs deprecated since GTSAM 4.3, wrap their
@@ -68,6 +68,10 @@ useful API or infrastructure redesigns in separate PRs.
 * Verify the normal configuration with deprecated APIs disabled. When changing
   compatibility code itself, also verify a build with the corresponding
   `GTSAM_ALLOW_DEPRECATED_SINCE_*` option enabled.
+* Once the wheels for a release have shipped, remove APIs deprecated in that
+  release from the shared Python and MATLAB `.i` files on `develop`. Keep the
+  version guards in C++ only. Do not add CMake conditionals or generate
+  interface files solely to preserve deprecated bindings.
 
 ### Moving functionality between directories
 
