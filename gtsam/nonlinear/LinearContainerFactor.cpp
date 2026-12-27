@@ -161,6 +161,7 @@ NonlinearFactor::shared_ptr LinearContainerFactor::negateToNonlinear() const {
   return NonlinearFactor::shared_ptr(new LinearContainerFactor(antifactor, linearizationPoint_));
 }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 /* ************************************************************************* */
 NonlinearFactor::shared_ptr LinearContainerFactor::rekey(
     const std::map<Key, Key>& rekey_mapping) const {
@@ -212,6 +213,7 @@ NonlinearFactor::shared_ptr LinearContainerFactor::rekey(
   // upcast back and return
   return std::static_pointer_cast<NonlinearFactor>(new_factor);
 }
+#endif
 
 /* ************************************************************************* */
 NonlinearFactorGraph LinearContainerFactor::ConvertLinearGraph(

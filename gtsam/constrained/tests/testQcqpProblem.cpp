@@ -92,6 +92,7 @@ TEST(QpCost, RowSpaceVectorError) {
   EXPECT_DOUBLES_EQUAL(0.5 * x.dot(Q * x), factor.error(values), 1e-12);
 }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 // Rekeying before or after expansion must leave the original Hessian intact.
 TEST(QpCost, RekeyPreservesOriginalKeys) {
   const KeyVector keys{x0, x1}, renamed{x1, x0};
@@ -124,6 +125,7 @@ TEST(QpCost, RekeyJacobian) {
   EXPECT(cost.gaussianFactor().front() == x0);
   EXPECT(cost.hessianFactor().front() == x0);
 }
+#endif
 
 // Verifies two-column matrix values use the row-space trace formula.
 TEST(QpCost, RowSpaceMatrixErrorD2) {

@@ -57,6 +57,7 @@ bool NonlinearFactor::equals(const NonlinearFactor& f, double tol) const {
   return Base::equals(f);
 }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 /* ************************************************************************* */
 NonlinearFactor::shared_ptr NonlinearFactor::rekey(
     const std::map<Key, Key>& rekey_mapping) const {
@@ -78,6 +79,7 @@ NonlinearFactor::shared_ptr NonlinearFactor::rekey(
   new_factor->keys() = new_keys;
   return new_factor;
 }
+#endif
 
 /* ************************************************************************* */
 void NoiseModelFactor::print(const std::string& s,

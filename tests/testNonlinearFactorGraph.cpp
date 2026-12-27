@@ -289,6 +289,8 @@ TEST( NonlinearFactorGraph, clone )
 }
 
 /* ************************************************************************* */
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+// A partial mapping deep-copies the graph and leaves unmapped keys intact.
 TEST( NonlinearFactorGraph, rekey )
 {
   NonlinearFactorGraph init = createNonlinearFactorGraph();
@@ -314,6 +316,7 @@ TEST( NonlinearFactorGraph, rekey )
 
   EXPECT(assert_equal(expRekey, actRekey));
 }
+#endif
 
 /* ************************************************************************* */
 TEST( NonlinearFactorGraph, symbolic )
