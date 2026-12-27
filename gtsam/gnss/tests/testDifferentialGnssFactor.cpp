@@ -309,7 +309,7 @@ TEST(DifferentialGnssFactor, AnalyticalGradientsMatchFiniteDifferences) {
   const Point3 basePos(1112000.0, -4840000.0, 3980000.0);
   const Point3 roverPos(1112060.0, -4840035.0, 3980025.0);
   const Point3 leverArm(0.4, -0.25, 0.8);
-  const gnss::LeverArm ecefArm(leverArm);
+  const gnss::LeverArm arm(leverArm);
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.2, -0.35, 0.15), basePos);
   const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
 
@@ -330,35 +330,36 @@ TEST(DifferentialGnssFactor, AnalyticalGradientsMatchFiniteDifferences) {
   ReceiverDifferenceCarrierPhaseFactor smartPhase(X(1), Q(0));
   DoubleDifferenceCarrierPhaseFactor smarterPhase(
       X(1), gnss::ClockElimination::Projection);
-  ReceiverDifferenceCarrierPhaseFactorArm smartEcef(X(1), Q(0), ecefArm);
+  DoubleDifferenceCarrierPhaseFactor localPhase(
+      X(1), ecef_T_nav, gnss::ClockElimination::Projection);
+  ReceiverDifferenceCarrierPhaseFactorArm smartEcef(X(1), Q(0), arm);
   DoubleDifferenceCarrierPhaseFactorArm smarterEcef(
-      X(1), ecefArm, gnss::ClockElimination::Projection);
-  const gnss::LeverArm navArm(leverArm, ecef_T_nav);
-  ReceiverDifferenceCarrierPhaseFactorArm smartNav(X(1), Q(0), navArm);
+      X(1), arm, gnss::ClockElimination::Projection);
+  ReceiverDifferenceCarrierPhaseFactorArm smartNav(X(1), Q(0), arm, ecef_T_nav);
   DoubleDifferenceCarrierPhaseFactorArm smarterNav(
-      X(1), navArm, gnss::ClockElimination::Projection);
+      X(1), arm, ecef_T_nav, gnss::ClockElimination::Projection);
   ReceiverDifferencePseudorangeFactor smartHuber(X(1), Q(0), huber);
   ReceiverDifferencePseudorangeFactor smartL2(X(1), Q(0));
   DoubleDifferencePseudorangeFactor smarterHuber(
       X(1), gnss::ClockElimination::Projection, huber);
-  ReceiverDifferencePseudorangeFactorArm smartCodeArm(X(1), Q(0), ecefArm,
-                                                      huber);
+  ReceiverDifferencePseudorangeFactorArm smartCodeArm(X(1), Q(0), arm, huber);
   DoubleDifferencePseudorangeFactorArm smarterCodeArm(
-      X(1), ecefArm, gnss::ClockElimination::Projection, huber);
+      X(1), arm, gnss::ClockElimination::Projection, huber);
   SatelliteDifferencePseudorangeFactor satDiffCode(X(1));
   SatelliteDifferencePseudorangeFactor satDiffCodeHuber(
       X(1), gnss::ClockElimination::Projection, huber);
   SatelliteDifferencePseudorangeFactor satDiffCodeProj(
       X(1), gnss::ClockElimination::Projection);
-  SatelliteDifferencePseudorangeFactorArm satDiffCodeEcef(X(1), ecefArm);
-  SatelliteDifferencePseudorangeFactorArm satDiffCodeNav(X(1), navArm);
+  SatelliteDifferencePseudorangeFactorArm satDiffCodeEcef(X(1), arm);
+  SatelliteDifferencePseudorangeFactorArm satDiffCodeNav(X(1), arm, ecef_T_nav);
   SatelliteDifferenceCarrierPhaseFactor satDiffPhase(X(1));
   SatelliteDifferenceCarrierPhaseFactor satDiffPhaseHuber(
       X(1), gnss::ClockElimination::Projection, huber);
   SatelliteDifferenceCarrierPhaseFactor satDiffPhaseProj(
       X(1), gnss::ClockElimination::Projection);
-  SatelliteDifferenceCarrierPhaseFactorArm satDiffPhaseEcef(X(1), ecefArm);
-  SatelliteDifferenceCarrierPhaseFactorArm satDiffPhaseNav(X(1), navArm);
+  SatelliteDifferenceCarrierPhaseFactorArm satDiffPhaseEcef(X(1), arm);
+  SatelliteDifferenceCarrierPhaseFactorArm satDiffPhaseNav(X(1), arm,
+                                                           ecef_T_nav);
   Values valsDiff;
   valsDiff.insert(X(1), roverPos);
   valsDiff.insert(Q(0), 1e-7);
@@ -387,6 +388,7 @@ TEST(DifferentialGnssFactor, AnalyticalGradientsMatchFiniteDifferences) {
                                                    sats[s]);
     smartPhase.add(nk, phaseModel, rngP3 + 0.15 - rngBase, 0.5);
     smarterPhase.add(nk, phaseModel, rngP3 + 0.15 - rngBase, 0.5);
+    localPhase.add(nk, phaseModel, rngP3 + 0.15 - rngBase, 0.5);
     smartEcef.add(nk, phaseModel, rngEcef + 0.15 - rngBase, 0.5);
     smarterEcef.add(nk, phaseModel, rngEcef + 0.15 - rngBase, 0.5);
     smartNav.add(nk, phaseModel, rngNav + 0.15 - rngBase, 0.5);
@@ -447,6 +449,12 @@ TEST(DifferentialGnssFactor, AnalyticalGradientsMatchFiniteDifferences) {
   checkGradient(diffPhase, valsDiff);
   checkGradient(smartPhase, valsP3);
   checkGradient(smarterPhase, valsP3);
+  // Only the rover position changes frame. Base and satellite data stay ECEF.
+  Values localValues = valsP3;
+  localValues.update(X(1), ecef_T_nav.transformTo(roverPos));
+  EXPECT(assert_equal(smarterPhase.unwhitenedError(valsP3),
+                      localPhase.unwhitenedError(localValues), 1e-8));
+  checkGradient(localPhase, localValues);
   checkGradient(smartEcef, valsPoseEcef);
   checkGradient(smarterEcef, valsPoseEcef);
   checkGradient(smartNav, valsPoseNav);

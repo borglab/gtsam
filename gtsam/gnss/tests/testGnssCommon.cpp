@@ -183,14 +183,11 @@ TEST(TestGnssGeometricRange, JacobianIncludesSagnacContribution) {
 static_assert(std::is_empty_v<gnss::ArmStorage<false>>);
 static_assert(sizeof(gnss::ArmStorage<true>) == sizeof(gnss::LeverArm));
 
-// Compare the position overload with explicit composition in ECEF.
+// Check position and its Jacobian in the parent frame of the pose.
 TEST(TestGnssCommon, LeverArmPosition) {
-  const Pose3 nav(Rot3::Rz(-0.4), Point3(1, 3, 5));
   const Pose3 pose(Rot3::Rx(0.2), Point3(3, 2, 1));
-  const gnss::LeverArm arm(Point3(0.3, 0.2, 0.1), nav);
-  const auto position = [&](const Pose3& p) {
-    return nav.compose(p).transformFrom(arm.b);
-  };
+  const gnss::LeverArm arm(Point3(0.3, 0.2, 0.1));
+  const auto position = [&](const Pose3& p) { return p.transformFrom(arm.b); };
   Matrix36 H;
   EXPECT(assert_equal(position(pose), arm(pose, H), 1e-12));
   Matrix dynamic;
@@ -200,13 +197,11 @@ TEST(TestGnssCommon, LeverArmPosition) {
                       1e-9));
 }
 
-// The rotation Jacobian and prepared gradients use navigation coordinates.
+// Check the rotational velocity contribution and its Jacobian.
 TEST(TestGnssCommon, LeverArmVelocity) {
-  const Pose3 nav(Rot3::Rz(-0.4), Point3(1, 3, 5));
   const Pose3 pose(Rot3::Rx(0.2), Point3(3, 2, 1));
-  const Vector3 velocity(1, 2, 3), omega(0.4, 0.5, 0.6),
-      gradient(0.2, 0.4, 0.1);
-  const gnss::LeverArm arm(Point3(0.3, 0.2, 0.1), omega, nav);
+  const Vector3 velocity(1, 2, 3), omega(0.4, 0.5, 0.6);
+  const gnss::LeverArm arm(Point3(0.3, 0.2, 0.1), omega);
   const auto antenna = [&](const Rot3& R) -> Vector3 {
     return velocity + R.rotate(omega.cross(arm.b));
   };
@@ -216,28 +211,24 @@ TEST(TestGnssCommon, LeverArmVelocity) {
   EXPECT(assert_equal(antenna(pose.rotation()), v, 1e-12));
   EXPECT(assert_equal(
       numericalDerivative11<Vector3, Rot3>(antenna, pose.rotation()), H, 1e-9));
-  EXPECT_DOUBLES_EQUAL(gradient.dot(nav.rotation().rotate(v)),
-                       arm.velocityGradient(gradient).dot(v), 1e-12);
-  EXPECT(!arm.equals(gnss::LeverArm(arm.b, nav), 1e-12));
+  EXPECT(!arm.equals(gnss::LeverArm(arm.b), 1e-12));
 }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-// The 4.3 two-step API agrees with the direct derivative in both frames.
+// The 4.3 two-step API agrees with the direct pose derivative.
 TEST(TestGnssCommon, LegacyLeverArm) {
-  const Pose3 nav(Rot3::Rz(-0.4), Point3(1, 3, 5));
   const Pose3 pose(Rot3::Rx(0.2), Point3(3, 2, 1));
   const Point3 b(0.3, 0.2, 0.1);
   const Matrix13 gradient(0.2, 0.4, 0.1);
-  for (const auto& arm : {gnss::LeverArm(b), gnss::LeverArm(b, nav)}) {
-    gnss::LeverArm::PoseFrame frame;
-    Matrix36 H;
-    const Point3 position = arm(pose, H);
-    EXPECT(assert_equal(position, arm.antennaPosition(pose), 1e-12));
-    EXPECT(assert_equal(position, arm.antennaPosition(pose, &frame), 1e-12));
-    EXPECT(frame.has_nav == arm.ecef_T_nav.has_value());
-    EXPECT(assert_equal(Matrix16(gradient * H),
-                        arm.antennaPoseJacobian(gradient, frame), 1e-12));
-  }
+  const gnss::LeverArm arm(b);
+  gnss::LeverArm::PoseFrame frame;
+  Matrix36 H;
+  const Point3 position = arm(pose, H);
+  EXPECT(assert_equal(position, arm.antennaPosition(pose), 1e-12));
+  EXPECT(assert_equal(position, arm.antennaPosition(pose, &frame), 1e-12));
+  EXPECT(!frame.has_nav);
+  EXPECT(assert_equal(Matrix16(gradient * H),
+                      arm.antennaPoseJacobian(gradient, frame), 1e-12));
 }
 
 // The legacy argument order returns the same range, direction and Jacobian.
@@ -319,8 +310,8 @@ TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
   const double refSigma = 0.8, wavelength = 0.19;
   const Point3 base = kReceiverEcef + Point3(3, -5, 7);
   const Pose3 pose(Rot3::Rx(0.3), Point3(5, 2, -1));
-  const gnss::LeverArm arm(Point3(0.1, 0.3, 0.4),
-                           Pose3(Rot3::Ry(-0.4), kReceiverEcef));
+  const gnss::LeverArm arm(Point3(0.1, 0.3, 0.4));
+  const Pose3 nav(Rot3::Ry(-0.4), kReceiverEcef);
   const Matrix R = denseWhitener(refSigma, Vector3(0.6, 1.2, 0.3));
   const gnss::DifferencedPseudorange reference(base, kSatelliteEcef,
                                                kSatelliteEcef);
@@ -343,11 +334,11 @@ TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
     DoubleDifferencePseudorangeFactor code(
         0, gnss::ClockElimination::DoubleDifference, robust);
     DoubleDifferencePseudorangeFactorArm codeArm(
-        1, arm, gnss::ClockElimination::DoubleDifference, robust);
+        1, arm, nav, gnss::ClockElimination::DoubleDifference, robust);
     DoubleDifferenceCarrierPhaseFactor phase(
         0, gnss::ClockElimination::DoubleDifference, robust);
     DoubleDifferenceCarrierPhaseFactorArm phaseArm(
-        1, arm, gnss::ClockElimination::DoubleDifference, robust);
+        1, arm, nav, gnss::ClockElimination::DoubleDifference, robust);
     code.add(reference, 0.3, refSigma);
     codeArm.add(reference, 0.3, refSigma);
     phase.add(2, phaseRef, 0.3, refSigma);

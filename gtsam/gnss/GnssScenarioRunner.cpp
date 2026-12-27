@@ -222,10 +222,10 @@ size_t GnssScenarioRunner::addAntenna(const Scenario& scenario,
   for (size_t k = 0; k < epochs_; ++k) {
     const double t = k * dt_;
     const Pose3 pose = scenario.pose(t);
-    const gnss::LeverArm arm(offset, scenario.omega_b(t), ecef_T_enu_);
+    const gnss::LeverArm arm(offset, scenario.omega_b(t));
     const Vector3 velocity = arm(pose, scenario.velocity_n(t));
-    trajectory.push_back(
-        {arm(pose), ecef_T_enu_.rotation().rotate(velocity), 0, 0});
+    trajectory.push_back({ecef_T_enu_.transformFrom(arm(pose)),
+                          ecef_T_enu_.rotation().rotate(velocity), 0, 0});
   }
   receivers_.push_back(std::move(trajectory));
   return receivers_.size() - 1;

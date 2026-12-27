@@ -272,8 +272,8 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavIdentity) {
 
   CarrierPhaseFactorArm factorEcef(0, 1, gnss::LeverArm(leverArm));
   factorEcef.add(2, model, phi);
-  CarrierPhaseFactorArm factorNav(
-      0, 1, gnss::LeverArm(leverArm, Pose3::Identity()));
+  CarrierPhaseFactorArm factorNav(0, 1, gnss::LeverArm(leverArm),
+                                  Pose3::Identity());
   factorNav.add(2, model, phi);
 
   Values values;
@@ -288,8 +288,8 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavIdentity) {
 // *************************************************************************
 TEST(TestCarrierPhaseFactorArm, EcefTnavIdentityJacobians) {
   const Point3 leverArm(0.5, -0.3, 1.0);
-  CarrierPhaseFactorArm factor(0, 1,
-                               gnss::LeverArm(leverArm, Pose3::Identity()));
+  CarrierPhaseFactorArm factor(0, 1, gnss::LeverArm(leverArm),
+                               Pose3::Identity());
   factor.add(2, {kGpsL1, Vector3(0.0, 0.0, 3.0)}, 4.0);
 
   Values values;
@@ -304,7 +304,7 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavENUJacobians) {
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
   const Point3 leverArm(0.1, 0.0, -0.5);
 
-  CarrierPhaseFactorArm factor(0, 1, gnss::LeverArm(leverArm, ecef_T_nav));
+  CarrierPhaseFactorArm factor(0, 1, gnss::LeverArm(leverArm), ecef_T_nav);
   factor.add(2, {kGpsL1, sample::kSatPos, sample::kSatClkBias},
              sample::kPseudorange);
 
@@ -329,7 +329,7 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavConsistency) {
 
   CarrierPhaseFactorArm factorEcef(0, 1, gnss::LeverArm(leverArm));
   factorEcef.add(2, model, sample::kPseudorange);
-  CarrierPhaseFactorArm factorNav(0, 1, gnss::LeverArm(leverArm, ecef_T_nav));
+  CarrierPhaseFactorArm factorNav(0, 1, gnss::LeverArm(leverArm), ecef_T_nav);
   factorNav.add(2, model, sample::kPseudorange);
 
   Values valuesEcef, valuesNav;
@@ -352,7 +352,7 @@ TEST(TestCarrierPhaseFactorArm, EcefTnavEquals) {
 
   CarrierPhaseFactorArm f1(1, 2, gnss::LeverArm(leverArm));
   f1.add(3, model, 0.0);
-  CarrierPhaseFactorArm f2(1, 2, gnss::LeverArm(leverArm, ecef_T_nav));
+  CarrierPhaseFactorArm f2(1, 2, gnss::LeverArm(leverArm), ecef_T_nav);
   f2.add(3, model, 0.0);
 
   CHECK(!f1.equals(f2));
@@ -366,8 +366,8 @@ TEST(TestCarrierPhaseFactorArm, print) {
   factor.add(2, model, 0.0);
   factor.print("test ");
 
-  CarrierPhaseFactorArm factorNav(
-      0, 1, gnss::LeverArm(Point3(0.1, 0.2, 0.3), Pose3::Identity()));
+  CarrierPhaseFactorArm factorNav(0, 1, gnss::LeverArm(Point3(0.1, 0.2, 0.3)),
+                                  Pose3::Identity());
   factorNav.add(2, model, 0.0);
   factorNav.print("test nav ");
 }
@@ -449,8 +449,8 @@ TEST(TestUndifferencedCarrierPhaseFactorArm, EcefTnavConsistency) {
 
   UndifferencedCarrierPhaseFactorArm fEcef(0, 1, 2, gnss::LeverArm(leverArm));
   fEcef.add(3, 4, model, sample::kPseudorange);
-  UndifferencedCarrierPhaseFactorArm fNav(
-      0, 1, 2, gnss::LeverArm(leverArm, ecef_T_nav));
+  UndifferencedCarrierPhaseFactorArm fNav(0, 1, 2, gnss::LeverArm(leverArm),
+                                          ecef_T_nav);
   fNav.add(3, 4, model, sample::kPseudorange);
 
   Values valuesEcef, valuesNav;
@@ -555,15 +555,15 @@ TEST(UndifferencedGnss, SharedAntenna) {
   const Pose3 nav = tokyo::ecefTnav();
   const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3(10, 20, 5));
   const Point3 lever(0.31, 0.0, 0.55);
-  const gnss::LeverArm arm(lever, nav);
+  const gnss::LeverArm arm(lever);
   const double mapping = 2.7, mu = 1.28;
   const gnss::AtmosphericPseudorange codeModel(
       {sample::kSatPos, sample::kSatClkBias}, mapping, mu);
   const gnss::AtmosphericCarrierPhase phaseModel(
       {kGpsL1, sample::kSatPos, sample::kSatClkBias}, mapping, mu);
-  UndifferencedPseudorangeFactorArm code(0, 1, 2, arm);
+  UndifferencedPseudorangeFactorArm code(0, 1, 2, arm, nav);
   code.add(3, codeModel, sample::kPseudorange);
-  UndifferencedCarrierPhaseFactorArm phase(0, 1, 2, arm);
+  UndifferencedCarrierPhaseFactorArm phase(0, 1, 2, arm, nav);
   phase.add(3, 4, phaseModel, sample::kPseudorange);
 
   EXPECT(code.arm().equals(phase.arm(), 1e-12));
@@ -652,14 +652,14 @@ TEST(StandaloneGnss, ZeroAtmosphere) {
   const Point3 lever(0.31, 0.0, 0.55);
   const Pose3 nav = tokyo::ecefTnav();
   const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), Point3(10, 20, 5));
-  const gnss::LeverArm arm(lever, nav);
-  PseudorangeFactorArm codeArm(0, 1, arm);
+  const gnss::LeverArm arm(lever);
+  PseudorangeFactorArm codeArm(0, 1, arm, nav);
   codeArm.add(codeModel, z);
-  CarrierPhaseFactorArm phaseArm(0, 1, arm);
+  CarrierPhaseFactorArm phaseArm(0, 1, arm, nav);
   phaseArm.add(4, phaseModel, z);
-  UndifferencedPseudorangeFactorArm pppCodeArm(0, 1, 2, arm);
+  UndifferencedPseudorangeFactorArm pppCodeArm(0, 1, 2, arm, nav);
   pppCodeArm.add(3, pppCodeModel, z);
-  UndifferencedCarrierPhaseFactorArm pppPhaseArm(0, 1, 2, arm);
+  UndifferencedCarrierPhaseFactorArm pppPhaseArm(0, 1, 2, arm, nav);
   pppPhaseArm.add(3, 4, pppPhaseModel, z);
   compare(pose, codeArm, phaseArm, pppCodeArm, pppPhaseArm);
 }
@@ -840,8 +840,8 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, Jacobians) {
 TEST(TestDoubleDifferenceCarrierPhaseFactorArm, EcefTnavJacobians) {
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
   const Point3 leverArm(0.1, 0.0, -0.5);
-  DoubleDifferenceCarrierPhaseFactorArm factor(
-      0, gnss::LeverArm(leverArm, ecef_T_nav));
+  DoubleDifferenceCarrierPhaseFactorArm factor(0, gnss::LeverArm(leverArm),
+                                               ecef_T_nav);
   factor.add(1, {kGpsL1, dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
              25000000.0 - 24999500.0, 0.0);
   factor.add(2, {kGpsL1, dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
@@ -896,8 +896,8 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, EcefTnavConsistency) {
   DoubleDifferenceCarrierPhaseFactorArm factorEcef(0, gnss::LeverArm(leverArm));
   factorEcef.add(1, refModel, 25000000.0 - 24999500.0, 0.0);
   factorEcef.add(2, targetModel, 22000000.0 - 21999800.0, 1.0);
-  DoubleDifferenceCarrierPhaseFactorArm factorNav(
-      0, gnss::LeverArm(leverArm, ecef_T_nav));
+  DoubleDifferenceCarrierPhaseFactorArm factorNav(0, gnss::LeverArm(leverArm),
+                                                  ecef_T_nav);
   factorNav.add(1, refModel, 25000000.0 - 24999500.0, 0.0);
   factorNav.add(2, targetModel, 22000000.0 - 21999800.0, 1.0);
 
@@ -925,8 +925,8 @@ TEST(TestDoubleDifferenceCarrierPhaseFactorArm, equals) {
   DoubleDifferenceCarrierPhaseFactorArm f1(0, gnss::LeverArm(leverArm));
   f1.add(1, refModel, 100.0 - 99.0, 0.0);
   f1.add(2, targetModel, 80.0 - 79.0, 1.0);
-  DoubleDifferenceCarrierPhaseFactorArm f2(
-      0, gnss::LeverArm(leverArm, ecef_T_nav));
+  DoubleDifferenceCarrierPhaseFactorArm f2(0, gnss::LeverArm(leverArm),
+                                           ecef_T_nav);
   f2.add(1, refModel, 100.0 - 99.0, 0.0);
   f2.add(2, targetModel, 80.0 - 79.0, 1.0);
 

@@ -11,18 +11,26 @@ For raw GNSS observations, GTSAM provides 14 factor families (28 classes includi
 Select a table based on the estimated state and available data.
 Select a row by which shared nuisance terms are eliminated, and select a column by the observable.
 
-For position measurements, the first key represents the antenna phase-center position (`Point3`) in Earth-centered, Earth-fixed (ECEF) coordinates.
-An `Arm` variant replaces that position key with a body pose (`Pose3`) using a fixed body-frame offset $b$ from the body origin to the antenna, so $p = t + Rb$.
-Supply `ecef_T_nav` when the pose is expressed in a local navigation frame; otherwise, the factor assumes ECEF coordinates.
-In C++, Python, and MATLAB, pass one `gnss::LeverArm` (or `gtsam.gnss.LeverArm`) object rather than separate offset, frame, and angular-velocity arguments, and inspect it later with `arm()`.
+All raw GNSS factors accept receiver states in Earth-centered, Earth-fixed (ECEF) coordinates or a local navigation frame.
+For local states, pass the fixed `Pose3` transform `ecef_T_nav` to the factor after its required arguments and before any clock elimination mode or robust estimator.
+Omit the transform for ECEF states. The accessor `ecefTnav()` returns the optional transform.
+Satellite positions and velocities, fixed base positions, and the nominal receiver position used to construct a `RangeRate` model always use ECEF.
 
-| Body state frame | Position measurements | Doppler with body rate |
+| Receiver state | ECEF | Local navigation |
 | --- | --- | --- |
-| ECEF | `LeverArm(b)` | `LeverArm(b, omega)` |
-| Local navigation | `LeverArm(b, ecef_T_nav)` | `LeverArm(b, omega, ecef_T_nav)` |
+| Antenna position | `PseudorangeFactor(p, c)` | `PseudorangeFactor(p, c, ecef_T_nav)` |
+| Body pose | `PseudorangeFactorArm(x, c, arm)` | `PseudorangeFactorArm(x, c, arm, ecef_T_nav)` |
+| Antenna velocity | `DopplerFactor(v, c0, c1, dt)` | `DopplerFactor(v, c0, c1, dt, ecef_T_nav)` |
+| Body pose and velocity | `DopplerFactorArm(x, v, c0, c1, arm, dt)` | `DopplerFactorArm(x, v, c0, c1, arm, dt, ecef_T_nav)` |
 
-Both `b` (meters) and `omega` (rad/s) are expressed in body coordinates, while `ecef_T_nav` maps local coordinates into ECEF.
-Note that a single `LeverArm` instance can be shared across [code and phase factors](doc/UndifferencedGnssFactors.ipynb) and [Doppler observations](doc/DopplerFactors.ipynb) at an epoch; construct a new instance whenever the angular velocity changes.
+An `Arm` factor uses a body pose (`Pose3`) to compute the antenna position $p = t + Rb$ in the receiver state frame.
+Construct `gnss::LeverArm(b)` in C++ or `gtsam.gnss.LeverArm(b)` in Python and MATLAB with the body-frame offset $b$ in meters.
+For a rotating body, use `LeverArm(b, omega)` with body-frame angular velocity in rad/s.
+The same arm can serve [code and phase factors](doc/UndifferencedGnssFactors.ipynb) and [Doppler observations](doc/DopplerFactors.ipynb) in different frames at an epoch. Construct a new arm whenever the angular velocity changes.
+
+To migrate a local-frame call, replace `LeverArm(b, omega, ecef_T_nav)` with `LeverArm(b, omega)` and pass `ecef_T_nav` to the factor as shown above.
+Read the transform with `factor.ecefTnav()` and the antenna geometry with `factor.arm()`.
+Rebuild saved graphs from the original observations when upgrading from an older Boost archive version of a changed factor.
 
 (gnss-standalone)=
 ## 1. Standalone positioning

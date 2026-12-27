@@ -69,7 +69,8 @@ struct EpochPolicy<Pseudorange> : RangePolicy<Pseudorange, 0, true> {
  * weights are applied independently to each satellite residual so a single
  * multipath outlier does not downweight clean satellites in the same epoch.
  *
- * The two keys hold an ECEF Point3 in meters and a clock bias in seconds.
+ * The keys hold an antenna position [m] and a clock bias [s]. The position
+ * is in ECEF unless ecef_T_nav maps it from a local navigation frame.
  * Use UndifferencedPseudorangeFactor to estimate atmospheric delays or
  * PseudorangeFactorArm when a body pose determines the antenna position.
  *
@@ -107,6 +108,21 @@ class GTSAM_EXPORT PseudorangeFactor
       Key receiverPositionKey, Key receiverClockBiasKey,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param receiverPositionKey Antenna position in navigation coordinates [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  PseudorangeFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : PseudorangeFactor(receiverPositionKey, receiverClockBiasKey, robust) {
+    this->ecef_T_nav_ = ecef_T_nav;
+  }
+
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /**
    * @deprecated Use the batched constructor and add().
@@ -136,9 +152,10 @@ class GTSAM_EXPORT PseudorangeFactor
   /// Serialization function
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    Base::serializeBase(ar, *this);
-    Base::serializeObservations(ar);
+  void serialize(ARCHIVE& ar, const unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    Base::serializeBatch(ar, *this);
   }
 #endif
 };
@@ -193,6 +210,24 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
       : Base({receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey},
              robust) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param receiverPositionKey Antenna position in navigation coordinates [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param tropoZenithWetKey Zenith wet delay [m].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  UndifferencedPseudorangeFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : UndifferencedPseudorangeFactor(receiverPositionKey,
+                                       receiverClockBiasKey, tropoZenithWetKey,
+                                       robust) {
+    this->ecef_T_nav_ = ecef_T_nav;
+  }
+
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, const gnss::AtmosphericPseudorange& model,
            double measured, double sigma = 1.0) {
@@ -239,7 +274,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 2)
+    if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
@@ -279,6 +314,24 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, robust,
              {arm}) {}
+
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param tropoZenithWetKey Zenith wet delay [m].
+   * @param arm Body-frame antenna geometry for this epoch.
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  UndifferencedPseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
+      const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : UndifferencedPseudorangeFactorArm(poseKey, receiverClockBiasKey,
+                                          tropoZenithWetKey, arm, robust) {
+    this->ecef_T_nav_ = ecef_T_nav;
+  }
 
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, const gnss::AtmosphericPseudorange& model,
@@ -332,8 +385,6 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
   const Point3& leverArm() const { return arm_.b; }
-  /// @deprecated Use arm().ecef_T_nav.
-  const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
   /// @deprecated Inspect epoch() instead.
   inline double tropoMapping() const {
     return this->epoch_.model(0).tropoMapping;
@@ -349,7 +400,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 3)
+    if (version != 4)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
@@ -403,6 +454,22 @@ class GTSAM_EXPORT PseudorangeFactorArm
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param arm Body-frame antenna geometry for this epoch.
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  PseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : PseudorangeFactorArm(poseKey, receiverClockBiasKey, arm, robust) {
+    this->ecef_T_nav_ = ecef_T_nav;
+  }
+
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use the batched constructor and add().
   PseudorangeFactorArm(
@@ -438,8 +505,6 @@ class GTSAM_EXPORT PseudorangeFactorArm
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
   const Point3& leverArm() const { return arm_.b; }
-  /// @deprecated Use arm().ecef_T_nav.
-  const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
 #endif
 
  private:
@@ -447,10 +512,10 @@ class GTSAM_EXPORT PseudorangeFactorArm
   /// Serialization function
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
-    Base::serializeBase(ar, *this);
-    ar& boost::serialization::make_nvp("arm_", arm_);
-    Base::serializeObservations(ar);
+  void serialize(ARCHIVE& ar, const unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
+    Base::serializeBatch(ar, *this);
   }
 #endif
 };
@@ -496,7 +561,7 @@ struct traits<PseudorangeFactorArm>
  * For scenarios where receiver clock biases are also being
  * estimated, prefer composing several PseudorangeFactors instead.
  *
- * The only key is the rover's ECEF Point3 in meters. Use
+ * The only key is the rover position [m] in ECEF or the navigation frame. Use
  * DifferentialPseudorangeFactor to estimate a correction explicitly.
  *
  * @ingroup gnss
@@ -520,6 +585,21 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(positionKey, mode, robust) {}
+
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param positionKey Antenna position in navigation coordinates [m].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param mode Receiver clock elimination method.
+   * @param robust Optional robust estimator.
+   */
+  DoubleDifferencePseudorangeFactor(
+      Key positionKey, const Pose3& ecef_T_nav,
+      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : DoubleDifferencePseudorangeFactor(positionKey, mode, robust) {
+    this->ecef_T_nav_ = ecef_T_nav;
+  }
 
   /// Append a satellite observation. The first row is the DD reference.
   void add(const gnss::DifferencedPseudorange& model, double measured,
@@ -561,7 +641,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 4)
+    if (version != 5)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeClockBatch(ar, *this);
   }
@@ -603,6 +683,22 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
       gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(poseKey, mode, robust, {arm}) {}
+
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param arm Body-frame antenna geometry for this epoch.
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param mode Receiver clock elimination method.
+   * @param robust Optional robust estimator.
+   */
+  DoubleDifferencePseudorangeFactorArm(
+      Key poseKey, const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
+      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : DoubleDifferencePseudorangeFactorArm(poseKey, arm, mode, robust) {
+    this->ecef_T_nav_ = ecef_T_nav;
+  }
 
   /// Append a satellite observation. The first row is the DD reference.
   void add(const gnss::DifferencedPseudorange& model, double measured,
@@ -657,8 +753,6 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
   const Point3& leverArm() const { return arm_.b; }
-  /// @deprecated Use arm().ecef_T_nav.
-  const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
 #endif
 
  private:
@@ -666,7 +760,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 4)
+    if (version != 5)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeClockBatch(ar, *this);
   }
@@ -693,6 +787,22 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
       Key receiverPositionKey, Key receiverClockBiasKey,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param receiverPositionKey Antenna position in navigation coordinates [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  DifferentialPseudorangeFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : DifferentialPseudorangeFactor(receiverPositionKey, receiverClockBiasKey,
+                                      robust) {
+    this->ecef_T_nav_ = ecef_T_nav;
+  }
+
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use the batched constructor and add().
   DifferentialPseudorangeFactor(
@@ -717,7 +827,7 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 4)
+    if (version != 5)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
@@ -743,6 +853,23 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
   DifferentialPseudorangeFactorArm(
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr);
+
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param arm Body-frame antenna geometry for this epoch.
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  DifferentialPseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : DifferentialPseudorangeFactorArm(poseKey, receiverClockBiasKey, arm,
+                                         robust) {
+    this->ecef_T_nav_ = ecef_T_nav;
+  }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use the batched constructor and add().
@@ -784,8 +911,6 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
   const Point3& leverArm() const { return arm().b; }
-  /// @deprecated Use arm().ecef_T_nav.
-  const std::optional<Pose3>& ecefTnav() const { return arm().ecef_T_nav; }
 #endif
 
  private:
@@ -793,7 +918,7 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 5)
+    if (version != 6)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
@@ -823,6 +948,22 @@ class GTSAM_EXPORT ReceiverDifferencePseudorangeFactor
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({receiverPositionKey, receiverClockBiasKey}, robust) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param receiverPositionKey Antenna position in navigation coordinates [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  ReceiverDifferencePseudorangeFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : ReceiverDifferencePseudorangeFactor(receiverPositionKey,
+                                            receiverClockBiasKey, robust) {
+    this->ecef_T_nav_ = ecef_T_nav;
+  }
+
   NonlinearFactor::shared_ptr clone() const override {
     return std::make_shared<This>(*this);
   }
@@ -831,7 +972,9 @@ class GTSAM_EXPORT ReceiverDifferencePseudorangeFactor
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class Archive>
-  void serialize(Archive& ar, unsigned int) {
+  void serialize(Archive& ar, unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
 #endif
@@ -860,6 +1003,23 @@ class GTSAM_EXPORT ReceiverDifferencePseudorangeFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param arm Body-frame antenna geometry for this epoch.
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  ReceiverDifferencePseudorangeFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : ReceiverDifferencePseudorangeFactorArm(poseKey, receiverClockBiasKey,
+                                               arm, robust) {
+    this->ecef_T_nav_ = ecef_T_nav;
+  }
+
   NonlinearFactor::shared_ptr clone() const override {
     return std::make_shared<This>(*this);
   }
@@ -871,7 +1031,9 @@ class GTSAM_EXPORT ReceiverDifferencePseudorangeFactorArm
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class Archive>
-  void serialize(Archive& ar, unsigned int) {
+  void serialize(Archive& ar, unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
 #endif
@@ -903,6 +1065,22 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(receiverPositionKey, mode, robust) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param receiverPositionKey Antenna position in navigation coordinates [m].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param mode Receiver clock elimination method.
+   * @param robust Optional robust estimator.
+   */
+  SatelliteDifferencePseudorangeFactor(
+      Key receiverPositionKey, const Pose3& ecef_T_nav,
+      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : SatelliteDifferencePseudorangeFactor(receiverPositionKey, mode,
+                                             robust) {
+    this->ecef_T_nav_ = ecef_T_nav;
+  }
+
   /// Append a code observation with an explicit satellite correction key.
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
            double measured, double sigma = 1.0) {
@@ -919,7 +1097,7 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 1)
+    if (version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -952,6 +1130,22 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(poseKey, mode, robust, {arm}) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param arm Body-frame antenna geometry for this epoch.
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param mode Receiver clock elimination method.
+   * @param robust Optional robust estimator.
+   */
+  SatelliteDifferencePseudorangeFactorArm(
+      Key poseKey, const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
+      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : SatelliteDifferencePseudorangeFactorArm(poseKey, arm, mode, robust) {
+    this->ecef_T_nav_ = ecef_T_nav;
+  }
+
   /// Append a code observation with an explicit satellite correction key.
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
            double measured, double sigma = 1.0) {
@@ -971,7 +1165,7 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 1)
+    if (version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -985,12 +1179,16 @@ struct traits<SatelliteDifferencePseudorangeFactorArm>
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactor, 2)
-BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactorArm, 3)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 4)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 4)
-BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactor, 4)
-BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactorArm, 5)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactor, 1)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactor, 3)
+BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactorArm, 4)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 5)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 5)
+BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactor, 5)
+BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactorArm, 6)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactor, 2)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactorArm, 2)
+BOOST_CLASS_VERSION(gtsam::PseudorangeFactor, 1)
+BOOST_CLASS_VERSION(gtsam::PseudorangeFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::ReceiverDifferencePseudorangeFactor, 1)
+BOOST_CLASS_VERSION(gtsam::ReceiverDifferencePseudorangeFactorArm, 1)
 #endif

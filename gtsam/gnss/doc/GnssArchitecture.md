@@ -444,8 +444,9 @@ Keep the clock explicit with `ReceiverDifference*` or `Differential*` to share i
 
 ## 5. Antenna coordinates and derivatives
 
-`MeasurementFactor` inherits [`ArmStorage<Arm>`](../GnssCommon.h).
-When `Arm = false`, the empty base adds no storage, the first key represents the ECEF antenna position (`Point3`) or velocity (`Vector3`), and the factor writes the model gradient directly into the first Jacobian block.
+`MeasurementFactor` stores the optional navigation-to-ECEF transform once per epoch and exposes it through `ecefTnav()`.
+The factor also inherits [`ArmStorage<Arm>`](../GnssCommon.h).
+When `Arm = false`, the empty base adds no storage and the first key represents antenna position (`Point3`) or velocity (`Vector3`) in the receiver state frame.
 When `Arm = true`, the first key holds the body pose (`Pose3`), Doppler factors add the body origin's velocity as the second key, and every `FactorArm` constructor stores one `gnss::LeverArm` (exposed via `arm()`) whose body-frame offset $b$ points from the body origin to the [antenna phase center](https://gssc.esa.int/navipedia/index.php/Receiver_Antenna_Phase_Centre) in meters.
 
 ```cpp
@@ -464,7 +465,8 @@ using PositionState = std::conditional_t<Arm, Pose3, Point3>;
 ### 5.1. Antenna position
 
 Let $T=(R,t)$ map the body frame into the navigation frame, and let the fixed transform `ecef_T_nav` map navigation coordinates into ECEF with rotation $Q$ and translation $d$ (omitting it sets $Q=I$ and $d=0$).
-In GTSAM's local pose coordinates, the ECEF antenna position and its Jacobian are
+For an antenna position key $x$, the factor evaluates the range model at $p=Qx+d$ and maps its row gradient $g$ to $gQ$.
+For a body pose key, the lever arm first computes $t+Rb$ in the navigation frame. The ECEF antenna position and its Jacobian in GTSAM's local pose coordinates are
 
 $$
 p=Q(t+Rb)+d,\qquad
@@ -473,25 +475,21 @@ $$
 
 ```cpp
 struct LeverArm {
-  Point3 b;                         // b
-  std::optional<Pose3> ecef_T_nav;  // (Q, d)
-  Vector3 leverVelocity;            // ω × b
+  Point3 b;
+  Vector3 leverVelocity;  // ω × b
 
-  explicit LeverArm(const Point3& offset,  // b
-                    const std::optional<Pose3>& nav = std::nullopt);
-  LeverArm(const Point3& offset, const Vector3& omega,  // b, ω
-           const std::optional<Pose3>& nav = std::nullopt);
+  explicit LeverArm(const Point3& offset);
+  LeverArm(const Point3& offset, const Vector3& omega);
 
   Point3 operator()(const Pose3& pose,                     // T
-                    OptionalJacobian<3, 6> H = {}) const;  // D_T p
+                    OptionalJacobian<3, 6> H = {}) const;  // D_T (t + Rb)
 
   Vector3 operator()(const Pose3& pose, const Vector3& velocity,    // T, v_o
                      OptionalJacobian<3, 3> Hrotation = {}) const;  // D_R v_nav
-  Vector3 velocityGradient(const Vector3& gradient) const;          // Qᵀa
 };
 ```
 
-The offset-only constructor sets `leverVelocity` to zero, so the same `LeverArm` can serve code, phase, and Doppler factors at one epoch (position measurements read only $b$ and `ecef_T_nav`).
+The offset-only constructor sets `leverVelocity` to zero. Code and phase read only $b$, so both can reuse a Doppler arm.
 For a row position gradient $g=\partial r/\partial p$, the pose Jacobian block is $gD_Tp$; a double difference substitutes $g_j-g_i$ for $g$.
 
 ### 5.2. Antenna velocity
@@ -503,7 +501,8 @@ $$
 v_{\mathrm{nav}}=v_o+Rw,\qquad D_Rv_{\mathrm{nav}}=-R[w]_\times.
 $$
 
-At insertion time, `Policy::prepare` rotates the fixed ECEF coefficient $a$ (Section 1.3) into the velocity key's frame.
+At insertion time, `MeasurementFactor::appendObservation` rotates the fixed ECEF coefficient $a$ (Section 1.3) into the velocity key's frame for both direct and arm factors.
+The direct factor uses the velocity key unchanged. Translation has no effect on either velocity prediction.
 With $g=(Q^\mathsf{T}a)^\mathsf{T}$, the range-rate term equals $g v_{\mathrm{nav}}$, yielding the pose and velocity Jacobian blocks.
 
 $$

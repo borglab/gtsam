@@ -18,6 +18,23 @@ from gtsam.utils.test_case import GtsamTestCase
 
 
 class TestPseudorangeFactor(GtsamTestCase):
+    def test_local_position(self):
+        nav = gtsam.Pose3(gtsam.Rot3.Rz(0.3), np.array([1., 2., 3.]))
+        local = gtsam.PseudorangeFactor(0, 1, nav)
+        ecef = gtsam.PseudorangeFactor(0, 1)
+        model = gtsam.gnss.Pseudorange(np.array([2., 5., 10.]), 0.)
+        point = np.array([3., -1., 2.])
+        values = gtsam.Values()
+        values.insertPoint3(0, point)
+        values.insertDouble(1, 0.)
+        for factor in (local, ecef):
+            factor.add(model, 5.)
+        global_values = gtsam.Values()
+        global_values.insertPoint3(0, nav.transformFrom(point))
+        global_values.insertDouble(1, 0.)
+        self.assertAlmostEqual(local.error(values), ecef.error(global_values))
+        self.assertTrue(local.ecefTnav().equals(nav, 1e-12))
+
     def test_prediction_models(self):
         """Each prediction model constructs directly and Observation* types are removed."""
         gnss = gtsam.gnss
@@ -78,7 +95,7 @@ class TestPseudorangeFactor(GtsamTestCase):
         factor = gtsam.DifferentialPseudorangeFactor(1, 2)
         factor.add(3, *obs)
         arm = gtsam.DifferentialPseudorangeFactorArm(
-            4, 2, gtsam.gnss.LeverArm(origin, gtsam.Pose3()))
+            4, 2, gtsam.gnss.LeverArm(origin), gtsam.Pose3())
         arm.add(3, *obs)
         values = gtsam.Values()
         values.insertPoint3(1, origin)
@@ -116,8 +133,11 @@ class TestPseudorangeFactor(GtsamTestCase):
                 direct = getattr(gtsam, name)(key, *args, *mode)
                 arm = getattr(gtsam, name + "Arm")
                 ecef = gtsam.gnss.LeverArm(origin)
-                local = gtsam.gnss.LeverArm(origin, gtsam.Pose3())
-                for factor in (direct, arm(1, *args, ecef, *mode), arm(1, *args, local, *mode)):
+                nav = gtsam.Pose3()
+                local = getattr(gtsam, name)(key, *args, nav, *mode)
+                self.assertTrue(local.ecefTnav().equals(nav, 1e-12))
+                for factor in (direct, local, arm(1, *args, ecef, *mode),
+                               arm(1, *args, ecef, nav, *mode)):
                     for residual in (1., -3.):
                         if family in ("Differential", "SatelliteDifference"):
                             if kind == "Pseudorange":
@@ -197,7 +217,7 @@ class TestPseudorangeFactor(GtsamTestCase):
         point.add(1, *ref_obs)
         point.add(2, *tgt_obs)
         arm = gtsam.DoubleDifferenceCarrierPhaseFactorArm(
-            3, gtsam.gnss.LeverArm(origin, pose))
+            3, gtsam.gnss.LeverArm(origin), pose)
         arm.add(1, *ref_obs)
         arm.add(2, *tgt_obs)
         for factor in (point, arm):
@@ -208,7 +228,7 @@ class TestPseudorangeFactor(GtsamTestCase):
     def test_carrier_phase_and_ppp_batches(self):
         origin = np.zeros(3)
         pose = gtsam.Pose3(gtsam.Rot3.Rz(0.2), np.array([0.3, 0.4, 0.1]))
-        arm = gtsam.gnss.LeverArm(np.array([0.1, 0.2, 0.3]), gtsam.Pose3())
+        arm = gtsam.gnss.LeverArm(np.array([0.1, 0.2, 0.3]))
         values = gtsam.Values()
         values.insertPoint3(0, origin)
         values.insert(1, pose)
@@ -225,7 +245,7 @@ class TestPseudorangeFactor(GtsamTestCase):
                     factory = getattr(gtsam, name)
                     model = kind.replace("Undifferenced", "Atmospheric")
                     model_factory = getattr(gtsam.gnss, model)
-                    arm_args = (arm,) if is_arm else ()
+                    arm_args = (arm, gtsam.Pose3()) if is_arm else (gtsam.Pose3(),)
                     batch = factory(int(is_arm), *shared, *arm_args)
                     graph = gtsam.NonlinearFactorGraph()
                     self.assertEqual(batch.error(values), 0.)
@@ -303,7 +323,7 @@ class TestPseudorangeFactor(GtsamTestCase):
         for batch, robust in (
             (gtsam.DoubleDifferenceCarrierPhaseFactor(0), None),
             (gtsam.DoubleDifferenceCarrierPhaseFactorArm(
-                1, gtsam.gnss.LeverArm(origin, pose)), None),
+                1, gtsam.gnss.LeverArm(origin), pose), None),
             (gtsam.DoubleDifferenceCarrierPhaseFactor(
                 0, gtsam.ClockElimination.DoubleDifference, huber), huber),
         ):
@@ -361,14 +381,14 @@ class TestPseudorangeFactor(GtsamTestCase):
         arm = gtsam.DoubleDifferencePseudorangeFactorArm(
             key, gtsam.gnss.LeverArm(origin))
         local = gtsam.DoubleDifferencePseudorangeFactorArm(
-            key, gtsam.gnss.LeverArm(origin, gtsam.Pose3()))
+            key, gtsam.gnss.LeverArm(origin), gtsam.Pose3())
         for factor in (batch, arm, local):
             factor.add(*ref)
             for target in targets:
                 factor.add(*target)
         del targets, ref
-        self.assertIsNone(arm.arm().ecef_T_nav)
-        self.assertTrue(local.arm().ecef_T_nav.equals(gtsam.Pose3(), 1e-12))
+        self.assertIsNone(arm.ecefTnav())
+        self.assertTrue(local.ecefTnav().equals(gtsam.Pose3(), 1e-12))
         self.assertEqual(batch.keys()[0], key)
         self.assertEqual((batch.size(), batch.dim()), (1, 2))
         residual = np.array([1., -2.])
@@ -492,13 +512,13 @@ class TestPseudorangeFactor(GtsamTestCase):
             (2.15e7, np.array([-2.2e7, 1.2e7, 1.1e7]), 1.1e-4, 1.5),
             (2.21e7, np.array([-1.5e7, 2.1e7, 0.8e7]), -2.3e-4, 2.0),
         ]
-        arm = gtsam.gnss.LeverArm(lever, ecef_T_nav)
-        batched = gtsam.PseudorangeFactorArm(0, 1, arm)
+        arm = gtsam.gnss.LeverArm(lever)
+        batched = gtsam.PseudorangeFactorArm(0, 1, arm, ecef_T_nav)
         indiv_graph = gtsam.NonlinearFactorGraph()
         for pr, sat_pos, sat_clk, sigma in sats:
             model = gtsam.gnss.Pseudorange(sat_pos, sat_clk)
             batched.add(model, pr, sigma)
-            single = gtsam.PseudorangeFactorArm(0, 1, arm)
+            single = gtsam.PseudorangeFactorArm(0, 1, arm, ecef_T_nav)
             single.add(model, pr, sigma)
             indiv_graph.add(single)
 
@@ -511,7 +531,7 @@ class TestPseudorangeFactor(GtsamTestCase):
             batched.error(values), indiv_graph.error(values),
             rtol=1e-13, atol=1e-9, equal_nan=False)
         np.testing.assert_allclose(batched.arm().b, lever, atol=1e-12)
-        self.assertTrue(batched.arm().ecef_T_nav.equals(ecef_T_nav, 1e-12))
+        self.assertTrue(batched.ecefTnav().equals(ecef_T_nav, 1e-12))
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@
  */
 #pragma once
 
+#include <gtsam/base/std_optional_serialization.h>
 #include <gtsam/gnss/GnssCommon.h>
 #include <gtsam/gnss/GnssEpoch.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
@@ -27,6 +28,7 @@
 #include <algorithm>
 #include <array>
 #include <iostream>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -39,14 +41,12 @@ namespace gtsam::gnss {
 /// Derived policies supply:
 ///   - clock(Clocks...) -> std::pair<SharedValue, std::array<double, N>>
 ///   - predict(model, antenna, shared, rowScalars, Hpos, HrowScalars)
-/// Optional overrides: rowDependentSharedJacobian + sharedDerivatives,
-/// prepare(Model&, const LeverArm&), and (if stateful) print()/equals().
+/// Optional overrides: rowDependentSharedJacobian + sharedDerivatives
+/// and (if stateful) print()/equals().
 template <class Model, size_t RowKeys = 0>
 struct EpochPolicyBase {
   static constexpr size_t rowKeyCount = RowKeys;
   static constexpr bool rowDependentSharedJacobian = false;
-
-  static void prepare(Model&, const LeverArm&) {}
 };
 
 /// Prepare the observation model and clock arguments shared by a batch.
@@ -117,7 +117,7 @@ class BatchKeySlots<0> {};
 /// Select how an epoch eliminates the common receiver clock.
 enum class ClockElimination { DoubleDifference, Projection };
 
-/// The first keys describe an ECEF position or velocity, or the body states
+/// The first keys describe a receiver position or velocity, or the body states
 /// needed to compute them. Policy supplies any remaining shared and per-row
 /// keys.
 template <class Model, bool Arm = false,
@@ -151,6 +151,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   static constexpr size_t rowKeyCount = Policy::rowKeyCount;
   using Slots = BatchKeySlots<rowKeyCount>;
   using RowKeys = std::array<Key, rowKeyCount>;
+  std::optional<Pose3> ecef_T_nav_;
   Epoch<Model> epoch_;
   Policy policy_;
 
@@ -192,13 +193,19 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 #endif
 
+  // Range-rate observations already carry gradients in the velocity frame.
+  static constexpr bool isDoppler = std::is_same_v<Model, RangeRate>;
+
   Point3 antennaPosition(const PositionState<Arm>& state,
                          Matrix36* H = nullptr) const {
+    Point3 position;
     if constexpr (Arm) {
-      return this->arm_(state, H);
+      position = this->arm_(state, H);
+      if (H && ecef_T_nav_) *H = ecef_T_nav_->rotation().matrix() * (*H);
     } else {
-      return state;
+      position = state;
     }
+    return ecef_T_nav_ ? ecef_T_nav_->transformFrom(position) : position;
   }
 
   RowKeys observationKeys(size_t row) const {
@@ -211,8 +218,10 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 
   Vector3 antennaState(const States&... states) const {
-    if constexpr (sizeof...(States) == 1) {
+    if constexpr (!isDoppler) {
       return antennaPosition(states...);
+    } else if constexpr (!Arm) {
+      return (states, ...);
     } else {
       return this->arm_(states...);
     }
@@ -259,6 +268,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     serializeBase(ar, factor);
     serializeObservations(ar);
     if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
+    ar& boost::serialization::make_nvp("ecef_T_nav_", this->ecef_T_nav_);
   }
 #endif
 
@@ -266,7 +276,11 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   void appendObservation(const RowKeys& rowKeys, Model model, double measured,
                          double sigma, bool allowZero = false) {
     Epoch<Model>::checkedSigma(sigma, allowZero);
-    if constexpr (Arm) policy_.prepare(model, this->arm_);
+    if constexpr (isDoppler) {
+      if (ecef_T_nav_)
+        model.velocityGradient =
+            ecef_T_nav_->rotation().unrotate(model.velocityGradient);
+    }
     if constexpr (rowKeyCount != 0) {
       epoch_.reserveNext();
       Slots::append(this->keys_, widths.size(), rowKeys);
@@ -348,6 +362,9 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     addIndependent({}, model, measured, sigma);
   }
 
+  /// Fixed transform from the receiver state frame to ECEF, absent for ECEF.
+  const std::optional<Pose3>& ecefTnav() const { return ecef_T_nav_; }
+
   /// Return the number of observations.
   size_t dim() const override { return epoch_.size(); }
 
@@ -372,6 +389,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
       const KeyFormatter& formatter = DefaultKeyFormatter) const override {
     Base::print(s, formatter);
     if constexpr (!std::is_empty_v<Policy>) policy_.print();
+    if (ecef_T_nav_) ecef_T_nav_->print("ecef_T_nav: ");
     if constexpr (Arm) this->arm_.print();
     epoch_.print();
   }
@@ -384,6 +402,9 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     if constexpr (!std::is_empty_v<Policy>) {
       if (!policy_.equals(other->policy_, tol)) return false;
     }
+    if (ecef_T_nav_.has_value() != other->ecef_T_nav_.has_value()) return false;
+    if (ecef_T_nav_ && !ecef_T_nav_->equals(*other->ecef_T_nav_, tol))
+      return false;
     if constexpr (Arm) {
       if (!this->arm_.equals(other->arm_, tol)) return false;
     }
@@ -464,12 +485,12 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
           Vector3 antenna;
           Matrix36 Dpose;
           Matrix3 Drot;
-          if constexpr (Arm && sizeof...(States) == 1) {
+          if constexpr (Arm && !isDoppler) {
             antenna = antennaPosition(states..., &Dpose);
           } else if constexpr (Arm) {
             antenna = this->arm_(states..., &Drot);
           } else {
-            antenna = (states, ...);
+            antenna = antennaState(states...);
           }
           const auto clock = policy_.clock(clocks...);
           for (Eigen::Index i = 0; i < n; ++i) {
@@ -477,7 +498,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
             std::array<Matrix1, rowKeyCount> derivatives;
             b(i, 0) = -rowResidual(i, antenna, clock.first, &gradient, &values,
                                    &derivatives);
-            if constexpr (Arm && sizeof...(States) == 1) {
+            if constexpr (Arm && !isDoppler) {
               writeBlock(matrix, i, 0, gradient * Dpose);
             } else if constexpr (Arm) {
               Matrix16 Hpose;
@@ -486,6 +507,9 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
               writeBlock(matrix, i, 0, Hpose);
               writeBlock(matrix, i, 1, gradient);
             } else {
+              if constexpr (!isDoppler) {
+                if (ecef_T_nav_) gradient *= ecef_T_nav_->rotation().matrix();
+              }
               writeBlock(matrix, i, 0, gradient);
             }
             size_t j = sizeof...(States);
@@ -701,6 +725,7 @@ class ClockEliminatingMeasurementFactor
     ar& boost::serialization::make_nvp("mode", mode_);
     this->serializeObservations(ar, doubleDifferenceMode());
     if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
+    ar& boost::serialization::make_nvp("ecef_T_nav_", this->ecef_T_nav_);
   }
 #endif
 

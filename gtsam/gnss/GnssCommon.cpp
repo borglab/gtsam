@@ -100,13 +100,11 @@ bool DoubleDifferenceData::equals(const DoubleDifferenceData& other,
 
 //*****************************************************************************
 Point3 LeverArm::antennaPosition(const Pose3& pose, PoseFrame* frame) const {
-  if (!frame) return (*this)(pose);
-  frame->has_nav = ecef_T_nav.has_value();
-  const Pose3 ecef_T_body = frame->has_nav
-                                ? ecef_T_nav->compose(pose, {}, &frame->H_compose)
-                                : pose;
-  frame->ecef_R_body = ecef_T_body.rotation().matrix();
-  return ecef_T_body.transformFrom(b);
+  if (frame) {
+    frame->has_nav = false;
+    frame->ecef_R_body = pose.rotation().matrix();
+  }
+  return (*this)(pose);
 }
 
 //*****************************************************************************
@@ -123,7 +121,6 @@ Matrix16 LeverArm::antennaPoseJacobian(const Matrix13& H_antenna,
 //*****************************************************************************
 void LeverArm::print() const {
   gtsam::print(Vector(b), "lever arm (body frame meters): ");
-  if (ecef_T_nav) ecef_T_nav->print("ecef_T_nav: ");
   if (!leverVelocity.isZero(0.0))
     gtsam::print(Vector(leverVelocity), "lever velocity omega x b (m/s): ");
 }
@@ -133,8 +130,6 @@ bool LeverArm::equals(const LeverArm& other, double tol) const {
   if (!traits<Point3>::Equals(b, other.b, tol)) return false;
   if (!traits<Vector3>::Equals(leverVelocity, other.leverVelocity, tol))
     return false;
-  if (ecef_T_nav.has_value() != other.ecef_T_nav.has_value()) return false;
-  if (ecef_T_nav && !ecef_T_nav->equals(*other.ecef_T_nav, tol)) return false;
   return true;
 }
 

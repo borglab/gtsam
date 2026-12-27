@@ -88,6 +88,34 @@ TEST(TestPseudorangeFactor, Jacobians2) {
 }
 
 // *************************************************************************
+// A local antenna point needs only a position key and a clock key.
+TEST(TestPseudorangeFactor, LocalPosition) {
+  const Pose3 nav = tokyo::ecefTnav();
+  const Point3 position(8, -3, 4);
+  PseudorangeFactor local(0, 1, nav), ecef(0, 1);
+  for (auto* factor : {&local, &ecef}) {
+    factor->add({sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange);
+    factor->add({dd::kSatTargetRov, 0.0}, 2.3e7, 2.0);
+  }
+  CHECK(local.ecefTnav());
+  EXPECT(local.ecefTnav()->equals(nav));
+  EXPECT(!ecef.ecefTnav());
+  EXPECT(!local.equals(ecef));
+  Values values;
+  values.insert(0, position);
+  values.insert(1, sample::kReceiverClock);
+  Values global = values;
+  global.update(0, nav.transformFrom(position));
+  std::vector<Matrix> H, G;
+  const Vector expected = ecef.unwhitenedError(global, G);
+  EXPECT(assert_equal(expected, local.unwhitenedError(values)));
+  EXPECT(assert_equal(expected, local.unwhitenedError(values, H)));
+  EXPECT(assert_equal(Matrix(G[0] * nav.rotation().matrix()), H[0]));
+  EXPECT(assert_equal(G[1], H[1]));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(local, values, 1e-3, 1e-5);
+}
+
+// *************************************************************************
 // Undifferenced PPP pseudorange factor: residual matches the model and all four
 // Jacobians (position, clock, ZTD, slant-iono) are correct.
 TEST(TestUndifferencedPseudorangeFactor, Model) {
@@ -629,8 +657,8 @@ TEST(TestPseudorangeFactorArm, EcefTnavIdentity) {
 
   PseudorangeFactorArm factorEcef(0, 1, gnss::LeverArm(leverArm));
   factorEcef.add({satPos, 0.0}, pseudorange);
-  PseudorangeFactorArm factorNav(0, 1,
-                                 gnss::LeverArm(leverArm, Pose3::Identity()));
+  PseudorangeFactorArm factorNav(0, 1, gnss::LeverArm(leverArm),
+                                 Pose3::Identity());
   factorNav.add({satPos, 0.0}, pseudorange);
 
   const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
@@ -647,8 +675,8 @@ TEST(TestPseudorangeFactorArm, EcefTnavIdentity) {
 // *************************************************************************
 TEST(TestPseudorangeFactorArm, EcefTnavIdentityJacobians) {
   const Point3 leverArm(0.5, -0.3, 1.0);
-  PseudorangeFactorArm factor(0, 1,
-                              gnss::LeverArm(leverArm, Pose3::Identity()));
+  PseudorangeFactorArm factor(0, 1, gnss::LeverArm(leverArm),
+                              Pose3::Identity());
   factor.add({Vector3(0.0, 0.0, 3.0), 0.0}, 4.0);
 
   Values values;
@@ -661,7 +689,7 @@ TEST(TestPseudorangeFactorArm, EcefTnavIdentityJacobians) {
 TEST(TestPseudorangeFactorArm, EcefTnavENUJacobians) {
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
   const Point3 leverArm(0.1, 0.0, -0.5);
-  PseudorangeFactorArm factor(0, 1, gnss::LeverArm(leverArm, ecef_T_nav));
+  PseudorangeFactorArm factor(0, 1, gnss::LeverArm(leverArm), ecef_T_nav);
   factor.add({sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange);
 
   Values values;
@@ -684,7 +712,7 @@ TEST(TestPseudorangeFactorArm, EcefTnavConsistency) {
 
   PseudorangeFactorArm factorEcef(0, 1, gnss::LeverArm(leverArm));
   factorEcef.add({sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange);
-  PseudorangeFactorArm factorNav(0, 1, gnss::LeverArm(leverArm, ecef_T_nav));
+  PseudorangeFactorArm factorNav(0, 1, gnss::LeverArm(leverArm), ecef_T_nav);
   factorNav.add({sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange);
 
   Values valuesEcef, valuesNav;
@@ -704,7 +732,7 @@ TEST(TestPseudorangeFactorArm, EcefTnavEquals) {
 
   PseudorangeFactorArm factor1(1, 2, gnss::LeverArm(leverArm));
   factor1.add({Point3::Zero(), 0.0}, 0.0);
-  PseudorangeFactorArm factor2(1, 2, gnss::LeverArm(leverArm, ecef_T_nav));
+  PseudorangeFactorArm factor2(1, 2, gnss::LeverArm(leverArm), ecef_T_nav);
   factor2.add({Point3::Zero(), 0.0}, 0.0);
 
   CHECK(!factor1.equals(factor2));
@@ -721,8 +749,8 @@ TEST(TestDifferentialPseudorangeFactorArm, EcefTnavIdentity) {
 
   DifferentialPseudorangeFactorArm factorEcef(0, 1, gnss::LeverArm(leverArm));
   factorEcef.add(2, {satPos, 0.0}, pseudorange);
-  DifferentialPseudorangeFactorArm factorNav(
-      0, 1, gnss::LeverArm(leverArm, Pose3::Identity()));
+  DifferentialPseudorangeFactorArm factorNav(0, 1, gnss::LeverArm(leverArm),
+                                             Pose3::Identity());
   factorNav.add(2, {satPos, 0.0}, pseudorange);
 
   const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1.0, 2.0, 3.0));
@@ -743,8 +771,8 @@ TEST(TestDifferentialPseudorangeFactorArm, EcefTnavENUJacobians) {
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
   const Point3 leverArm(0.1, 0.0, -0.5);
 
-  DifferentialPseudorangeFactorArm factor(0, 1,
-                                          gnss::LeverArm(leverArm, ecef_T_nav));
+  DifferentialPseudorangeFactorArm factor(0, 1, gnss::LeverArm(leverArm),
+                                          ecef_T_nav);
   factor.add(2, {sample::kSatPos, sample::kSatClkBias}, sample::kPseudorange);
 
   Values values;
@@ -768,8 +796,8 @@ TEST(TestDifferentialPseudorangeFactorArm, EcefTnavConsistency) {
   DifferentialPseudorangeFactorArm factorEcef(0, 1, gnss::LeverArm(leverArm));
   factorEcef.add(2, {sample::kSatPos, sample::kSatClkBias},
                  sample::kPseudorange);
-  DifferentialPseudorangeFactorArm factorNav(
-      0, 1, gnss::LeverArm(leverArm, ecef_T_nav));
+  DifferentialPseudorangeFactorArm factorNav(0, 1, gnss::LeverArm(leverArm),
+                                             ecef_T_nav);
   factorNav.add(2, {sample::kSatPos, sample::kSatClkBias},
                 sample::kPseudorange);
 
@@ -872,8 +900,8 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, Jacobians) {
 TEST(TestDoubleDifferencePseudorangeFactorArm, EcefTnavJacobians) {
   const Pose3 ecef_T_nav = tokyo::ecefTnav();
   const Point3 leverArm(0.1, 0.0, -0.5);
-  DoubleDifferencePseudorangeFactorArm factor(
-      0, gnss::LeverArm(leverArm, ecef_T_nav));
+  DoubleDifferencePseudorangeFactorArm factor(0, gnss::LeverArm(leverArm),
+                                              ecef_T_nav);
   factor.add({dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
              25000000.0 - 24999500.0);
   factor.add({dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
@@ -920,8 +948,8 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, EcefTnavConsistency) {
                  25000000.0 - 24999500.0);
   factorEcef.add({dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
                  22000000.0 - 21999800.0);
-  DoubleDifferencePseudorangeFactorArm factorNav(
-      0, gnss::LeverArm(leverArm, ecef_T_nav));
+  DoubleDifferencePseudorangeFactorArm factorNav(0, gnss::LeverArm(leverArm),
+                                                 ecef_T_nav);
   factorNav.add({dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov},
                 25000000.0 - 24999500.0);
   factorNav.add({dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov},
@@ -943,8 +971,8 @@ TEST(TestDoubleDifferencePseudorangeFactorArm, equals) {
   DoubleDifferencePseudorangeFactorArm f1(0, gnss::LeverArm(leverArm));
   f1.add({dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 1.0);
   f1.add({dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, 1.0);
-  DoubleDifferencePseudorangeFactorArm f2(
-      0, gnss::LeverArm(leverArm, ecef_T_nav));
+  DoubleDifferencePseudorangeFactorArm f2(0, gnss::LeverArm(leverArm),
+                                          ecef_T_nav);
   f2.add({dd::kBasePos, dd::kSatRefBase, dd::kSatRefRov}, 1.0);
   f2.add({dd::kBasePos, dd::kSatTargetBase, dd::kSatTargetRov}, 1.0);
 
@@ -1062,8 +1090,8 @@ TEST(DoubleDifferencePseudorangeFactorArm, BatchedJacobians) {
   ecefFactor.add(reference.model, reference.measured, reference.sigma);
   ecefFactor.add(first.model, first.measured, first.sigma);
   ecefFactor.add(second.model, second.measured, second.sigma);
-  DoubleDifferencePseudorangeFactorArm localFactor(
-      1, gnss::LeverArm(lever, nav));
+  DoubleDifferencePseudorangeFactorArm localFactor(1, gnss::LeverArm(lever),
+                                                   nav);
   localFactor.add(reference.model, reference.measured, reference.sigma);
   localFactor.add(first.model, first.measured, first.sigma);
   localFactor.add(second.model, second.measured, second.sigma);
@@ -1355,12 +1383,12 @@ TEST(TestPseudorangeFactorArm, BatchedEquivalenceEcefAndNav) {
   EXPECT(matricesRelativelyClose(g_ie, g_be));
 
   // Local nav pose frame with ecef_T_nav.
-  PseudorangeFactorArm batchedNav(0, 1, gnss::LeverArm(leverArm, ecef_T_nav),
+  PseudorangeFactorArm batchedNav(0, 1, gnss::LeverArm(leverArm), ecef_T_nav,
                                   huber);
   NonlinearFactorGraph indivNav;
   for (const auto& m : measurements) {
     batchedNav.add(m.model, m.measured, m.sigma);
-    PseudorangeFactorArm single(0, 1, gnss::LeverArm(leverArm, ecef_T_nav),
+    PseudorangeFactorArm single(0, 1, gnss::LeverArm(leverArm), ecef_T_nav,
                                 huber);
     single.add(m.model, m.measured, m.sigma);
     indivNav.add(single);
