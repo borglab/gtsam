@@ -221,6 +221,29 @@ TEST(NhcFactor, ProjectsVelocityOntoForwardAxis) {
                       result.at<Vector3>(V(0)), 1e-4));
 }
 
+// Yaw constrains the longitudinal offset; roll constrains the other two.
+TEST(NhcFactor, RecoverSharedLeverArm) {
+  const Key arm = symbol_shorthand::L(0);
+  const Vector3 offset(-1.3, 0.1, -0.8);
+  const Vector3 rates[] = {Vector3(0, 0, 0.3), Vector3(0.2, 0, 0)};
+  NonlinearFactorGraph graph;
+  Values initial;
+  initial.insert(arm, Vector3(0, 0, 0));
+  for (size_t i = 0; i < 2; ++i) {
+    const Pose3 pose(Rot3::Yaw(0.5 * i), Point3::Zero());
+    const Vector3 velocity =
+        pose.rotation().rotate(Vector3(5, 0, 0) - rates[i].cross(offset));
+    initial.insert(X(i), pose);
+    initial.insert(V(i), velocity);
+    graph.addPrior(X(i), pose, noiseModel::Isotropic::Sigma(6, 1e-6));
+    graph.addPrior(V(i), velocity, noiseModel::Isotropic::Sigma(3, 1e-6));
+    graph.emplace_shared<NhcFactor>(X(i), V(i), rates[i], arm,
+                                    noiseModel::Isotropic::Sigma(2, 0.01));
+  }
+  const Values result = LevenbergMarquardtOptimizer(graph, initial).optimize();
+  EXPECT(assert_equal(offset, result.at<Vector3>(arm), 1e-6));
+}
+
 // Epochs at several headings recover the mounting [pitch, yaw] without any
 // prior on the mounting angles (no unobservable roll DoF).
 TEST(NhcFactorCalib, RecoverMountAngles) {

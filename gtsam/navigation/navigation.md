@@ -103,6 +103,10 @@ The effective rotation is `reference * Rz(yaw) * Ry(pitch)`.
 graph.add(gtsam.NhcFactor(x, v, omega, arm_key, pitch_yaw_key, reference, noise))
 ```
 
+Reuse the same `arm_key` across epochs to estimate one fixed lever arm.
+For aligned body and vehicle frames, yaw alone constrains only the longitudinal
+offset. Roll motion also constrains the lateral and vertical offsets.
+
 ### Magnetic Field Integration
 
 - **[MagFactor](doc/MagFactor.ipynb)**: Factor for incorporating magnetic field measurements.
