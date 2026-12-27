@@ -521,14 +521,17 @@ TEST(NhcFactor, CalibrationSerialization) {
 }
 
 /* ************************************************************************* */
-// The old constructor/type remains a serializable compatibility wrapper.
-TEST(NhcFactorCalib, Serialization) {
+// Each optional calibration slot also survives serialization on its own.
+TEST(NhcFactor, SingleCalibrationSerialization) {
   SharedNoiseModel model = noiseModel::Isotropic::Sigma(2, 0.25);
-  NhcFactorCalib f(0, 1, 2, Vector3(0.01, -0.02, 0.05),
-                   Vector3(-1.3, 0.1, 0.2), model, Rot3::Rx(M_PI / 2.0));
-  EXPECT(equalsObj(f));
-  EXPECT(equalsXML(f));
-  EXPECT(equalsBinary(f));
+  const Vector3 omega(0.01, -0.02, 0.05), arm(-1.3, 0.1, 0.2);
+  const Rot3 mount = Rot3::Rx(M_PI / 2.0);
+  for (const auto& factor : {NhcFactor(0, 1, omega, 2, mount, model),
+                             NhcFactor(0, 1, omega, arm, 2, mount, model)}) {
+    EXPECT(equalsObj(factor));
+    EXPECT(equalsXML(factor));
+    EXPECT(equalsBinary(factor));
+  }
 }
 
 /* ************************************************************************* */

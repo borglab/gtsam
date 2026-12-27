@@ -68,12 +68,6 @@ class TestNhcFactor(GtsamTestCase):
         values.insert(M(0), self.mount_angles)
         np.testing.assert_allclose(fixed.evaluateError(self.pose, velocity),
                                    calib.unwhitenedError(values), atol=1e-12)
-        legacy = gtsam.NhcFactorCalib(X(0), V(0), M(0), self.angular_velocity,
-                                      self.lever_arm, self.model, base_mount)
-        np.testing.assert_allclose(
-            legacy.evaluateError(self.pose, velocity, self.mount_angles),
-            calib.unwhitenedError(values), atol=1e-12)
-        self.assertAlmostEqual(legacy.error(values), calib.error(values))
         values.insert(L(0), self.lever_arm)
         joint = gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
                                 L(0), M(0), base_mount, self.model)
@@ -109,8 +103,10 @@ class TestNhcFactor(GtsamTestCase):
                             self.model, self.mount_rotation),
             gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
                             self.lever_arm, M(0), self.model),
-            gtsam.NhcFactorCalib(X(0), V(0), M(0), self.angular_velocity,
-                                 self.lever_arm, self.model),
+            gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
+                            L(0), self.model),
+            gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
+                            L(0), M(0), self.model),
         ]
         for factor in factors:
             self.assertIsInstance(factor.serialize(), str)

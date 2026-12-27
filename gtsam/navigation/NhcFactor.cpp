@@ -142,20 +142,4 @@ Vector NhcFactor::evaluateError(const Pose3& pose, const Vector3& velocity,
                                  H_velocity);
 }
 
-NhcFactorCalib::NhcFactorCalib(
-    Key poseKey, Key velocityKey, Key mountPitchYawCorrectionKey,
-    const Vector3& angularVelocity, const Vector3& leverArm,
-    const SharedNoiseModel& model, const Rot3& mountRotation)
-    : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm,
-                mountPitchYawCorrectionKey, mountRotation, model) {}
-
-Vector NhcFactorCalib::evaluateError(
-    const Pose3& pose, const Vector3& velocity, const Vector2& angles,
-    OptionalMatrixType H_pose, OptionalMatrixType H_velocity,
-    OptionalMatrixType H_angles) const {
-  return lateralVerticalVelocity(pose, velocity, mountRotation(),
-                                 angularVelocity(), leverArm(), H_pose,
-                                 H_velocity, &angles, H_angles);
-}
-
 }  // namespace gtsam

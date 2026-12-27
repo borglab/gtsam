@@ -97,18 +97,7 @@ The effective rotation is `reference * Rz(yaw) * Ry(pitch)`.
 graph.add(gtsam.NhcFactor(x, v, omega, arm_key, pitch_yaw_key, reference, noise))
 ```
 
-`NhcFactorCalib` is deprecated and retained temporarily for compatibility.
-To migrate, move the pitch/yaw key after the fixed lever arm and pass the
-noise model last. If you omit the reference rotation, it defaults to identity.
-
-```python
-# Before
-gtsam.NhcFactorCalib(x, v, pitch_yaw_key, omega, arm, noise, reference)
-# After
-gtsam.NhcFactor(x, v, omega, arm, pitch_yaw_key, reference, noise)
-```
-
-The archive format changed for both NHC classes. Factors saved by earlier
+The NHC archive format changed. Factors saved by earlier
 `develop` builds may need to be rebuilt from the original measurements and
 calibration parameters.
 
