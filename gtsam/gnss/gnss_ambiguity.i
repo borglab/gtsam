@@ -1,6 +1,6 @@
 //*************************************************************************
-// navigation_gnss_ambiguity: AmbiguityGraph and hybrid ambiguity resolution.
-// Kept separate from navigation_gnss.i so Python can expose resolveHybrid
+// gnss_ambiguity: AmbiguityGraph and hybrid ambiguity resolution.
+// Kept separate from gnss.i so Python can expose resolveHybrid
 // after hybrid.i is registered while MATLAB wraps the MAP surface via
 // matlab/ambiguity_graph.i without requiring HybridBayesNet.
 // Author: Frank Dellaert
