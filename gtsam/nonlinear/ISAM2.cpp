@@ -1088,7 +1088,9 @@ std::pair<KeySet, bool> ISAM2::predictUpdateInfo(
   ISAM2Result result;
   UpdateImpl update(params_, updateParams);
 
-  if (update.relinarizationNeeded(update_count_) && !deltaReplacedMask_.empty())
+  // Note: increment by one as we are performing a one step look ahead
+  const bool relinearize = update.relinarizationNeeded(update_count_ + 1);
+  if (relinearize && !deltaReplacedMask_.empty())
     updateDelta(updateParams.forceFullSolve);
 
   // Gather the Keys involved from update params
@@ -1099,9 +1101,8 @@ std::pair<KeySet, bool> ISAM2::predictUpdateInfo(
   update.updateKeys(result.markedKeys, &result);
 
   // Gather keys involved due to relinearization threshold
-  // Note: increment by one as we are performing a one step look ahead
   KeySet relinKeys;
-  if (update.relinarizationNeeded(update_count_ + 1)) {
+  if (relinearize) {
     relinKeys = update.gatherRelinearizeKeys(roots_, delta_, fixedVariables_,
                                              &result.markedKeys);
     if (!relinKeys.empty())
