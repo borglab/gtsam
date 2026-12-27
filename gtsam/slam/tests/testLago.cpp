@@ -288,6 +288,40 @@ TEST( Lago, smallGraph2 ) {
   EXPECT(assert_equal(expected, actual, 1e-6));
 }
 
+/* ************************************************************************* */
+// The keys of x0...x3 are larger than the anchor key, 0...3 are smaller.
+TEST(Lago, priorBeforeOdometry) {
+  using simpleLago::pose0, simpleLago::pose1, simpleLago::pose2,
+      simpleLago::pose3;
+  for (const Key first : {Key{0}, x0.key()}) {
+    NonlinearFactorGraph g;
+    g.addPrior(first, pose0, model);
+    g.emplace_shared<BetweenFactor<Pose2>>(first, first + 1,
+                                           pose0.between(pose1), model);
+    g.emplace_shared<BetweenFactor<Pose2>>(first + 1, first + 2,
+                                           pose1.between(pose2), model);
+    g.emplace_shared<BetweenFactor<Pose2>>(first + 2, first + 3,
+                                           pose2.between(pose3), model);
+    g.emplace_shared<BetweenFactor<Pose2>>(first + 3, first,
+                                           pose3.between(pose0), model);
+
+    Values expected;
+    expected.insert(first, pose0);
+    expected.insert(first + 1, pose1);
+    expected.insert(first + 2, pose2);
+    expected.insert(first + 3, pose3);
+
+    EXPECT(assert_equal(expected, lago::initialize(g), 1e-6));
+    EXPECT(assert_equal(expected, lago::initialize(g, expected), 1e-6));
+
+    // The first prior does not have to be on the first pose.
+    NonlinearFactorGraph g2;
+    g2.addPrior(first + 2, pose2, model);
+    g2.push_back(g);
+    EXPECT(assert_equal(expected, lago::initialize(g2), 1e-6));
+  }
+}
+
 /* *************************************************************************** */
 TEST( Lago, largeGraphNoisy_orientations ) {
 

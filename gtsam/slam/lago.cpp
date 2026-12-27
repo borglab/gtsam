@@ -205,6 +205,10 @@ static PredecessorMap findOdometricPath(
 
     Key key1 = std::min(factor->keys()[0], factor->keys()[1]);
     Key key2 = std::max(factor->keys()[0], factor->keys()[1]);
+    // The anchor is not part of the path, and can be smaller or larger than the
+    // pose keys. For priors, only consider the pose.
+    if (key1 == kAnchorKey) key1 = key2;
+    if (key2 == kAnchorKey) key2 = key1;
     if (minUnassigned) {
       minKey = key1;
       minUnassigned = false;
