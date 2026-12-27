@@ -337,8 +337,7 @@ using SingleDifferenceDopplerBatch = ClockEliminatingMeasurementFactor<
 
 /**
  * Single-difference Doppler factor for one epoch of satellite range rates.
- * DoubleDifference uses the first satellite as reference with shared noise.
- * Projection (default) eliminates the common drift without selecting a reference.
+ * The first satellite is the reference. The n - 1 differences share its noise.
  *
  * Keys: [velocity (Vector3, m/s in ECEF or the navigation frame)].
  *
@@ -356,28 +355,28 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   SingleDifferenceDopplerFactor() = default;
   ~SingleDifferenceDopplerFactor() override = default;
 
-  /// Call add(RangeRate, measured, sigma) once per satellite (rates in m/s).
-  /// Projection removes receiver clock drift without a reference satellite.
-  /// Huber weights the epoch by default. For per-satellite projection weights,
-  /// pass noiseModel::mEstimator::Base::Scalar to Huber::Create.
+  /**
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param velocityKey Receiver velocity in m/s.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
+   */
   SingleDifferenceDopplerFactor(
       Key velocityKey,
-      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(velocityKey, mode, robust) {}
+      : Base(velocityKey, robust) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
    * @param velocityKey Receiver velocity in navigation coordinates [m/s].
    * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
-   * @param mode Receiver clock elimination method.
    * @param robust Optional robust estimator.
    */
   SingleDifferenceDopplerFactor(
       Key velocityKey, const Pose3& ecef_T_nav,
-      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : SingleDifferenceDopplerFactor(velocityKey, mode, robust) {
+      : SingleDifferenceDopplerFactor(velocityKey, robust) {
     this->ecef_T_nav_ = ecef_T_nav;
   }
 
@@ -437,15 +436,19 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   SingleDifferenceDopplerFactorArm() = default;
   ~SingleDifferenceDopplerFactorArm() override = default;
 
-  /// Call add(RangeRate, measured, sigma) once per satellite (rates in m/s).
-  /// Projection removes receiver clock drift without a reference satellite.
-  /// Huber weights the epoch by default. For per-satellite projection weights,
-  /// pass noiseModel::mEstimator::Base::Scalar to Huber::Create.
+  /**
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param poseKey Body pose in ECEF or the navigation frame.
+   * @param velocityKey Receiver velocity in m/s.
+   * @param arm Antenna offset and optional frame transform.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
+   */
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
-      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, velocityKey}, mode, robust, {arm}) {}
+      : Base({poseKey, velocityKey}, robust, {arm}) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -453,15 +456,13 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
    * @param velocityKey Receiver velocity in navigation coordinates [m/s].
    * @param arm Body-frame antenna geometry for this epoch.
    * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
-   * @param mode Receiver clock elimination method.
    * @param robust Optional robust estimator.
    */
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
       const Pose3& ecef_T_nav,
-      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : SingleDifferenceDopplerFactorArm(poseKey, velocityKey, arm, mode,
+      : SingleDifferenceDopplerFactorArm(poseKey, velocityKey, arm,
                                          robust) {
     this->ecef_T_nav_ = ecef_T_nav;
   }

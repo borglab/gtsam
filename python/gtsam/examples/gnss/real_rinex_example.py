@@ -2,7 +2,7 @@
 
 Parses real RINEX 2.11 GPS broadcast ephemerides (brdc0180.26n) and dual-station
 observations (zoa10180.26o, p2220180.26o) with zero external GNSS dependencies,
-then estimates the baseline using clock-projected double difference pseudorange and
+then estimates the baseline using correlated double difference pseudorange and
 carrier-phase factors with an AmbiguityCutSpaceFactor.
 
 Author: Frank Dellaert
@@ -277,7 +277,7 @@ def run_real_cors_example(rinex_dir: str = "/tmp/cors_rinex", n_epochs: int = 12
     code_keys = ("C1", "P2")
     phase_keys = ("L1", "L2")
 
-    # Build static-baseline single-rover graph with clock-projected double difference factors
+    # Build static-baseline single-rover graph with correlated double difference factors
     # (P222 is a real stationary monument 5.96 km from ZOA1; zero prior on X(1)!)
     graph = gtsam.NonlinearFactorGraph()
     init = gtsam.Values()
@@ -312,7 +312,7 @@ def run_real_cors_example(rinex_dir: str = "/tmp/cors_rinex", n_epochs: int = 12
     amb_graph = gtsam.AmbiguityGraph(cpp_edges)
     D_cycle = np.round(np.asarray(amb_graph.cycleBasis(), dtype=float)).astype(int)
 
-    # Batched per-epoch clock-projected double difference factors (satellite biases & differential clock
+    # Batched per-epoch correlated double difference factors (satellite biases & differential clock
     # internalized analytically — zero dummy base nodes, zero nuisance variables!)
     sigma_code_sd = float(np.sqrt(2.0) * 1.0)
     sigma_phase_sd = float(np.sqrt(2.0) * 0.012)  # 1.2 cm/rx (5.96 km baseline residual atm)
@@ -320,8 +320,8 @@ def run_real_cors_example(rinex_dir: str = "/tmp/cors_rinex", n_epochs: int = 12
     for f_idx in range(2):
         for t in range(T):
             tow = common_tows[t]
-            code_factor = gtsam.DoubleDifferencePseudorangeFactor(X(1), gtsam.ClockElimination.Projection)
-            phase_factor = gtsam.DoubleDifferenceCarrierPhaseFactor(X(1), gtsam.ClockElimination.Projection)
+            code_factor = gtsam.DoubleDifferencePseudorangeFactor(X(1))
+            phase_factor = gtsam.DoubleDifferenceCarrierPhaseFactor(X(1))
             for s_idx, prn in enumerate(kept_prns):
                 obs_b = zoa1_obs[tow][prn]
                 obs_r = p222_obs[tow][prn]

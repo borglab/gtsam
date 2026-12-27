@@ -332,18 +332,11 @@ void IndependentRobust::WhitenSystem(Matrix& A1, Matrix& A2, Matrix& A3,
 // Whitens clock-eliminated rows with one robust weight per observation. An
 // observation with zero weight adds exactly no information.
 class SharedClockRobust::Elimination {
-  bool differenced_;
   Vector scales_;  // One factor per row.
-  Vector clock_;   // Whitened clock column, for projected rows.
   Vector gains_;   // Share of each target in the reference, for differences.
 
   template <class Rows>
   void eliminate(Rows& rows) const {
-    if (!differenced_) {
-      rows.array().colwise() *= scales_.array();
-      if (clock_.squaredNorm() > 0.0) projectClock(rows, clock_);
-      return;
-    }
     // As in SharedReferenceGaussian, compare each target with the weighted mean
     // of the reference and all later targets.
     for (Eigen::Index j = 0; j < rows.cols(); ++j) {
@@ -357,15 +350,7 @@ class SharedClockRobust::Elimination {
   }
 
  public:
-  Elimination(const Vector& sigmas, const Vector& weights, bool differenced)
-      : differenced_(differenced) {
-    if (!differenced) {
-      scales_ = weights.cwiseSqrt();
-      // A single satellite only determines the clock.
-      if ((weights.array() > 0.0).count() < 2) scales_.setZero();
-      clock_ = scales_.cwiseQuotient(sigmas);
-      return;
-    }
+  Elimination(const Vector& sigmas, const Vector& weights) {
     // If the reference is rejected, the last remaining target takes its place:
     // its gain is one, and its own row vanishes.
     const Vector information = weights.cwiseQuotient(sigmas.cwiseAbs2());
@@ -390,22 +375,16 @@ SharedClockRobust::SharedClockRobust(
     const SharedNoiseModel& eliminated, const Vector& sigmas)
     : Robust(robust, eliminated), sigmas_(sigmas) {
   const size_t n = sigmas.size();
-  if (!sigmas.allFinite() || (sigmas.array() <= 0.0).any() ||
-      (dim() != n && dim() + 1 != n)) {
+  if (!sigmas.allFinite() || (sigmas.array() <= 0.0).any() || dim() + 1 != n) {
     throw std::invalid_argument("Invalid shared-clock sigmas");
   }
 }
 
 SharedClockRobust::Fit SharedClockRobust::fit(const Vector& rhs) const {
   const Vector v = sigmas_.cwiseInverse();
-  // Recover every observation up to the common clock. Projected rows are
-  // already whitened. Differences are zero for the reference itself.
+  // Recover observations relative to a zero reference.
   Vector observed = Vector::Zero(v.size());
-  if (rhs.size() == v.size()) {
-    observed = rhs;
-  } else {
-    observed.tail(rhs.size()) = -rhs.cwiseProduct(v.tail(rhs.size()));
-  }
+  observed.tail(rhs.size()) = -rhs.cwiseProduct(v.tail(rhs.size()));
 
   // A redescending loss can have a minimum near every outlier. Start at the
   // satellite whose clock gives the lowest loss, and at the first one in a tie.
@@ -472,7 +451,7 @@ SharedClockRobust::Fit SharedClockRobust::fit(const Vector& rhs) const {
 
 SharedClockRobust::Elimination SharedClockRobust::elimination(
     const Vector& rhs) const {
-  return Elimination(sigmas_, fit(rhs).weights, rhs.size() < sigmas_.size());
+  return Elimination(sigmas_, fit(rhs).weights);
 }
 
 bool SharedClockRobust::equals(const noiseModel::Base& expected,

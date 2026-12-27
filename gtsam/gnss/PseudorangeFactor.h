@@ -576,28 +576,27 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
 
  public:
   /**
-   * Construct an empty epoch. In DD mode the first row is the reference.
-   * In either mode, a Block estimator gives the whole batch one weight, and a
-   * Scalar estimator gives each satellite its own.
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param positionKey Rover position in ECEF meters.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
    */
   explicit DoubleDifferencePseudorangeFactor(
       Key positionKey,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(positionKey, mode, robust) {}
+      : Base(positionKey, robust) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
    * @param positionKey Antenna position in navigation coordinates [m].
    * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
-   * @param mode Receiver clock elimination method.
    * @param robust Optional robust estimator.
    */
   DoubleDifferencePseudorangeFactor(
       Key positionKey, const Pose3& ecef_T_nav,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : DoubleDifferencePseudorangeFactor(positionKey, mode, robust) {
+      : DoubleDifferencePseudorangeFactor(positionKey, robust) {
     this->ecef_T_nav_ = ecef_T_nav;
   }
 
@@ -674,29 +673,29 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
 
  public:
   /**
-   * Construct an empty epoch. In DD mode the first row is the reference.
-   * In either mode, a Block estimator gives the whole batch one weight, and a
-   * Scalar estimator gives each satellite its own.
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param poseKey Body pose in ECEF or the navigation frame.
+   * @param arm Antenna offset and optional frame transform.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
    */
   explicit DoubleDifferencePseudorangeFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(poseKey, mode, robust, {arm}) {}
+      : Base(poseKey, robust, {arm}) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
    * @param poseKey Body pose in the navigation frame [m].
    * @param arm Body-frame antenna geometry for this epoch.
    * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
-   * @param mode Receiver clock elimination method.
    * @param robust Optional robust estimator.
    */
   DoubleDifferencePseudorangeFactorArm(
       Key poseKey, const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : DoubleDifferencePseudorangeFactorArm(poseKey, arm, mode, robust) {
+      : DoubleDifferencePseudorangeFactorArm(poseKey, arm, robust) {
     this->ecef_T_nav_ = ecef_T_nav;
   }
 
@@ -1055,28 +1054,27 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
   SatelliteDifferencePseudorangeFactor() = default;
 
   /**
-   * Construct an empty batch that eliminates the receiver clock internally.
-   * In either mode, a Block estimator gives the whole batch one weight, and a
-   * Scalar estimator gives each satellite its own.
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param receiverPositionKey Receiver position in ECEF meters.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
    */
   explicit SatelliteDifferencePseudorangeFactor(
       Key receiverPositionKey,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(receiverPositionKey, mode, robust) {}
+      : Base(receiverPositionKey, robust) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
    * @param receiverPositionKey Antenna position in navigation coordinates [m].
    * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
-   * @param mode Receiver clock elimination method.
    * @param robust Optional robust estimator.
    */
   SatelliteDifferencePseudorangeFactor(
       Key receiverPositionKey, const Pose3& ecef_T_nav,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : SatelliteDifferencePseudorangeFactor(receiverPositionKey, mode,
+      : SatelliteDifferencePseudorangeFactor(receiverPositionKey,
                                              robust) {
     this->ecef_T_nav_ = ecef_T_nav;
   }
@@ -1120,29 +1118,29 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
   SatelliteDifferencePseudorangeFactorArm() = default;
 
   /**
-   * Construct an empty batch that eliminates the receiver clock internally.
-   * In either mode, a Block estimator gives the whole batch one weight, and a
-   * Scalar estimator gives each satellite its own.
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param poseKey Body pose in ECEF or the navigation frame.
+   * @param arm Antenna offset and optional frame transform.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
    */
   SatelliteDifferencePseudorangeFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(poseKey, mode, robust, {arm}) {}
+      : Base(poseKey, robust, {arm}) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
    * @param poseKey Body pose in the navigation frame [m].
    * @param arm Body-frame antenna geometry for this epoch.
    * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
-   * @param mode Receiver clock elimination method.
    * @param robust Optional robust estimator.
    */
   SatelliteDifferencePseudorangeFactorArm(
       Key poseKey, const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : SatelliteDifferencePseudorangeFactorArm(poseKey, arm, mode, robust) {
+      : SatelliteDifferencePseudorangeFactorArm(poseKey, arm, robust) {
     this->ecef_T_nav_ = ecef_T_nav;
   }
 

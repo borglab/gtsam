@@ -332,13 +332,13 @@ TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
 
   for (const auto& robust : estimators) {
     DoubleDifferencePseudorangeFactor code(
-        0, gnss::ClockElimination::DoubleDifference, robust);
+        0, robust);
     DoubleDifferencePseudorangeFactorArm codeArm(
-        1, arm, nav, gnss::ClockElimination::DoubleDifference, robust);
+        1, arm, nav, robust);
     DoubleDifferenceCarrierPhaseFactor phase(
-        0, gnss::ClockElimination::DoubleDifference, robust);
+        0, robust);
     DoubleDifferenceCarrierPhaseFactorArm phaseArm(
-        1, arm, nav, gnss::ClockElimination::DoubleDifference, robust);
+        1, arm, nav, robust);
     code.add(reference, 0.3, refSigma);
     codeArm.add(reference, 0.3, refSigma);
     phase.add(2, phaseRef, 0.3, refSigma);
@@ -384,14 +384,8 @@ TEST(SharedClockRobust, IsolatesOneSatellite) {
   const Vector weights =
       (Vector(10) << Vector::Ones(9), k / (10.0 - clock)).finished();
 
-  const gnss::SharedClockRobust projected(huber, noiseModel::Unit::Create(10),
-                                          sigmas);
-  const Vector rows = residual.array() - residual.mean();
-  EXPECT_DOUBLES_EQUAL(cost, projected.loss(rows), 1e-9);
-  // At the fitted clock, whitening only scales the residuals.
   const Vector expected =
       weights.cwiseSqrt().array() * (residual.array() - clock);
-  EXPECT(assert_equal(expected, projected.whiten(rows), 1e-9));
 
   const gnss::SharedClockRobust differenced(
       huber, gnss::sharedReferenceNoise(1.0, sigmas.tail(9), nullptr), sigmas);
@@ -401,16 +395,14 @@ TEST(SharedClockRobust, IsolatesOneSatellite) {
                        differenced.whiten(differences).squaredNorm(), 1e-9);
 }
 
-// A redescending loss can reject satellites, including the reference. Both
-// layouts then keep the information of the others and stay finite.
+// A redescending loss can reject satellites, including the reference.
+// Differences keep the information of the others and stay finite.
 TEST(SharedClockRobust, RejectsSatellites) {
   const auto tukey = noiseModel::mEstimator::Tukey::Create(
       4.685, noiseModel::mEstimator::Base::Scalar);
   const Vector6 sigmas(0.5, 0.8, 1.1, 0.7, 0.9, 0.6);
   const Matrix A{{0.1, 0.9},  {-0.7, 0.4}, {0.5, 0.3},
                  {0.2, -0.8}, {-0.4, 0.6}, {0.8, -0.2}};
-  const gnss::SharedClockRobust projected(tukey, noiseModel::Unit::Create(6),
-                                          sigmas);
   const gnss::SharedClockRobust differenced(
       tukey, gnss::sharedReferenceNoise(sigmas(0), sigmas.tail(5), nullptr),
       sigmas);
@@ -422,19 +414,11 @@ TEST(SharedClockRobust, RejectsSatellites) {
     Vector6 b(outlier, 0.1, -0.2, 0.3, 0.2, -0.1);
     b(other) = -outlier;
     std::vector<Matrix>& information = results[other];
-    Matrix A1 = sigmas.cwiseInverse().asDiagonal() * A;
-    Vector b1 = b.cwiseQuotient(sigmas);
-    const Vector inverse = sigmas.cwiseInverse();
-    gnss::projectClock(A1, inverse);
-    gnss::projectClock(b1, inverse);
-    projected.WhitenSystem(A1, b1);
     Matrix A2 = -(A.bottomRows(5).rowwise() - A.row(0));
     Vector b2 = b(0) - b.tail(5).array();
     differenced.WhitenSystem(A2, b2);
-    for (const auto& [H, rhs] : {std::pair(A1, b1), std::pair(A2, b2)}) {
-      const Matrix system = (Matrix(H.rows(), 3) << H, rhs).finished();
-      information.push_back(system.transpose() * system);
-    }
+    const Matrix system = (Matrix(A2.rows(), 3) << A2, b2).finished();
+    information.push_back(system.transpose() * system);
   }
   for (const auto& [other, information] : results) {
     EXPECT(information.front().allFinite());
@@ -457,13 +441,6 @@ TEST(SharedClockRobust, RejectsPreciseOutlier) {
   for (const Eigen::Index i : {0, 1, 2, 4, 5, 6, 7})
     expected += tukey->loss(offsets(i));
 
-  const Vector inverse = sigmas.cwiseInverse();
-  Vector projected = offsets.cwiseProduct(inverse);
-  gnss::projectClock(projected, inverse);
-  const gnss::SharedClockRobust projection(tukey, noiseModel::Unit::Create(8),
-                                           sigmas);
-  EXPECT_DOUBLES_EQUAL(expected, projection.loss(projected), 1e-9);
-
   const Vector differences = offsets(0) - offsets.tail(7).array();
   const gnss::SharedClockRobust difference(
       tukey, gnss::sharedReferenceNoise(sigmas(0), sigmas.tail(7), nullptr),
@@ -479,12 +456,6 @@ TEST(SharedClockRobust, ConvergedClock) {
   const auto check = [&](const Robust::shared_ptr& loss, const Vector& offsets,
                          const Vector& sigmas, double minimum) {
     const Eigen::Index n = offsets.size();
-    const Vector inverse = sigmas.cwiseInverse();
-    const auto projectedRows = [&](const Vector& values) -> Vector {
-      Vector rows = values.cwiseProduct(inverse);
-      gnss::projectClock(rows, inverse);
-      return rows;
-    };
     const auto differences = [&](const Vector& values) -> Vector {
       return values(0) - values.tail(n - 1).array();
     };
@@ -503,7 +474,6 @@ TEST(SharedClockRobust, ConvergedClock) {
         EXPECT_DOUBLES_EQUAL(slope, -A.col(0).dot(b), 1e-6);
       }
     };
-    verify({loss, noiseModel::Unit::Create(n), sigmas}, projectedRows);
     verify({loss,
             gnss::sharedReferenceNoise(sigmas(0), sigmas.tail(n - 1), nullptr),
             sigmas},

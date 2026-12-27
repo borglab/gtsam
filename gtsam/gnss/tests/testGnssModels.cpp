@@ -239,9 +239,9 @@ TEST(GnssModels, EpochStorageAndNoise) {
 
   gnss::Epoch<gnss::DifferencedPseudorange> dd;
   const gnss::DifferencedPseudorange refModel{kBase, kSatellite, kSatellite};
-  EXPECT(dd.clockEliminatedNoiseWith(0.0, true) != nullptr);
+  EXPECT(dd.clockEliminatedNoiseWith(0.0) != nullptr);
   dd.push(refModel, 0.0, 0.0, true);
-  EXPECT(dd.clockEliminatedNoiseWith(1.0, true) != nullptr);
+  EXPECT(dd.clockEliminatedNoiseWith(1.0) != nullptr);
 }
 
 // Forward derivatives without applying observation sigma.

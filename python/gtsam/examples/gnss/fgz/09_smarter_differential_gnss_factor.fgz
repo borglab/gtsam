@@ -2,7 +2,7 @@ fgz 1
 theme classic
 style node_size=8.8mm factor_size=3.6mm
 
-# clock-projected double-difference factors (single-rover + known basePos): zero nuisance variables
+# double-difference factors (single-rover + known basePos): zero nuisance variables
 x1 = x(1)
 x2 = x(2)
 n1 = N_1
@@ -23,7 +23,7 @@ variable n1 (7.4, 4.0) color=violet!18
 variable n2 (7.4, 2.2) color=violet!18
 variable n3 (7.4, 0.4) color=violet!18
 
-# Batched per-epoch clock-projected double-difference factors (rank-1 clock projection, exact correlated DD)
+# Batched per-epoch double-difference factors (correlated reference differences)
 factor {x1, n1, n2, n3} (3.8, 3.4) color=teal!75!black
 factor {x2, n1, n2, n3} (3.8, 1.0) color=teal!75!black
 

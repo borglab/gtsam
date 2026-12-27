@@ -152,6 +152,9 @@ class GncOptimizer {
         factorTypes_[i] = GncFactorType::NonNoiseModel;
         continue;
       }
+      // No chi-squared threshold or weight exists for zero residual rows.
+      // Keep the slot empty so later factor indices stay aligned.
+      if (factor->dim() == 0) continue;
       auto robust =
             std::dynamic_pointer_cast<noiseModel::Robust>(factor->noiseModel());
       // if the factor has a robust loss, we remove the robust loss

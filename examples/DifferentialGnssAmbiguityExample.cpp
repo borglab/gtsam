@@ -108,10 +108,8 @@ void runHybridRtkDemo(size_t numEpochs, bool injectCycleSlip) {
   graph.push_back(ambGraph.cutSpaceFactors(1.0));
 
   for (size_t t = 0; t < numEpochs; ++t) {
-    DoubleDifferencePseudorangeFactor code(X(1),
-                                           gnss::ClockElimination::Projection);
-    DoubleDifferenceCarrierPhaseFactor phase(
-        X(1), gnss::ClockElimination::Projection);
+    DoubleDifferencePseudorangeFactor code(X(1));
+    DoubleDifferenceCarrierPhaseFactor phase(X(1));
     for (size_t s = 0; s < S; ++s) {
       const size_t id = runner.satelliteId(s);
       const Point3 sat = data.satellite(id, t).position;
@@ -155,7 +153,7 @@ void runHybridRtkDemo(size_t numEpochs, bool injectCycleSlip) {
   };
 
   std::cout << std::fixed << std::setprecision(3);
-  std::cout << "=== clock-projected double difference GNSS RTK (T=" << numEpochs
+  std::cout << "=== double difference GNSS RTK (T=" << numEpochs
             << ", slip=" << (injectCycleSlip ? "yes" : "no") << ", "
             << ambGraph.cycleBasis().rows() << " cycles) ===\n"
             << "  Top-3 mode weights: " << modeWeight(0) << ", "

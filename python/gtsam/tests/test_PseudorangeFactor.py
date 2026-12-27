@@ -109,7 +109,7 @@ class TestPseudorangeFactor(GtsamTestCase):
             self.assertAlmostEqual(f.error(values), 0.5)
 
     def test_differential_clock_seconds(self):
-        """A three-meter clock shift applies to code and phase before projection."""
+        """A three-meter clock shift applies to code and phase before differencing."""
         origin = np.zeros(3)
         sat = np.array([0., 0., 10.])
         key = gtsam.symbol("x", 2**40 + 1)
@@ -119,6 +119,7 @@ class TestPseudorangeFactor(GtsamTestCase):
         values.insertDouble(2, 3. / 299792458.)
         values.insertDouble(3, 2.)
         values.insertDouble(4, 0.)
+        values.insertDouble(5, 0.)
         for family, args, expected in [
             ("Differential", [2], 8.),
             ("ReceiverDifference", [2], 8.),
@@ -127,18 +128,15 @@ class TestPseudorangeFactor(GtsamTestCase):
         ]:
             for kind in ("Pseudorange", "CarrierPhase"):
                 name = family + kind + "Factor"
-                mode = ([gtsam.ClockElimination.Projection]
-                        if family in ("SatelliteDifference", "DoubleDifference")
-                        else [])
-                direct = getattr(gtsam, name)(key, *args, *mode)
+                direct = getattr(gtsam, name)(key, *args)
                 arm = getattr(gtsam, name + "Arm")
                 ecef = gtsam.gnss.LeverArm(origin)
                 nav = gtsam.Pose3()
-                local = getattr(gtsam, name)(key, *args, nav, *mode)
+                local = getattr(gtsam, name)(key, *args, nav)
                 self.assertTrue(local.ecefTnav().equals(nav, 1e-12))
-                for factor in (direct, local, arm(1, *args, ecef, *mode),
-                               arm(1, *args, ecef, nav, *mode)):
-                    for residual in (1., -3.):
+                for factor in (direct, local, arm(1, *args, ecef),
+                               arm(1, *args, ecef, nav)):
+                    for ambiguity, residual in enumerate((1., -3.), start=4):
                         if family in ("Differential", "SatelliteDifference"):
                             if kind == "Pseudorange":
                                 factor.add(3, gtsam.gnss.Pseudorange(sat, 0.), 8. - residual)
@@ -147,14 +145,14 @@ class TestPseudorangeFactor(GtsamTestCase):
                         elif kind == "Pseudorange":
                             factor.add(gtsam.gnss.DifferencedPseudorange(origin, sat, sat), -residual)
                         else:
-                            factor.add(4, gtsam.gnss.DifferencedCarrierPhase(0.2, origin, sat, sat), -residual)
-                    self.assertEqual(factor.dim(), 2)
+                            factor.add(ambiguity, gtsam.gnss.DifferencedCarrierPhase(0.2, origin, sat, sat), -residual)
+                    self.assertEqual(factor.dim(), 2 if args else 1)
                     self.assertEqual(factor.epoch().size(), 2)
                     self.assertIsNone(factor.robust())
                     self.assertAlmostEqual(factor.error(values), expected)
                     self.assertIsNotNone(factor.linearize(values))
 
-    def test_clock_elimination_modes(self):
+    def test_clock_elimination(self):
         origin = np.zeros(3)
         sat = np.array([0., 0., 10.])
         arm = gtsam.gnss.LeverArm(origin)
@@ -165,40 +163,25 @@ class TestPseudorangeFactor(GtsamTestCase):
         values.insertDouble(3, 0.)
         values.insertDouble(4, 1.5)
         values.insertDouble(5, -0.5)
-        mode = gtsam.ClockElimination
         for kind in ("Pseudorange", "CarrierPhase"):
             for suffix, args in (("", (0,)), ("Arm", (1, arm))):
                 cls = getattr(gtsam, "DoubleDifference" + kind + "Factor" + suffix)
                 dd = cls(*args)
-                projected = cls(*args, mode.Projection)
                 sat_cls = getattr(gtsam, "SatelliteDifference" + kind + "Factor" + suffix)
                 sat_dd = sat_cls(*args)
-                sat_proj = sat_cls(*args, mode.Projection)
                 for i in range(2):
                     if kind == "Pseudorange":
                         obs = (gtsam.gnss.DifferencedPseudorange(origin, sat, sat), i + 1., i + 1.)
                         dd.add(*obs)
-                        projected.add(*obs)
                         raw = (gtsam.gnss.Pseudorange(sat, 0.), 10. + i + 1., i + 1.)
-                        sat_proj.add(4 + i, *raw)
                         sat_dd.add(4 + i, *raw)
                     else:
                         obs = (gtsam.gnss.DifferencedCarrierPhase(0.2, origin, sat, sat), i + 1., i + 1.)
                         dd.add(i + 2, *obs)
-                        projected.add(i + 2, *obs)
                         raw = (gtsam.gnss.CarrierPhase(0.2, sat, 0.), 10. + i + 1., i + 1.)
-                        sat_proj.add(4 + i, i + 2, *raw)
                         sat_dd.add(4 + i, i + 2, *raw)
-                self.assertEqual(dd.clockElimination(), mode.DoubleDifference)
-                self.assertEqual(projected.clockElimination(), mode.Projection)
-                self.assertAlmostEqual(dd.error(values), projected.error(values))
+                self.assertEqual((dd.dim(), sat_dd.dim()), (1, 1))
                 self.assertIsNotNone(dd.linearize(values))
-                self.assertIsNotNone(projected.linearize(values))
-                self.assertEqual(sat_proj.clockElimination(), mode.Projection)
-                self.assertEqual(sat_dd.clockElimination(), mode.DoubleDifference)
-                self.assertEqual((sat_proj.dim(), sat_dd.dim()), (2, 1))
-                self.assertAlmostEqual(sat_proj.error(values), sat_dd.error(values))
-                self.assertIsNotNone(sat_proj.linearize(values))
                 self.assertIsNotNone(sat_dd.linearize(values))
 
     def test_double_difference_phase(self):
@@ -325,7 +308,7 @@ class TestPseudorangeFactor(GtsamTestCase):
             (gtsam.DoubleDifferenceCarrierPhaseFactorArm(
                 1, gtsam.gnss.LeverArm(origin), pose), None),
             (gtsam.DoubleDifferenceCarrierPhaseFactor(
-                0, gtsam.ClockElimination.DoubleDifference, huber), huber),
+                0, huber), huber),
         ):
             batch.add(2, *ref)
             for key, measurement, sigma in ((3, 1., 1.), (4, -2., 2.)):
@@ -360,7 +343,7 @@ class TestPseudorangeFactor(GtsamTestCase):
         scalar = gtsam.noiseModel.mEstimator.Huber.Create(
             1.345, gtsam.noiseModel.mEstimator.Base.ReweightScheme.Scalar)
         batch = gtsam.DoubleDifferenceCarrierPhaseFactor(
-            0, gtsam.ClockElimination.DoubleDifference, scalar)
+            0, scalar)
         for key, measurement in ((2, 0.), (3, 1.), (4, -2.)):
             batch.add(key, phase_model, measurement, 1.)
         noise = batch.noiseModel()
@@ -413,7 +396,7 @@ class TestPseudorangeFactor(GtsamTestCase):
         estimator = gtsam.noiseModel.mEstimator
         huber = estimator.Huber.Create(1.345, estimator.Base.ReweightScheme.Scalar)
         factor = gtsam.DoubleDifferencePseudorangeFactor(
-            0, gtsam.ClockElimination.DoubleDifference, huber)
+            0, huber)
         factor.add(*ref)
         values = gtsam.Values()
         values.insert(0, origin)
@@ -422,7 +405,7 @@ class TestPseudorangeFactor(GtsamTestCase):
             obs = (gtsam.gnss.DifferencedPseudorange(origin, sat, sat), value - 10, sigma)
             factor.add(*obs)
             single = gtsam.DoubleDifferencePseudorangeFactor(
-                0, gtsam.ClockElimination.DoubleDifference, huber)
+                0, huber)
             single.add(*ref)
             single.add(*obs)
             cost += single.error(values)
