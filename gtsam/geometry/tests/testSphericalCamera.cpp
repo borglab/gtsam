@@ -163,6 +163,24 @@ TEST(SphericalCamera, Dproject2) {
 }
 
 /* ************************************************************************* */
+// Checks that each Jacobian can be requested without the other one.
+TEST(SphericalCamera, SingleJacobian) {
+  const Camera camera(Pose3(Rot3::Ypr(0.1, -0.1, 0.4), Point3(0, 0, -10)));
+  for (const Point3& point : {point1, point2, point3, point4}) {
+    Matrix26 Dpose;
+    camera.project2(point, Dpose, {});
+    Matrix23 Dpoint;
+    camera.project2(point, {}, Dpoint);
+
+    Matrix26 expectedDpose;
+    Matrix23 expectedDpoint;
+    camera.project2(point, expectedDpose, expectedDpoint);
+    EXPECT(assert_equal(expectedDpose, Dpose));
+    EXPECT(assert_equal(expectedDpoint, Dpoint));
+  }
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

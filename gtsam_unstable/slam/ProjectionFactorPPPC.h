@@ -116,10 +116,11 @@ class ProjectionFactorPPPC
       try {
           if(H1 || H2 || H3 || H4) {
             Matrix H0, H02;
+            Matrix26 Dpose;
             const PinholeCamera<CALIBRATION> camera(pose.compose(transform, H0, H02), K);
-            const Point2 reprojectionError(camera.project(point, H1, H3, H4) - measured_);
-            *H2 = *H1 * H02;
-            *H1 = *H1 * H0;
+            const Point2 reprojectionError(camera.project(point, Dpose, H3, H4) - measured_);
+            if (H1) *H1 = Dpose * H0;
+            if (H2) *H2 = Dpose * H02;
             return reprojectionError;
           } else {
             PinholeCamera<CALIBRATION> camera(pose.compose(transform), K);
