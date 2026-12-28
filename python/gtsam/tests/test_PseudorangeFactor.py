@@ -262,6 +262,29 @@ class TestPseudorangeFactor(GtsamTestCase):
                     np.testing.assert_allclose(actual.augmentedJacobian(ordering),
                                                expected.augmentedJacobian(ordering))
 
+    def test_reweighted_batch(self):
+        """Replacing the active noise leaves the input epoch intact and closed."""
+        huber = gtsam.noiseModel.mEstimator.Huber.Create(1.)
+        batch = gtsam.PseudorangeFactor(0, 1, huber)
+        model = gtsam.gnss.Pseudorange(np.array([0., 0., 10.]))
+        for measured in (8., 2.):
+            batch.add(model, measured, 2.)
+        unit = gtsam.noiseModel.Unit.Create(2)
+        clone = batch.cloneWithNewNoiseModel(unit)
+        copies = [clone, clone.clone(), batch.cloneWithNewNoiseModel(batch.noiseModel())]
+        if hasattr(batch, "serialize"):
+            copies.extend(pickle.loads(pickle.dumps(copies)))
+        for copy in copies:
+            with self.assertRaisesRegex(RuntimeError, "Rebuild the batch"):
+                copy.add(model, 7.)
+            self.assertEqual(copy.epoch().size(), 2)
+        self.assertIsNone(clone.robust())
+        self.assertIs(clone.epoch().robust(), huber)
+        self.assertEqual(clone.epoch().sigma(0), 2.)
+        self.assertTrue(clone.noiseModel().equals(unit, 1e-12))
+        batch.add(model, 7.)
+        self.assertEqual(batch.epoch().size(), 3)
+
     def test_keyed_batch_robust_noise_introspection(self):
         """A robust keyed batch exposes the same weighting used by its linearization."""
         gnss = gtsam.gnss

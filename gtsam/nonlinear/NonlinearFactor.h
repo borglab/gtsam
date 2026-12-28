@@ -350,6 +350,10 @@ public:
    */
   shared_ptr cloneWithNewNoiseModel(const SharedNoiseModel newNoise) const;
 
+ protected:
+  /// Notify the clone after cloneWithNewNoiseModel replaces its noise model.
+  virtual void onNoiseModelReplaced() {}
+
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   /** Serialization function */

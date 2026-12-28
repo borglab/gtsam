@@ -233,6 +233,7 @@ TEST(GnssEpoch, ConstrainedLinearization) {
   const auto factor = std::dynamic_pointer_cast<CountingFactor>(
       CountingFactor().cloneWithNewNoiseModel(noise));
   CHECK(factor);
+  CHECK_EXCEPTION(factor->add({kSatelliteEcef, 0.0}, 2.0), std::logic_error);
   const Values values = receiverValues();
   const auto linear =
       std::dynamic_pointer_cast<JacobianFactor>(factor->linearize(values));
@@ -247,6 +248,71 @@ TEST(GnssEpoch, ConstrainedLinearization) {
   CHECK(model);
   EXPECT(assert_equal(Vector2(0, 1), model->sigmas()));
   EXPECT(assert_equal(noise->mu(), model->mu()));
+}
+
+// A base-pointer replacement must survive a rejected append and further clones.
+TEST(GnssEpoch, ReweightedBatch) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.0);
+  const gnss::Pseudorange model(kSatelliteEcef, 0.0);
+  PseudorangeFactor batch(0, 1, huber);
+  batch.add(model, 2.1e7, 2.0);
+  batch.add(model, 2.2e7, 2.0);
+  const NoiseModelFactor* base = &batch;
+  const auto unit = noiseModel::Unit::Create(2);
+  const auto factor = std::dynamic_pointer_cast<PseudorangeFactor>(
+      base->cloneWithNewNoiseModel(unit));
+  CHECK(factor);
+  EXPECT(!factor->robust());
+  EXPECT(factor->epoch().robust() == huber);
+  const Values values = receiverValues();
+  const auto residual = factor->whitenedError(values);
+  const auto cost = factor->error(values);
+  const auto linear = factor->linearize(values);
+  CHECK_EXCEPTION(factor->add(model, 2.3e7), std::logic_error);
+  EXPECT(factor->keys() == batch.keys());
+  EXPECT(factor->epoch().equals(batch.epoch()));
+  EXPECT(factor->noiseModel() == unit);
+  EXPECT_LONGS_EQUAL(2, factor->dim());
+  EXPECT(assert_equal(residual, factor->whitenedError(values)));
+  EXPECT_DOUBLES_EQUAL(cost, factor->error(values), 0.0);
+  EXPECT(linear->equals(*factor->linearize(values)));
+
+  const auto checkClosed = [&](const NonlinearFactor::shared_ptr& copy) {
+    const auto clone = std::dynamic_pointer_cast<PseudorangeFactor>(copy);
+    CHECK(clone);
+    CHECK_EXCEPTION(clone->add(model, 2.3e7), std::logic_error);
+  };
+  checkClosed(factor->clone());
+  checkClosed(factor->cloneWithNewNoiseModel(batch.noiseModel()));
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  checkClosed(factor->rekey(KeyVector{3, 4}));
+#endif
+  const auto equivalent = base->cloneWithNewNoiseModel(batch.noiseModel());
+  EXPECT(!equivalent->equals(batch));
+  checkClosed(equivalent);
+  const auto plain =
+      std::dynamic_pointer_cast<PseudorangeFactor>(batch.clone());
+  plain->add(model, 2.3e7);
+  batch.add(model, 2.3e7);
+  EXPECT(plain->equals(batch));
+  EXPECT(batch.robust() == huber);
+}
+
+// Replacing correlated noise closes the batch before validating new row keys.
+TEST(GnssEpoch, ReweightedReference) {
+  SatelliteDifferencePseudorangeFactor batch(0);
+  const gnss::Pseudorange model(kSatelliteEcef, 0.0);
+  batch.add(1, model, 0.0, 0.5);
+  batch.add(2, model, 1.0);
+  batch.add(3, model, 2.0);
+  const auto copy =
+      std::dynamic_pointer_cast<SatelliteDifferencePseudorangeFactor>(
+          batch.cloneWithNewNoiseModel(noiseModel::Unit::Create(2)));
+  CHECK(copy);
+  CHECK_EXCEPTION(copy->add(4, model, 3.0), std::logic_error);
+  EXPECT(copy->keys() == batch.keys());
+  EXPECT(copy->epoch().equals(batch.epoch()));
+  EXPECT_LONGS_EQUAL(2, copy->dim());
 }
 
 }  // namespace antenna_evaluation

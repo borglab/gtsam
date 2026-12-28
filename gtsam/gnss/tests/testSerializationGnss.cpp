@@ -609,6 +609,56 @@ TEST(PseudorangeFactor, BatchedSerialization) {
 }
 
 /* ************************************************************************* */
+// Even an identical replacement closes a batch across a new archive.
+TEST(GnssMeasurementBatch, ReweightedRoundTrip) {
+  const auto check = [&](auto batch, const auto& model) {
+    batch.add(model, 1.0, 0.5);
+    batch.add(model, 2.0, 1.5);
+    using Factor = decltype(batch);
+    const auto closed = std::dynamic_pointer_cast<Factor>(
+        batch.cloneWithNewNoiseModel(batch.noiseModel()));
+    Factor restored;
+    roundtrip(*closed, restored);
+    EXPECT(restored.equals(*closed));
+    CHECK_EXCEPTION(restored.add(model, 3.0), std::logic_error);
+    roundtrip(batch, restored);
+    restored.add(model, 3.0);
+    EXPECT_LONGS_EQUAL(3, restored.epoch().size());
+  };
+  const gnss::RangeRate rate(kSat1, Vector3(-1200, 2400, 800), kBase);
+  check(PseudorangeFactor(0, 1), gnss::Pseudorange(kSat1, 0.0));
+  check(DopplerFactor(0, 1, 2, 0.5), rate);
+  check(DopplerFactorArm(0, 1, 2, 3, gnss::LeverArm(kBase), 0.5), rate);
+  check(SingleDifferenceDopplerFactor(0), rate);
+}
+
+// A previous archive has only the active noise and the original input sigmas.
+TEST(GnssMeasurementBatch, PreviousNoiseLayout) {
+  const auto restore = [](PseudorangeFactor factor) {
+    std::stringstream stream;
+    {
+      boost::archive::text_oarchive output(stream);
+      boost::serialization::access::serialize(output, factor, 1);
+    }
+    PseudorangeFactor restored;
+    boost::archive::text_iarchive input(stream);
+    boost::serialization::access::serialize(input, restored, 1);
+    return restored;
+  };
+  const gnss::Pseudorange model(kSat1, 0.0);
+  PseudorangeFactor batch(0, 1, noiseModel::mEstimator::Huber::Create(1.0));
+  batch.add(model, kPr, 2.0);
+  batch.add(model, kPr, 2.0);
+  auto original = restore(batch);
+  original.add(model, kPr);
+  const auto closed = std::dynamic_pointer_cast<PseudorangeFactor>(
+      batch.cloneWithNewNoiseModel(noiseModel::Unit::Create(2)));
+  auto restored = restore(*closed);
+  CHECK_EXCEPTION(restored.add(model, kPr), std::logic_error);
+  EXPECT(restored.equals(*closed));
+}
+
+/* ************************************************************************* */
 // Restoring a local batch preserves its frame and original ECEF observations.
 TEST(GnssFactors, LocalFrameWithoutArm) {
   const Pose3 nav(Rot3::RzRyRx(0.1, 0.2, 0.3), kBase);

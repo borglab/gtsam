@@ -207,6 +207,9 @@ class MeasurementFactor<Model, std::tuple<States...>,
   Epoch<Model> epoch_;
   Policy policy_;
   inline static constexpr Rows rows_{};
+  bool reweighted_ = false;
+
+  void onNoiseModelReplaced() override { reweighted_ = true; }
 
   using SharedKeys = std::array<Key, widths.size()>;
   using ReceiverJacobians =
@@ -278,10 +281,29 @@ class MeasurementFactor<Model, std::tuple<States...>,
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
+  // Older archives stored the model but no record of its replacement. Only
+  // extend a batch if rebuilding its noise would preserve the active weights.
+  bool matchesInputNoise() const {
+    if (epoch_.empty()) return !noiseModel_;
+    if (!noiseModel_ || noiseModel_->dim() != dim()) return false;
+    const auto original = Rows::allowZeroFirst
+                              ? epoch_.clockEliminatedNoiseWith()
+                              : epoch_.independentNoiseModel();
+    // Gaussian::equals compares square-root information with sqrt(tol).
+    constexpr double tol = 1e-12;
+    return original->equals(*noiseModel_, tol * tol) &&
+           robustEquals(epoch_.robust(), robust(), tol);
+  }
+
   /// Store the original observation models and their graph keys.
   template <class Archive>
-  void serializeObservations(Archive& ar, bool allowZeroFirst = false) {
-    epoch_.serialize(ar, allowZeroFirst);
+  void serializeObservations(Archive& ar, bool hasReweighting) {
+    epoch_.serialize(ar, Rows::allowZeroFirst);
+    if (hasReweighting) {
+      ar& BOOST_SERIALIZATION_NVP(reweighted_);
+    } else if constexpr (Archive::is_loading::value) {
+      reweighted_ = !matchesInputNoise();
+    }
     if constexpr (rowKeyCount != 0) {
       std::vector<RowKeys> bindings;
       if constexpr (Archive::is_saving::value) {
@@ -305,22 +327,30 @@ class MeasurementFactor<Model, std::tuple<States...>,
     }
   }
 
-  /// Serialize the concrete factor's noise-model base.
+  /// Read or write the base and report whether the batch records reweighting.
   template <class Archive, class Derived>
-  static void serializeBase(Archive& ar, Derived& factor) {
+  static bool serializeBase(Archive& ar, Derived& factor, unsigned version) {
+    constexpr unsigned current = boost::serialization::version<Derived>::value;
+    // Doppler also supports the preceding navigation-frame gradient layout.
+    constexpr unsigned oldest =
+        current - (std::is_same_v<Model, RangeRate> ? 2 : 1);
+    if (version < oldest || version > current)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     ar.template register_type<IndependentRobust>();
     ar& boost::serialization::make_nvp(
         "Base", boost::serialization::base_object<NoiseModelFactor>(factor));
+    return version == current;
   }
 
   template <class Archive, class Derived>
-  void serializeBatch(Archive& ar, Derived& factor, LeverArm* arm = nullptr) {
+  void serializeBatch(Archive& ar, Derived& factor, unsigned version,
+                      LeverArm* arm = nullptr) {
     if constexpr (Rows::allowZeroFirst) {
       ar.template register_type<SharedReferenceGaussian>();
       ar.template register_type<SharedClockRobust>();
     }
-    serializeBase(ar, factor);
-    serializeObservations(ar, Rows::allowZeroFirst);
+    const bool hasReweighting = serializeBase(ar, factor, version);
+    serializeObservations(ar, hasReweighting);
     if (arm) ar& boost::serialization::make_nvp("arm_", *arm);
     ar& boost::serialization::make_nvp("ecef_T_nav_", this->ecef_T_nav_);
   }
@@ -340,6 +370,10 @@ class MeasurementFactor<Model, std::tuple<States...>,
   // Prepare the noise before publishing any new keys or observations.
   void addObservation(const RowKeys& keys, const Model& model, double measured,
                       double sigma = 1.0) {
+    if (reweighted_)
+      throw std::logic_error(
+          "Cannot append to a reweighted GNSS factor. Rebuild the batch from "
+          "its observations.");
     if (this->keys_.empty())
       throw std::logic_error("Use an epoch constructor to add observations");
     const bool allowZero = Rows::allowZeroFirst && epoch_.empty();
@@ -421,23 +455,24 @@ class MeasurementFactor<Model, std::tuple<States...>,
   /// Original models, measurements and sigmas, reusable in any receiver frame.
   const Epoch<Model>& epoch() const { return epoch_; }
 
-  /// Return the optional robust estimator for this batch.
+  /// Active estimator, or the requested estimator before the first add().
+  /// The original input remains available through epoch().robust().
   const Robust& robust() const {
-    if (const auto& noise = this->noiseModel()) {
-      if (const auto* robust =
-              dynamic_cast<const noiseModel::Robust*>(noise.get()))
-        return robust->robust();
-      static const Robust none;
-      return none;
-    }
-    return epoch_.robust();
+    if (!noiseModel_ && !reweighted_) return epoch_.robust();
+    if (const auto* robust =
+            dynamic_cast<const noiseModel::Robust*>(noiseModel_.get()))
+      return robust->robust();
+    static const Robust none;
+    return none;
   }
 
   /// Print the keys, measurement data and receiver configuration.
   void print(
       const std::string& s = "",
       const KeyFormatter& formatter = DefaultKeyFormatter) const override {
-    Base::print(s, formatter);
+    NonlinearFactor::print(s, formatter);
+    if (noiseModel_) noiseModel_->print("  active noise model: ");
+    if (reweighted_) std::cout << "  reweighted (add disabled)\n";
     if constexpr (!std::is_empty_v<Policy>) policy_.print();
     if (ecef_T_nav_) ecef_T_nav_->print("ecef_T_nav: ");
     epoch_.print();
@@ -447,7 +482,9 @@ class MeasurementFactor<Model, std::tuple<States...>,
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override {
     const auto* other = dynamic_cast<const MeasurementFactor*>(&expected);
-    if (!other || !Base::equals(*other, tol)) return false;
+    if (!other || reweighted_ != other->reweighted_ ||
+        !Base::equals(*other, tol))
+      return false;
     if constexpr (!std::is_empty_v<Policy>) {
       if (!policy_.equals(other->policy_, tol)) return false;
     }
@@ -772,8 +809,8 @@ class PoseMeasurementFactor
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   template <class Archive, class Derived>
-  void serializeBatch(Archive& ar, Derived& factor) {
-    Base::serializeBatch(ar, factor, &arm_);
+  void serializeBatch(Archive& ar, Derived& factor, unsigned version) {
+    Base::serializeBatch(ar, factor, version, &arm_);
   }
 #endif
 
@@ -866,8 +903,8 @@ class PoseVelocityMeasurementFactor
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   template <class Archive, class Derived>
-  void serializeBatch(Archive& ar, Derived& factor) {
-    Base::serializeBatch(ar, factor, &arm_);
+  void serializeBatch(Archive& ar, Derived& factor, unsigned version) {
+    Base::serializeBatch(ar, factor, version, &arm_);
   }
 #endif
 
