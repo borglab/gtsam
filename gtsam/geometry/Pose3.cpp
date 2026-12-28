@@ -142,8 +142,10 @@ Vector6 Pose3::ChartAtOrigin::Local(const Pose3& pose, ChartJacobian Hpose) {
   xi.head<3>() = Rot3::LocalCoordinates(pose.rotation(), Hpose ? &DR : nullptr);
   xi.tail<3>() = pose.translation();
   if (Hpose) {
-    Hpose->setIdentity();
-    Hpose->block<3, 3>(0, 0) = DR;
+    Hpose->setZero();
+    Hpose->topLeftCorner<3, 3>() = DR;
+    // A local translation increment is expressed in the pose's frame.
+    Hpose->bottomRightCorner<3, 3>() = pose.rotation().matrix();
   }
   return xi;
 #endif

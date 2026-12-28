@@ -611,6 +611,18 @@ TEST(Pose3, Retract_LocalCoordinates)
   EXPECT(assert_equal(d, Pose3::LocalCoordinates(t)));
 }
 /* ************************************************************************* */
+// Checks the chart derivative at a rotated pose in both coordinate modes.
+TEST(Pose3, LocalCoordinatesJacobian) {
+  const auto local = [](const Pose3& pose) {
+    return Pose3::ChartAtOrigin::Local(pose);
+  };
+  Matrix6 actual;
+  Pose3::ChartAtOrigin::Local(T2, actual);
+  const Matrix6 expected = numericalDerivative11<Vector6, Pose3>(local, T2);
+  EXPECT(assert_equal(expected, actual, 1e-7));
+}
+
+/* ************************************************************************* */
 TEST(Pose3, retract_localCoordinates)
 {
   Vector6 d12{1, 2, 3, 4, 5, 6};

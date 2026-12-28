@@ -785,17 +785,20 @@ Values poses() {
   return values;
 }
 
-// Checks that an expression on poses linearizes like the equivalent
-// BetweenFactor when the prediction is far from the measurement.
+// Checks the pose expression's Jacobians far from the measurement.
 TEST(ExpressionFactor, BetweenPosesNonzeroError) {
   const auto model = noiseModel::Isotropic::Sigma(6, 0.5);
   const ExpressionFactor<Pose3> factor(model, measured,
                                        between(Pose3_(1), Pose3_(2)));
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, poses(), 1e-5, 1e-6);
 
+#ifdef GTSAM_POSE3_EXPMAP
+  // The factors reverse the arguments of Local. Only the SE(3) logarithm
+  // changes sign under inversion for this motion.
   const BetweenFactor<Pose3> expected(1, 2, measured, model);
   EXPECT(assert_equal(*expected.linearize(poses()), *factor.linearize(poses()),
                       1e-9));
+#endif
 }
 
 // Checks that unwhitenedError returns the same Jacobians as linearize.
