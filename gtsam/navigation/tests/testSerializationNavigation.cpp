@@ -527,7 +527,13 @@ TEST(NhcFactor, SingleCalibrationSerialization) {
   const Vector3 omega(0.01, -0.02, 0.05), arm(-1.3, 0.1, 0.2);
   const Rot3 mount = Rot3::Rx(M_PI / 2.0);
   for (const auto& factor : {NhcFactor(0, 1, omega, 2, mount, model),
-                             NhcFactor(0, 1, omega, arm, 2, mount, model)}) {
+                             NhcFactor(0, 1, omega, arm, 2, mount, model),
+                             NhcFactor(0, 1, omega, Pose3Calibration::Full(2),
+                                       model),
+                             NhcFactor(0, 1, omega, Pose3Calibration::Yaw(
+                                 2, Pose3(mount, arm)), model),
+                             NhcFactor(0, 1, omega, Pose3Calibration::Rotation(
+                                 2, arm), model)}) {
     EXPECT(equalsObj(factor));
     EXPECT(equalsXML(factor));
     EXPECT(equalsBinary(factor));

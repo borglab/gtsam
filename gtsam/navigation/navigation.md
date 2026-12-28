@@ -88,7 +88,7 @@ They differ in what they measure and which inputs they estimate:
 |---|---|---|
 | [`BodyVelocityFactor`](doc/BodyVelocityFactor.ipynb) | velocity; the noise model says which components | |
 | [`BodyVelocityFactorCalib`](doc/BodyVelocityFactor.ipynb) | the same | sensor pose and scale |
-| `NhcFactor` | zero lateral and vertical velocity | optional lever arm, mounting pitch and yaw, or both |
+| `NhcFactor` | zero lateral and vertical velocity | fixed or estimated vehicle frame, including reduced calibration modes |
 
 Pass a body-frame `Vector3` or its key for the lever arm. For the mounting,
 pass a fixed `Rot3` or a key for a `Vector2` correction in radians, ordered
@@ -98,6 +98,37 @@ The effective rotation is `reference * Rz(yaw) * Ry(pitch)`.
 ```python
 graph.add(gtsam.NhcFactor(x, v, omega, arm_key, pitch_yaw_key, reference, noise))
 ```
+
+In C++, choose the degrees of freedom with `Pose3Calibration`. For example,
+to estimate a shared pitch/yaw correction with a known lever arm, initialize
+a single two-dimensional variable and reuse the calibration across poses.
+
+```cpp
+const Pose3 nominal(reference, leverArm);
+const auto frame = Pose3Calibration::PitchYaw(mountKey, nominal);
+initial.insert(mountKey, Vector2{0.0, 0.0});
+graph.emplace_shared<NhcFactor>(x, v, omega, frame, noise);
+```
+
+`frame.resolve(values)` rebuilds the vehicle pose from the reference and
+the current angles. Translation stays fixed in body coordinates. Zero roll
+applies to the correction relative to the reference. The absolute Euler
+roll may change for a tilted reference.
+
+| Factory | State in Values | Dimension |
+| --- | --- | --- |
+| `Fixed(frame)` | none | 0 |
+| `Yaw(key, frame)` | double in radians | 1 |
+| `PitchYaw(key, frame)` | Vector2 in radians | 2 |
+| `Translation(key, rotation)` | Vector3 in body coordinates [m] | 3 |
+| `Rotation(key, translation)` | Rot3 | 3 |
+| `TranslationPitchYaw(armKey, anglesKey, rotation)` | Vector3 and Vector2 | 5 |
+| `Full(key)` | Pose3 | 6 |
+
+For full calibration, use `Pose3Calibration::Full(key)` explicitly. Passing
+a raw key continues to select a Vector3 lever arm. NHC alone cannot identify
+roll about the forward axis. Supply independent observations or priors for
+unobservable components when using a free rotation.
 
 The NHC archive format changed. Factors saved by earlier
 `develop` builds may need to be rebuilt from the original measurements and
