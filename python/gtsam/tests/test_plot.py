@@ -1,5 +1,6 @@
 import unittest
 from importlib.util import find_spec
+from unittest.mock import patch
 
 import numpy as np
 
@@ -109,6 +110,17 @@ class TestPlot(unittest.TestCase):
         plot.plot_trajectory(figure.number, values, marginals=marginals)
         FigureCanvasAgg(figure).draw()
         self.assertEqual(len(figure.axes[0].patches), 2)
+
+    def test_incremental_trajectory(self):
+        """The default time interval returns, and marginals are drawn."""
+        poses = [gtsam.Pose3(), gtsam.Pose3(gtsam.Rot3(), np.array([1.0, 2.0, 3.0]))]
+        values, marginals = self.make_problem(poses)
+        figure, axes = self.make_figure("3d")
+        with patch.object(plt, "pause") as pause:
+            plot.plot_incremental_trajectory(figure.number, values, marginals=marginals)
+        # matplotlib waits forever for a pause of 0
+        self.assertGreater(pause.call_args.args[0], 0)
+        self.assertEqual(len(axes.collections), len(poses))
 
     def test_mixed_trajectory_with_marginals(self):
         values, marginals = self.make_problem(
