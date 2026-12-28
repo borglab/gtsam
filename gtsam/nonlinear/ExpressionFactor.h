@@ -119,7 +119,7 @@ protected:
       // because it would use the tangent space of the measurement instead of the value.
       if constexpr (kUseLocalJacobian) {
         typename traits<T>::ChartJacobian::Jacobian Hvalue;
-        const Vector error = -traits<T>::Local(value, measured_, Hvalue);
+        const Vector error = -traits<T>::Local(value, measured_, Hvalue, {});
         for (Matrix& Hi : *H) Hi = -Hvalue * Hi;
         return error;
       }
@@ -159,7 +159,7 @@ protected:
     // Evaluate error and set RHS vector b
     if constexpr (kUseLocalJacobian) {
       typename traits<T>::ChartJacobian::Jacobian Hvalue;
-      const Vector b = traits<T>::Local(value, measured_, Hvalue);
+      const Vector b = traits<T>::Local(value, measured_, Hvalue, {});
       Ab.matrix() = -Hvalue * Ab.matrix();
       Ab(size()).col(0) = b;
     } else {
