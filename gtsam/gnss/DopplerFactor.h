@@ -324,10 +324,12 @@ struct traits<DopplerFactorArm> : public Testable<DopplerFactorArm> {};
 namespace gnss {
 
 template <bool Arm>
-using SingleDifferenceDopplerBatch = ClockEliminatingMeasurementFactor<
-    RangeRate, Arm, 0, RangePolicy<RangeRate, 0, true>,
-    std::conditional_t<Arm, EpochPolicy<RangeRate>::ArmStates,
-                       std::tuple<Vector3>>>;
+using SingleDifferenceDopplerBatch =
+    MeasurementFactor<RangeRate, Arm,
+                      std::conditional_t<Arm, EpochPolicy<RangeRate>::ArmStates,
+                                         std::tuple<Vector3>>,
+                      std::tuple<>, RangePolicy<RangeRate, 0, true>,
+                      ReferenceDifferences>;
 
 }  // namespace gnss
 
@@ -341,7 +343,7 @@ using SingleDifferenceDopplerBatch = ClockEliminatingMeasurementFactor<
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactor
     : public gnss::SingleDifferenceDopplerBatch<false> {
-  using Base = ClockEliminatingMeasurementFactor;
+  using Base = MeasurementFactor;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerFactor> shared_ptr;
@@ -361,7 +363,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   SingleDifferenceDopplerFactor(
       Key velocityKey,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(velocityKey, robust) {}
+      : Base({velocityKey}, robust) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -376,7 +378,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
 
   /// Append a satellite rate and standard deviation (m/s).
   void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
-    this->addClockEliminated({}, model, measured, sigma);
+    this->addObservation({}, model, measured, sigma);
   }
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
@@ -391,7 +393,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   void serialize(ARCHIVE& ar, const unsigned int version) {
     if (version != 4)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeClockBatch(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -420,7 +422,7 @@ struct traits<SingleDifferenceDopplerFactor>
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
     : public gnss::SingleDifferenceDopplerBatch<true> {
-  using Base = ClockEliminatingMeasurementFactor;
+  using Base = MeasurementFactor;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerFactorArm> shared_ptr;
@@ -460,7 +462,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
 
   /// Append a satellite rate and standard deviation (m/s).
   void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
-    this->addClockEliminated({}, model, measured, sigma);
+    this->addObservation({}, model, measured, sigma);
   }
 
   gtsam::NonlinearFactor::shared_ptr clone() const override {
@@ -478,7 +480,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   void serialize(ARCHIVE& ar, const unsigned int version) {
     if (version != 4)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeClockBatch(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };

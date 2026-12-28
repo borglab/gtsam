@@ -114,6 +114,46 @@ class BatchKeySlots {
 template <>
 class BatchKeySlots<0> {};
 
+/// Keep one independent residual for each satellite in an epoch.
+struct IndependentRows {
+  static constexpr bool allowZeroFirst = false;
+
+  size_t dim(size_t n) const { return n; }
+
+  template <class Model>
+  SharedNoiseModel noiseWith(const Epoch<Model>& epoch, double sigma) const {
+    return epoch.independentNoiseWith(sigma);
+  }
+
+  void reduce(Vector&) const {}
+  void reduce(VerticalBlockMatrix&) const {}
+};
+
+/// Subtract each target from the first satellite before whitening.
+struct ReferenceDifferences {
+  static constexpr bool allowZeroFirst = true;
+
+  size_t dim(size_t n) const { return n ? n - 1 : 0; }
+
+  template <class Model>
+  SharedNoiseModel noiseWith(const Epoch<Model>& epoch, double sigma) const {
+    return epoch.clockEliminatedNoiseWith(sigma);
+  }
+
+  void reduce(Vector& errors) const {
+    errors =
+        (errors[0] - errors.tail(errors.size() - 1).array()).matrix().eval();
+  }
+
+  void reduce(VerticalBlockMatrix& system) const {
+    auto& matrix = system.matrix();
+    auto targets = matrix.bottomRows(matrix.rows() - 1);
+    targets.rowwise() -= matrix.row(0);
+    targets *= -1.0;
+    system.rowStart() = 1;
+  }
+};
+
 /// The first keys describe a receiver position or velocity, or the body states
 /// needed to compute them. Policy supplies any remaining shared and per-row
 /// keys.
@@ -121,13 +161,14 @@ template <class Model, bool Arm = false,
           class States = std::conditional_t<
               Arm, typename EpochPolicy<Model>::ArmStates, std::tuple<Vector3>>,
           class Clocks = typename EpochPolicy<Model>::Clocks,
-          class Policy = EpochPolicy<Model>>
+          class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
 class MeasurementFactor;
 
 /// Expand the state and shared-scalar signatures into one typed evaluation.
-template <class Model, bool Arm, class Policy, class... States, class... Clocks>
+template <class Model, bool Arm, class Policy, class Rows, class... States,
+          class... Clocks>
 class MeasurementFactor<Model, Arm, std::tuple<States...>,
-                        std::tuple<Clocks...>, Policy>
+                        std::tuple<Clocks...>, Policy, Rows>
     : public NoiseModelFactor,
       protected ArmStorage<Arm>,
       private BatchKeySlots<Policy::rowKeyCount> {
@@ -151,6 +192,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   std::optional<Pose3> ecef_T_nav_;
   Epoch<Model> epoch_;
   Policy policy_;
+  inline static constexpr Rows rows_{};
 
   MeasurementFactor() = default;
 
@@ -196,6 +238,19 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     }
     appendObservation(rowKeys, std::move(rowModel), measured, sigma);
     this->noiseModel_ = model;
+  }
+
+  MeasurementFactor(const SharedNoiseModel& noise, Key key,
+                    const RowKeys& refKeys, const Model& refModel,
+                    double refMeasured, const RowKeys& targetKeys,
+                    const Model& targetModel, double targetMeasured,
+                    const ArmStorage<Arm>& arm = {})
+      : MeasurementFactor({key}, nullptr, arm) {
+    if (noise && noise->dim() != 1)
+      throw std::invalid_argument("Expected a scalar DD noise model");
+    appendObservation(refKeys, refModel, refMeasured, 0.0, true);
+    appendObservation(targetKeys, targetModel, targetMeasured, 1.0, false);
+    this->noiseModel_ = noise;
   }
 #endif
 
@@ -271,8 +326,12 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
 
   template <class Archive, class Derived>
   void serializeBatch(Archive& ar, Derived& factor) {
+    if constexpr (Rows::allowZeroFirst) {
+      ar.template register_type<SharedReferenceGaussian>();
+      ar.template register_type<SharedClockRobust>();
+    }
     serializeBase(ar, factor);
-    serializeObservations(ar);
+    serializeObservations(ar, Rows::allowZeroFirst);
     if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
     ar& boost::serialization::make_nvp("ecef_T_nav_", this->ecef_T_nav_);
   }
@@ -294,38 +353,48 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     epoch_.push(std::move(model), measured, sigma, allowZero);
   }
 
-  /// Append an observation with independent per-row noise.
-  void addIndependent(const RowKeys& keys, const Model& model, double measured,
+  // Prepare the noise before publishing any new keys or observations.
+  void addObservation(const RowKeys& keys, const Model& model, double measured,
                       double sigma = 1.0) {
-    if (this->keys_.empty()) {
+    if (this->keys_.empty())
       throw std::logic_error("Use an epoch constructor to add observations");
-    }
-    Epoch<Model>::checkedSigma(sigma);
+    const bool allowZero = Rows::allowZeroFirst && epoch_.empty();
+    Epoch<Model>::checkedSigma(sigma, allowZero);
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-    if (epoch_.size() == 1) {
+    // A legacy scalar observation may have a fixed, zero-sigma reference.
+    constexpr size_t target = Rows::allowZeroFirst ? 1 : 0;
+    if (epoch_.size() == target + 1 && (!target || epoch_.sigma(0) == 0.0)) {
       double firstSigma;
       Robust robust;
       extractScalarNoiseModel(this->noiseModel_, firstSigma, robust);
       if (!(firstSigma > 0.0) || !std::isfinite(firstSigma))
         throw std::invalid_argument(
             "Cannot batch a constrained GNSS observation");
-      SharedNoiseModel noise =
-          independentNoise(Vector2(firstSigma, sigma), robust);
+      const Vector2 sigmas(firstSigma, sigma);
+      SharedNoiseModel noise = target
+                                   ? sharedReferenceNoise(0.0, sigmas, robust)
+                                   : independentNoise(sigmas, robust);
       appendObservation(keys, model, measured, sigma);
-      epoch_.setSigma(0, firstSigma);
+      epoch_.setSigma(target, firstSigma);
       epoch_.setRobust(std::move(robust));
       this->noiseModel_ = std::move(noise);
       return;
     }
 #endif
-    SharedNoiseModel noise = epoch_.independentNoiseWith(sigma);
-    appendObservation(keys, model, measured, sigma);
+    SharedNoiseModel noise = rows_.noiseWith(epoch_, sigma);
+    appendObservation(keys, model, measured, sigma, allowZero);
     this->noiseModel_ = std::move(noise);
   }
 
   Vector batchUnwhitened(const Values& values, OptionalMatrixVecType H) const {
-    if (epoch_.empty()) {
-      if (H) H->clear();
+    if (!dim()) {
+      if (H) {
+        H->clear();
+        if (!epoch_.empty()) {
+          for (size_t j = 0; j < this->keys_.size(); ++j)
+            H->emplace_back(Matrix::Zero(0, j < widths.size() ? widths[j] : 1));
+        }
+      }
       return Vector(0);
     }
     if (!H) {
@@ -337,6 +406,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
             const auto clock = policy_.clock(clocks...);
             for (size_t i = 0; i < epoch_.size(); ++i)
               errors(i) = rowResidual(i, antenna, clock.first, nullptr, &values);
+            rows_.reduce(errors);
             return errors;
           },
           std::make_index_sequence<widths.size()>{});
@@ -365,14 +435,14 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   /// Append an observation to the same receiver epoch.
   template <size_t Count = rowKeyCount, std::enable_if_t<Count == 0, int> = 0>
   void add(const Model& model, double measured, double sigma = 1.0) {
-    addIndependent({}, model, measured, sigma);
+    addObservation({}, model, measured, sigma);
   }
 
   /// Fixed transform from the receiver state frame to ECEF, absent for ECEF.
   const std::optional<Pose3>& ecefTnav() const { return ecef_T_nav_; }
 
-  /// Return the number of observations.
-  size_t dim() const override { return epoch_.size(); }
+  /// Number of residuals after any reference differencing.
+  size_t dim() const override { return rows_.dim(epoch_.size()); }
 
   /// Read-only access to the epoch's stored models, measurements and sigmas.
   const Epoch<Model>& epoch() const { return epoch_; }
@@ -436,7 +506,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
 
   /// Assemble and weight the augmented Jacobian.
   GaussianFactor::shared_ptr linearize(const Values& values) const override {
-    if (epoch_.empty()) return emptyLinearization();
+    if (!dim()) return emptyLinearization();
     if (!this->active(values)) return nullptr;
     return linearizeWithNoise(values, assemble(values));
   }
@@ -542,6 +612,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
           }
         },
         std::make_index_sequence<widths.size()>{});
+    rows_.reduce(Ab);
     return Ab;
   }
 
@@ -603,160 +674,12 @@ struct RangePolicy : EpochPolicyBase<Model, KeyCount> {
   }
 };
 
-/// An epoch that eliminates the receiver clock before applying its noise model.
-template <class Model, bool Arm, size_t KeyCount,
-          class Policy = RangePolicy<Model, KeyCount, false>,
-          class States = std::tuple<PositionState<Arm>>>
-class ClockEliminatingMeasurementFactor
-    : public MeasurementFactor<Model, Arm, States, std::tuple<>, Policy> {
-  using Base = MeasurementFactor<Model, Arm, States, std::tuple<>, Policy>;
-
- protected:
-  using typename Base::Robust;
-  using typename Base::RowKeys;
-
- private:
-  template <class Derived>
-  void differenceRows(Eigen::MatrixBase<Derived>& rows) const {
-    if (rows.rows()) {
-      rows.bottomRows(rows.rows() - 1).rowwise() -= rows.row(0);
-      rows.bottomRows(rows.rows() - 1) *= -1.0;
-    }
-  }
-
- protected:
-  ClockEliminatingMeasurementFactor() = default;
-
-  ClockEliminatingMeasurementFactor(
-      const std::array<Key, std::tuple_size_v<States>>& keys,
-      const Robust& robust, const ArmStorage<Arm>& arm = {})
-      : Base(keys, robust, arm) {}
-
-  ClockEliminatingMeasurementFactor(
-      const std::array<Key, std::tuple_size_v<States>>& keys,
-      const Pose3& ecef_T_nav, const Robust& robust,
-      const ArmStorage<Arm>& arm = {})
-      : Base(keys, ecef_T_nav, robust, arm) {}
-
-  ClockEliminatingMeasurementFactor(Key key, const Robust& robust,
-                                    const ArmStorage<Arm>& arm = {})
-      : Base({key}, robust, arm) {}
-
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  ClockEliminatingMeasurementFactor(const SharedNoiseModel& noise, Key key,
-                                    const RowKeys& refKeys,
-                                    const Model& refModel, double refMeasured,
-                                    const RowKeys& targetKeys,
-                                    const Model& targetModel,
-                                    double targetMeasured,
-                                    const ArmStorage<Arm>& arm = {})
-      : ClockEliminatingMeasurementFactor(key, nullptr, arm) {
-    if (noise && noise->dim() != 1)
-      throw std::invalid_argument("Expected a scalar DD noise model");
-    Base::appendObservation(refKeys, refModel, refMeasured, 0.0, true);
-    Base::appendObservation(targetKeys, targetModel, targetMeasured, 1.0,
-                            false);
-    this->noiseModel_ = noise;
-  }
-#endif
-
-  /// Append one observation and update the clock-eliminated noise model.
-  void addClockEliminated(const RowKeys& keys, const Model& model,
-                          double measured, double sigma = 1.0) {
-    if (this->keys_.empty())
-      throw std::logic_error("Use an epoch constructor to add observations");
-    const bool allowZero = this->epoch_.empty();
-    Epoch<Model>::checkedSigma(sigma, allowZero);
-#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-    if (this->epoch_.size() == 2 && this->epoch_.sigma(0) == 0.0) {
-      double targetSigma;
-      Robust robust;
-      extractScalarNoiseModel(this->noiseModel_, targetSigma, robust);
-      if (!(targetSigma > 0.0) || !std::isfinite(targetSigma))
-        throw std::invalid_argument(
-            "Cannot extend a constrained DD observation");
-      SharedNoiseModel noise =
-          sharedReferenceNoise(0.0, Vector2(targetSigma, sigma), robust);
-      Base::appendObservation(keys, model, measured, sigma, allowZero);
-      this->epoch_.setSigma(1, targetSigma);
-      this->epoch_.setRobust(std::move(robust));
-      this->noiseModel_ = std::move(noise);
-      return;
-    }
-#endif
-    SharedNoiseModel noise = this->epoch_.clockEliminatedNoiseWith(sigma);
-    Base::appendObservation(keys, model, measured, sigma, allowZero);
-    this->noiseModel_ = std::move(noise);
-  }
-
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-  template <class Archive, class Derived>
-  void serializeClockBatch(Archive& ar, Derived& derived) {
-    ar.template register_type<SharedReferenceGaussian>();
-    ar.template register_type<SharedClockRobust>();
-    Base::serializeBase(ar, derived);
-    this->serializeObservations(ar, /*allowZeroFirst=*/true);
-    if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", this->ecef_T_nav_);
-  }
-#endif
-
- public:
-  using NoiseModelFactor::unwhitenedError;
-
-  size_t dim() const override {
-    const size_t n = this->epoch_.size();
-    return n ? n - 1 : 0;
-  }
-
-  Vector unwhitenedError(const Values& values,
-                         OptionalMatrixVecType H = nullptr) const override {
-    if (!dim()) {
-      if (H) {
-        if (this->epoch_.empty()) {
-          H->clear();
-        } else {
-          H->resize(this->keys_.size());
-          for (size_t j = 0; j < this->keys_.size(); ++j) {
-            H->at(j) =
-                Matrix::Zero(0, j < Base::widths.size() ? Base::widths[j] : 1);
-          }
-        }
-      }
-      return Vector(0);
-    }
-    Vector errors = Base::batchUnwhitened(values, H);
-    if (H) {
-      for (auto& jacobian : *H) {
-        differenceRows(jacobian);
-        jacobian = jacobian.bottomRows(dim()).eval();
-      }
-    }
-    differenceRows(errors);
-    return errors.tail(dim());
-  }
-
-  double error(const Values& values) const override {
-    if (!dim()) return 0.0;
-    return this->NoiseModelFactor::error(values);
-  }
-
-  GaussianFactor::shared_ptr linearize(const Values& values) const override {
-    if (!dim()) return this->emptyLinearization();
-    if (!this->active(values)) return nullptr;
-    auto augmented = this->assemble(values);
-    differenceRows(augmented.matrix());
-    augmented.rowStart() = 1;
-    return this->linearizeWithNoise(values, std::move(augmented));
-  }
-
-  bool equals(const NonlinearFactor& expected,
-              double tol = 1e-9) const override {
-    const auto* other =
-        dynamic_cast<const ClockEliminatingMeasurementFactor*>(&expected);
-    return other && Base::equals(expected, tol);
-  }
-};
+/// One reference satellite eliminates the common receiver clock.
+template <class Model, bool Arm, size_t KeyCount>
+using DoubleDifferenceBatch =
+    MeasurementFactor<Model, Arm, std::tuple<PositionState<Arm>>, std::tuple<>,
+                      RangePolicy<Model, KeyCount, false>,
+                      ReferenceDifferences>;
 
 template <class Model, bool Arm, size_t KeyCount>
 using DifferentialMeasurementBatch = MeasurementFactor<
@@ -800,8 +723,9 @@ struct CorrectionPolicy : EpochPolicyBase<Model, 1 + ExtraKeys> {
 
 /// Satellite-corrected batch with an internally eliminated receiver clock.
 template <class Model, bool Arm>
-using SatelliteDifferenceBatch = ClockEliminatingMeasurementFactor<
-    Model, Arm, CorrectionPolicy<Model>::rowKeyCount, CorrectionPolicy<Model>>;
+using SatelliteDifferenceBatch =
+    MeasurementFactor<Model, Arm, std::tuple<PositionState<Arm>>, std::tuple<>,
+                      CorrectionPolicy<Model>, ReferenceDifferences>;
 
 /// PPP batches share the clock and zenith wet delay across satellites.
 template <class Model>
