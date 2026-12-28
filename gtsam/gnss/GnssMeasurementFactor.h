@@ -157,7 +157,16 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   MeasurementFactor(const std::array<Key, widths.size()>& keys,
                     const Robust& robust, const ArmStorage<Arm>& storage = {},
                     const Policy& policy = {})
-      : ArmStorage<Arm>(storage), epoch_(robust), policy_(policy) {
+      : MeasurementFactor(keys, std::nullopt, robust, storage, policy) {}
+
+  MeasurementFactor(const std::array<Key, widths.size()>& keys,
+                    const std::optional<Pose3>& ecef_T_nav,
+                    const Robust& robust, const ArmStorage<Arm>& storage = {},
+                    const Policy& policy = {})
+      : ArmStorage<Arm>(storage),
+        ecef_T_nav_(ecef_T_nav),
+        epoch_(robust),
+        policy_(policy) {
     this->keys_.assign(keys.begin(), keys.end());
     for (size_t j = 0; j < keys.size(); ++j) {
       if (std::find(keys.begin(), keys.begin() + j, keys[j]) !=
@@ -622,6 +631,12 @@ class ClockEliminatingMeasurementFactor
       const std::array<Key, std::tuple_size_v<States>>& keys,
       const Robust& robust, const ArmStorage<Arm>& arm = {})
       : Base(keys, robust, arm) {}
+
+  ClockEliminatingMeasurementFactor(
+      const std::array<Key, std::tuple_size_v<States>>& keys,
+      const Pose3& ecef_T_nav, const Robust& robust,
+      const ArmStorage<Arm>& arm = {})
+      : Base(keys, ecef_T_nav, robust, arm) {}
 
   ClockEliminatingMeasurementFactor(Key key, const Robust& robust,
                                     const ArmStorage<Arm>& arm = {})

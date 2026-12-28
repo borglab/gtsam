@@ -75,9 +75,7 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
       Key receiverPositionKey, Key receiverClockBiasKey,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : CarrierPhaseFactor(receiverPositionKey, receiverClockBiasKey, robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({receiverPositionKey, receiverClockBiasKey}, ecef_T_nav, robust) {}
 
   /// Append one observation and its satellite-specific keys.
   void add(Key ambiguityKey, const gnss::CarrierPhase& model, double measured,
@@ -190,11 +188,8 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
       Key receiverPositionKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : UndifferencedCarrierPhaseFactor(receiverPositionKey,
-                                        receiverClockBiasKey, tropoZenithWetKey,
-                                        robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey},
+             ecef_T_nav, robust) {}
 
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, Key ambiguityKey,
@@ -298,10 +293,8 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
       Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : UndifferencedCarrierPhaseFactorArm(poseKey, receiverClockBiasKey,
-                                           tropoZenithWetKey, arm, robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, ecef_T_nav,
+             robust, {arm}) {}
 
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, Key ambiguityKey,
@@ -433,9 +426,7 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : CarrierPhaseFactorArm(poseKey, receiverClockBiasKey, arm, robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, {arm}) {}
 
   /// Append one observation and its satellite-specific keys.
   void add(Key ambiguityKey, const gnss::CarrierPhase& model, double measured,
@@ -595,9 +586,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   DoubleDifferenceCarrierPhaseFactor(
       Key positionKey, const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : DoubleDifferenceCarrierPhaseFactor(positionKey, robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({positionKey}, ecef_T_nav, robust) {}
 
   /// Append a satellite observation and its ambiguity key.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
@@ -673,8 +662,8 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   /**
    * Construct an empty batch. The first satellite supplies the reference.
    *
-   * @param poseKey Body pose in ECEF or the navigation frame.
-   * @param arm Antenna offset and optional frame transform.
+   * @param poseKey Body pose in ECEF.
+   * @param arm Body-frame antenna geometry for this epoch.
    * @param robust Optional estimator. Block weights the batch and Scalar
    *     weights individual satellites with positive observation sigmas.
    */
@@ -693,9 +682,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   DoubleDifferenceCarrierPhaseFactorArm(
       Key poseKey, const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : DoubleDifferenceCarrierPhaseFactorArm(poseKey, arm, robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({poseKey}, ecef_T_nav, robust, {arm}) {}
 
   /// Append a satellite observation and its ambiguity key.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
@@ -805,10 +792,7 @@ class GTSAM_EXPORT DifferentialCarrierPhaseFactor
       Key receiverPositionKey, Key receiverClockBiasKey,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : DifferentialCarrierPhaseFactor(receiverPositionKey,
-                                       receiverClockBiasKey, robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({receiverPositionKey, receiverClockBiasKey}, ecef_T_nav, robust) {}
 
   /// Append an observation and its satellite-specific keys.
   void add(Key differentialCorrectionKey, Key ambiguityKey,
@@ -868,10 +852,7 @@ class GTSAM_EXPORT DifferentialCarrierPhaseFactorArm
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : DifferentialCarrierPhaseFactorArm(poseKey, receiverClockBiasKey, arm,
-                                          robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, {arm}) {}
 
   /// Append an observation and its satellite-specific keys.
   void add(Key differentialCorrectionKey, Key ambiguityKey,
@@ -934,10 +915,7 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactor
       Key receiverPositionKey, Key receiverClockBiasKey,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : ReceiverDifferenceCarrierPhaseFactor(receiverPositionKey,
-                                             receiverClockBiasKey, robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({receiverPositionKey, receiverClockBiasKey}, ecef_T_nav, robust) {}
 
   /// Append an observation and its satellite-specific keys.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
@@ -996,10 +974,7 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactorArm
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : ReceiverDifferenceCarrierPhaseFactorArm(poseKey, receiverClockBiasKey,
-                                                arm, robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, {arm}) {}
 
   /// Append an observation and its satellite-specific keys.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
@@ -1068,10 +1043,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
   SatelliteDifferenceCarrierPhaseFactor(
       Key receiverPositionKey, const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : SatelliteDifferenceCarrierPhaseFactor(receiverPositionKey,
-                                              robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({receiverPositionKey}, ecef_T_nav, robust) {}
 
   /// Append an observation with explicit correction and ambiguity keys.
   void add(Key differentialCorrectionKey, Key ambiguityKey,
@@ -1115,8 +1087,8 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
   /**
    * Construct an empty batch. The first satellite supplies the reference.
    *
-   * @param poseKey Body pose in ECEF or the navigation frame.
-   * @param arm Antenna offset and optional frame transform.
+   * @param poseKey Body pose in ECEF.
+   * @param arm Body-frame antenna geometry for this epoch.
    * @param robust Optional estimator. Block weights the batch and Scalar
    *     weights individual satellites with positive observation sigmas.
    */
@@ -1135,9 +1107,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
   SatelliteDifferenceCarrierPhaseFactorArm(
       Key poseKey, const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : SatelliteDifferenceCarrierPhaseFactorArm(poseKey, arm, robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({poseKey}, ecef_T_nav, robust, {arm}) {}
 
   /// Append an observation with explicit correction and ambiguity keys.
   void add(Key differentialCorrectionKey, Key ambiguityKey,

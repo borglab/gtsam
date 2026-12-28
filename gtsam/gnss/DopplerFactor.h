@@ -144,10 +144,8 @@ class GTSAM_EXPORT DopplerFactor
       Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey, double dt,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : DopplerFactor(velocityKey, clockBiasPrevKey, clockBiasCurrKey, dt,
-                      robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({velocityKey, clockBiasPrevKey, clockBiasCurrKey}, ecef_T_nav,
+             robust, {}, {dt}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use the batched constructor and add().
@@ -247,10 +245,8 @@ class GTSAM_EXPORT DopplerFactorArm
       Key poseKey, Key velocityKey, Key clockBiasPrevKey, Key clockBiasCurrKey,
       const gnss::LeverArm& arm, double dt, const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : DopplerFactorArm(poseKey, velocityKey, clockBiasPrevKey,
-                         clockBiasCurrKey, arm, dt, robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey},
+             ecef_T_nav, robust, {arm}, {dt}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use the batched constructor and add().
@@ -376,9 +372,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   SingleDifferenceDopplerFactor(
       Key velocityKey, const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : SingleDifferenceDopplerFactor(velocityKey, robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({velocityKey}, ecef_T_nav, robust) {}
 
   /// Append a satellite rate and standard deviation (m/s).
   void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
@@ -439,9 +433,9 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   /**
    * Construct an empty batch. The first satellite supplies the reference.
    *
-   * @param poseKey Body pose in ECEF or the navigation frame.
+   * @param poseKey Body pose in ECEF.
    * @param velocityKey Receiver velocity in m/s.
-   * @param arm Antenna offset and optional frame transform.
+   * @param arm Body-frame antenna geometry for this epoch.
    * @param robust Optional estimator. Block weights the batch and Scalar
    *     weights individual satellites with positive observation sigmas.
    */
@@ -462,10 +456,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
       Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : SingleDifferenceDopplerFactorArm(poseKey, velocityKey, arm,
-                                         robust) {
-    this->ecef_T_nav_ = ecef_T_nav;
-  }
+      : Base({poseKey, velocityKey}, ecef_T_nav, robust, {arm}) {}
 
   /// Append a satellite rate and standard deviation (m/s).
   void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
