@@ -19,6 +19,7 @@
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/gnss/CarrierPhaseFactor.h>
+#include <gtsam/gnss/DopplerFactor.h>
 #include <gtsam/gnss/GnssCommon.h>
 #include <gtsam/gnss/GnssEpoch.h>
 #include <gtsam/gnss/PseudorangeFactor.h>
@@ -261,6 +262,54 @@ TEST(TestGnssCommon, LegacyObservations) {
 
 /* ************************************************************************* */
 namespace shared_reference {
+
+// Removing the clock must difference every receiver block in the same way.
+TEST(GnssEpoch, ReferenceRowsAcrossReceiverTypes) {
+  const Pose3 frame(Rot3::Ry(-0.4), kReceiverEcef);
+  const gnss::LeverArm arm(Point3(0.2, 0.1, -0.5), Vector3(1, 2, 3));
+  Values values;
+  values.insert(0, Point3(5, 2, -1));
+  values.insert(1, Pose3(Rot3::Rx(0.3), Point3(5, 2, -1)));
+  values.insert(2, Vector3(4, 5, 6));
+  values.insert(3, 0.0);
+  values.insert(4, 0.0);
+
+  const Matrix23 difference{{1, -1, 0}, {1, 0, -1}};
+  const auto check = [&](auto raw, auto reduced, const auto& model) {
+    for (int i = 0; i < 3; ++i) {
+      const Point3 satellite = kSatelliteEcef + Point3(i * 1e6, -i * 2e6, 0);
+      raw.add(model(satellite), 10.0 + i, 0.5 + i);
+      reduced.add(model(satellite), 10.0 + i, 0.5 + i);
+    }
+    std::vector<Matrix> H, G;
+    const Vector errors = raw.unwhitenedError(values, H);
+    const Vector expected = difference * errors;
+    EXPECT(assert_equal(expected, reduced.unwhitenedError(values)));
+    EXPECT(assert_equal(expected, reduced.unwhitenedError(values, G)));
+    CHECK(G.size() == reduced.keys().size());
+    for (size_t i = 0; i < G.size(); ++i) {
+      EXPECT_LONGS_EQUAL(raw.keys()[i], reduced.keys()[i]);
+      EXPECT(assert_equal(Matrix(difference * H[i]), G[i]));
+    }
+    EXPECT(assert_equal(
+        reduced.NoiseModelFactor::linearize(values)->augmentedJacobian(),
+        reduced.linearize(values)->augmentedJacobian()));
+  };
+  const auto range = [](const Point3& satellite) {
+    return gnss::DifferencedPseudorange(kReceiverEcef, satellite, satellite);
+  };
+  const auto rate = [](const Point3& satellite) {
+    return gnss::RangeRate(satellite, Vector3::Zero(), kReceiverEcef);
+  };
+  check(ReceiverDifferencePseudorangeFactor(0, 3, frame),
+        DoubleDifferencePseudorangeFactor(0, frame), range);
+  check(ReceiverDifferencePseudorangeFactorArm(1, 3, arm, frame),
+        DoubleDifferencePseudorangeFactorArm(1, arm, frame), range);
+  check(DopplerFactor(2, 3, 4, 0.5, frame),
+        SingleDifferenceDopplerFactor(2, frame), rate);
+  check(DopplerFactorArm(1, 2, 3, 4, arm, 0.5, frame),
+        SingleDifferenceDopplerFactorArm(1, 2, arm, frame), rate);
+}
 
 // Form the original triangular whitener to check its orientation as well as
 // its information matrix.
