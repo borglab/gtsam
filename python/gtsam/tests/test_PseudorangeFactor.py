@@ -68,9 +68,12 @@ class TestPseudorangeFactor(GtsamTestCase):
         """An epoch retains its factor and a retrieved model survives batch growth."""
         factor = gtsam.PseudorangeFactor(0, 1)
         self.assertTrue(factor.epoch().empty())
+        with self.assertRaises(IndexError):
+            factor.observationKeys(0)
         self.assertIsNone(factor.robust())
         self.assertIsNone(factor.epoch().robust())
         factor.add(gtsam.gnss.Pseudorange(np.array([0., 0., 10.])), 9., 0.5)
+        self.assertEqual(factor.observationKeys(0), [])
         model = factor.epoch().model(0)
         factor.add(gtsam.gnss.Pseudorange(np.array([0., 0., 20.])), 18.)
         factor.add(model, 7.)
@@ -136,16 +139,25 @@ class TestPseudorangeFactor(GtsamTestCase):
                 self.assertTrue(local.ecefTnav().equals(nav, 1e-12))
                 for factor in (direct, local, arm(1, *args, ecef),
                                arm(1, *args, ecef, nav)):
-                    for ambiguity, residual in enumerate((1., -3.), start=4):
+                    for i, residual in enumerate((1., -3.)):
                         if family in ("Differential", "SatelliteDifference"):
+                            measured = 8. - residual
                             if kind == "Pseudorange":
-                                factor.add(3, gtsam.gnss.Pseudorange(sat, 0.), 8. - residual)
+                                keys = [3]
+                                model = gtsam.gnss.Pseudorange(sat, 0.)
                             else:
-                                factor.add(3, 4, gtsam.gnss.CarrierPhase(0.2, sat, 0.), 8. - residual)
-                        elif kind == "Pseudorange":
-                            factor.add(gtsam.gnss.DifferencedPseudorange(origin, sat, sat), -residual)
+                                keys = [3, 4]
+                                model = gtsam.gnss.CarrierPhase(0.2, sat, 0.)
                         else:
-                            factor.add(ambiguity, gtsam.gnss.DifferencedCarrierPhase(0.2, origin, sat, sat), -residual)
+                            measured = -residual
+                            if kind == "Pseudorange":
+                                keys = []
+                                model = gtsam.gnss.DifferencedPseudorange(origin, sat, sat)
+                            else:
+                                keys = [4 + i]
+                                model = gtsam.gnss.DifferencedCarrierPhase(0.2, origin, sat, sat)
+                        factor.add(*keys, model, measured)
+                        self.assertEqual(factor.observationKeys(i), keys)
                     self.assertEqual(factor.dim(), 2 if args else 1)
                     self.assertEqual(factor.epoch().size(), 2)
                     self.assertIsNone(factor.robust())
@@ -198,7 +210,13 @@ class TestPseudorangeFactor(GtsamTestCase):
         tgt_obs = (gtsam.gnss.DifferencedCarrierPhase(0.25, origin, target, target), 0., 0.5)
         point = gtsam.DoubleDifferenceCarrierPhaseFactor(0)
         point.add(1, *ref_obs)
+        self.assertEqual(point.observationKeys(0), [1])
+        with self.assertRaisesRegex(ValueError, "reference ambiguity"):
+            point.add(1, *tgt_obs)
         point.add(2, *tgt_obs)
+        closed = point.cloneWithNewNoiseModel(gtsam.noiseModel.Unit.Create(1))
+        with self.assertRaisesRegex(RuntimeError, "Rebuild the batch"):
+            closed.add(1, *tgt_obs)
         arm = gtsam.DoubleDifferenceCarrierPhaseFactorArm(
             3, gtsam.gnss.LeverArm(origin), pose)
         arm.add(1, *ref_obs)
@@ -247,6 +265,7 @@ class TestPseudorangeFactor(GtsamTestCase):
                             params = (gtsam.gnss.CarrierPhase(lam, sat, 0.), wet, iono)
                         obs = (model_factory(*params), measured, sigma)
                         batch.add(*keys, *obs)
+                        self.assertEqual(batch.observationKeys(i), list(keys))
                         single = factory(int(is_arm), *shared, *arm_args)
                         single.add(*keys, *obs)
                         graph.add(single)
@@ -261,6 +280,27 @@ class TestPseudorangeFactor(GtsamTestCase):
                     actual.push_back(linear)
                     np.testing.assert_allclose(actual.augmentedJacobian(ordering),
                                                expected.augmentedJacobian(ordering))
+
+    def test_observation_keys(self):
+        """Returned lists keep the original 64-bit symbols in add order."""
+        iono = gtsam.symbol("i", 2**40 + 17)
+        n1, n2 = gtsam.symbol("n", 1), gtsam.symbol("n", 2)
+        batch = gtsam.UndifferencedCarrierPhaseFactor(0, 1, 2)
+        phase = gtsam.gnss.CarrierPhase(0.25, np.array([0., 0., 10.]), 0.)
+        model = gtsam.gnss.AtmosphericCarrierPhase(phase)
+        batch.add(iono, n1, model, 10.)
+        first = batch.observationKeys(0)
+        batch.add(iono, n2, model, 11.)
+        batch.add(iono, n1, model, 12.)
+        self.assertEqual(first, [iono, n1])
+        first.clear()
+        for i, key in enumerate((n1, n2, n1)):
+            self.assertEqual(batch.observationKeys(i), [iono, key])
+        with self.assertRaises(IndexError):
+            batch.observationKeys(3)
+        if hasattr(batch, "serialize"):
+            restored = pickle.loads(pickle.dumps(batch))
+            self.assertEqual(restored.observationKeys(2), [iono, n1])
 
     def test_reweighted_batch(self):
         """Replacing the active noise leaves the input epoch intact and closed."""

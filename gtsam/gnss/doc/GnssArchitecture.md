@@ -439,6 +439,49 @@ With a fixed reference ($\sigma_j=0$), each whitened row already corresponds to 
 
 Keep the clock explicit with `ReceiverDifference*` or `Differential*` to share it between code and phase or to link it across epochs.
 
+### 4.3. Input noise and replacement weights
+
+The epoch owns the observations, input sigmas and original estimator. The factor owns the active noise model.
+During construction, `add()` derives the model for the extended batch from the input sigmas and estimator.
+After a replacement, that calculation would discard the caller's weights. The factor therefore rejects additions before validating or modifying any rows or keys.
+See the [worked example](../gnss.md#active-weights-and-original-observations) for rebuilding a batch.
+
+`NoiseModelFactor::cloneWithNewNoiseModel()` calls the protected virtual `onNoiseModelReplaced()` on the copy after assigning its model.
+This also covers calls through a base pointer, including GNC. The default implementation does nothing.
+`MeasurementFactor` records the replacement, and ordinary clones and rekeyed copies preserve that state.
+Equality checks include the state because it determines whether `add()` is legal.
+
+### 4.4. Observation keys and graph columns
+
+The factor stores the shared constructor keys first, then distinct keys for each observation role in first-seen order.
+For example, three phase observations with (correction, ambiguity) pairs `(3, 4)`, `(5, 6)` and `(3, 6)` contribute four columns in key order `3, 5, 4, 6`.
+`BatchKeySlots` stores each observation's offsets within those groups. `observationKeys(2)` looks up the current keys and returns `[3, 6]`.
+This lookup follows rekeying and stays valid when an earlier group grows. The returned vector owns its keys.
+
+Observation policies derived from `EpochPolicyBase` inherit a generic key label and allow reuse within a role.
+Implement `rowKeyName(role)` to label printed keys and `checkKeys(first, next)` to restrict reuse after the first observation.
+For example, `DoubleDifferencePhasePolicy` checks that every target ambiguity differs from the reference ambiguity. It allows two targets to use the same key.
+See the [role table and examples](../gnss.md#keys-for-each-observation) for the order expected by each factor.
+
+### Saved batches
+
+New Boost archives and Python pickles record the replacement flag once per factor.
+Readers must support at least the class versions below to open new files. Each pair gives the plain and `Arm` versions, respectively.
+
+| Family | Pseudorange | Carrier phase | Doppler |
+| --- | --- | --- | --- |
+| Standalone | 2 / 2 | 5 / 5 | 4 / 3 |
+| Undifferenced (PPP) | 4 / 5 | 4 / 5 | |
+| Differential | 6 / 7 | 2 / 2 | |
+| ReceiverDifference | 2 / 2 | 2 / 2 | |
+| SatelliteDifference | 4 / 4 | 4 / 4 | |
+| DoubleDifference | 7 / 7 | 10 / 10 | |
+| SingleDifference | | | 6 / 6 |
+
+The reader also accepts the immediately preceding versions. Doppler additionally accepts versions 2 / 1 for standalone and 4 / 4 for single differences, converting their navigation-frame gradients to ECEF.
+These older layouts lack replacement history. The reader permits additions only when the stored weights match the model reconstructed from the inputs.
+An equivalent replacement in an old file is indistinguishable from the original model. Rebuild unsupported older batches from observations.
+
 ## 5. Antenna coordinates and derivatives
 
 `MeasurementFactor` stores the optional navigation-to-ECEF transform once per epoch and exposes it through `ecefTnav()`.
@@ -474,10 +517,8 @@ using DifferencedBodyRate = PoseVelocityMeasurementFactor<
     ReferenceDifferences>;
 ```
 
-Rebuild downstream binaries after changing the inheritance hierarchy.
+Rebuild downstream binaries after changing the receiver hierarchy or the virtual methods of `NoiseModelFactor`.
 The concrete factor constructors and key order stay the same.
-Doppler archives now store ECEF gradients for all frames. The reader converts the previous versions of `DopplerFactor` (2), `DopplerFactorArm` (1) and both single-difference variants (4) on load.
-Older readers cannot load the new Doppler archive versions.
 
 **Taking the address of `add()` in C++.** Ordinary calls to `factor.add(model, measured, sigma)` are unchanged.
 `SingleDifferenceDopplerFactor`, `DoubleDifferencePseudorangeFactor` and their `Arm` variants now inherit `add()` as a member template.

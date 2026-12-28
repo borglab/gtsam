@@ -461,6 +461,8 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
     def test_epoch(self):
         factor = self._factor()
         self.assertEqual(factor.epoch().size(), 2)
+        self.assertEqual(factor.observationKeys(0), [])
+        self.assertEqual(factor.observationKeys(1), [])
         self.assertEqual(factor.dim(), 1)
         self.assertIsInstance(factor.epoch().model(0), gtsam.gnss.RangeRate)
 
