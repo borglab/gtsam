@@ -180,26 +180,41 @@ TEST(TestGnssGeometricRange, JacobianIncludesSagnacContribution) {
                       Matrix(H_with_sagnac), 1e-9));
 }
 
-// Each batch evaluates the antenna once, with derivatives only when needed.
-TEST(GnssEpoch, AntennaEvaluationPerBatch) {
-  struct CountingFactor : PseudorangeFactor {
-    using PseudorangeFactor::PseudorangeFactor;
-    mutable size_t evaluations = 0;
-    mutable size_t derivatives = 0;
+/* ************************************************************************* */
+namespace antenna_evaluation {
 
-    Vector3 antennaState(const Point3& point,
-                         ReceiverJacobians* H) const override {
-      ++evaluations;
-      if (H) ++derivatives;
-      return PseudorangeFactor::antennaState(point, H);
-    }
-  };
-  CountingFactor factor(0, 1);
-  factor.add({kSatelliteEcef, 0.0}, 2.1e7);
-  factor.add({Point3(1e7, 2e7, -1e7), 0.0}, 2.3e7);
+struct CountingFactor : PseudorangeFactor {
+  mutable size_t evaluations = 0;
+  mutable size_t derivatives = 0;
+
+  CountingFactor() : PseudorangeFactor(0, 1) {
+    add({kSatelliteEcef, 0.0}, 2.1e7);
+    add({Point3(1e7, 2e7, -1e7), 0.0}, 2.3e7);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<CountingFactor>(*this);
+  }
+
+  Vector3 antennaState(const Point3& point,
+                       ReceiverJacobians* H) const override {
+    ++evaluations;
+    if (H) ++derivatives;
+    return PseudorangeFactor::antennaState(point, H);
+  }
+};
+
+Values receiverValues() {
   Values values;
   values.insert(0, kReceiverEcef);
   values.insert(1, 0.0);
+  return values;
+}
+
+// Each batch evaluates the antenna once, with derivatives only when needed.
+TEST(GnssEpoch, AntennaEvaluationPerBatch) {
+  CountingFactor factor;
+  const Values values = receiverValues();
   const Vector expected = factor.unwhitenedError(values);
   EXPECT_LONGS_EQUAL(1, factor.evaluations);
   EXPECT_LONGS_EQUAL(0, factor.derivatives);
@@ -211,6 +226,31 @@ TEST(GnssEpoch, AntennaEvaluationPerBatch) {
   EXPECT_LONGS_EQUAL(3, factor.evaluations);
   EXPECT_LONGS_EQUAL(2, factor.derivatives);
 }
+
+// A hard constraint and a soft row keep their weights in a single evaluation.
+TEST(GnssEpoch, ConstrainedLinearization) {
+  const auto noise = noiseModel::Constrained::MixedSigmas(42.0, Vector2(0, 2));
+  const auto factor = std::dynamic_pointer_cast<CountingFactor>(
+      CountingFactor().cloneWithNewNoiseModel(noise));
+  CHECK(factor);
+  const Values values = receiverValues();
+  const auto linear =
+      std::dynamic_pointer_cast<JacobianFactor>(factor->linearize(values));
+  CHECK(linear);
+  EXPECT_LONGS_EQUAL(1, factor->evaluations);
+  EXPECT_LONGS_EQUAL(1, factor->derivatives);
+  const auto expected = factor->NoiseModelFactor::linearize(values);
+  EXPECT(
+      assert_equal(expected->augmentedJacobian(), linear->augmentedJacobian()));
+  const auto model =
+      std::dynamic_pointer_cast<noiseModel::Constrained>(linear->get_model());
+  CHECK(model);
+  EXPECT(assert_equal(Vector2(0, 1), model->sigmas()));
+  EXPECT(assert_equal(noise->mu(), model->mu()));
+}
+
+}  // namespace antenna_evaluation
+/* ************************************************************************* */
 
 // Check position and its Jacobian in the parent frame of the pose.
 TEST(TestGnssCommon, LeverArmPosition) {

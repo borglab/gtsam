@@ -443,7 +443,8 @@ Keep the clock explicit with `ReceiverDifference*` or `Differential*` to share i
 The receiver base fixes the leading variables of the factor and implements `antennaState()`.
 The common evaluator calls this virtual method once before the satellite loop. Residual evaluation passes a null Jacobian pointer.
 For linearization, each satellite gradient multiplies the fixed-size derivative blocks returned by that same method.
-Constrained noise triggers a second evaluation when the factor falls back to `NoiseModelFactor::linearize()`.
+For constrained noise, the factor delegates directly to `NoiseModelFactor::linearize()` before assembling any rows.
+This evaluates the batch once and preserves the hard constraints in the resulting Jacobian factor.
 
 | Receiver base | Leading variables | Antenna state | Derivative blocks |
 | --- | --- | --- | --- |

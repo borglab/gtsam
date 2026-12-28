@@ -405,18 +405,6 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
     return -matrix(this->keys_.size()).col(0);
   }
 
-  /// Whiten a raw augmented system using the factor's current noise model.
-  GaussianFactor::shared_ptr linearizeWithNoise(
-      const Values& values, VerticalBlockMatrix matrix) const {
-    const auto* noise = this->noiseModel().get();
-    if (noise && (noise->isConstrained() || noise->dim() != dim() ||
-                  !whitenAugmented(*noise, matrix.full()))) {
-      return this->NoiseModelFactor::linearize(values);
-    }
-    return std::make_shared<JacobianFactor>(this->keys_, std::move(matrix),
-                                            nullptr);
-  }
-
  public:
   using NoiseModelFactor::unwhitenedError;
 
@@ -490,9 +478,18 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
 
   /// Assemble and weight the augmented Jacobian.
   GaussianFactor::shared_ptr linearize(const Values& values) const override {
-    if (!dim()) return emptyLinearization();
+    const size_t rows = dim();
+    if (!rows) return emptyLinearization();
+    // The generic path builds its own Jacobians and keeps hard constraints.
+    const auto* noise = this->noiseModel().get();
+    if (noise && (noise->isConstrained() || noise->dim() != rows))
+      return NoiseModelFactor::linearize(values);
     if (!this->active(values)) return nullptr;
-    return linearizeWithNoise(values, assemble(values));
+    auto matrix = assemble(values);
+    if (noise && !whitenAugmented(*noise, matrix.full()))
+      return NoiseModelFactor::linearize(values);
+    return std::make_shared<JacobianFactor>(this->keys_, std::move(matrix),
+                                            nullptr);
   }
 
  protected:
