@@ -38,15 +38,24 @@ namespace gtsam::gnss {
 
 /// Default traits and hooks for a MeasurementFactor policy.
 ///
-/// Derived policies supply:
-///   - clock(Clocks...) -> std::pair<SharedValue, std::array<double, N>>
-///   - predict(model, antenna, shared, rowScalars, Hpos, HrowScalars)
-/// Optional overrides: rowDependentSharedJacobian + sharedDerivatives
-/// and (if stateful) print()/equals().
+/// Each policy predicts a row from the antenna state and scalar variables.
+/// sharedValues() returns the shared input and its derivative coefficients.
+/// Doppler and PPP supply their own shared inputs. PPP also updates the wet
+/// delay derivative for each satellite through sharedDerivatives().
 template <class Model, size_t RowKeys = 0>
 struct EpochPolicyBase {
   static constexpr size_t rowKeyCount = RowKeys;
   static constexpr bool rowDependentSharedJacobian = false;
+
+  /// No shared scalars remain when the receiver clock is eliminated.
+  static auto sharedValues() {
+    return std::make_pair(0.0, std::array<double, 0>{});
+  }
+
+  /// Range and phase observations share the explicit receiver clock bias.
+  static auto sharedValues(double bias) {
+    return std::make_pair(bias, std::array{C_LIGHT});
+  }
 };
 
 /// Bind the shared scalar arguments for a batch.
@@ -166,22 +175,23 @@ struct ReferenceDifferences {
 /// The first keys describe a receiver position or velocity, or the body states
 /// needed to compute them. Policy supplies any remaining shared and per-row
 /// keys.
-template <class Model, class States, class Clocks, class Policy,
+template <class Model, class States, class SharedScalars, class Policy,
           class Rows = IndependentRows>
 class MeasurementFactor;
 
 /// Expand the state and shared-scalar signatures into one typed evaluation.
 template <class Model, class Policy, class Rows, class... States,
-          class... Clocks>
-class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
-                        Policy, Rows>
+          class... SharedScalars>
+class MeasurementFactor<Model, std::tuple<States...>,
+                        std::tuple<SharedScalars...>, Policy, Rows>
     : public NoiseModelFactor, private BatchKeySlots<Policy::rowKeyCount> {
  protected:
   using Base = NoiseModelFactor;
   using Robust = noiseModel::mEstimator::Base::shared_ptr;
-  using Variables = std::tuple<States..., Clocks...>;
-  inline static constexpr std::array<int, sizeof...(States) + sizeof...(Clocks)>
-      widths{traits<States>::dimension..., traits<Clocks>::dimension...};
+  using Variables = std::tuple<States..., SharedScalars...>;
+  inline static constexpr std::array<int, sizeof...(States) +
+                                              sizeof...(SharedScalars)>
+      widths{traits<States>::dimension..., traits<SharedScalars>::dimension...};
   inline static constexpr auto columnOffsets = [] {
     std::array<int, widths.size() + 1> offsets{};
     for (size_t j = 0; j < widths.size(); ++j) {
@@ -254,7 +264,7 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
   }
 #endif
 
-  /// Evaluate the receiver once per batch, with one optional block per state.
+  /// Evaluate the ECEF antenna position or velocity and its state derivatives.
   virtual Vector3 antennaState(const States&... states,
                                ReceiverJacobians* H) const = 0;
 
@@ -375,12 +385,12 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
     if (!H) {
       return withValues(
           values,
-          [&](const States&... states, const Clocks&... clocks) {
+          [&](const States&... states, const SharedScalars&... sharedScalars) {
             Vector errors(epoch_.size());
             const auto antenna = antennaState(states..., nullptr);
-            const auto clock = policy_.clock(clocks...);
+            const auto shared = policy_.sharedValues(sharedScalars...).first;
             for (size_t i = 0; i < epoch_.size(); ++i)
-              errors(i) = rowResidual(i, antenna, clock.first, nullptr, &values);
+              errors(i) = rowResidual(i, antenna, shared, nullptr, &values);
             rows_.reduce(errors);
             return errors;
           },
@@ -395,7 +405,8 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
  public:
   using NoiseModelFactor::unwhitenedError;
 
-  /// Append an observation to the same receiver epoch.
+  /// Append one measurement and its standard deviation in the same units.
+  /// For reference differences the first observation supplies the reference.
   template <size_t Count = rowKeyCount, std::enable_if_t<Count == 0, int> = 0>
   void add(const Model& model, double measured, double sigma = 1.0) {
     addObservation({}, model, measured, sigma);
@@ -410,7 +421,7 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
   /// Original models, measurements and sigmas, reusable in any receiver frame.
   const Epoch<Model>& epoch() const { return epoch_; }
 
-  /// Return the optional estimator applied independently to each row.
+  /// Return the optional robust estimator for this batch.
   const Robust& robust() const {
     if (const auto& noise = this->noiseModel()) {
       if (const auto* robust =
@@ -532,14 +543,15 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
     auto b = matrix.col(matrix.cols() - 1);
     withValues(
         values,
-        [&](const States&... states, const Clocks&... clocks) {
+        [&](const States&... states, const SharedScalars&... sharedScalars) {
           ReceiverJacobians receiver;
           const Vector3 antenna = antennaState(states..., &receiver);
-          const auto clock = policy_.clock(clocks...);
+          const auto [shared, sharedDerivatives] =
+              policy_.sharedValues(sharedScalars...);
           for (Eigen::Index i = 0; i < n; ++i) {
             Matrix13 gradient;
             std::array<Matrix1, rowKeyCount> derivatives;
-            b(i, 0) = -rowResidual(i, antenna, clock.first, &gradient, &values,
+            b(i, 0) = -rowResidual(i, antenna, shared, &gradient, &values,
                                    &derivatives);
             size_t j = 0;
             std::apply(
@@ -547,7 +559,7 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
                   (writeBlock(matrix, i, j++, gradient * block), ...);
                 },
                 receiver);
-            auto coefficients = clock.second;
+            auto coefficients = sharedDerivatives;
             if constexpr (Policy::rowDependentSharedJacobian) {
               policy_.sharedDerivatives(epoch_.model(i), coefficients);
             }
@@ -574,10 +586,10 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
         values.at<std::tuple_element_t<I, Variables>>(this->keys_[I])...);
   }
 
-  template <class Clock>
+  template <class SharedValue>
   double rowResidual(
-      size_t index, const Vector3& antenna, Clock clock, Matrix13* H,
-      const Values* values = nullptr,
+      size_t index, const Vector3& antenna, const SharedValue& shared,
+      Matrix13* H, const Values* values = nullptr,
       std::array<Matrix1, rowKeyCount>* derivatives = nullptr) const {
     std::array<double, rowKeyCount> scalars;
     if constexpr (rowKeyCount != 0) {
@@ -585,7 +597,7 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
         scalars[j] = values->at<double>(
             this->keys_[Slots::column(widths.size(), index, j)]);
     }
-    return policy_.predict(epoch_.model(index), antenna, clock, scalars, H,
+    return policy_.predict(epoch_.model(index), antenna, shared, scalars, H,
                            derivatives) -
            epoch_.measured(index);
   }
@@ -594,12 +606,6 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
 /// Policy for range and phase models with an explicit or eliminated clock.
 template <class Model, size_t KeyCount, bool ModelTakesClock>
 struct RangePolicy : EpochPolicyBase<Model, KeyCount> {
-  static auto clock(double bias) {
-    return std::make_pair(bias, std::array{C_LIGHT});
-  }
-
-  static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
-
   static double predict(const Model& model, const Point3& antenna, double clock,
                         const std::array<double, KeyCount>& scalars,
                         Matrix13* H,
@@ -630,12 +636,6 @@ template <class Model, size_t ExtraKeys =
                            std::is_same_v<Model, CarrierPhase> ? 1 : 0>
 struct CorrectionPolicy : EpochPolicyBase<Model, 1 + ExtraKeys> {
   static constexpr size_t rowKeyCount = 1 + ExtraKeys;
-
-  static auto clock(double bias) {
-    return std::make_pair(bias, std::array{C_LIGHT});
-  }
-
-  static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
 
   static double predict(const Model& model, const Point3& antenna, double clock,
                         const std::array<double, rowKeyCount>& scalars,
@@ -669,7 +669,7 @@ struct PppPolicy
   static constexpr size_t rowKeyCount = phase ? 2 : 1;
   static constexpr bool rowDependentSharedJacobian = true;
 
-  static auto clock(double bias, double wet) {
+  static auto sharedValues(double bias, double wet) {
     return std::make_pair(std::array{bias, wet}, std::array{C_LIGHT, 0.0});
   }
 
@@ -696,14 +696,15 @@ struct PppPolicy
 };
 
 /// Antenna position from a receiver point.
-template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
+template <class Model,
+          class SharedScalars = typename EpochPolicy<Model>::SharedScalars,
           class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
 class PositionMeasurementFactor
-    : public MeasurementFactor<Model, std::tuple<Point3>, Clocks, Policy,
+    : public MeasurementFactor<Model, std::tuple<Point3>, SharedScalars, Policy,
                                Rows> {
  protected:
   using Base =
-      MeasurementFactor<Model, std::tuple<Point3>, Clocks, Policy, Rows>;
+      MeasurementFactor<Model, std::tuple<Point3>, SharedScalars, Policy, Rows>;
   using Base::Base;
   using typename Base::ReceiverJacobians;
 
@@ -719,13 +720,15 @@ class PositionMeasurementFactor
 };
 
 /// Antenna position from a body pose and a fixed lever arm.
-template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
+template <class Model,
+          class SharedScalars = typename EpochPolicy<Model>::SharedScalars,
           class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
 class PoseMeasurementFactor
-    : public MeasurementFactor<Model, std::tuple<Pose3>, Clocks, Policy, Rows> {
+    : public MeasurementFactor<Model, std::tuple<Pose3>, SharedScalars, Policy,
+                               Rows> {
  protected:
   using Base =
-      MeasurementFactor<Model, std::tuple<Pose3>, Clocks, Policy, Rows>;
+      MeasurementFactor<Model, std::tuple<Pose3>, SharedScalars, Policy, Rows>;
   using typename Base::ReceiverJacobians;
   using typename Base::Robust;
   using typename Base::SharedKeys;
@@ -775,6 +778,9 @@ class PoseMeasurementFactor
 #endif
 
  public:
+  /// Antenna configuration shared by all observations in this factor.
+  const LeverArm& arm() const { return arm_; }
+
   /// Print the measurement batch and the body-frame lever arm.
   void print(
       const std::string& s = "",
@@ -793,14 +799,15 @@ class PoseMeasurementFactor
 };
 
 /// ECEF antenna velocity from a receiver velocity.
-template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
+template <class Model,
+          class SharedScalars = typename EpochPolicy<Model>::SharedScalars,
           class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
 class VelocityMeasurementFactor
-    : public MeasurementFactor<Model, std::tuple<Vector3>, Clocks, Policy,
-                               Rows> {
+    : public MeasurementFactor<Model, std::tuple<Vector3>, SharedScalars,
+                               Policy, Rows> {
  protected:
-  using Base =
-      MeasurementFactor<Model, std::tuple<Vector3>, Clocks, Policy, Rows>;
+  using Base = MeasurementFactor<Model, std::tuple<Vector3>, SharedScalars,
+                                 Policy, Rows>;
   using Base::Base;
   using typename Base::ReceiverJacobians;
 
@@ -815,14 +822,15 @@ class VelocityMeasurementFactor
 };
 
 /// ECEF antenna velocity from body rotation, velocity and a lever arm.
-template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
+template <class Model,
+          class SharedScalars = typename EpochPolicy<Model>::SharedScalars,
           class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
 class PoseVelocityMeasurementFactor
-    : public MeasurementFactor<Model, std::tuple<Pose3, Vector3>, Clocks,
+    : public MeasurementFactor<Model, std::tuple<Pose3, Vector3>, SharedScalars,
                                Policy, Rows> {
  protected:
-  using Base = MeasurementFactor<Model, std::tuple<Pose3, Vector3>, Clocks,
-                                 Policy, Rows>;
+  using Base = MeasurementFactor<Model, std::tuple<Pose3, Vector3>,
+                                 SharedScalars, Policy, Rows>;
   using typename Base::ReceiverJacobians;
   using typename Base::Robust;
   using typename Base::SharedKeys;
@@ -864,6 +872,9 @@ class PoseVelocityMeasurementFactor
 #endif
 
  public:
+  /// Antenna configuration shared by all observations in this factor.
+  const LeverArm& arm() const { return arm_; }
+
   /// Print the measurement batch and the body-frame lever arm.
   void print(
       const std::string& s = "",

@@ -109,10 +109,8 @@ class GTSAM_EXPORT CarrierPhaseFactor
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  /// @return a deep copy of this factor
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
  private:
@@ -217,9 +215,8 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -341,13 +338,9 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
-
-  /// Antenna configuration shared by all observations in this factor.
-  const gnss::LeverArm& arm() const { return arm_; }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
@@ -470,14 +463,9 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  /// @return a deep copy of this factor
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
-
-  /// Antenna configuration shared by all observations in this factor.
-  const gnss::LeverArm& arm() const { return arm_; }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
@@ -618,9 +606,8 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
   void print(const std::string& s = "", const KeyFormatter& keyFormatter =
@@ -733,16 +720,12 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
   void print(const std::string& s = "", const KeyFormatter& keyFormatter =
                                             DefaultKeyFormatter) const override;
-
-  /// Antenna configuration shared by all observations in this factor.
-  const gnss::LeverArm& arm() const { return arm_; }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
@@ -872,9 +855,6 @@ class GTSAM_EXPORT DifferentialCarrierPhaseFactorArm
     return std::make_shared<This>(*this);
   }
 
-  /// Antenna configuration shared by all rows.
-  const gnss::LeverArm& arm() const { return this->arm_; }
-
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
@@ -991,9 +971,6 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactorArm
   NonlinearFactor::shared_ptr clone() const override {
     return std::make_shared<This>(*this);
   }
-
-  /// Antenna configuration shared by all rows.
-  const gnss::LeverArm& arm() const { return this->arm_; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -1132,9 +1109,6 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
   NonlinearFactor::shared_ptr clone() const override {
     return std::make_shared<This>(*this);
   }
-
-  /// Antenna configuration shared by all rows.
-  const gnss::LeverArm& arm() const { return this->arm_; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION

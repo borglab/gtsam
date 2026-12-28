@@ -45,7 +45,7 @@ TEST(RangeRateObservation, PredictionAndStorage) {
   epoch.push(geometry, kLambdaL1 * 1500.0, 1.0);
   epoch.push(geometry, kLambdaL1 * 1500.0 + 2.0, 1.0);
   const double prediction = geometry(velocity, drift);
-  const double clockDrift = policy.clock(0.0, drift).first;
+  const double clockDrift = policy.sharedValues(0.0, drift).first;
   EXPECT_DOUBLES_EQUAL(prediction - epoch.measured(0),
                        epoch.model(0)(velocity, clockDrift) - epoch.measured(0),
                        1e-10);

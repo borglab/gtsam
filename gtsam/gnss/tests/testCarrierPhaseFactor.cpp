@@ -499,7 +499,6 @@ struct Range {
 };
 
 struct RangePolicy : gnss::EpochPolicyBase<Range> {
-  static auto clock() { return std::make_pair(0.0, std::array<double, 0>{}); }
   static double predict(const Range& model, const Point3& antenna, double,
                         const std::array<double, 0>&, Matrix13* H,
                         std::array<Matrix1, 0>*) {

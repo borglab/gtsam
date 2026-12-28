@@ -41,7 +41,7 @@ namespace gnss {
  */
 template <>
 struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
-  using Clocks = std::tuple<double, double>;
+  using SharedScalars = std::tuple<double, double>;
   double dt;           ///< Time between the two clock epochs in seconds.
   double coefficient;  ///< Range-rate derivative with respect to current bias.
 
@@ -71,7 +71,7 @@ struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
   }
 
   /// Return drift in s/s and the range-rate derivatives w.r.t. both biases.
-  auto clock(double previous, double current) const {
+  auto sharedValues(double previous, double current) const {
     return std::make_pair((current - previous) / dt,
                           std::array{-coefficient, coefficient});
   }
@@ -176,9 +176,8 @@ class GTSAM_EXPORT DopplerFactor
                 const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        std::make_shared<This>(*this));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -300,9 +299,8 @@ class GTSAM_EXPORT DopplerFactorArm
                    const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        std::make_shared<This>(*this));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -313,8 +311,6 @@ class GTSAM_EXPORT DopplerFactorArm
 #endif
   /// Epoch interval t_k - t_{k-1} [s].
   inline double dt() const { return policy_.dt; }
-  /// Antenna configuration shared by all observations in this factor.
-  const gnss::LeverArm& arm() const { return arm_; }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
@@ -391,14 +387,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({velocityKey}, ecef_T_nav, robust) {}
 
-  /// Append a satellite rate and standard deviation (m/s).
-  void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
-    this->addObservation({}, model, measured, sigma);
-  }
-
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        std::make_shared<This>(*this));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
  private:
@@ -481,18 +471,9 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, velocityKey}, ecef_T_nav, robust, arm) {}
 
-  /// Append a satellite rate and standard deviation (m/s).
-  void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
-    this->addObservation({}, model, measured, sigma);
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
-
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        std::make_shared<This>(*this));
-  }
-
-  /// Antenna configuration shared by all observations in this factor.
-  const gnss::LeverArm& arm() const { return arm_; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
