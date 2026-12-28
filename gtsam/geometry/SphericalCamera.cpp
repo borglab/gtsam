@@ -48,7 +48,7 @@ Unit3 SphericalCamera::project2(const Point3& pw, OptionalJacobian<2, 6> Dpose,
   if (pc.norm() <= 1e-8) throw("point cannot be at the center of the camera");
 
   Matrix23 Dunit;  // calculated by FromPoint3 if needed
-  Unit3 pu = Unit3::FromPoint3(Point3(pc), Dpoint ? &Dunit : 0);
+  Unit3 pu = Unit3::FromPoint3(Point3(pc), Dpose || Dpoint ? &Dunit : 0);
 
   if (Dpose) *Dpose = Dunit * Dtf_pose;     // 2x3 * 3x6 = 2x6
   if (Dpoint) *Dpoint = Dunit * Dtf_point;  // 2x3 * 3x3 = 2x3

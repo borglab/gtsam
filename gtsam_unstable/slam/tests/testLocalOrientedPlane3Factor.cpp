@@ -239,6 +239,37 @@ TEST(LocalOrientedPlane3Factor, Issue561Simplified) {
 }
 
 /* ************************************************************************* */
+// Each Jacobian should be the same whether or not the others are requested.
+TEST(LocalOrientedPlane3Factor, SingleJacobian) {
+  const LocalOrientedPlane3Factor factor(
+      Vector4(0.1, 0.2, 0.9, 1.0), noiseModel::Isotropic::Sigma(3, 0.05), X(0),
+      X(1), P(1));
+  const Pose3 wTwi(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1, 2, 3));
+  const Pose3 wTwa(Rot3::RzRyRx(-0.2, 0.1, 0.4), Point3(0, 1, 2));
+  const OrientedPlane3 plane(0.2, 0.1, 0.8, 1.5);
+
+  // Evaluate somewhere else before each call, so that intermediate values left
+  // in memory by the previous call are not mistaken for the right ones.
+  const auto evaluateElsewhere = [&]() {
+    Matrix A1, A2, A3;
+    factor.evaluateError(wTwa, Pose3(), OrientedPlane3(0.7, -0.4, 0.1, 3.0), A1,
+                         A2, A3);
+  };
+
+  Matrix H1, H2, H3, H1Only, H2Only, H3Only;
+  factor.evaluateError(wTwi, wTwa, plane, H1, H2, H3);
+  evaluateElsewhere();
+  factor.evaluateError(wTwi, wTwa, plane, &H1Only, nullptr, nullptr);
+  evaluateElsewhere();
+  factor.evaluateError(wTwi, wTwa, plane, nullptr, &H2Only, nullptr);
+  evaluateElsewhere();
+  factor.evaluateError(wTwi, wTwa, plane, nullptr, nullptr, &H3Only);
+  EXPECT(assert_equal(H1, H1Only, 1e-9));
+  EXPECT(assert_equal(H2, H2Only, 1e-9));
+  EXPECT(assert_equal(H3, H3Only, 1e-9));
+}
+
+/* ************************************************************************* */
 int main() {
   srand(time(nullptr));
   TestResult tr;

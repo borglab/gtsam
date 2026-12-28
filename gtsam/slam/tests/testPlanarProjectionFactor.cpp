@@ -439,6 +439,29 @@ TEST(PlanarProjectionFactor3, SolveOffset) {
 }
 
 /* ************************************************************************* */
+// The landmark and calibration Jacobians do not need a pose Jacobian.
+TEST(PlanarProjectionFactor, SingleJacobian) {
+    const Point2 measured(200, 200);
+    const SharedNoiseModel model = noiseModel::Isotropic::Sigma(2, 1.0);
+    const Point3 landmark(1, 0.1, 0.2);
+    const Pose2 wTb(0.1, 0.05, 0.02);
+    const Pose3 bTc(Rot3(0, 0, 1, -1, 0, 0, 0, -1, 0), Point3(0, 0, 0));
+    const Cal3DS2 calib(200, 200, 0, 200, 200, -0.2, 0.1);
+
+    const PlanarProjectionFactor2 factor2(X(0), L(0), measured, bTc, calib, model);
+    Matrix Hpose, Hlandmark, HlandmarkOnly;
+    factor2.evaluateError(wTb, landmark, Hpose, Hlandmark);
+    factor2.evaluateError(wTb, landmark, nullptr, &HlandmarkOnly);
+    EXPECT(assert_equal(Hlandmark, HlandmarkOnly, 1e-9));
+
+    const PlanarProjectionFactor3 factor3(X(0), C(0), K(0), landmark, measured, model);
+    Matrix HwTb, HbTc, Hcalib, HcalibOnly;
+    factor3.evaluateError(wTb, bTc, calib, HwTb, HbTc, Hcalib);
+    factor3.evaluateError(wTb, bTc, calib, nullptr, nullptr, &HcalibOnly);
+    EXPECT(assert_equal(Hcalib, HcalibOnly, 1e-9));
+}
+
+/* ************************************************************************* */
 int main() {
     TestResult tr;
     return TestRegistry::runAllTests(tr);

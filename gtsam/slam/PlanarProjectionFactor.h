@@ -90,7 +90,7 @@ namespace gtsam {
                         *HwTb = Dpose * H0 * Hp;
                     return result;
                 } else {
-                    return camera.project(landmark, {}, {}, {});
+                    return camera.project(landmark, {}, Hlandmark, Hcalib);
                 }
 #ifndef GTSAM_THROW_CHEIRALITY_EXCEPTION
             } catch (CheiralityException& e) {

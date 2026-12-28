@@ -49,8 +49,8 @@ Vector3 LocalOrientedPlane3Factor::evaluateError(
 
   // Transform the plane measurement into sensor frame.
   const OrientedPlane3 i_plane = a_plane.transform(aTai,
-      H2 ? &predicted_H_plane : nullptr,
-      (H1 || H3) ? &predicted_H_aTai  : nullptr);
+      H3 ? &predicted_H_plane : nullptr,
+      (H1 || H2) ? &predicted_H_aTai  : nullptr);
 
   // Calculate the error between measured and estimated planes in sensor frame.
   const Vector3 err = measured_p_.errorVector(i_plane,

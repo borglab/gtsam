@@ -243,5 +243,25 @@ TEST( ProjectionFactorPPP, JacobianWithTransform ) {
 }
 
 /* ************************************************************************* */
+// Each Jacobian should be the same whether or not the others are requested.
+TEST(ProjectionFactorPPP, SingleJacobian) {
+  const TestProjectionFactor factor(Point2(323.0, 240.0), model, X(1), T(1),
+                                    L(1), K);
+  const Pose3 pose(Rot3(), Point3(-6.25, 0.10, -1.0));
+  const Pose3 transform(Rot3::RzRyRx(-M_PI_2, 0.0, -M_PI_2),
+                        Point3(0.25, -0.10, 1.0));
+  const Point3 point(0.0, 0.0, 0.0);
+
+  Matrix H1, H2, H3, H1Only, H2Only, H3Only;
+  factor.evaluateError(pose, transform, point, H1, H2, H3);
+  factor.evaluateError(pose, transform, point, &H1Only, nullptr, nullptr);
+  factor.evaluateError(pose, transform, point, nullptr, &H2Only, nullptr);
+  factor.evaluateError(pose, transform, point, nullptr, nullptr, &H3Only);
+  EXPECT(assert_equal(H1, H1Only, 1e-9));
+  EXPECT(assert_equal(H2, H2Only, 1e-9));
+  EXPECT(assert_equal(H3, H3Only, 1e-9));
+}
+
+/* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr); }
 /* ************************************************************************* */
