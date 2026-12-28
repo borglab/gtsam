@@ -6,10 +6,38 @@ The [GNSS examples](../../python/gtsam/examples/gnss/GnssExamples.md) show how t
 
 C++ headers live under `gtsam/gnss/`, including `<gtsam/gnss/GPSFactor.h>` and `<gtsam/gnss/PseudorangeFactor.h>`. The [clock process factors](../navigation/TwoStateClockFactor.h) remain in `gtsam/navigation/`.
 
+## Choosing a factor
+
 Use [GPSFactor](doc/GPSFactor.ipynb) when a receiver supplies a position fix directly.
-For raw GNSS observations, GTSAM provides 14 factor families (28 classes including `Arm` variants), and the [GNSS factor architecture](doc/GnssArchitecture.md) documents their underlying measurement models, antenna coordinates, and noise handling.
-Select a table based on the estimated state and available data.
-Select a row by which shared nuisance terms are eliminated, and select a column by the observable.
+For raw observations, choose the observable and the variables you want to estimate.
+
+| Available data and goal | Start with |
+| --- | --- |
+| Code or phase observations from one receiver | [Standalone positioning](#1-standalone-positioning) with `PseudorangeFactor` or `CarrierPhaseFactor` |
+| Also estimate atmospheric delays for precise point positioning (PPP) | [Undifferenced factors](doc/UndifferencedGnssFactors.ipynb) with a shared wet delay and a slant ionosphere key per satellite |
+| Estimate velocity from range rates | [Doppler](#2-velocity-from-doppler) with two clock bias keys, or `SingleDifferenceDopplerFactor` to eliminate clock drift |
+| Combine receivers or estimate satellite corrections | [Differential positioning](#3-differential-positioning) using the choices below |
+
+### Differential factor selection
+
+First decide whether to provide raw observations with satellite correction keys or rover-minus-base measurements from a known base.
+Then choose whether the graph needs a clock key, for example to link epochs or share a clock between code and phase.
+
+| Input to each `add()` | Estimate the clock | Eliminate the clock |
+| --- | --- | --- |
+| Raw observation and a satellite correction key | [Differential](doc/DifferentialGnssFactors.ipynb) | [SatelliteDifference](doc/SatelliteDifferenceGnssFactors.ipynb) |
+| Rover minus base, with the satellite correction already cancelled | [ReceiverDifference](doc/ReceiverDifferenceGnssFactors.ipynb) | [DoubleDifference](doc/DoubleDifferenceGnssFactors.ipynb) |
+
+Append `PseudorangeFactor` or `CarrierPhaseFactor` to the chosen prefix.
+For example, `DoubleDifferencePseudorangeFactor` takes one rover-minus-base code measurement per satellite.
+The factor subtracts each target from the first satellite, so three calls to `add()` produce two correlated residuals.
+With `ReceiverDifferencePseudorangeFactor`, the same three inputs produce three residuals and the graph estimates the receiver clock difference.
+
+### Receiver variables and frames
+
+Use the plain factor when the graph estimates antenna position or velocity directly.
+Append `Arm` when the graph estimates the body pose and the antenna has a known offset.
+The [GNSS factor architecture](doc/GnssArchitecture.md) explains the measurement models, derivatives and noise handling.
 
 All raw GNSS factors accept receiver states in Earth-centered, Earth-fixed (ECEF) coordinates or a local navigation frame.
 For local states, pass the fixed `Pose3` transform `ecef_T_nav` to the factor after its required arguments and before the optional robust estimator.
@@ -30,12 +58,15 @@ The same arm can serve [code and phase factors](doc/UndifferencedGnssFactors.ipy
 
 To migrate a local-frame call, replace `LeverArm(b, omega, ecef_T_nav)` with `LeverArm(b, omega)` and pass `ecef_T_nav` to the factor as shown above.
 Read the transform with `factor.ecefTnav()` and the antenna geometry with `factor.arm()`.
-Rebuild saved graphs from the original observations when upgrading from an older Boost archive version of a changed factor.
+Doppler factors load the preceding local-frame archive versions and convert stored gradients to ECEF.
+Upgrade readers before sharing newly written Doppler archives with other installations.
+For unsupported older archive versions, rebuild saved graphs from the original observations.
 
 (gnss-standalone)=
 ## 1. Standalone positioning
 
-Four factor families (eight classes including `Arm` variants) process observations from a single receiver for independent positioning and precise point positioning (PPP).
+Both standalone and PPP factors use undifferenced observations from a single receiver.
+The `Undifferenced` prefix identifies the PPP factors that estimate atmospheric delays explicitly.
 Every factor in this table estimates receiver position in meters and receiver clock bias in **seconds**, given each satellite's ECEF position, clock bias in seconds, and observation in **meters**.
 Their common geometric prediction is $P(p, b_r) = \rho(s, p) + c(b_r - b_s)$, where $\rho$ includes the first-order Sagnac correction, and each residual equals the prediction minus the measurement.
 
@@ -97,12 +128,23 @@ See the [single-difference velocity example](../../python/gtsam/examples/gnss/Si
 
 The `Arm` variants order keys as body pose, body velocity, and any clock keys, with pose and velocity expressed in the same frame.
 The predicted antenna velocity is $v_o + R(\omega \times b)$ for body-origin velocity $v_o$, whereas omitting $\omega$ assumes zero rotational velocity.
-Under `ecef_T_nav`, only the rotation affects the range rate.
+For local states, the factor rotates the antenna velocity into ECEF once per evaluation. Translation has no effect on range rate.
+`factor.epoch().model(i)` returns the original ECEF model, so you can reuse the observation in another frame.
+
+```python
+# Copy the observations from a local Doppler batch into an ECEF batch.
+epoch = local_factor.epoch()
+ecef_factor = gtsam.DopplerFactor(v, c0, c1, local_factor.dt())
+for i in range(epoch.size()):
+    ecef_factor.add(epoch.model(i), epoch.measured(i), epoch.sigma(i))
+```
+
+The new factor expects an ECEF velocity at key `v`. Pass the same robust estimator at construction if the original batch used one.
 
 (gnss-differential)=
 ## 3. Differential positioning
 
-Eight factor families (16 classes including `Arm` variants) cover all four combinations of estimating or eliminating satellite corrections and receiver clocks.
+Choose the prefix from the [differential factor selection table](#differential-factor-selection), then select the code or phase class below.
 `Differential` and `SatelliteDifference` keep per-satellite corrections $\delta_s$ as explicit shared keys across receivers, while `ReceiverDifference` and `DoubleDifference` consume rover-minus-base single differences against a known base position to cancel those corrections directly.
 When the receiver clock difference $\Delta b = b_r - b_B$ is estimated explicitly, it is stored in seconds and contributes $c\,\Delta b$ meters to the range prediction.
 

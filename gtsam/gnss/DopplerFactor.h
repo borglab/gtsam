@@ -111,18 +111,19 @@ inline void restoreEcefRates(Epoch<RangeRate>& epoch,
  * GNSS Doppler (range-rate) factor batching all satellites observed at one
  * epoch.
  *
- * Constrains receiver velocity in ECEF or local navigation coordinates and
- * the receiver clock drift, where
- * the drift is not a separate state but the time difference of the clock-bias
- * states at adjacent epochs:
+ * Constrains receiver velocity in ECEF or local navigation coordinates.
+ * The clock drift comes from the two adjacent clock bias keys.
  *
  *   error_i = e_i . (v_{s,i} - v_r)
  *           + c * ((dt_r(k) - dt_r(k-1)) / dt - ddt_{s,i})
  *           + sagnac_rate_i
  *           - (-lambda_i * Doppler_i)
  *
- * Construct with a vector of range-rate observations or incrementally via
- * add(). When an optional M-estimator is provided, per-satellite IRLS weights
+ * Construct an empty batch with the receiver keys and time interval.
+ * Call add(model, measured, sigma) for each satellite. Convert Doppler in Hz
+ * to measured range rate in m/s as -wavelength * Doppler. Supply sigma in m/s.
+ * The epoch retains the original ECEF models for reuse in other frames.
+ * When an optional M-estimator is provided, per-satellite IRLS weights
  * are applied independently to each satellite residual so a single outlier
  * does not downweight clean satellites in the same epoch.
  *
@@ -218,13 +219,14 @@ struct traits<DopplerFactor> : public Testable<DopplerFactor> {};
  * When the body rotates at angular rate omega, the antenna moves relative to
  * the body origin, so the range-rate error uses
  *
- *   v_antenna = v_body + ecef_R_body * (omega x leverArm)
+ *   v_antenna = v_origin + R * (omega x leverArm)
  *
  * in place of v_r, computed once per epoch for all satellites.
  *
- * With the optional ecef_T_nav transform the pose key is a local nav-frame
- * pose (e.g. ENU); `velocity` is then also nav-frame and rotated to ECEF by
- * ecef_R_nav, like the other lever-arm factors. Without it, both are ECEF.
+ * R maps body vectors into the frame of the body-origin velocity. For local
+ * states, the factor rotates the resulting antenna velocity into ECEF once
+ * before evaluating the observations. The translation in ecef_T_nav has no
+ * effect on the velocity.
  *
  * Keys: [pose (Pose3), velocity (Vector3, ECEF m/s; nav-frame with ecef_T_nav),
  *        clock bias k-1 (double, s), clock bias k (double, s)].

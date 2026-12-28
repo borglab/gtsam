@@ -34,7 +34,7 @@ using CarrierPhaseBase = GnssMeasurementBase;
 #endif
 
 /**
- * Undifferenced GNSS carrier phase factor for point positioning.
+ * Standalone carrier phase observations at one receiver epoch.
  *
  * The error model is:
  *   error = geometricRange(satPos, recv_pos) + c*(dt_u - dt_s)
@@ -132,10 +132,10 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
 /**
  * Undifferenced (raw) PPP carrier phase factor.
  *
- * Models a single raw carrier phase (in meters, with the satellite-side SSR
- * corrections including the phase bias already folded into the measurement) and
- * carries the receiver clock, zenith wet tropo, slant ionosphere and the
- * integer ambiguity as state variables:
+ * Batches carrier phase observations in meters with satellite-side SSR
+ * corrections including phase bias already applied. Each observation uses
+ * the shared receiver clock and zenith wet delay, a slant ionosphere key
+ * and a signal-specific ambiguity key.
  *
  * @verbatim
  *   error = geometricRange(sat, rcv) + c*(dt_u - dt_s)
@@ -145,7 +145,7 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  * Compared with the pseudorange model, the ionospheric term is *advanced*
  * (negative sign).  The ambiguity N is in cycles and lambda is the wavelength
  * [m/cycle], so the integer structure is preserved for ambiguity resolution.
- * The wet mapping function and iono coefficient are held constant per factor.
+ * The wet mapping function and ionosphere coefficient are fixed per observation.
  *
  * @note The ambiguity N is represented as a continuous `double` (in cycles)
  * and is estimated as a *float* ambiguity in the factor graph.

@@ -63,8 +63,9 @@ struct EpochPolicy<Pseudorange> : RangePolicy<Pseudorange, 0, true> {
  * receiver clock bias (s), and `\delta t^s` is the satellite clock bias (s).
  * Ionospheric and tropospheric terms are omitted in this simplified factor.
  *
- * Construct with a vector of pseudorange observations or incrementally via
- * add(). When an optional M-estimator is provided, per-satellite IRLS
+ * Construct an empty batch with the receiver keys. Call add(model, measured,
+ * sigma) for each satellite, with measured and sigma in meters.
+ * When an optional M-estimator is provided, per-satellite IRLS
  * weights are applied independently to each satellite residual so a single
  * multipath outlier does not downweight clean satellites in the same epoch.
  *
@@ -161,10 +162,9 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
 /**
  * Undifferenced (raw) PPP pseudorange factor.
  *
- * Models a single raw pseudorange whose satellite-side SSR corrections (orbit,
- * clock, code bias) have already been folded into `measuredPseudorange`.  In
- * PPP the receiver clock, tropospheric zenith wet delay and slant ionospheric
- * delay do not cancel by differencing, so they are carried as state variables:
+ * Batches raw pseudoranges with satellite-side SSR corrections (orbit,
+ * clock, code bias) already applied. Each observation depends on the shared
+ * receiver clock and zenith wet delay and a satellite-specific ionosphere key.
  *
  * @verbatim
  *   error = geometricRange(sat, rcv) + c*(dt_u - dt_s)
@@ -179,8 +179,8 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
  *     the signal frequency (+1 on L1).  Code is delayed by the ionosphere, so
  *     the sign is positive.
  *
- * The mapping function and ionospheric coefficient are held constant per
- * factor. The wet mapping is evaluated at a fixed elevation and the
+ * The mapping function and ionospheric coefficient are fixed per observation.
+ * The wet mapping is evaluated at a fixed elevation and the
  * ionospheric coefficient depends only on frequency.
  *
  * Share position, clock and wet delay across satellites at one epoch. For

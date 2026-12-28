@@ -318,12 +318,14 @@ The four receiver bases in Section 5 supply the antenna state and its derivative
 The remaining keys bind shared scalars such as the receiver clock and per-observation variables such as ambiguities.
 
 ```cpp
-template <class Model, class States, class Clocks, class Policy,
+template <class Model, class States, class SharedScalars, class Policy,
           class Rows = IndependentRows>
 class MeasurementFactor;
 ```
 
-`Policy` prepares observations and predicts one measurement at a time.
+`SharedScalars` lists the types of the scalar variables common to every observation, including the zenith wet delay for PPP.
+`Policy::sharedValues()` combines their values once per batch and returns the corresponding derivative coefficients.
+`Policy::predict()` evaluates each observation with its own model and row-specific keys.
 The `Rows` helper determines the residual dimension, the noise model and the transformation applied before whitening.
 
 | Helper | Residuals for $M$ observations | Weighting |
@@ -342,14 +344,14 @@ With `GTSAM_ALLOW_DEPRECATED_SINCE_V43`, single-observation constructors retain 
 ### 4.1. Epoch batches
 
 `DopplerFactor` stores `RangeRate` rows in an internal `Epoch<RangeRate>` via `add(model, measured, sigma)`.
-The epoch stores the interval $\Delta t$ once and computes receiver clock drift from consecutive clock biases.
+The Doppler policy stores the interval $\Delta t$ and computes receiver clock drift from consecutive clock biases.
 This means the factor shares the exact same clock keys used by range and phase factors.
 
 $$
 \dot b_r=\frac{b_k-b_{k-1}}{\Delta t}.
 $$
 
-Clock keys are ordered chronologically (previous, then current), and the epoch caches $c/\Delta t$ with derivatives $-c/\Delta t$ and $+c/\Delta t$ so each `RangeRate` row shares the same drift.
+Clock keys are ordered chronologically (previous, then current), and the policy caches $c/\Delta t$ with derivatives $-c/\Delta t$ and $+c/\Delta t$ so each `RangeRate` row shares the same drift.
 The factor evaluates the antenna state and clock drift once per batch; weighting divides each residual $r_i$ by $\sigma_i$ and applies an optional M-estimator independently per row.
 
 `CarrierPhaseFactor` shares the receiver and clock keys across rows, and each `add(ambiguityKey, model, measured, sigma)` binds one phase measurement in meters to an ambiguity key in cycles.
@@ -450,18 +452,20 @@ This evaluates the batch once and preserves the hard constraints in the resultin
 | --- | --- | --- | --- |
 | `PositionMeasurementFactor` | `Point3` | Antenna position in ECEF | $3 \times 3$ |
 | `PoseMeasurementFactor` | `Pose3` | Antenna position in ECEF | $3 \times 6$ |
-| `VelocityMeasurementFactor` | `Vector3` | Antenna velocity in the receiver frame | $3 \times 3$ |
-| `PoseVelocityMeasurementFactor` | `Pose3`, `Vector3` | Antenna velocity in the receiver frame | $3 \times 6$, $3 \times 3$ |
+| `VelocityMeasurementFactor` | `Vector3` | Antenna velocity in ECEF | $3 \times 3$ |
+| `PoseVelocityMeasurementFactor` | `Pose3`, `Vector3` | Antenna velocity in ECEF | $3 \times 6$, $3 \times 3$ |
 
 Only the two pose bases store a [`LeverArm`](../GnssCommon.h). Its offset $b$ points from the body origin to the antenna phase center in body coordinates, in meters.
-The concrete `FactorArm` classes expose this geometry through `arm()`.
+All `FactorArm` classes inherit `arm()` from their pose base.
 
 **Migrating custom factors.** Replace the former `MeasurementFactor<Model, Arm, ...>` base with the receiver base that matches the physical variables.
 Pass the observation model, shared scalar tuple, prediction policy and optional row helper in that order. The receiver base supplies the state tuple.
-For example, the two Doppler variants below take the same leading variables but have different clock keys and row layouts.
+The default `sharedValues()` handles either an eliminated clock or one explicit clock bias. Override it for a different set of shared variables.
+The two Doppler variants below take the same leading variables but have different clock keys and row layouts.
 
 ```cpp
-// Inside gtsam::gnss, the ordinary batch uses two clock biases.
+// Inside gtsam::gnss, with DopplerFactor.h included for the clock policy.
+// The ordinary batch uses two clock biases.
 using BodyRate = PoseVelocityMeasurementFactor<RangeRate>;
 
 // Differencing removes both clock keys and leaves the pose and velocity.
@@ -471,7 +475,9 @@ using DifferencedBodyRate = PoseVelocityMeasurementFactor<
 ```
 
 Rebuild downstream binaries after changing the inheritance hierarchy.
-The concrete factor constructors, key order and serialized fields stay the same.
+The concrete factor constructors and key order stay the same.
+Doppler archives now store ECEF gradients for all frames. The reader converts the previous versions of `DopplerFactor` (2), `DopplerFactorArm` (1) and both single-difference variants (4) on load.
+Older readers cannot load the new Doppler archive versions.
 
 ### 5.1. Antenna position
 
@@ -512,35 +518,37 @@ $$
 v_{\mathrm{nav}}=v_o+Rw,\qquad D_Rv_{\mathrm{nav}}=-R[w]_\times.
 $$
 
-At insertion time, [`EpochPolicyBase<RangeRate>::prepare`](../GnssMeasurementFactor.h) rotates the fixed ECEF coefficient $a$ (Section 1.3) into the velocity key's frame for both direct and arm factors.
-The direct factor uses the velocity key unchanged. Translation has no effect on either velocity prediction.
-With $g=(Q^\mathsf{T}a)^\mathsf{T}$, the range-rate term equals $g v_{\mathrm{nav}}$, yielding the pose and velocity Jacobian blocks.
+Both velocity bases rotate the antenna velocity into ECEF once per evaluation using $Q$. The direct factor uses $v_{\mathrm{nav}}=v_o$.
+Translation has no effect on the prediction. Each `RangeRate` retains its original ECEF coefficient $a$ (Section 1.3).
+Consequently, `epoch().model(i)` can be reused in another factor even if its receiver frame differs.
+The velocity term is $a^\mathsf{T}Q v_{\mathrm{nav}}$. Writing $g=a^\mathsf{T}Q$ gives the pose and velocity Jacobians
 
 $$
 H_T=\begin{bmatrix}gD_Rv_{\mathrm{nav}} & 0_{1\times3}\end{bmatrix},
 \qquad H_{v_o}=g.
 $$
 
-In Section 6, the table omits the `Factor` and `FactorArm` suffixes; start with the leading state keys in the selected variant's column and append the additional keys in the listed order.
-
 ## 6. Composition of the public factors
 
-| Factor family | Layout | Model | Additional keys | Standard keys | `Arm` keys |
+All factors batch observations at one epoch. The family names omit the `Factor` or `FactorArm` suffix.
+Start with the receiver keys in the selected variant’s column and append the additional keys in the listed order.
+
+| Factor family | Clock treatment | Model | Additional keys | Standard keys | `Arm` keys |
 | --- | --- | --- | --- | --- | --- |
-| [`Pseudorange`](../PseudorangeFactor.h) | Batched | `Pseudorange` | $b_r$ | `Point3` | `Pose3` |
-| [`CarrierPhase`](../CarrierPhaseFactor.h) | Batched | `CarrierPhase` | $b_r,N$ | `Point3` | `Pose3` |
-| [`UndifferencedPseudorange`](../PseudorangeFactor.h) | Batched | `AtmosphericPseudorange` | $b_r,Z,I$ | `Point3` | `Pose3` |
-| [`UndifferencedCarrierPhase`](../CarrierPhaseFactor.h) | Batched | `AtmosphericCarrierPhase` | $b_r,Z,I,N$ | `Point3` | `Pose3` |
-| [`Doppler`](../DopplerFactor.h) | Batched | `RangeRate` | $b_{k-1},b_k$ | `Vector3` | `Pose3`, `Vector3` |
-| [`SingleDifferenceDoppler`](../DopplerFactor.h) | Batched | `RangeRate` | Eliminated | `Vector3` | `Pose3`, `Vector3` |
-| [`DoubleDifferencePseudorange`](../PseudorangeFactor.h) | Batched | `DifferencedPseudorange` | None | `Point3` | `Pose3` |
-| [`DoubleDifferenceCarrierPhase`](../CarrierPhaseFactor.h) | Batched | `DifferencedCarrierPhase` | $\Delta N_s$ | `Point3` | `Pose3` |
-| [`ReceiverDifferencePseudorange`](../PseudorangeFactor.h) | Batched | `DifferencedPseudorange` | $\Delta b$ | `Point3` | `Pose3` |
-| [`ReceiverDifferenceCarrierPhase`](../CarrierPhaseFactor.h) | Batched | `DifferencedCarrierPhase` | $\Delta b,\Delta N_s$ | `Point3` | `Pose3` |
-| [`SatelliteDifferencePseudorange`](../PseudorangeFactor.h) | Batched | `Pseudorange` | $\delta_s$ | `Point3` | `Pose3` |
-| [`SatelliteDifferenceCarrierPhase`](../CarrierPhaseFactor.h) | Batched | `CarrierPhase` | $\delta_s,N_s$ | `Point3` | `Pose3` |
-| [`DifferentialPseudorange`](../PseudorangeFactor.h) | Batched | `Pseudorange` | $b_r,\delta_s$ | `Point3` | `Pose3` |
-| [`DifferentialCarrierPhase`](../CarrierPhaseFactor.h) | Batched | `CarrierPhase` | $b_r,\delta_s,N_s$ | `Point3` | `Pose3` |
+| [`Pseudorange`](../PseudorangeFactor.h) | Estimate bias | `Pseudorange` | $b_r$ | `Point3` | `Pose3` |
+| [`CarrierPhase`](../CarrierPhaseFactor.h) | Estimate bias | `CarrierPhase` | $b_r,N$ | `Point3` | `Pose3` |
+| [`UndifferencedPseudorange`](../PseudorangeFactor.h) | Estimate bias | `AtmosphericPseudorange` | $b_r,Z,I$ | `Point3` | `Pose3` |
+| [`UndifferencedCarrierPhase`](../CarrierPhaseFactor.h) | Estimate bias | `AtmosphericCarrierPhase` | $b_r,Z,I,N$ | `Point3` | `Pose3` |
+| [`Doppler`](../DopplerFactor.h) | Estimate two biases | `RangeRate` | $b_{k-1},b_k$ | `Vector3` | `Pose3`, `Vector3` |
+| [`SingleDifferenceDoppler`](../DopplerFactor.h) | Eliminate drift | `RangeRate` | None | `Vector3` | `Pose3`, `Vector3` |
+| [`DoubleDifferencePseudorange`](../PseudorangeFactor.h) | Eliminate bias | `DifferencedPseudorange` | None | `Point3` | `Pose3` |
+| [`DoubleDifferenceCarrierPhase`](../CarrierPhaseFactor.h) | Eliminate bias | `DifferencedCarrierPhase` | $\Delta N_s$ | `Point3` | `Pose3` |
+| [`ReceiverDifferencePseudorange`](../PseudorangeFactor.h) | Estimate bias difference | `DifferencedPseudorange` | $\Delta b$ | `Point3` | `Pose3` |
+| [`ReceiverDifferenceCarrierPhase`](../CarrierPhaseFactor.h) | Estimate bias difference | `DifferencedCarrierPhase` | $\Delta b,\Delta N_s$ | `Point3` | `Pose3` |
+| [`SatelliteDifferencePseudorange`](../PseudorangeFactor.h) | Eliminate bias | `Pseudorange` | $\delta_s$ | `Point3` | `Pose3` |
+| [`SatelliteDifferenceCarrierPhase`](../CarrierPhaseFactor.h) | Eliminate bias | `CarrierPhase` | $\delta_s,N_s$ | `Point3` | `Pose3` |
+| [`DifferentialPseudorange`](../PseudorangeFactor.h) | Estimate bias | `Pseudorange` | $b_r,\delta_s$ | `Point3` | `Pose3` |
+| [`DifferentialCarrierPhase`](../CarrierPhaseFactor.h) | Estimate bias | `CarrierPhase` | $b_r,\delta_s,N_s$ | `Point3` | `Pose3` |
 
 The [GNSS factor tables](../gnss.md) link to runnable Python guides for constructing and adding observations to each factor family.
 
