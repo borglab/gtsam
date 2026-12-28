@@ -443,6 +443,7 @@ Keep the clock explicit with `ReceiverDifference*` or `Differential*` to share i
 The receiver base fixes the leading variables of the factor and implements `antennaState()`.
 The common evaluator calls this virtual method once before the satellite loop. Residual evaluation passes a null Jacobian pointer.
 For linearization, each satellite gradient multiplies the fixed-size derivative blocks returned by that same method.
+Constrained noise triggers a second evaluation when the factor falls back to `NoiseModelFactor::linearize()`.
 
 | Receiver base | Leading variables | Antenna state | Derivative blocks |
 | --- | --- | --- | --- |
@@ -510,7 +511,7 @@ $$
 v_{\mathrm{nav}}=v_o+Rw,\qquad D_Rv_{\mathrm{nav}}=-R[w]_\times.
 $$
 
-At insertion time, the [Doppler policy](../DopplerFactor.h) rotates the fixed ECEF coefficient $a$ (Section 1.3) into the velocity key's frame for both direct and arm factors.
+At insertion time, [`EpochPolicyBase<RangeRate>::prepare`](../GnssMeasurementFactor.h) rotates the fixed ECEF coefficient $a$ (Section 1.3) into the velocity key's frame for both direct and arm factors.
 The direct factor uses the velocity key unchanged. Translation has no effect on either velocity prediction.
 With $g=(Q^\mathsf{T}a)^\mathsf{T}$, the range-rate term equals $g v_{\mathrm{nav}}$, yielding the pose and velocity Jacobian blocks.
 

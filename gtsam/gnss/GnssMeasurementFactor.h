@@ -52,6 +52,15 @@ struct EpochPolicyBase {
   static void prepare(Model&, const std::optional<Pose3>&) {}
 };
 
+/// Cache the ECEF gradient in the velocity frame when adding each range rate.
+template <>
+inline void EpochPolicyBase<RangeRate>::prepare(
+    RangeRate& model, const std::optional<Pose3>& ecef_T_nav) {
+  if (ecef_T_nav)
+    model.velocityGradient =
+        ecef_T_nav->rotation().unrotate(model.velocityGradient);
+}
+
 /// Prepare the observation model and clock arguments shared by a batch.
 template <class Model>
 struct EpochPolicy;

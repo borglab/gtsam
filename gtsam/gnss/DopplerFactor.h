@@ -33,15 +33,6 @@ namespace gtsam {
 
 namespace gnss {
 
-/// Cache the ECEF gradient in the velocity frame once, when adding each rate.
-template <>
-inline void EpochPolicyBase<RangeRate>::prepare(
-    RangeRate& model, const std::optional<Pose3>& ecef_T_nav) {
-  if (ecef_T_nav)
-    model.velocityGradient =
-        ecef_T_nav->rotation().unrotate(model.velocityGradient);
-}
-
 /**
  * Difference two clock biases once per batch to estimate drift in s/s.
  *
