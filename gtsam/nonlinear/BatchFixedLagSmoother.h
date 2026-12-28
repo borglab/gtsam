@@ -40,7 +40,8 @@ public:
    * @param parameters The L-M optimization parameters
    * @param enforceConsistency A flag indicating if the optimizer should enforce probabilistic consistency by maintaining the
    * linearization point of all variables involved in linearized/marginal factors at the edge of the
-   * smoothing window.
+   * smoothing window. Factors with a robust noise model on such a variable still take their weights from the
+   * linearized error at the current estimate.
    */
   BatchFixedLagSmoother(double smootherLag = 0.0, const LevenbergMarquardtParams& parameters = LevenbergMarquardtParams(), bool enforceConsistency = true) :
     FixedLagSmoother(smootherLag), parameters_(parameters), enforceConsistency_(enforceConsistency) {

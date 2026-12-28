@@ -25,6 +25,7 @@
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/GaussianFactor.h>
 #include <gtsam/linear/internal/PivotCheck.h>
+#include <gtsam/nonlinear/internal/RobustLinearization.h>
 
 #include <algorithm>
 #include <stdexcept>
@@ -316,7 +317,8 @@ FixedLagSmoother::Result BatchFixedLagSmoother::optimize() {
     gttic(optimizer_iteration);
     {
       // Linearize graph around the linearization point
-      GaussianFactorGraph linearFactorGraph = *factors_.linearize(theta_);
+      GaussianFactorGraph linearFactorGraph = *internal::linearize(
+          factors_, theta_, delta_, linearValues_.keySet());
 
       const VectorValues diagonal =
           internal::unconstrainedHessianDiagonal(linearFactorGraph);
@@ -443,8 +445,13 @@ void BatchFixedLagSmoother::marginalize(const KeyVector& marginalizeKeys) {
   }
 
   // Calculate marginal factors on the remaining keys
-  NonlinearFactorGraph marginalFactors = CalculateMarginalFactors(
-      removedFactors, theta_, marginalizeKeys, parameters_.getEliminationFunction());
+  const auto linearized = internal::linearize(removedFactors, theta_, delta_,
+                                              linearValues_.keySet());
+  const NonlinearFactorGraph marginalFactors =
+      LinearContainerFactor::ConvertLinearGraph(
+          CalculateMarginalFactors(*linearized, marginalizeKeys,
+                                   parameters_.getEliminationFunction()),
+          theta_);
 
   // Remove marginalized factors from the factor graph
   removeFactors(removedFactorSlots);
