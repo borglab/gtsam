@@ -232,9 +232,7 @@ void ImuFactorT<PIM>::print(const string& s, const KeyFormatter& keyFormatter) c
 template <class PIM>
 bool ImuFactorT<PIM>::equals(const NonlinearFactor& other, double tol) const {
   const This *e = dynamic_cast<const This*>(&other);
-  const bool base = Base::equals(*e, tol);
-  const bool pim = pim_.equals(e->pim_, tol);
-  return e != nullptr && base && pim;
+  return e != nullptr && Base::equals(*e, tol) && pim_.equals(e->pim_, tol);
 }
 
 //------------------------------------------------------------------------------
@@ -272,9 +270,7 @@ void ImuFactor2T<PIM>::print(const string& s,
 template <class PIM>
 bool ImuFactor2T<PIM>::equals(const NonlinearFactor& other, double tol) const {
   const This *e = dynamic_cast<const This*>(&other);
-  const bool base = Base::equals(*e, tol);
-  const bool pim = pim_.equals(e->pim_, tol);
-  return e != nullptr && base && pim;
+  return e != nullptr && Base::equals(*e, tol) && pim_.equals(e->pim_, tol);
 }
 
 //------------------------------------------------------------------------------

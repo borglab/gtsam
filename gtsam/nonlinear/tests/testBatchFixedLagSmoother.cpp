@@ -910,6 +910,28 @@ TEST(BatchFixedLagSmoother, RetryIndeterminateSolve) {
 }
 
 /* ************************************************************************* */
+// Checks that smoothers with a different number of timestamps are not equal.
+TEST(BatchFixedLagSmoother, EqualsTimestamps) {
+  auto smoother = [](size_t numKeys) {
+    NonlinearFactorGraph graph;
+    Values values;
+    FixedLagSmoother::KeyTimestampMap timestamps;
+    for (size_t j = 0; j < numKeys; ++j) {
+      graph.addPrior<double>(j, 0.0);
+      values.insert(j, 0.0);
+      timestamps[j] = static_cast<double>(j);
+    }
+    BatchFixedLagSmoother result(10.0);
+    result.update(graph, values, timestamps);
+    return result;
+  };
+  const BatchFixedLagSmoother two = smoother(2), three = smoother(3);
+  EXPECT(two.FixedLagSmoother::equals(two));
+  EXPECT(!two.FixedLagSmoother::equals(three));
+  EXPECT(!three.FixedLagSmoother::equals(two));
+}
+
+/* ************************************************************************* */
 // A smoother fixes the linearization point of the bias once a neighbor of it
 // has been marginalized. A robust loss still has to weight by the error at the
 // estimate. Here that error stays below the threshold of the loss, so the loss

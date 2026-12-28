@@ -331,6 +331,21 @@ TEST(PreintegratedRotation, integrateGyroMeasurementWithArbitraryTransform) {
 }
 
 //******************************************************************************
+// Checks that optional parameters set on only one side are seen as different.
+TEST(PreintegratedRotationParams, EqualsOptional) {
+  const PreintegratedRotationParams params;
+  PreintegratedRotationParams withSensor, withCoriolis;
+  withSensor.body_P_sensor = Pose3(Rot3(), Point3(1, 0, 0));
+  withCoriolis.omegaCoriolis = Vector3(0, 0, 1);
+  EXPECT(params.equals(PreintegratedRotationParams()));
+  for (const auto& other : {withSensor, withCoriolis}) {
+    EXPECT(other.equals(other));
+    EXPECT(!params.equals(other));
+    EXPECT(!other.equals(params));
+  }
+}
+
+//******************************************************************************
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);

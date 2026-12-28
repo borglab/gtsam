@@ -1466,6 +1466,24 @@ TEST_PIM(ImuFactor, CheckCovariance) {
 }
 
 /* ************************************************************************* */
+// Checks that comparing with another type of factor returns false.
+TEST(ImuFactor, EqualsOtherFactorType) {
+  PreintegratedImuMeasurements pim(testing::Params());
+  pim.integrateMeasurement(Vector3(0.1, 0.0, 0.0), Vector3(0.1, 0.0, 0.0), 0.5);
+  const ImuFactor factor(X(1), V(1), X(2), V(2), B(1), pim);
+  const ImuFactor2 factor2(X(1), X(2), B(1), pim);
+  const PriorFactor<Vector3> prior(V(1), Vector3::Zero(),
+                                   noiseModel::Unit::Create(3));
+
+  EXPECT(factor.equals(factor));
+  EXPECT(!factor.equals(prior));
+  EXPECT(!factor.equals(factor2));
+  EXPECT(factor2.equals(factor2));
+  EXPECT(!factor2.equals(prior));
+  EXPECT(!factor2.equals(factor));
+}
+
+/* ************************************************************************* */
 int main() {
   TestResult tr;
   auto result = TestRegistry::runAllTests(tr);

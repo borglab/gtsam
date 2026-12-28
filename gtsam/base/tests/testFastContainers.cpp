@@ -26,5 +26,16 @@ TEST( testFastContainers, KeySet ) {
 }
 
 /* ************************************************************************* */
+// Checks that equals compares the size and every element.
+TEST( testFastContainers, KeySetEquals ) {
+
+  const KeySet keys{2, 3, 4};
+  EXPECT(keys.equals(KeySet{2, 3, 4}));
+  EXPECT(!keys.equals(KeySet{2, 3, 5}));
+  EXPECT(!keys.equals(KeySet{2, 3}));
+  EXPECT(!keys.equals(KeySet{2, 3, 4, 5}));
+}
+
+/* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr); }
 /* ************************************************************************* */

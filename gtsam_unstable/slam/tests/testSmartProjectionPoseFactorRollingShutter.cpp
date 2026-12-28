@@ -218,6 +218,32 @@ TEST(SmartProjectionPoseFactorRollingShutter, Equals) {
   }
 }
 
+/* ************************************************************************* */
+// Checks that the tolerance is used for every camera in the rig, and that
+// comparing with another type of factor returns false.
+TEST(SmartProjectionPoseFactorRollingShutter, EqualsToleranceAndType) {
+  using namespace vanillaPoseRS;
+  const auto makeFactor = [](double x0, double x1) {
+    const auto cameraRig = std::make_shared<Cameras>();
+    cameraRig->push_back(Camera(Pose3(Rot3(), Point3(x0, 0, 0)), sharedK));
+    cameraRig->push_back(Camera(Pose3(Rot3(), Point3(x1, 0, 0)), sharedK));
+    SmartFactorRS factor(model, cameraRig, params);
+    factor.add(measurement1, X(1), X(2), interp_factor1, cameraId1);
+    return factor;
+  };
+
+  const SmartFactorRS factor = makeFactor(0, 0);
+  for (const auto& other : {makeFactor(1e-5, 0), makeFactor(0, 1e-5)}) {
+    EXPECT(factor.equals(other, 1e-4));
+    EXPECT(other.equals(factor, 1e-4));
+    EXPECT(!factor.equals(other, 1e-6));
+    EXPECT(!other.equals(factor, 1e-6));
+  }
+
+  const PriorFactor<Pose3> prior(X(1), Pose3());
+  EXPECT(!factor.equals(prior));
+}
+
 static const int DimBlock = 12;  ///< size of the variable stacking 2 poses from
                                  ///< which the observation pose is interpolated
 static const int ZDim = 2;       ///< Measurement dimension (Point2)
