@@ -26,6 +26,7 @@
 #include <gtsam/inference/Key.h>
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
+#include <Eigen/Core>
 #include <boost/serialization/extended_type_info_typeid.hpp>
 #include <boost/serialization/nvp.hpp>
 #include <boost/serialization/type_info_implementation.hpp>
@@ -155,6 +156,34 @@ namespace gtsam {
    // virtual since it is public.
    // http://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rc-dtor-virtual
    virtual ~Factor() = default;
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+   /// @name Memory
+   /// @{
+
+   /// Allocate memory that is aligned for all Eigen types, because Boost loads
+   /// factors with them, such as PriorFactor<SO4>.
+   static void* operator new(std::size_t size) {
+     return internal::AlignedMemory<EIGEN_MAX_ALIGN_BYTES>::allocate(size);
+   }
+
+   /// New expressions use this one for factors that need more alignment.
+   static void* operator new(std::size_t size, std::align_val_t alignment) {
+     return ::operator new(size, alignment);
+   }
+
+   /// Release memory from operator new(size).
+   static void operator delete(void* memory) {
+     internal::AlignedMemory<EIGEN_MAX_ALIGN_BYTES>::release(memory);
+   }
+
+   /// Release the memory of factors that need more alignment.
+   static void operator delete(void* memory, std::align_val_t alignment) {
+     ::operator delete(memory, alignment);
+   }
+
+   /// @}
+#endif
 
    /// @name Standard Interface
    /// @{

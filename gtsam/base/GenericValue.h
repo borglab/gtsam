@@ -176,9 +176,21 @@ public:
       return *this;
     }
 
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  public:
+
+    /// Allocate memory that is aligned for this class, also if Boost loads it.
+    static void* operator new(std::size_t size) {
+      return internal::AlignedMemory<alignof(GenericValue)>::allocate(size);
+    }
+
+    /// Release memory from operator new.
+    static void operator delete(void* memory) {
+      internal::AlignedMemory<alignof(GenericValue)>::release(memory);
+    }
+
   private:
 
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
     /** Serialization function */
     friend class boost::serialization::access;
     template<class ARCHIVE>
