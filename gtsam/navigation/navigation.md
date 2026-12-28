@@ -78,16 +78,34 @@ The constraints nest for a single direction: the heading is the azimuth part of 
 ### Body-Frame Velocity
 
 - **[BodyVelocityFactor](doc/BodyVelocityFactor.ipynb)**: Velocity over ground, measured by a body-fixed sensor such as a Doppler radar, a Doppler velocity log (DVL), or wheel odometry, with `BodyVelocityFactorCalib` for estimating the pose of the sensor and its scale.
-- **[NhcFactor](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/NhcFactor.h)**: Non-holonomic constraint of a wheeled vehicle, with `NhcFactorCalib` for estimating the pitch and yaw of its mounting.
+- **[NhcFactor](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/NhcFactor.h)**: Non-holonomic constraint in a vehicle constraint frame, with optional lever arm and orientation calibration.
 
-These factors connect a `Pose3` and a navigation-frame velocity, the variables of `ImuFactor`. They share one model, the velocity of a body-fixed point in a frame fixed to the body, and differ in what they measure and which constants they estimate:
+These factors connect a `Pose3` and a navigation-frame velocity, the variables of `ImuFactor`. They share the rigid-body kinematics function [`VelocityAtFrame`](https://github.com/borglab/gtsam/blob/develop/gtsam/navigation/VelocityAtFrame.h), which computes velocity at the origin of a rigidly attached frame in its axes. NHC constrains the lateral and vertical velocity in the vehicle constraint frame, typically at the midpoint of the rear axle, independently of how the body velocity and angular velocity were obtained.
+
+They differ in what they measure and which inputs they estimate:
 
 | Factor | Measurement | Also estimates |
 |---|---|---|
 | [`BodyVelocityFactor`](doc/BodyVelocityFactor.ipynb) | velocity; the noise model says which components | |
 | [`BodyVelocityFactorCalib`](doc/BodyVelocityFactor.ipynb) | the same | sensor pose and scale |
-| `NhcFactor` | zero lateral and vertical velocity | |
-| `NhcFactorCalib` | the same | mounting pitch and yaw |
+| `NhcFactor` | zero lateral and vertical velocity | optional lever arm, mounting pitch and yaw, or both |
+
+Pass a body-frame `Vector3` or its key for the lever arm. For the mounting,
+pass a fixed `Rot3` or a key for a `Vector2` correction in radians, ordered
+as pitch and yaw. An optional reference rotation follows the correction key.
+The effective rotation is `reference * Rz(yaw) * Ry(pitch)`.
+
+```python
+graph.add(gtsam.NhcFactor(x, v, omega, arm_key, pitch_yaw_key, reference, noise))
+```
+
+The NHC archive format changed. Factors saved by earlier
+`develop` builds may need to be rebuilt from the original measurements and
+calibration parameters.
+
+Reuse the same `arm_key` across epochs to estimate one fixed lever arm.
+For aligned body and vehicle frames, yaw alone constrains only the longitudinal
+offset. Roll motion also constrains the lateral and vertical offsets.
 
 ### Magnetic Field Integration
 

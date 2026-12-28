@@ -54,6 +54,10 @@ class TestBodyVelocityFactor(GtsamTestCase):
             gtsam.BodyVelocityFactor.SensorVelocity(
                 self.pose, self.velocity, self.omega, self.body_P_sensor),
             self.predicted, atol=1e-12)
+        np.testing.assert_allclose(
+            gtsam.VelocityAtFrame(
+                self.pose, self.velocity, self.omega, self.body_P_sensor),
+            self.predicted, atol=1e-12)
         np.testing.assert_array_equal(factor.measured(), measured)
         np.testing.assert_array_equal(factor.angularVelocity(), self.omega)
         self.gtsamAssertEquals(factor.body_P_sensor(), self.body_P_sensor)
@@ -62,7 +66,7 @@ class TestBodyVelocityFactor(GtsamTestCase):
         """The optional Jacobians match numerical derivatives."""
         H_pose, H_sensor = (np.zeros((3, 6), order="F") for _ in range(2))
         H_velocity = np.zeros((3, 3), order="F")
-        predict = gtsam.BodyVelocityFactor.SensorVelocity
+        predict = gtsam.VelocityAtFrame
         predict(self.pose, self.velocity, self.omega, self.body_P_sensor,
                 H_pose, H_velocity, H_sensor)
         step = 1e-6
