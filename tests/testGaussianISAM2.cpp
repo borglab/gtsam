@@ -1791,17 +1791,87 @@ TEST(ISAM2, RobustWeightsOnFixedVariable) {
 }
 
 // A new robust factor is weighted at the current estimate, even if nobody asked
-// for it and no check for relinearization is due.
+// for it and no check for relinearization is due. The bias is below the root of
+// the tree here, and moves because the root does.
 TEST(ISAM2, NewRobustFactorOnFixedVariable) {
   ISAM2 isam;
   addAndFixBias(&isam);
-  NonlinearFactorGraph moved, graph;
-  moved.addPrior(bias, 3.0, strong);
+  NonlinearFactorGraph chain, moved, graph;
+  chain.emplace_shared<BetweenFactor<double>>(bias, 2, 0.0, strong);
+  chain.emplace_shared<BetweenFactor<double>>(2, 3, 0.0, strong);
+  add(chain, &isam);
+  moved.addPrior(3, 3.0, strong);
   isam.update(moved);
-  graph.addPrior(2, 0.0, weak);
-  graph.emplace_shared<BetweenFactor<double>>(2, bias, 3.0, huber);
+  EXPECT(!isam[bias]->isRoot());
+  graph.addPrior(4, 0.0, weak);
+  graph.emplace_shared<BetweenFactor<double>>(4, bias, 3.0, huber);
   add(graph, &isam);
-  EXPECT_DOUBLES_EQUAL(101.0, isam.marginalInformation(2)(0, 0), 0.1);
+  EXPECT_DOUBLES_EQUAL(101.0, isam.marginalInformation(4)(0, 0), 0.1);
+}
+
+// A batch step also linearizes the factors that the update doesn't reach. Their
+// weights need the current estimate as well, even if nobody asked for it.
+TEST(ISAM2, RobustWeightsInBatchStep) {
+  for (const bool connected : {false, true}) {
+    ISAM2 isam;
+    addAndFixBias(&isam);
+    NonlinearFactorGraph graph, moved, others;
+    graph.addPrior(bias, 0.0, noiseModel::Isotropic::Sigma(1, 0.1));
+    for (const Key pose : {2, 3}) {
+      graph.addPrior(pose, 0.0, weak);
+      graph.emplace_shared<BetweenFactor<double>>(pose, bias, 3.0, huber);
+    }
+    for (Key pose = 10; pose < 20; ++pose) others.addPrior(pose, 0.0, weak);
+    graph.push_back(others);
+    if (connected)
+      graph.emplace_shared<BetweenFactor<double>>(10, bias, 0.0, weak);
+    add(graph, &isam);
+    isam.calculateEstimate();
+    moved.addPrior(bias, 3.0, strong);
+    isam.update(moved);
+    EXPECT(isam.update(others).batchReorderTriggered);
+    for (const Key pose : {2, 3})
+      EXPECT_DOUBLES_EQUAL(101.0, isam.marginalInformation(pose)(0, 0), 0.1);
+  }
+}
+
+// The weights must not cost an extra solve for delta in every update. Each
+// solve may hold back changes below the wildfire threshold, like the ones here.
+TEST(ISAM2, RobustWeightsNeedNoExtraSolve) {
+  const auto accurate = noiseModel::Isotropic::Sigma(1, 0.01);
+  ISAM2 isam;
+  addAndFixBias(&isam);
+  NonlinearFactorGraph chain;
+  chain.addPrior(2, 0.0, weak);
+  chain.emplace_shared<BetweenFactor<double>>(2, 3, 0.0, strong);
+  chain.emplace_shared<BetweenFactor<double>>(3, 4, 0.0, strong);
+  add(chain, &isam);
+  for (int i = 1; i <= 3; ++i) {
+    // The mean of all measurements of pose 4 is 0.0008 * i.
+    NonlinearFactorGraph graph;
+    graph.addPrior(4, 0.0008 * (2 * i - 1), accurate);
+    graph.emplace_shared<BetweenFactor<double>>(4, bias, 0.0, huber);
+    isam.update(graph);
+  }
+  const Values estimate = isam.calculateEstimate();
+  EXPECT(assert_equal(isam.calculateBestEstimate(), estimate, 1e-9));
+}
+
+// The solve for the weights only covers the cliques that an update removes.
+// Changes elsewhere have to stay pending until the next query.
+TEST(ISAM2, RobustWeightsLeaveOtherChangesPending) {
+  ISAM2 isam;
+  addAndFixBias(&isam);
+  NonlinearFactorGraph graph, moved, measured;
+  graph.addPrior(2, 0.0, weak);
+  graph.addPrior(bias, 0.0, huber);
+  add(graph, &isam);
+  isam.calculateEstimate();
+  moved.addPrior(2, 3.0, strong);
+  isam.update(moved);
+  measured.addPrior(bias, 0.0, huber);
+  isam.update(measured);
+  EXPECT_DOUBLES_EQUAL(3.0, isam.calculateEstimate<double>(2), 1e-3);
 }
 
 // Marginalizing part of a clique keeps the weights that the clique was

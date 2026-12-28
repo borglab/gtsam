@@ -185,7 +185,25 @@ void ISAM2::recalculate(const ISAM2UpdateParams& updateParams,
 
     KeySet affectedKeysSet;
     static const double kBatchThreshold = 0.65;
-    if (affectedKeys.size() >= theta_.size() * kBatchThreshold) {
+    const bool batch = affectedKeys.size() >= theta_.size() * kBatchThreshold;
+
+    // Robust factors on fixed variables take their weights at the estimate. So
+    // bring delta up to date for all factors that are linearized again: solve
+    // the removed cliques, which removeTop() lists from the root down. A batch
+    // step linearizes every factor, and needs the rest of the tree as well.
+    // With ISAM2DoglegLineSearchParams, this is the full Gauss-Newton step.
+    if (!deltaReplacedMask_.empty() && !reweightedVariables().empty()) {
+      gttic(solve_for_robust_weights);
+      for (const auto& conditional : affectedBayesNet)
+        delta_.update(conditional->solve(delta_));
+      if (batch) {
+        Roots rest(orphans.begin(), orphans.end());
+        rest.insert(rest.end(), roots_.begin(), roots_.end());
+        DeltaImpl::UpdateGaussNewtonDelta(rest, KeySet(), 0.0, &delta_);
+      }
+    }
+
+    if (batch) {
       // Do a batch step - reorder and relinearize all variables
       recalculateBatch(updateParams, &affectedKeysSet, result);
       result->batchReorderTriggered = true;
@@ -541,15 +559,12 @@ ISAM2Result ISAM2::update(const NonlinearFactorGraph& newFactors,
   // Needed before delta update if using Dogleg optimizer.
   addVariables(newTheta, result.details());
 
-  // Update delta if we need it to check relinearization later, or to weight
-  // robust factors
-  hasRobustFactors_ = hasRobustFactors_ || anyRobust(newFactors);
-  if (!deltaReplacedMask_.empty() &&
-      (update.relinarizationNeeded(update_count_) ||
-       !reweightedVariables().empty()))
+  // Update delta if we need it to check relinearization later
+  if (update.relinarizationNeeded(update_count_) && !deltaReplacedMask_.empty())
     updateDelta(updateParams.forceFullSolve);
 
   // 1. Add any new factors \Factors:=\Factors\cup\Factors'.
+  hasRobustFactors_ = hasRobustFactors_ || anyRobust(newFactors);
   update.pushBackFactors(newFactors, &nonlinearFactors_, &linearFactors_,
                          &variableIndex_, &result.newFactorsIndices,
                          &result.keysWithRemovedFactors);

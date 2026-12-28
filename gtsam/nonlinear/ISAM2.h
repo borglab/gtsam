@@ -56,7 +56,8 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
    *
    * This is \c mutable because it is a "cached" variable - it is not updated
    * until either requested with getDelta() or calculateEstimate(), or needed
-   * during update() to evaluate whether to relinearize variables.
+   * during update() to evaluate whether to relinearize variables, or to weight
+   * robust factors.
    */
   mutable VectorValues delta_;
 
