@@ -25,6 +25,7 @@
 #include <gtsam/geometry/Cal3_S2.h>
 #include <gtsam/geometry/Cal3DS2.h>
 #include <gtsam/geometry/Cal3Bundler.h>
+#include <gtsam/geometry/SL4.h>
 #include <gtsam/slam/BetweenFactor.h>
 
 #include <gtsam/base/serializationTestHelpers.h>
@@ -55,6 +56,7 @@ BOOST_CLASS_EXPORT_GUID(gtsam::SharedDiagonal, "gtsam_SharedDiagonal")
 /* ************************************************************************* */
 // Create GUIDs for factors
 BOOST_CLASS_EXPORT_GUID(gtsam::PriorFactor<gtsam::Pose3>, "gtsam::PriorFactor<gtsam::Pose3>")
+BOOST_CLASS_EXPORT_GUID(gtsam::PriorFactor<gtsam::SL4>, "gtsam::PriorFactor<gtsam::SL4>")
 BOOST_CLASS_EXPORT_GUID(gtsam::JacobianFactor, "gtsam::JacobianFactor")
 BOOST_CLASS_EXPORT_GUID(gtsam::HessianFactor , "gtsam::HessianFactor")
 BOOST_CLASS_EXPORT_GUID(gtsam::GaussianConditional , "gtsam::GaussianConditional")
@@ -159,6 +161,21 @@ TEST(Serialization, LoadedValuesAreAligned) {
   for (const auto& [key, value] : actual) {
     const auto address = reinterpret_cast<std::uintptr_t>(&value);
     EXPECT_LONGS_EQUAL(0, address % alignof(AlignedValue));
+  }
+}
+
+// The same for factors. This one needs more alignment only with AVX.
+TEST(Serialization, LoadedFactorsAreAligned) {
+  using Prior = PriorFactor<SL4>;
+  NonlinearFactorGraph expected, actual;
+  for (Key j = 0; j < 16; ++j)
+    expected.emplace_shared<Prior>(j, SL4(), noiseModel::Unit::Create(15));
+  roundtrip(expected, actual);
+  EXPECT(assert_equal(expected, actual));
+
+  for (const auto& factor : actual) {
+    const auto address = reinterpret_cast<std::uintptr_t>(factor.get());
+    EXPECT_LONGS_EQUAL(0, address % alignof(Prior));
   }
 }
 
