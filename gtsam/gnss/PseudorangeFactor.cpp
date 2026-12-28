@@ -102,9 +102,11 @@ PseudorangeFactorArm::PseudorangeFactorArm(
     const double measuredPseudorange, const Point3& satellitePosition,
     const Point3& leverArm, const Pose3& ecef_T_nav,
     const double satelliteClockBias, const SharedNoiseModel& model)
-    : PseudorangeFactorArm(
-          poseKey, receiverClockBiasKey, measuredPseudorange, satellitePosition,
-          gnss::LeverArm(leverArm, ecef_T_nav), satelliteClockBias, model) {}
+    : PseudorangeFactorArm(poseKey, receiverClockBiasKey, measuredPseudorange,
+                           satellitePosition, gnss::LeverArm(leverArm),
+                           satelliteClockBias, model) {
+  ecef_T_nav_ = ecef_T_nav;
+}
 
 //***************************************************************************
 UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
@@ -142,9 +144,10 @@ UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
     const double satelliteClockBias, const SharedNoiseModel& model)
     : UndifferencedPseudorangeFactorArm(
           poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
-          measuredPseudorange, satellitePosition,
-          gnss::LeverArm(leverArm, ecef_T_nav), tropoWetMapping,
-          ionoCoefficient, satelliteClockBias, model) {}
+          measuredPseudorange, satellitePosition, gnss::LeverArm(leverArm),
+          tropoWetMapping, ionoCoefficient, satelliteClockBias, model) {
+  ecef_T_nav_ = ecef_T_nav;
+}
 #endif
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -203,7 +206,9 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     : DoubleDifferencePseudorangeFactorArm(
           poseKey, prRovRef, prBaseRef, prRovTarget, prBaseTarget, satRefRov,
           satTargetRov, satRefBase, satTargetBase, basePos,
-          gnss::LeverArm(leverArm, ecef_T_nav), model) {}
+          gnss::LeverArm(leverArm), model) {
+  ecef_T_nav_ = ecef_T_nav;
+}
 #endif
 
 //***************************************************************************
@@ -265,8 +270,10 @@ DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
     const SharedNoiseModel& model)
     : DifferentialPseudorangeFactorArm(
           poseKey, receiverClockBiasKey, differentialCorrectionKey,
-          measuredPseudorange, satellitePosition,
-          gnss::LeverArm(leverArm, ecef_T_nav), satelliteClockBias, model) {}
+          measuredPseudorange, satellitePosition, gnss::LeverArm(leverArm),
+          satelliteClockBias, model) {
+  ecef_T_nav_ = ecef_T_nav;
+}
 #endif
 
 }  // namespace gtsam

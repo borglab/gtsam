@@ -23,11 +23,11 @@ class TestCarrierPhaseFactor(unittest.TestCase):
         phase = gtsam.CarrierPhaseFactor(0, 1)
         ecef = gtsam.CarrierPhaseFactorArm(0, 1, gtsam.gnss.LeverArm(origin))
         local = gtsam.CarrierPhaseFactorArm(
-            0, 1, gtsam.gnss.LeverArm(origin, pose))
+            0, 1, gtsam.gnss.LeverArm(origin), pose)
         for factor in (phase, ecef, local):
             factor.add(2, *obs)
-        self.assertIsNone(ecef.arm().ecef_T_nav)
-        self.assertTrue(local.arm().ecef_T_nav.equals(pose, 1e-12))
+        self.assertIsNone(ecef.ecefTnav())
+        self.assertTrue(local.ecefTnav().equals(pose, 1e-12))
         for factor, state in [(phase, origin), (ecef, pose), (local, pose)]:
             values = gtsam.Values()
             values.insert(0, state)

@@ -64,6 +64,19 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({receiverPositionKey, receiverClockBiasKey}, robust) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param receiverPositionKey Antenna position in navigation coordinates [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  CarrierPhaseFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({receiverPositionKey, receiverClockBiasKey}, ecef_T_nav, robust) {}
+
   /// Append one observation and its satellite-specific keys.
   void add(Key ambiguityKey, const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {
@@ -105,7 +118,7 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 3)
+    if (version != 4)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
@@ -163,6 +176,21 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
       : Base({receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey},
              robust) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param receiverPositionKey Antenna position in navigation coordinates [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param tropoZenithWetKey Zenith wet delay [m].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  UndifferencedCarrierPhaseFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey},
+             ecef_T_nav, robust) {}
+
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, Key ambiguityKey,
            const gnss::AtmosphericCarrierPhase& model, double measured,
@@ -211,7 +239,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 2)
+    if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
@@ -251,6 +279,22 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, robust,
              {arm}) {}
+
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param tropoZenithWetKey Zenith wet delay [m].
+   * @param arm Body-frame antenna geometry for this epoch.
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  UndifferencedCarrierPhaseFactorArm(
+      Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
+      const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, ecef_T_nav,
+             robust, {arm}) {}
 
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, Key ambiguityKey,
@@ -305,8 +349,6 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
   const Point3& leverArm() const { return arm_.b; }
-  /// @deprecated Use arm().ecef_T_nav.
-  const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
   /// @deprecated Inspect epoch() instead.
   inline double tropoMapping() const {
     return this->epoch_.model(0).tropoMapping;
@@ -326,7 +368,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 3)
+    if (version != 4)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
@@ -371,6 +413,20 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
+
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param arm Body-frame antenna geometry for this epoch.
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  CarrierPhaseFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, {arm}) {}
 
   /// Append one observation and its satellite-specific keys.
   void add(Key ambiguityKey, const gnss::CarrierPhase& model, double measured,
@@ -422,8 +478,6 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
   const Point3& leverArm() const { return arm_.b; }
-  /// @deprecated Use arm().ecef_T_nav.
-  const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
 #endif
 
  private:
@@ -431,7 +485,7 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 3)
+    if (version != 4)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
@@ -523,6 +577,17 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(positionKey, robust) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param positionKey Antenna position in navigation coordinates [m].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  DoubleDifferenceCarrierPhaseFactor(
+      Key positionKey, const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({positionKey}, ecef_T_nav, robust) {}
+
   /// Append a satellite observation and its ambiguity key.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
@@ -563,7 +628,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 8)
+    if (version != 9)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -597,8 +662,8 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   /**
    * Construct an empty batch. The first satellite supplies the reference.
    *
-   * @param poseKey Body pose in ECEF or the navigation frame.
-   * @param arm Antenna offset and optional frame transform.
+   * @param poseKey Body pose in ECEF.
+   * @param arm Body-frame antenna geometry for this epoch.
    * @param robust Optional estimator. Block weights the batch and Scalar
    *     weights individual satellites with positive observation sigmas.
    */
@@ -606,6 +671,18 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
       Key poseKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(poseKey, robust, {arm}) {}
+
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param arm Body-frame antenna geometry for this epoch.
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  DoubleDifferenceCarrierPhaseFactorArm(
+      Key poseKey, const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey}, ecef_T_nav, robust, {arm}) {}
 
   /// Append a satellite observation and its ambiguity key.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
@@ -668,8 +745,6 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
   const Point3& leverArm() const { return arm_.b; }
-  /// @deprecated Use arm().ecef_T_nav.
-  const std::optional<Pose3>& ecefTnav() const { return arm_.ecef_T_nav; }
 #endif
 
  private:
@@ -677,7 +752,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 8)
+    if (version != 9)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -706,6 +781,19 @@ class GTSAM_EXPORT DifferentialCarrierPhaseFactor
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({receiverPositionKey, receiverClockBiasKey}, robust) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param receiverPositionKey Antenna position in navigation coordinates [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  DifferentialCarrierPhaseFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({receiverPositionKey, receiverClockBiasKey}, ecef_T_nav, robust) {}
+
   /// Append an observation and its satellite-specific keys.
   void add(Key differentialCorrectionKey, Key ambiguityKey,
            const gnss::CarrierPhase& model, double measured,
@@ -722,7 +810,9 @@ class GTSAM_EXPORT DifferentialCarrierPhaseFactor
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class Archive>
-  void serialize(Archive& ar, unsigned int) {
+  void serialize(Archive& ar, unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
 #endif
@@ -750,6 +840,20 @@ class GTSAM_EXPORT DifferentialCarrierPhaseFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param arm Body-frame antenna geometry for this epoch.
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  DifferentialCarrierPhaseFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, {arm}) {}
+
   /// Append an observation and its satellite-specific keys.
   void add(Key differentialCorrectionKey, Key ambiguityKey,
            const gnss::CarrierPhase& model, double measured,
@@ -769,7 +873,9 @@ class GTSAM_EXPORT DifferentialCarrierPhaseFactorArm
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class Archive>
-  void serialize(Archive& ar, unsigned int) {
+  void serialize(Archive& ar, unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
 #endif
@@ -798,6 +904,19 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactor
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({receiverPositionKey, receiverClockBiasKey}, robust) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param receiverPositionKey Antenna position in navigation coordinates [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  ReceiverDifferenceCarrierPhaseFactor(
+      Key receiverPositionKey, Key receiverClockBiasKey,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({receiverPositionKey, receiverClockBiasKey}, ecef_T_nav, robust) {}
+
   /// Append an observation and its satellite-specific keys.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
@@ -812,7 +931,9 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactor
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class Archive>
-  void serialize(Archive& ar, unsigned int) {
+  void serialize(Archive& ar, unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
 #endif
@@ -841,6 +962,20 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param receiverClockBiasKey Receiver clock bias [s].
+   * @param arm Body-frame antenna geometry for this epoch.
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  ReceiverDifferenceCarrierPhaseFactorArm(
+      Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
+      const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, {arm}) {}
+
   /// Append an observation and its satellite-specific keys.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
@@ -858,7 +993,9 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactorArm
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class Archive>
-  void serialize(Archive& ar, unsigned int) {
+  void serialize(Archive& ar, unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
   }
 #endif
@@ -897,6 +1034,17 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(receiverPositionKey, robust) {}
 
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param receiverPositionKey Antenna position in navigation coordinates [m].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  SatelliteDifferenceCarrierPhaseFactor(
+      Key receiverPositionKey, const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({receiverPositionKey}, ecef_T_nav, robust) {}
+
   /// Append an observation with explicit correction and ambiguity keys.
   void add(Key differentialCorrectionKey, Key ambiguityKey,
            const gnss::CarrierPhase& model, double measured,
@@ -914,7 +1062,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 2)
+    if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -939,8 +1087,8 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
   /**
    * Construct an empty batch. The first satellite supplies the reference.
    *
-   * @param poseKey Body pose in ECEF or the navigation frame.
-   * @param arm Antenna offset and optional frame transform.
+   * @param poseKey Body pose in ECEF.
+   * @param arm Body-frame antenna geometry for this epoch.
    * @param robust Optional estimator. Block weights the batch and Scalar
    *     weights individual satellites with positive observation sigmas.
    */
@@ -948,6 +1096,18 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
       Key poseKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base(poseKey, robust, {arm}) {}
+
+  /**
+   * Construct a batch for receiver states in a local navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param arm Body-frame antenna geometry for this epoch.
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform [m].
+   * @param robust Optional robust estimator.
+   */
+  SatelliteDifferenceCarrierPhaseFactorArm(
+      Key poseKey, const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey}, ecef_T_nav, robust, {arm}) {}
 
   /// Append an observation with explicit correction and ambiguity keys.
   void add(Key differentialCorrectionKey, Key ambiguityKey,
@@ -969,7 +1129,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 2)
+    if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -983,12 +1143,16 @@ struct traits<SatelliteDifferenceCarrierPhaseFactorArm>
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactor, 2)
-BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactorArm, 3)
-BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactor, 3)
-BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactorArm, 3)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactor, 8)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactorArm, 8)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactor, 2)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactorArm, 2)
+BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactor, 3)
+BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactorArm, 4)
+BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactor, 4)
+BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactorArm, 4)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactor, 9)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactorArm, 9)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactor, 3)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactorArm, 3)
+BOOST_CLASS_VERSION(gtsam::DifferentialCarrierPhaseFactor, 1)
+BOOST_CLASS_VERSION(gtsam::DifferentialCarrierPhaseFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::ReceiverDifferenceCarrierPhaseFactor, 1)
+BOOST_CLASS_VERSION(gtsam::ReceiverDifferenceCarrierPhaseFactorArm, 1)
 #endif

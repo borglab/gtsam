@@ -119,10 +119,16 @@ DopplerFactorArm::DopplerFactorArm(
     const Point3& angularVelocity, const double dt,
     const double satelliteClockDrift, const SharedNoiseModel& model)
     : DopplerFactorArm(poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey,
-                       measuredDoppler, wavelength, satellitePosition,
-                       satelliteVelocity, receiverPosition,
-                       gnss::LeverArm(leverArm, angularVelocity, ecef_T_nav),
-                       dt, satelliteClockDrift, model) {}
+                       gnss::LeverArm(leverArm, angularVelocity), dt,
+                       ecef_T_nav) {
+  double sigma = 1.0;
+  noiseModel::mEstimator::Base::shared_ptr robust;
+  gnss::extractScalarNoiseModel(model, sigma, robust);
+  epoch_.setRobust(std::move(robust));
+  add({satellitePosition, satelliteVelocity, receiverPosition,
+       satelliteClockDrift},
+      -gnss::checkedWavelength(wavelength) * measuredDoppler, sigma);
+}
 
 double DopplerFactorArm::measuredRangeRate() const {
   if (epoch_.empty()) {

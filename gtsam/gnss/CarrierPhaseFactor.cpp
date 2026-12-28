@@ -105,8 +105,10 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     : UndifferencedCarrierPhaseFactorArm(
           poseKey, receiverClockBiasKey, tropoZenithWetKey, slantIonoKey,
           ambiguityKey, measuredCarrierPhaseMeters, satellitePosition,
-          gnss::LeverArm(leverArm, ecef_T_nav), tropoWetMapping,
-          ionoCoefficient, lambda_, satelliteClockBias, model) {}
+          gnss::LeverArm(leverArm), tropoWetMapping, ionoCoefficient, lambda_,
+          satelliteClockBias, model) {
+  ecef_T_nav_ = ecef_T_nav;
+}
 
 //***************************************************************************
 CarrierPhaseFactorArm::CarrierPhaseFactorArm(
@@ -135,8 +137,10 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const double satelliteClockBias, const SharedNoiseModel& model)
     : CarrierPhaseFactorArm(poseKey, receiverClockBiasKey, ambiguityKey,
                             measuredCarrierPhaseMeters, satellitePosition,
-                            gnss::LeverArm(leverArm, ecef_T_nav),
-                            satelliteClockBias, 1.0, model) {}
+                            gnss::LeverArm(leverArm), satelliteClockBias, 1.0,
+                            model) {
+  ecef_T_nav_ = ecef_T_nav;
+}
 
 //***************************************************************************
 DoubleDifferenceCarrierPhaseFactor::DoubleDifferenceCarrierPhaseFactor(
@@ -211,8 +215,10 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     : DoubleDifferenceCarrierPhaseFactorArm(
           poseKey, ambRefKey, ambTargetKey, cpRovRefMeters, cpBaseRefMeters,
           cpRovTargetMeters, cpBaseTargetMeters, satRefRov, satTargetRov,
-          satRefBase, satTargetBase, basePos, lam,
-          gnss::LeverArm(leverArm, ecef_T_nav), model) {}
+          satRefBase, satTargetBase, basePos, lam, gnss::LeverArm(leverArm),
+          model) {
+  ecef_T_nav_ = ecef_T_nav;
+}
 #endif
 
 //***************************************************************************

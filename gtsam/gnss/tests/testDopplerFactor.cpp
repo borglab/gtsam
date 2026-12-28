@@ -100,6 +100,39 @@ TEST(TestDopplerFactor, Model) {
 }
 
 // *************************************************************************
+// Rotate each ECEF gradient once, leaving the velocity free of translation.
+TEST(TestDopplerFactor, LocalVelocity) {
+  const Pose3 nav = tokyo::ecefTnav();
+  const Vector3 velocity(3, -2, 0.5);
+  const Vector3 globalVelocity = nav.rotation().rotate(velocity);
+  DopplerFactor local(0, 1, 2, 0.5, nav), ecef(0, 1, 2, 0.5);
+  SingleDifferenceDopplerFactor differences(0, nav), globalDifferences(0);
+  for (const auto& satellite : {sample::kSatPos, dd::kSatTargetRov}) {
+    const gnss::RangeRate model(satellite, Vector3(-1200, 2400, 800),
+                                sample::kReceiverPos, 1.2e-9);
+    local.add(model, 120.0);
+    ecef.add(model, 120.0);
+    differences.add(model, 120.0);
+    globalDifferences.add(model, 120.0);
+  }
+  Values values;
+  values.insert(0, velocity);
+  values.insert(1, 0.0);
+  values.insert(2, 2e-9);
+  Values global = values;
+  global.update(0, globalVelocity);
+  std::vector<Matrix> H, G;
+  const Vector expected = ecef.unwhitenedError(global, G);
+  EXPECT(assert_equal(expected, local.unwhitenedError(values), 1e-10));
+  EXPECT(assert_equal(expected, local.unwhitenedError(values, H), 1e-10));
+  EXPECT(assert_equal(Matrix(G[0] * nav.rotation().matrix()), H[0]));
+  EXPECT(assert_equal(globalDifferences.unwhitenedError(global),
+                      differences.unwhitenedError(values), 1e-10));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(local, values, 1e-3, 1e-5);
+  EXPECT_CORRECT_FACTOR_JACOBIANS(differences, values, 1e-3, 1e-5);
+}
+
+// *************************************************************************
 // Verifies DopplerFactor linearizes to a whitened JacobianFactor.
 TEST(TestDopplerFactor, Linearization) {
   const Vector3 velocity(0.3, -0.1, 0.05);
@@ -245,8 +278,8 @@ TEST(TestDopplerFactorArm, NavFrame) {
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.4, -0.7), sample::kReceiverPos);
   const Pose3 navPose(Rot3::RzRyRx(0.3, -0.2, 0.5), Point3(0.0, 0.0, 0.0));
 
-  DopplerFactorArm factor(0, 1, 2, 3, gnss::LeverArm(lever, omega, ecef_T_nav),
-                          dt);
+  DopplerFactorArm factor(0, 1, 2, 3, gnss::LeverArm(lever, omega), dt,
+                          ecef_T_nav);
   factor.add({sample::kSatPos, satVel, sample::kReceiverPos, satClkDrift},
              -kLambdaL1 * measDoppler);
 
@@ -504,14 +537,13 @@ TEST(TestDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
   }
 
   // ECEF frame.
-  const gnss::LeverArm ecefArm(leverArm, omega);
-  DopplerFactorArm batchedEcef(Key{0}, Key{1}, Key{2}, Key{3}, ecefArm, dt,
-                               huber);
+  const gnss::LeverArm arm(leverArm, omega);
+  DopplerFactorArm batchedEcef(Key{0}, Key{1}, Key{2}, Key{3}, arm, dt, huber);
   NonlinearFactorGraph indivEcef;
   for (const auto& obs : measurements) {
     batchedEcef.add(obs.model, obs.measured, obs.sigma);
-    auto single = std::make_shared<DopplerFactorArm>(
-        Key{0}, Key{1}, Key{2}, Key{3}, ecefArm, dt, huber);
+    auto single = std::make_shared<DopplerFactorArm>(Key{0}, Key{1}, Key{2},
+                                                     Key{3}, arm, dt, huber);
     single->add(obs.model, obs.measured, obs.sigma);
     indivEcef.add(single);
   }
@@ -532,14 +564,13 @@ TEST(TestDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
   EXPECT(matricesRelativelyClose(g_ie, g_be));
 
   // Local nav frame with ecef_T_nav.
-  const gnss::LeverArm navArm(leverArm, omega, ecef_T_nav);
-  DopplerFactorArm batchedNav(Key{0}, Key{1}, Key{2}, Key{3}, navArm, dt,
-                              huber);
+  DopplerFactorArm batchedNav(Key{0}, Key{1}, Key{2}, Key{3}, arm, dt,
+                              ecef_T_nav, huber);
   NonlinearFactorGraph indivNav;
   for (const auto& obs : measurements) {
     batchedNav.add(obs.model, obs.measured, obs.sigma);
     auto single = std::make_shared<DopplerFactorArm>(
-        Key{0}, Key{1}, Key{2}, Key{3}, navArm, dt, huber);
+        Key{0}, Key{1}, Key{2}, Key{3}, arm, dt, ecef_T_nav, huber);
     single->add(obs.model, obs.measured, obs.sigma);
     indivNav.add(single);
   }
@@ -567,9 +598,10 @@ TEST(TestDopplerFactorArm, SelectiveJacobiansAcrossClockModels) {
   const Point3 lever(1, 0, 0), omega(0, 0, 0.5);
   const Vector3 velocity(1.0, 2.0, -1.0);
   const double dt = 0.2;
-  const gnss::LeverArm arm(lever, omega, ecef_T_nav);
-  DopplerFactorArm raw(0, 1, 2, 3, arm, dt);
-  SingleDifferenceDopplerFactorArm differences(0, 1, raw.arm());
+  const gnss::LeverArm arm(lever, omega);
+  DopplerFactorArm raw(0, 1, 2, 3, arm, dt, ecef_T_nav);
+  SingleDifferenceDopplerFactorArm differences(
+      0, 1, raw.arm(), ecef_T_nav);
   EXPECT(differences.arm().equals(arm, 1e-12));
   std::vector<RateSample> rows;
   const auto data = sampleDopplerData(sample::kReceiverPos, velocity, 0.0);
@@ -611,10 +643,9 @@ TEST(TestDopplerFactorArm, WhitenedNavigationJacobian) {
                       {1, genericValue(velocity)},
                       {2, genericValue(0.0)},
                       {3, genericValue(1e-9)}};
-  DopplerFactorArm factor(
-      0, 1, 2, 3,
-      gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5), tokyo::ecefTnav()),
-      0.2);
+  DopplerFactorArm factor(0, 1, 2, 3,
+                          gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5)),
+                          0.2, tokyo::ecefTnav());
   for (const auto& d : sampleDopplerData(sample::kReceiverPos, velocity, 0.0)) {
     factor.add({d.satPos, d.satVel, sample::kReceiverPos, d.satClkDrift},
                -kLambdaL1 * d.measDoppler, d.sigma);
@@ -726,8 +757,8 @@ TEST(TestDopplerFactorArm, CommonDrift) {
   const Vector3 velocity(1.0, 2.0, -1.0);
   const Values values{{0, genericValue(pose)}, {1, genericValue(velocity)}};
   SingleDifferenceDopplerFactorArm factor(
-      0, 1,
-      gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5), tokyo::ecefTnav()));
+      0, 1, gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5)),
+      tokyo::ecefTnav());
   for (const auto& d : sampleDopplerData(sample::kReceiverPos, velocity, 0.0)) {
     factor.add({d.satPos, d.satVel, sample::kReceiverPos, d.satClkDrift},
                -kLambdaL1 * d.measDoppler, d.sigma);
@@ -988,8 +1019,7 @@ TEST(SingleDifferenceDopplerFactorArm, ModelAndJacobiansNav) {
   const Pose3 ecefTnav = tokyo::ecefTnav();
   const Pose3 pose(Rot3::Ypr(0.1, -0.2, 0.3), Point3(1, 2, 3));
   SingleDifferenceDopplerFactorArm factor(
-      Key{1}, Key{2},
-      gnss::LeverArm(f.kLeverArm, f.kAngularVelocity, ecefTnav));
+      Key{1}, Key{2}, gnss::LeverArm(f.kLeverArm, f.kAngularVelocity), ecefTnav);
   obs.appendTo(factor);
 
   const Geometry g = f.expectedGeometry();
@@ -1075,13 +1105,14 @@ TEST(SingleDifferenceDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
   }
 
   // ECEF frame.
-  const gnss::LeverArm ecefArm(leverArm, omega);
-  SingleDifferenceDopplerFactorArm batchedEcef(Key{0}, Key{1}, ecefArm, huber);
+  const gnss::LeverArm arm(leverArm, omega);
+  SingleDifferenceDopplerFactorArm batchedEcef(Key{0}, Key{1}, arm,
+                                               huber);
   NonlinearFactorGraph indivEcef;
   for (const auto& obs : measurements) {
     obs.appendTo(batchedEcef);
     auto single = std::make_shared<SingleDifferenceDopplerFactorArm>(
-        Key{0}, Key{1}, ecefArm, huber);
+        Key{0}, Key{1}, arm, huber);
     obs.appendTo(*single);
     indivEcef.add(single);
   }
@@ -1100,13 +1131,12 @@ TEST(SingleDifferenceDopplerFactorArm, BatchedEquivalenceEcefAndNav) {
   EXPECT(matricesRelativelyClose(g_ie, g_be));
 
   // Local nav frame with ecef_T_nav.
-  const gnss::LeverArm navArm(leverArm, omega, ecef_T_nav);
-  SingleDifferenceDopplerFactorArm batchedNav(Key{0}, Key{1}, navArm, huber);
+  SingleDifferenceDopplerFactorArm batchedNav(Key{0}, Key{1}, arm, ecef_T_nav, huber);
   NonlinearFactorGraph indivNav;
   for (const auto& obs : measurements) {
     obs.appendTo(batchedNav);
     auto single = std::make_shared<SingleDifferenceDopplerFactorArm>(
-        Key{0}, Key{1}, navArm, huber);
+        Key{0}, Key{1}, arm, ecef_T_nav, huber);
     obs.appendTo(*single);
     indivNav.add(single);
   }
@@ -1130,8 +1160,8 @@ TEST(SingleDifferenceDopplerFactorArm, WhitenedNavigationJacobian) {
   const Vector3 velocity(1.0, 2.0, -1.0);
   const Values values{{0, genericValue(pose)}, {1, genericValue(velocity)}};
   SingleDifferenceDopplerFactorArm factor(
-      0, 1,
-      gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5), tokyo::ecefTnav()));
+      0, 1, gnss::LeverArm(Point3(1, 0, 0), Point3(0, 0, 0.5)),
+      tokyo::ecefTnav());
   for (const auto& p : sampleSingleDiffPairs(sample::kReceiverPos, velocity)) {
     const auto obs = difference(p, sample::kReceiverPos);
     obs.appendTo(factor);
@@ -1279,7 +1309,7 @@ TEST(TestDopplerFactorArm, DeprecatedV43ScalarApi) {
                                    sample::kReceiverPos, lever, ecefTnav, omega,
                                    dt, satClkDrift, model);
   DopplerFactorArm batchedNav(Key{0}, Key{1}, Key{2}, Key{3},
-                              gnss::LeverArm(lever, omega, ecefTnav), dt);
+                              gnss::LeverArm(lever, omega), dt, ecefTnav);
   batchedNav.add(obsModel, obsMeasured, sigma);
   EXPECT(batchedNav.equals(legacyNav, 1e-12));
   CHECK(legacyNav.ecefTnav().has_value());

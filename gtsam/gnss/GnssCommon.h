@@ -19,13 +19,15 @@
 #include <gtsam/base/Matrix.h>
 #include <gtsam/base/OptionalJacobian.h>
 #include <gtsam/base/Testable.h>
-#include <gtsam/base/std_optional_serialization.h>
 #include <gtsam/dllexport.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/gnss/GnssModels.h>
 
-#include <optional>
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+#include <boost/serialization/version.hpp>
+#endif
+
 #include <stdexcept>
 #include <type_traits>
 
@@ -137,30 +139,30 @@ struct GTSAM_EXPORT DoubleDifferenceData {
 };
 #endif
 
-/// Body-frame antenna offset and optional navigation-to-ECEF transform.
+/// Antenna offset and rotational velocity in body coordinates.
 struct GTSAM_EXPORT LeverArm {
-  Point3 b{0, 0, 0};                  ///< Lever arm in body frame [m].
-  std::optional<Pose3> ecef_T_nav;    ///< Optional ECEF-from-nav transform.
-  Vector3 leverVelocity = Vector3::Zero();  ///< Body-frame omega cross b (m/s).
+  Point3 b{0, 0, 0};                        ///< Lever arm in body frame [m].
+  Vector3 leverVelocity = Vector3::Zero();  ///< Body-frame omega cross b [m/s].
 
   LeverArm() = default;
 
-  /// Fix the antenna offset and optional navigation frame for the epoch.
-  explicit LeverArm(const Point3& offset,
-                    const std::optional<Pose3>& nav = std::nullopt)
-      : b(offset), ecef_T_nav(nav) {}
+  /**
+   * Construct an antenna offset with zero rotational velocity.
+   * @param offset Body origin to antenna in body coordinates [m].
+   */
+  explicit LeverArm(const Point3& offset) : b(offset) {}
 
-  /// Cache the velocity contribution of the rotating body at construction.
-  LeverArm(const Point3& offset, const Vector3& omega,
-           const std::optional<Pose3>& nav = std::nullopt)
-      : b(offset), ecef_T_nav(nav), leverVelocity(omega.cross(offset)) {}
+  /**
+   * Cache the velocity contribution of the rotating body for one epoch.
+   * @param offset Body origin to antenna in body coordinates [m].
+   * @param omega Body angular velocity in body coordinates [rad/s].
+   */
+  LeverArm(const Point3& offset, const Vector3& omega)
+      : b(offset), leverVelocity(omega.cross(offset)) {}
 
-  /// Return the ECEF antenna position and its derivative w.r.t. body pose.
+  /// Return antenna position in the pose's parent frame and its pose Jacobian.
   Point3 operator()(const Pose3& pose, OptionalJacobian<3, 6> H = {}) const {
-    const Point3 p = pose.transformFrom(b, H);
-    if (!ecef_T_nav) return p;
-    if (H) *H = ecef_T_nav->rotation().matrix() * (*H);
-    return ecef_T_nav->transformFrom(p);
+    return pose.transformFrom(b, H);
   }
 
   // Disambiguate position Jacobians from Eigen conversions to Vector3.
@@ -179,12 +181,6 @@ struct GTSAM_EXPORT LeverArm {
     return velocity + pose.rotation().rotate(leverVelocity, Hrotation);
   }
 
-  /// Express a fixed ECEF gradient in the velocity key's frame.
-  Vector3 velocityGradient(const Vector3& gradient) const {
-    if (ecef_T_nav) return ecef_T_nav->rotation().unrotate(gradient);
-    return gradient;
-  }
-
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Request the 3x6 Jacobian directly from operator()(pose, H).
   struct PoseFrame {
@@ -201,19 +197,20 @@ struct GTSAM_EXPORT LeverArm {
                               const PoseFrame& frame) const;
 #endif
 
-  /// Print the body-frame offset and optional ECEF frame transformation.
+  /// Print the body-frame offset and rotational velocity.
   void print() const;
 
-  /// Compare the offset, frame transformation and rotational velocity.
+  /// Compare the body-frame offset and rotational velocity.
   bool equals(const LeverArm& other, double tol) const;
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
-  void serialize(ARCHIVE& ar, const unsigned int /*version*/) {
+  void serialize(ARCHIVE& ar, const unsigned int version) {
+    if (version != 1)
+      throw std::invalid_argument("Unsupported lever arm archive version");
     ar& BOOST_SERIALIZATION_NVP(b);
-    ar& BOOST_SERIALIZATION_NVP(ecef_T_nav);
     ar& BOOST_SERIALIZATION_NVP(leverVelocity);
   }
 #endif
@@ -223,15 +220,19 @@ struct GTSAM_EXPORT LeverArm {
 template <bool Arm>
 struct ArmStorage {};
 
-/// The offset and optional navigation transform are shared by all rows.
+/// The lever arm is shared by all rows.
 template <>
 struct ArmStorage<true> {
   LeverArm arm_;
 };
 
-/// Position measurements use either an ECEF antenna point or a body pose.
+/// Position measurements use either an antenna point or a body pose.
 template <bool Arm>
 using PositionState = std::conditional_t<Arm, Pose3, Point3>;
 
 }  // namespace gnss
 }  // namespace gtsam
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+BOOST_CLASS_VERSION(gtsam::gnss::LeverArm, 1)
+#endif

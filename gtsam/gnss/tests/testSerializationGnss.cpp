@@ -47,15 +47,17 @@ BOOST_CLASS_EXPORT_GUID(SharedNoiseModel, "gtsam_SharedNoiseModel")
 BOOST_CLASS_EXPORT_GUID(SharedDiagonal, "gtsam_SharedDiagonal")
 
 /* ************************************************************************* */
-// Reject the previous mode-bearing layouts before reading any payload.
-TEST(GnssMeasurementBatch, RejectsClockModeArchives) {
+// Reject both the mode-bearing and pre-frame layouts before reading any payload.
+TEST(GnssMeasurementBatch, RejectsOldClockBatchArchives) {
   std::istringstream input;
   boost::archive::text_iarchive archive(input, boost::archive::no_header);
-  const auto check = [&](auto factor, unsigned int oldVersion) {
-    CHECK_EXCEPTION(
-        boost::serialization::access::serialize(archive, factor, oldVersion),
-        std::invalid_argument);
-    EXPECT(input.good());
+  const auto check = [&](auto factor, unsigned int modeVersion) {
+    for (unsigned int oldVersion : {modeVersion, modeVersion + 1}) {
+      CHECK_EXCEPTION(
+          boost::serialization::access::serialize(archive, factor, oldVersion),
+          std::invalid_argument);
+      EXPECT(input.good());
+    }
   };
   check(DoubleDifferencePseudorangeFactor(), 4);
   check(DoubleDifferencePseudorangeFactorArm(), 4);
@@ -122,7 +124,7 @@ const Point3 kSat4(1.7e7, -1.0e7, 2.2e7);
 const Point3 kBase(-2.69e6, -4.29e6, 3.86e6);
 const Point3 kLever(0.10, 0.20, 0.30);
 // Reusing a Doppler arm must preserve its full state on position factors.
-const gnss::LeverArm kArm(kLever, Vector3(0.02, -0.05, 0.1), Pose3());
+const gnss::LeverArm kArm(kLever, Vector3(0.02, -0.05, 0.1));
 const double kPr = 2.1e7, kLam = 0.19;
 }  // namespace
 
@@ -268,24 +270,24 @@ TEST(DifferentialCarrierPhaseFactor, Serialization) {
 TEST(DifferentialGnssFactor, SerializationRoundTrip) {
   const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, -0.2, 0.3), kBase);
-  const gnss::LeverArm arm(Point3(0.3, -0.1, 0.5), ecef_T_nav);
+  const gnss::LeverArm arm(Point3(0.3, -0.1, 0.5));
 
   DifferentialPseudorangeFactor diffCode(1, 2, huber);
-  DifferentialPseudorangeFactorArm diffCodeArm(1, 2, arm, huber);
+  DifferentialPseudorangeFactorArm diffCodeArm(1, 2, arm, ecef_T_nav, huber);
   ReceiverDifferencePseudorangeFactor smartCode(1, 2, huber);
-  ReceiverDifferencePseudorangeFactorArm smartCodeArm(1, 2, arm, huber);
+  ReceiverDifferencePseudorangeFactorArm smartCodeArm(1, 2, arm, ecef_T_nav, huber);
   SatelliteDifferencePseudorangeFactor satCode(1, huber);
-  SatelliteDifferencePseudorangeFactorArm satCodeArm(1, arm, huber);
+  SatelliteDifferencePseudorangeFactorArm satCodeArm(1, arm, ecef_T_nav, huber);
   DoubleDifferencePseudorangeFactor smarterCode(1, huber);
-  DoubleDifferencePseudorangeFactorArm smarterCodeArm(1, arm, huber);
+  DoubleDifferencePseudorangeFactorArm smarterCodeArm(1, arm, ecef_T_nav, huber);
   DifferentialCarrierPhaseFactor diffPhase(1, 2, huber);
-  DifferentialCarrierPhaseFactorArm diffPhaseArm(1, 2, arm, huber);
+  DifferentialCarrierPhaseFactorArm diffPhaseArm(1, 2, arm, ecef_T_nav, huber);
   ReceiverDifferenceCarrierPhaseFactor smartPhase(1, 2, huber);
-  ReceiverDifferenceCarrierPhaseFactorArm smartPhaseArm(1, 2, arm, huber);
+  ReceiverDifferenceCarrierPhaseFactorArm smartPhaseArm(1, 2, arm, ecef_T_nav, huber);
   SatelliteDifferenceCarrierPhaseFactor satPhase(1, huber);
-  SatelliteDifferenceCarrierPhaseFactorArm satPhaseArm(1, arm, huber);
+  SatelliteDifferenceCarrierPhaseFactorArm satPhaseArm(1, arm, ecef_T_nav, huber);
   DoubleDifferenceCarrierPhaseFactor smarterPhase(1, huber);
-  DoubleDifferenceCarrierPhaseFactorArm smarterPhaseArm(1, arm, huber);
+  DoubleDifferenceCarrierPhaseFactorArm smarterPhaseArm(1, arm, ecef_T_nav, huber);
   for (Key i = 0; i < 2; ++i) {
     const auto& sat = i == 0 ? kSat1 : kSat2;
     const double pr = kPr + 1e6 * i;
@@ -482,9 +484,8 @@ TEST(DopplerFactorArm, Serialization) {
 // Restores the transform from the navigation frame to ECEF.
 TEST(DopplerFactorArm, SerializationNavFrame) {
   DopplerFactorArm f(0, 1, 2, 3,
-                     gnss::LeverArm(kLever, Point3(0.02, -0.05, 0.1),
-                                    Pose3(Rot3::RzRyRx(0.1, 0.4, -0.7), kBase)),
-                     1.0);
+                     gnss::LeverArm(kLever, Point3(0.02, -0.05, 0.1)), 1.0,
+                     Pose3(Rot3::RzRyRx(0.1, 0.4, -0.7), kBase));
   f.add({kSat1, Point3(-1200, 2400, 800), kBase, 1.2e-9}, 1500.0 * kLam, 0.5);
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
@@ -598,9 +599,8 @@ TEST(PseudorangeFactor, BatchedSerialization) {
   EXPECT(equalsBinary(f));
 
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
-  PseudorangeFactorArm fArm(0, 1,
-                            gnss::LeverArm(Point3(0.2, -0.1, 0.5), ecef_T_nav),
-                            huber);
+  PseudorangeFactorArm fArm(0, 1, gnss::LeverArm(Point3(0.2, -0.1, 0.5)),
+                            ecef_T_nav, huber);
   for (size_t i = 0; i < f.epoch().size(); ++i)
     fArm.add(f.epoch().model(i), f.epoch().measured(i), f.epoch().sigma(i));
   EXPECT(equalsObj(fArm));
@@ -609,10 +609,55 @@ TEST(PseudorangeFactor, BatchedSerialization) {
 }
 
 /* ************************************************************************* */
+// Restoring a local batch preserves its frame and prepares only new rows.
+TEST(GnssFactors, LocalFrameWithoutArm) {
+  const Pose3 nav(Rot3::RzRyRx(0.1, 0.2, 0.3), kBase);
+  PseudorangeFactor code(0, 1, nav);
+  code.add({kSat1, 1e-4}, kPr);
+  EXPECT(equalsXML(code));
+  CarrierPhaseFactor phase(0, 1, nav);
+  phase.add(2, {kLam, kSat1, 1e-4}, kPr);
+  EXPECT(equalsBinary(phase));
+  DopplerFactor factor(0, 1, 2, 0.5, nav), restored;
+  const gnss::RangeRate model(kSat1, Vector3(-1200, 2400, 800), kBase, 1e-9);
+  factor.add(model, 100.0);
+  roundtrip(factor, restored);
+  EXPECT(factor.equals(restored));
+  restored.add(model, 200.0);
+  EXPECT(restored.epoch().model(0).equals(restored.epoch().model(1)));
+}
+
+// *************************************************************************
+// A restored local rate batch keeps its reference and rotates new rows once.
+TEST(SingleDifferenceDopplerFactor, LocalReferenceRoundTrip) {
+  const Pose3 nav(Rot3::RzRyRx(0.1, 0.2, 0.3), kBase);
+  SingleDifferenceDopplerFactor local(0, nav), restored, global(0);
+  const Vector3 velocity(3.0, -2.0, 0.5);
+  const Vector3 satVelocity(-1200, 2400, 800);
+  const gnss::RangeRate reference(kSat1, satVelocity, kBase, 1e-9);
+  local.add(reference, 100.0, 0.5);
+  global.add(reference, 100.0, 0.5);
+  roundtrip(local, restored);
+  CHECK(restored.ecefTnav());
+  EXPECT(nav.equals(*restored.ecefTnav()));
+  for (const auto& sat : {kSat2, kSat3}) {
+    const gnss::RangeRate target(sat, satVelocity, kBase, 2e-9);
+    restored.add(target, 200.0, 1.5);
+    global.add(target, 200.0, 1.5);
+  }
+  Values values, ecef;
+  values.insert(0, velocity);
+  ecef.insert(0, nav.rotation().rotate(velocity));
+  EXPECT_LONGS_EQUAL(2, restored.dim());
+  EXPECT(assert_equal(global.unwhitenedError(ecef),
+                      restored.unwhitenedError(values), 1e-10));
+  EXPECT_DOUBLES_EQUAL(global.error(ecef), restored.error(values), 1e-8);
+}
+
+// *************************************************************************
 // A standalone lever arm retains its rotational velocity.
 TEST(GnssLeverArm, Serialization) {
-  const gnss::LeverArm arm(Point3(0.2, -0.1, 0.5), Vector3(0.05, -0.02, 0.1),
-                           Pose3(Rot3::Rz(0.1), Point3(1, 2, 3)));
+  const gnss::LeverArm arm(Point3(0.2, -0.1, 0.5), Vector3(0.05, -0.02, 0.1));
   gnss::LeverArm restored;
   roundtrip(arm, restored);
   EXPECT(arm.equals(restored, 1e-12));
@@ -645,8 +690,8 @@ TEST(DopplerFactor, BatchedSerialization) {
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
   DopplerFactorArm fArm(0, 1, 2, 3,
                         gnss::LeverArm(Point3(0.2, -0.1, 0.5),
-                                       Point3(0.05, -0.02, 0.1), ecef_T_nav),
-                        0.5, huber);
+                                       Point3(0.05, -0.02, 0.1)),
+                        0.5, ecef_T_nav, huber);
   for (size_t i = 0; i < f.epoch().size(); ++i)
     fArm.add(f.epoch().model(i), f.epoch().measured(i), f.epoch().sigma(i));
   // Preserve the navigation-frame gradients and non-unit clock interval.
@@ -684,10 +729,8 @@ TEST(SingleDifferenceDopplerFactor, BatchedSerialization) {
 
   const Pose3 ecef_T_nav(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1e6, 2e6, 3e6));
   SingleDifferenceDopplerFactorArm fArm(
-      0, 1,
-      gnss::LeverArm(Point3(0.2, -0.1, 0.5), Point3(0.05, -0.02, 0.1),
-                     ecef_T_nav),
-      huber);
+      0, 1, gnss::LeverArm(Point3(0.2, -0.1, 0.5), Point3(0.05, -0.02, 0.1)),
+      ecef_T_nav, huber);
   for (size_t i = 0; i < f.epoch().size(); ++i)
     fArm.add(f.epoch().model(i), f.epoch().measured(i), f.epoch().sigma(i));
   EXPECT(equalsObj(fArm));

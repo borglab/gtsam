@@ -209,7 +209,7 @@ class TestDopplerFactorArm(GtsamTestCase):
         error = factor.unwhitenedError(values)
         self.assertAlmostEqual(error[0], expected, places=6)
         np.testing.assert_allclose(factor.arm().b, lever, atol=1e-12)
-        self.assertIsNone(factor.arm().ecef_T_nav)
+        self.assertIsNone(factor.ecefTnav())
         np.testing.assert_allclose(factor.arm().leverVelocity, np.cross(omega, lever))
 
     def test_nav_frame_overload(self):
@@ -225,11 +225,11 @@ class TestDopplerFactorArm(GtsamTestCase):
         ecef_T_nav = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.1, 0.4, -0.7), RCV_POS)
         nav_pose = gtsam.Pose3(gtsam.Rot3.RzRyRx(0.3, -0.2, 0.5), np.zeros(3))
 
-        arm = gtsam.gnss.LeverArm(lever, omega, ecef_T_nav)
-        factor = gtsam.DopplerFactorArm(0, 1, 2, 3, arm, dt)
+        arm = gtsam.gnss.LeverArm(lever, omega)
+        factor = gtsam.DopplerFactorArm(0, 1, 2, 3, arm, dt, ecef_T_nav)
         factor.add(*self._make_obs(meas_doppler, sat_vel, sat_clk_drift))
 
-        self.assertTrue(factor.arm().ecef_T_nav.equals(ecef_T_nav, 1e-12))
+        self.assertTrue(factor.ecefTnav().equals(ecef_T_nav, 1e-12))
         # Antenna velocity in the nav frame, rotated to ECEF by ecef_R_nav.
         v_ant_nav = nav_vel + nav_pose.rotation().rotate(np.cross(omega, lever))
         v_ant = ecef_T_nav.rotation().rotate(v_ant_nav)
@@ -323,14 +323,14 @@ class TestDopplerFactorArm(GtsamTestCase):
             (850.0, np.array([-2.1e7, 1.1e7, 1.4e7]),
              np.array([1800.0, -900.0, 1500.0]), -0.8e-9, 0.09),
         ]
-        arm = gtsam.gnss.LeverArm(lever, omega, ecef_T_nav)
-        batched = gtsam.DopplerFactorArm(0, 1, 2, 3, arm, dt)
+        arm = gtsam.gnss.LeverArm(lever, omega)
+        batched = gtsam.DopplerFactorArm(0, 1, 2, 3, arm, dt, ecef_T_nav)
         indiv_graph = gtsam.NonlinearFactorGraph()
         for doppler, sat_pos, sat_vel, sat_drift, sigma in sats:
             model = gtsam.gnss.RangeRate(sat_pos, sat_vel, RCV_POS, sat_drift)
             measured = -LAMBDA_L1 * doppler
             batched.add(model, measured, sigma)
-            single = gtsam.DopplerFactorArm(0, 1, 2, 3, arm, dt)
+            single = gtsam.DopplerFactorArm(0, 1, 2, 3, arm, dt, ecef_T_nav)
             single.add(model, measured, sigma)
             indiv_graph.add(single)
 
@@ -412,6 +412,20 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         np.testing.assert_allclose(plain.error(plain_values), arm.error(arm_values),
                                    rtol=1e-13, atol=1e-9, equal_nan=False)
 
+    def test_direct_nav_velocity(self):
+        nav = gtsam.Pose3(gtsam.Rot3.Ypr(0.3, -0.2, 0.5), RCV_POS)
+        velocity = np.array([2., -3., 0.5])
+        local = gtsam.SingleDifferenceDopplerFactor(0, nav)
+        ecef = gtsam.SingleDifferenceDopplerFactor(0)
+        self._add_rates(local)
+        self._add_rates(ecef)
+        values = gtsam.Values()
+        values.insert(0, velocity)
+        global_values = gtsam.Values()
+        global_values.insert(0, nav.rotation().rotate(velocity))
+        np.testing.assert_allclose(local.unwhitenedError(values),
+                                   ecef.unwhitenedError(global_values), atol=1e-10)
+
     def test_arm_nav_constructs(self):
         """The ecef_T_nav constructor and error are usable from Python."""
         ecef_t_nav = gtsam.Pose3(gtsam.Rot3.Ypr(0.3, -0.2, 0.5),
@@ -419,14 +433,14 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         factor = gtsam.SingleDifferenceDopplerFactorArm(
             1, 0,
             gtsam.gnss.LeverArm(np.array([0.5, 0.1, -0.3]),
-                                np.array([0.01, -0.02, 0.05]), ecef_t_nav))
+                                np.array([0.01, -0.02, 0.05])), ecef_t_nav)
         self._add_rates(factor)
         values = gtsam.Values()
         values.insert(1, gtsam.Pose3(gtsam.Rot3.Ypr(0.1, -0.2, 0.3),
                                      gtsam.Point3(1, 2, 3)))
         values.insert(0, np.array([0.3, -0.1, 0.05]))
         self.assertGreater(factor.error(values), 0.0)
-        transform = factor.arm().ecef_T_nav
+        transform = factor.ecefTnav()
         del factor
         self.assertTrue(transform.equals(ecef_t_nav, 1e-12))
 
