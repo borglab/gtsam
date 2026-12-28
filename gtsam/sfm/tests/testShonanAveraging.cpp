@@ -245,6 +245,11 @@ TEST(ShonanAveraging3, initializeWithDescent) {
   Values initialQ4 =
       kShonan.initializeWithDescent(4, Qstar3, minEigenVector, lambdaMin);
   EXPECT_LONGS_EQUAL(5, initialQ4.size());
+
+  // At this optimum, the eigenvalue is zero up to roundoff, and sometimes
+  // exactly. The line search has to end in this case, too.
+  initialQ4 = kShonan.initializeWithDescent(4, Qstar3, minEigenVector, 0.0);
+  EXPECT_LONGS_EQUAL(5, initialQ4.size());
 }
 
 /* ************************************************************************* */

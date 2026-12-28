@@ -868,8 +868,11 @@ Values ShonanAveraging<d>::initializeWithDescent(
     double preconditionedGradNormTolerance) const {
   double funcVal = costAt(p - 1, values);
   double alphaMin = 1e-2;
-  double alpha =
-      std::max(1024 * alphaMin, 10 * gradienTolerance / fabs(minEigenValue));
+  double alpha = 1024 * alphaMin;
+  // At an optimum, the eigenvalue can be zero. Halving an infinite step would
+  // never end.
+  const double largeStep = 10 * gradienTolerance / fabs(minEigenValue);
+  if (std::isfinite(largeStep)) alpha = std::max(alpha, largeStep);
   std::vector<double> alphas;
   std::vector<double> fvals;
   // line search
