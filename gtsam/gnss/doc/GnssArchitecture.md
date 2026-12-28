@@ -479,6 +479,21 @@ The concrete factor constructors and key order stay the same.
 Doppler archives now store ECEF gradients for all frames. The reader converts the previous versions of `DopplerFactor` (2), `DopplerFactorArm` (1) and both single-difference variants (4) on load.
 Older readers cannot load the new Doppler archive versions.
 
+**Taking the address of `add()` in C++.** Ordinary calls to `factor.add(model, measured, sigma)` are unchanged.
+`SingleDifferenceDopplerFactor`, `DoubleDifferencePseudorangeFactor` and their `Arm` variants now inherit `add()` as a member template.
+If you wrote `auto method = &Factor::add;`, specify the pointer type so the compiler can select the template specialization.
+
+```cpp
+#include <gtsam/gnss/DopplerFactor.h>
+
+using Factor = gtsam::SingleDifferenceDopplerFactor;
+using Model = gtsam::gnss::RangeRate;
+using Method = void (Factor::*)(const Model&, double, double);
+Method method = &Factor::add;
+```
+
+For either double-difference pseudorange variant, use the corresponding factor class and `gtsam::gnss::DifferencedPseudorange` as the model.
+
 ### 5.1. Antenna position
 
 Let $T=(R,t)$ map the body frame into the navigation frame, and let the fixed transform `ecef_T_nav` map navigation coordinates into ECEF with rotation $Q$ and translation $d$ (omitting it sets $Q=I$ and $d=0$).
