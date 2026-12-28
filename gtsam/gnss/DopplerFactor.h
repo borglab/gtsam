@@ -113,9 +113,8 @@ struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
  * @ingroup gnss
  */
 class GTSAM_EXPORT DopplerFactor
-    : public gnss::MeasurementFactor<gnss::RangeRate> {
- private:
-  using Base = MeasurementFactor;
+    : public gnss::VelocityMeasurementFactor<gnss::RangeRate> {
+  using Base = VelocityMeasurementFactor;
 
  public:
   typedef std::shared_ptr<DopplerFactor> shared_ptr;
@@ -211,9 +210,8 @@ struct traits<DopplerFactor> : public Testable<DopplerFactor> {};
  * @ingroup gnss
  */
 class GTSAM_EXPORT DopplerFactorArm
-    : public gnss::MeasurementFactor<gnss::RangeRate, true> {
- private:
-  using Base = MeasurementFactor;
+    : public gnss::PoseVelocityMeasurementFactor<gnss::RangeRate> {
+  using Base = PoseVelocityMeasurementFactor;
 
  public:
   typedef std::shared_ptr<DopplerFactorArm> shared_ptr;
@@ -321,18 +319,6 @@ class GTSAM_EXPORT DopplerFactorArm
 template <>
 struct traits<DopplerFactorArm> : public Testable<DopplerFactorArm> {};
 
-namespace gnss {
-
-template <bool Arm>
-using SingleDifferenceDopplerBatch =
-    MeasurementFactor<RangeRate, Arm,
-                      std::conditional_t<Arm, EpochPolicy<RangeRate>::ArmStates,
-                                         std::tuple<Vector3>>,
-                      std::tuple<>, RangePolicy<RangeRate, 0, true>,
-                      ReferenceDifferences>;
-
-}  // namespace gnss
-
 /**
  * Single-difference Doppler factor for one epoch of satellite range rates.
  * The first satellite is the reference. The n - 1 differences share its noise.
@@ -342,8 +328,11 @@ using SingleDifferenceDopplerBatch =
  * @ingroup gnss
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactor
-    : public gnss::SingleDifferenceDopplerBatch<false> {
-  using Base = MeasurementFactor;
+    : public gnss::VelocityMeasurementFactor<
+          gnss::RangeRate, std::tuple<>,
+          gnss::RangePolicy<gnss::RangeRate, 0, true>,
+          gnss::ReferenceDifferences> {
+  using Base = VelocityMeasurementFactor;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerFactor> shared_ptr;
@@ -421,8 +410,11 @@ struct traits<SingleDifferenceDopplerFactor>
  * @ingroup gnss
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
-    : public gnss::SingleDifferenceDopplerBatch<true> {
-  using Base = MeasurementFactor;
+    : public gnss::PoseVelocityMeasurementFactor<
+          gnss::RangeRate, std::tuple<>,
+          gnss::RangePolicy<gnss::RangeRate, 0, true>,
+          gnss::ReferenceDifferences> {
+  using Base = PoseVelocityMeasurementFactor;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerFactorArm> shared_ptr;

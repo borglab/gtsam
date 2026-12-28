@@ -81,9 +81,8 @@ struct EpochPolicy<Pseudorange> : RangePolicy<Pseudorange, 0, true> {
  * Performance", Second Edition, 2012.
  */
 class GTSAM_EXPORT PseudorangeFactor
-    : public gnss::MeasurementFactor<gnss::Pseudorange> {
- private:
-  using Base = MeasurementFactor;
+    : public gnss::PositionMeasurementFactor<gnss::Pseudorange> {
+  using Base = PositionMeasurementFactor;
 
  public:
   /// shorthand for a smart pointer to a factor
@@ -196,9 +195,10 @@ struct traits<PseudorangeFactor> : public Testable<PseudorangeFactor> {};
  * @ingroup gnss
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactor
-    : public gnss::PppBatch<gnss::AtmosphericPseudorange, false> {
- private:
-  using Base = gnss::PppBatch<gnss::AtmosphericPseudorange, false>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::AtmosphericPseudorange, std::tuple<double, double>,
+          gnss::PppPolicy<gnss::AtmosphericPseudorange>> {
+  using Base = PositionMeasurementFactor;
 
  public:
   /// Construct a batch with shared receiver keys.
@@ -297,9 +297,10 @@ struct traits<UndifferencedPseudorangeFactor>
  * @ingroup gnss
  */
 class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
-    : public gnss::PppBatch<gnss::AtmosphericPseudorange, true> {
- private:
-  using Base = gnss::PppBatch<gnss::AtmosphericPseudorange, true>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::AtmosphericPseudorange, std::tuple<double, double>,
+          gnss::PppPolicy<gnss::AtmosphericPseudorange>> {
+  using Base = PoseMeasurementFactor;
 
  public:
   /// Construct a batch with shared receiver keys.
@@ -426,9 +427,8 @@ struct traits<UndifferencedPseudorangeFactorArm>
  * @ingroup gnss
  */
 class GTSAM_EXPORT PseudorangeFactorArm
-    : public gnss::MeasurementFactor<gnss::Pseudorange, true> {
- private:
-  using Base = MeasurementFactor;
+    : public gnss::PoseMeasurementFactor<gnss::Pseudorange> {
+  using Base = PoseMeasurementFactor;
 
  public:
   /// shorthand for a smart pointer to a factor
@@ -558,11 +558,11 @@ struct traits<PseudorangeFactorArm>
  * @ingroup gnss
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
-    : public gnss::DoubleDifferenceBatch<gnss::DifferencedPseudorange, false,
-                                         0> {
- private:
-  using Base =
-      gnss::DoubleDifferenceBatch<gnss::DifferencedPseudorange, false, 0>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::DifferencedPseudorange, std::tuple<>,
+          gnss::RangePolicy<gnss::DifferencedPseudorange, 0, false>,
+          gnss::ReferenceDifferences> {
+  using Base = PositionMeasurementFactor;
 
  public:
   /**
@@ -652,11 +652,11 @@ struct traits<DoubleDifferencePseudorangeFactor>
  * @ingroup gnss
  */
 class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
-    : public gnss::DoubleDifferenceBatch<gnss::DifferencedPseudorange, true,
-                                         0> {
- private:
-  using Base =
-      gnss::DoubleDifferenceBatch<gnss::DifferencedPseudorange, true, 0>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::DifferencedPseudorange, std::tuple<>,
+          gnss::RangePolicy<gnss::DifferencedPseudorange, 0, false>,
+          gnss::ReferenceDifferences> {
+  using Base = PoseMeasurementFactor;
 
  public:
   /**
@@ -757,8 +757,10 @@ struct traits<DoubleDifferencePseudorangeFactorArm>
 
 /// Differential code factor with explicit receiver clock and correction keys.
 class GTSAM_EXPORT DifferentialPseudorangeFactor
-    : public gnss::CorrectedMeasurementBatch<gnss::Pseudorange, false> {
-  using Base = gnss::CorrectedMeasurementBatch<gnss::Pseudorange, false>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::Pseudorange, std::tuple<double>,
+          gnss::CorrectionPolicy<gnss::Pseudorange>> {
+  using Base = PositionMeasurementFactor;
 
  public:
   using This = DifferentialPseudorangeFactor;
@@ -821,8 +823,10 @@ struct traits<DifferentialPseudorangeFactor>
 
 /// Differential code measured at an antenna driven by a body pose.
 class GTSAM_EXPORT DifferentialPseudorangeFactorArm
-    : public gnss::CorrectedMeasurementBatch<gnss::Pseudorange, true> {
-  using Base = gnss::CorrectedMeasurementBatch<gnss::Pseudorange, true>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::Pseudorange, std::tuple<double>,
+          gnss::CorrectionPolicy<gnss::Pseudorange>> {
+  using Base = PoseMeasurementFactor;
 
  public:
   using This = DifferentialPseudorangeFactorArm;
@@ -909,10 +913,10 @@ struct traits<DifferentialPseudorangeFactorArm>
 
 /// Known-base factor with an explicit differential receiver clock.
 class GTSAM_EXPORT ReceiverDifferencePseudorangeFactor
-    : public gnss::DifferentialMeasurementBatch<gnss::DifferencedPseudorange,
-                                                false, 0> {
-  using Base = gnss::DifferentialMeasurementBatch<gnss::DifferencedPseudorange,
-                                                  false, 0>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::DifferencedPseudorange, std::tuple<double>,
+          gnss::RangePolicy<gnss::DifferencedPseudorange, 0, false>> {
+  using Base = PositionMeasurementFactor;
 
  public:
   using This = ReceiverDifferencePseudorangeFactor;
@@ -961,10 +965,10 @@ struct traits<ReceiverDifferencePseudorangeFactor>
 
 /// Known-base factor with an explicit differential receiver clock.
 class GTSAM_EXPORT ReceiverDifferencePseudorangeFactorArm
-    : public gnss::DifferentialMeasurementBatch<gnss::DifferencedPseudorange,
-                                                true, 0> {
-  using Base = gnss::DifferentialMeasurementBatch<gnss::DifferencedPseudorange,
-                                                  true, 0>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::DifferencedPseudorange, std::tuple<double>,
+          gnss::RangePolicy<gnss::DifferencedPseudorange, 0, false>> {
+  using Base = PoseMeasurementFactor;
 
  public:
   using This = ReceiverDifferencePseudorangeFactorArm;
@@ -1017,8 +1021,11 @@ struct traits<ReceiverDifferencePseudorangeFactorArm>
 
 /// Satellite-corrected code factor with an internally eliminated clock.
 class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
-    : public gnss::SatelliteDifferenceBatch<gnss::Pseudorange, false> {
-  using Base = gnss::SatelliteDifferenceBatch<gnss::Pseudorange, false>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::Pseudorange, std::tuple<>,
+          gnss::CorrectionPolicy<gnss::Pseudorange>,
+          gnss::ReferenceDifferences> {
+  using Base = PositionMeasurementFactor;
 
  public:
   using This = SatelliteDifferencePseudorangeFactor;
@@ -1077,8 +1084,11 @@ struct traits<SatelliteDifferencePseudorangeFactor>
 
 /// Satellite-corrected code factor with lever arm and eliminated clock.
 class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
-    : public gnss::SatelliteDifferenceBatch<gnss::Pseudorange, true> {
-  using Base = gnss::SatelliteDifferenceBatch<gnss::Pseudorange, true>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::Pseudorange, std::tuple<>,
+          gnss::CorrectionPolicy<gnss::Pseudorange>,
+          gnss::ReferenceDifferences> {
+  using Base = PoseMeasurementFactor;
 
  public:
   using This = SatelliteDifferencePseudorangeFactorArm;

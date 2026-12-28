@@ -510,15 +510,16 @@ struct RangePolicy : gnss::EpochPolicyBase<Range> {
 // A clock-free model has only the receiver key and its Jacobian.
 TEST(GnssMeasurementFactor, PositionOnly) {
   struct RangeFactor
-      : gnss::MeasurementFactor<Range, false, std::tuple<Point3>, std::tuple<>,
-                                RangePolicy> {
-    RangeFactor() : MeasurementFactor({7}, nullptr) { this->add({}, 4.0); }
+      : gnss::PositionMeasurementFactor<Range, std::tuple<>, RangePolicy> {
+    RangeFactor() : PositionMeasurementFactor({7}, nullptr) {
+      this->add({}, 4.0);
+    }
   };
   struct RangeFactorArm
-      : gnss::MeasurementFactor<Range, true, std::tuple<Pose3>, std::tuple<>,
-                                RangePolicy> {
+      : gnss::PoseMeasurementFactor<Range, std::tuple<>, RangePolicy> {
     RangeFactorArm()
-        : MeasurementFactor({8}, nullptr, {gnss::LeverArm(Point3(1, 0, 0))}) {
+        : PoseMeasurementFactor({8}, nullptr,
+                                {gnss::LeverArm(Point3(1, 0, 0))}) {
       this->add({}, 4.0);
     }
   };

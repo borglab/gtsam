@@ -674,18 +674,6 @@ struct RangePolicy : EpochPolicyBase<Model, KeyCount> {
   }
 };
 
-/// One reference satellite eliminates the common receiver clock.
-template <class Model, bool Arm, size_t KeyCount>
-using DoubleDifferenceBatch =
-    MeasurementFactor<Model, Arm, std::tuple<PositionState<Arm>>, std::tuple<>,
-                      RangePolicy<Model, KeyCount, false>,
-                      ReferenceDifferences>;
-
-template <class Model, bool Arm, size_t KeyCount>
-using DifferentialMeasurementBatch = MeasurementFactor<
-    Model, Arm, std::tuple<PositionState<Arm>>, std::tuple<double>,
-    RangePolicy<Model, KeyCount, false>>;
-
 /// Bind a satellite correction before any ordinary observation-specific keys.
 template <class Model, size_t ExtraKeys =
                            std::is_same_v<Model, CarrierPhase> ? 1 : 0>
@@ -720,12 +708,6 @@ struct CorrectionPolicy : EpochPolicyBase<Model, 1 + ExtraKeys> {
                  (derivatives ? &(*derivatives)[I + 1] : nullptr)...);
   }
 };
-
-/// Satellite-corrected batch with an internally eliminated receiver clock.
-template <class Model, bool Arm>
-using SatelliteDifferenceBatch =
-    MeasurementFactor<Model, Arm, std::tuple<PositionState<Arm>>, std::tuple<>,
-                      CorrectionPolicy<Model>, ReferenceDifferences>;
 
 /// PPP batches share the clock and zenith wet delay across satellites.
 template <class Model>
@@ -762,19 +744,52 @@ struct PppPolicy
   }
 };
 
-template <class Model, bool Arm>
-using CorrectedMeasurementBatch =
-    MeasurementFactor<Model, Arm, std::tuple<PositionState<Arm>>,
-                      std::tuple<double>, CorrectionPolicy<Model>>;
+/// Antenna position from a receiver point.
+template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
+          class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
+class PositionMeasurementFactor
+    : public MeasurementFactor<Model, false, std::tuple<Point3>, Clocks, Policy,
+                               Rows> {
+ protected:
+  using Base =
+      MeasurementFactor<Model, false, std::tuple<Point3>, Clocks, Policy, Rows>;
+  using Base::Base;
+};
 
-template <bool Arm>
-using CarrierPhaseBatch =
-    MeasurementFactor<CarrierPhase, Arm, std::tuple<PositionState<Arm>>,
-                      std::tuple<double>, RangePolicy<CarrierPhase, 1, true>>;
+/// Antenna position from a body pose and a fixed lever arm.
+template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
+          class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
+class PoseMeasurementFactor
+    : public MeasurementFactor<Model, true, std::tuple<Pose3>, Clocks, Policy,
+                               Rows> {
+ protected:
+  using Base =
+      MeasurementFactor<Model, true, std::tuple<Pose3>, Clocks, Policy, Rows>;
+  using Base::Base;
+};
 
-template <class Model, bool Arm>
-using PppBatch =
-    MeasurementFactor<Model, Arm, std::tuple<PositionState<Arm>>,
-                      std::tuple<double, double>, PppPolicy<Model>>;
+/// Antenna velocity from a receiver velocity.
+template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
+          class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
+class VelocityMeasurementFactor
+    : public MeasurementFactor<Model, false, std::tuple<Vector3>, Clocks,
+                               Policy, Rows> {
+ protected:
+  using Base = MeasurementFactor<Model, false, std::tuple<Vector3>, Clocks,
+                                 Policy, Rows>;
+  using Base::Base;
+};
+
+/// Antenna velocity from body rotation, velocity and a lever arm.
+template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
+          class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
+class PoseVelocityMeasurementFactor
+    : public MeasurementFactor<Model, true, std::tuple<Pose3, Vector3>, Clocks,
+                               Policy, Rows> {
+ protected:
+  using Base = MeasurementFactor<Model, true, std::tuple<Pose3, Vector3>,
+                                 Clocks, Policy, Rows>;
+  using Base::Base;
+};
 
 }  // namespace gtsam::gnss

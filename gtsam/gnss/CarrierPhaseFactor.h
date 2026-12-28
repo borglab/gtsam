@@ -53,9 +53,11 @@ using CarrierPhaseBase = GnssMeasurementBase;
  *
  * @ingroup gnss
  */
-class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
- private:
-  using Base = gnss::CarrierPhaseBatch<false>;
+class GTSAM_EXPORT CarrierPhaseFactor
+    : public gnss::PositionMeasurementFactor<
+          gnss::CarrierPhase, std::tuple<double>,
+          gnss::RangePolicy<gnss::CarrierPhase, 1, true>> {
+  using Base = PositionMeasurementFactor;
 
  public:
   /// Construct a batch with shared receiver keys.
@@ -164,9 +166,10 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  * @ingroup gnss
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
-    : public gnss::PppBatch<gnss::AtmosphericCarrierPhase, false> {
- private:
-  using Base = gnss::PppBatch<gnss::AtmosphericCarrierPhase, false>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::AtmosphericCarrierPhase, std::tuple<double, double>,
+          gnss::PppPolicy<gnss::AtmosphericCarrierPhase>> {
+  using Base = PositionMeasurementFactor;
 
  public:
   /// Construct a batch with shared receiver keys.
@@ -267,9 +270,10 @@ struct traits<UndifferencedCarrierPhaseFactor>
  * @ingroup gnss
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
-    : public gnss::PppBatch<gnss::AtmosphericCarrierPhase, true> {
- private:
-  using Base = gnss::PppBatch<gnss::AtmosphericCarrierPhase, true>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::AtmosphericCarrierPhase, std::tuple<double, double>,
+          gnss::PppPolicy<gnss::AtmosphericCarrierPhase>> {
+  using Base = PoseMeasurementFactor;
 
  public:
   /// Construct a batch with shared receiver keys.
@@ -403,9 +407,10 @@ struct traits<UndifferencedCarrierPhaseFactorArm>
  * @ingroup gnss
  */
 class GTSAM_EXPORT CarrierPhaseFactorArm
-    : public gnss::CarrierPhaseBatch<true> {
- private:
-  using Base = gnss::CarrierPhaseBatch<true>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::CarrierPhase, std::tuple<double>,
+          gnss::RangePolicy<gnss::CarrierPhase, 1, true>> {
+  using Base = PoseMeasurementFactor;
 
  public:
   /// Construct a batch with shared receiver keys.
@@ -557,11 +562,11 @@ inline void checkDoubleDifferencePhase(
  * @ingroup gnss
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
-    : public gnss::DoubleDifferenceBatch<gnss::DifferencedCarrierPhase, false,
-                                         1> {
- private:
-  using Base =
-      gnss::DoubleDifferenceBatch<gnss::DifferencedCarrierPhase, false, 1>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::DifferencedCarrierPhase, std::tuple<>,
+          gnss::RangePolicy<gnss::DifferencedCarrierPhase, 1, false>,
+          gnss::ReferenceDifferences> {
+  using Base = PositionMeasurementFactor;
 
  public:
   /**
@@ -650,11 +655,11 @@ struct traits<DoubleDifferenceCarrierPhaseFactor>
  * @ingroup gnss
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
-    : public gnss::DoubleDifferenceBatch<gnss::DifferencedCarrierPhase, true,
-                                         1> {
- private:
-  using Base =
-      gnss::DoubleDifferenceBatch<gnss::DifferencedCarrierPhase, true, 1>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::DifferencedCarrierPhase, std::tuple<>,
+          gnss::RangePolicy<gnss::DifferencedCarrierPhase, 1, false>,
+          gnss::ReferenceDifferences> {
+  using Base = PoseMeasurementFactor;
 
  public:
   /**
@@ -764,8 +769,10 @@ struct traits<DoubleDifferenceCarrierPhaseFactorArm>
 /// Differential phase factor with explicit clock, correction and ambiguity
 /// keys.
 class GTSAM_EXPORT DifferentialCarrierPhaseFactor
-    : public gnss::CorrectedMeasurementBatch<gnss::CarrierPhase, false> {
-  using Base = gnss::CorrectedMeasurementBatch<gnss::CarrierPhase, false>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::CarrierPhase, std::tuple<double>,
+          gnss::CorrectionPolicy<gnss::CarrierPhase>> {
+  using Base = PositionMeasurementFactor;
 
  public:
   using This = DifferentialCarrierPhaseFactor;
@@ -823,8 +830,10 @@ struct traits<DifferentialCarrierPhaseFactor>
 /// Differential phase factor with explicit clock, correction and ambiguity
 /// keys.
 class GTSAM_EXPORT DifferentialCarrierPhaseFactorArm
-    : public gnss::CorrectedMeasurementBatch<gnss::CarrierPhase, true> {
-  using Base = gnss::CorrectedMeasurementBatch<gnss::CarrierPhase, true>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::CarrierPhase, std::tuple<double>,
+          gnss::CorrectionPolicy<gnss::CarrierPhase>> {
+  using Base = PoseMeasurementFactor;
 
  public:
   using This = DifferentialCarrierPhaseFactorArm;
@@ -885,10 +894,10 @@ struct traits<DifferentialCarrierPhaseFactorArm>
 
 /// Known-base factor with an explicit differential receiver clock.
 class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactor
-    : public gnss::DifferentialMeasurementBatch<gnss::DifferencedCarrierPhase,
-                                                false, 1> {
-  using Base = gnss::DifferentialMeasurementBatch<gnss::DifferencedCarrierPhase,
-                                                  false, 1>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::DifferencedCarrierPhase, std::tuple<double>,
+          gnss::RangePolicy<gnss::DifferencedCarrierPhase, 1, false>> {
+  using Base = PositionMeasurementFactor;
 
  public:
   using This = ReceiverDifferenceCarrierPhaseFactor;
@@ -943,10 +952,10 @@ struct traits<ReceiverDifferenceCarrierPhaseFactor>
 
 /// Known-base factor with an explicit differential receiver clock.
 class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactorArm
-    : public gnss::DifferentialMeasurementBatch<gnss::DifferencedCarrierPhase,
-                                                true, 1> {
-  using Base = gnss::DifferentialMeasurementBatch<gnss::DifferencedCarrierPhase,
-                                                  true, 1>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::DifferencedCarrierPhase, std::tuple<double>,
+          gnss::RangePolicy<gnss::DifferencedCarrierPhase, 1, false>> {
+  using Base = PoseMeasurementFactor;
 
  public:
   using This = ReceiverDifferenceCarrierPhaseFactorArm;
@@ -1011,8 +1020,11 @@ struct traits<ReceiverDifferenceCarrierPhaseFactorArm>
  * float.
  */
 class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
-    : public gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, false> {
-  using Base = gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, false>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::CarrierPhase, std::tuple<>,
+          gnss::CorrectionPolicy<gnss::CarrierPhase>,
+          gnss::ReferenceDifferences> {
+  using Base = PositionMeasurementFactor;
 
  public:
   using This = SatelliteDifferenceCarrierPhaseFactor;
@@ -1073,8 +1085,11 @@ struct traits<SatelliteDifferenceCarrierPhaseFactor>
 
 /// Satellite-corrected phase factor with lever arm and eliminated clock.
 class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
-    : public gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, true> {
-  using Base = gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, true>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::CarrierPhase, std::tuple<>,
+          gnss::CorrectionPolicy<gnss::CarrierPhase>,
+          gnss::ReferenceDifferences> {
+  using Base = PoseMeasurementFactor;
 
  public:
   using This = SatelliteDifferenceCarrierPhaseFactorArm;
