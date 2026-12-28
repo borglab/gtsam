@@ -314,20 +314,30 @@ In the factor graph, **only ambiguity variables $N$ and $\Delta N$ are expressed
 ## 4. Measurement factors
 
 [`MeasurementFactor`](../GnssMeasurementFactor.h) derives directly from `NoiseModelFactor` and owns the stored epoch, graph keys, and raw residual and Jacobian evaluation.
-Its leading keys supply the antenna state either directly or through a body pose and fixed offset (`Arm = true`, Section 5), while the remaining keys bind the remaining model arguments.
-
-| Row layout | Storage and key binding | Weighting |
-| --- | --- | --- |
-| Epoch batch | Struct-of-arrays epoch (`Epoch<Model>`) with shared keys and optional per-row keys | Independent observation sigmas and optional robust weighting (`Diagonal` or `IndependentRobust`) |
-| Clock-eliminating epoch | The same raw rows, with a dedicated intermediate factor layer | Shared-reference covariance, with `SharedClockRobust` for per-satellite weights |
+The four receiver bases in Section 5 supply the antenna state and its derivatives.
+The remaining keys bind shared scalars such as the receiver clock and per-observation variables such as ambiguities.
 
 ```cpp
-template <class Model, bool Arm, class States, class Clocks, class Policy>
+template <class Model, class States, class Clocks, class Policy,
+          class Rows = IndependentRows>
 class MeasurementFactor;
 ```
 
-`Policy` selects the row layout and epoch preparation, while every concrete GNSS factor exposes the uniform `NoiseModelFactor` interface (`unwhitenedError`, `whitenedError`, `error`, `linearize`, `noiseModel`, and `cloneWithNewNoiseModel`) so graph algorithms such as GNC can replace noise models consistently.
-Under `GTSAM_ALLOW_DEPRECATED_SINCE_V43`, single-observation 4.3 constructors populate a one-row batch with the caller-supplied `SharedNoiseModel`; calling `addIndependent()` appends rows and rebuilds the independent noise model for every non-eliminating batch.
+`Policy` prepares observations and predicts one measurement at a time.
+The `Rows` helper determines the residual dimension, the noise model and the transformation applied before whitening.
+
+| Helper | Residuals for $M$ observations | Weighting |
+| --- | --- | --- |
+| `IndependentRows` | $M$ raw rows | Independent sigmas with optional robust weighting |
+| `ReferenceDifferences` | $\max(0,M-1)$ differences | Shared reference covariance, with `SharedClockRobust` for per-satellite weights |
+
+Both helpers use the same `Epoch<Model>` and key bindings.
+The factor applies the helper once to the raw error vector or to all columns of the augmented system $[A \mid -r]$.
+This keeps the reference sign consistent across the residual, receiver derivatives and satellite-specific derivatives.
+An empty batch or a reference without targets contributes no information. Its linearization retains the factor's keys and column widths.
+
+Every concrete GNSS factor exposes the `NoiseModelFactor` interface, including `cloneWithNewNoiseModel`, so graph algorithms such as GNC can replace noise models.
+With `GTSAM_ALLOW_DEPRECATED_SINCE_V43`, single-observation constructors retain their supplied noise model until the next observation extends the batch.
 
 ### 4.1. Epoch batches
 
@@ -366,7 +376,7 @@ By contrast, the `ReceiverDifference` epoch adds $c\Delta b$ directly to each si
 (gnss-clock-elimination)=
 ### 4.2. Clock elimination
 
-`ClockEliminatingMeasurementFactor` applies the same reference-minus-target transform to residuals and Jacobians for code, phase and [single-difference Doppler](SingleDifferenceDopplerFactors.ipynb).
+`ReferenceDifferences` applies the same reference-minus-target transform to residuals and Jacobians for code, phase and [single-difference Doppler](SingleDifferenceDopplerFactors.ipynb).
 Construct the batch with the receiver key or keys, a `LeverArm` for Arm variants and an optional robust estimator.
 Call `add` once per satellite with its model, measurement and standard deviation, including any correction and ambiguity keys.
 The first observation is the reference. For $M$ observations, `epoch().size()` is $M$ and `dim()` is $\max(0,M-1)$. At least two observations are needed to constrain the state.
@@ -376,7 +386,7 @@ Each observation $z_s$ is **rover minus base** in meters, which cancels the comm
 Following [RTKLIB's sign convention](https://github.com/tomojitakasu/RTKLIB/blob/71db0ffa0d9735697c6adfd06fdf766d0e5ce807/src/rtkpos.c#L1032-L1055), both prediction and measurement take **reference $j$ minus target $i$** to cancel the receiver clock difference.
 
 `DoubleDifferencePseudorangeFactor` stores one `DifferencedPseudorange` per satellite (Section 2.1).
-The shared evaluator computes the receiver transformation once and evaluates all rows, after which the clock-eliminating layer subtracts each target from the first row and jointly whitens the result.
+The receiver base evaluates the antenna state once. The helper subtracts each target from the first row, and the factor whitens the differences jointly.
 
 $$
 e_i=g_j(p_R)-g_i(p_R)-(z_j-z_i).
@@ -430,22 +440,36 @@ Keep the clock explicit with `ReceiverDifference*` or `Differential*` to share i
 ## 5. Antenna coordinates and derivatives
 
 `MeasurementFactor` stores the optional navigation-to-ECEF transform once per epoch and exposes it through `ecefTnav()`.
-The factor also inherits [`ArmStorage<Arm>`](../GnssCommon.h).
-When `Arm = false`, the empty base adds no storage and the first key represents antenna position (`Point3`) or velocity (`Vector3`) in the receiver state frame.
-When `Arm = true`, the first key holds the body pose (`Pose3`), Doppler factors add the body origin's velocity as the second key, and every `FactorArm` constructor stores one `gnss::LeverArm` (exposed via `arm()`) whose body-frame offset $b$ points from the body origin to the [antenna phase center](https://gssc.esa.int/navipedia/index.php/Receiver_Antenna_Phase_Centre) in meters.
+The receiver base fixes the leading variables of the factor and implements `antennaState()`.
+The common evaluator calls this virtual method once before the satellite loop. Residual evaluation passes a null Jacobian pointer.
+For linearization, each satellite gradient multiplies the fixed-size derivative blocks returned by that same method.
+
+| Receiver base | Leading variables | Antenna state | Derivative blocks |
+| --- | --- | --- | --- |
+| `PositionMeasurementFactor` | `Point3` | Antenna position in ECEF | $3 \times 3$ |
+| `PoseMeasurementFactor` | `Pose3` | Antenna position in ECEF | $3 \times 6$ |
+| `VelocityMeasurementFactor` | `Vector3` | Antenna velocity in the receiver frame | $3 \times 3$ |
+| `PoseVelocityMeasurementFactor` | `Pose3`, `Vector3` | Antenna velocity in the receiver frame | $3 \times 6$, $3 \times 3$ |
+
+Only the two pose bases store a [`LeverArm`](../GnssCommon.h). Its offset $b$ points from the body origin to the antenna phase center in body coordinates, in meters.
+The concrete `FactorArm` classes expose this geometry through `arm()`.
+
+**Migrating custom factors.** Replace the former `MeasurementFactor<Model, Arm, ...>` base with the receiver base that matches the physical variables.
+Pass the observation model, shared scalar tuple, prediction policy and optional row helper in that order. The receiver base supplies the state tuple.
+For example, the two Doppler variants below take the same leading variables but have different clock keys and row layouts.
 
 ```cpp
-template <bool Arm>
-struct ArmStorage {};
+// Inside gtsam::gnss, the ordinary batch uses two clock biases.
+using BodyRate = PoseVelocityMeasurementFactor<RangeRate>;
 
-template <>
-struct ArmStorage<true> {
-  LeverArm arm_;
-};
-
-template <bool Arm>
-using PositionState = std::conditional_t<Arm, Pose3, Point3>;
+// Differencing removes both clock keys and leaves the pose and velocity.
+using DifferencedBodyRate = PoseVelocityMeasurementFactor<
+    RangeRate, std::tuple<>, RangePolicy<RangeRate, 0, true>,
+    ReferenceDifferences>;
 ```
+
+Rebuild downstream binaries after changing the inheritance hierarchy.
+The concrete factor constructors, key order and serialized fields stay the same.
 
 ### 5.1. Antenna position
 
@@ -486,7 +510,7 @@ $$
 v_{\mathrm{nav}}=v_o+Rw,\qquad D_Rv_{\mathrm{nav}}=-R[w]_\times.
 $$
 
-At insertion time, `MeasurementFactor::appendObservation` rotates the fixed ECEF coefficient $a$ (Section 1.3) into the velocity key's frame for both direct and arm factors.
+At insertion time, the [Doppler policy](../DopplerFactor.h) rotates the fixed ECEF coefficient $a$ (Section 1.3) into the velocity key's frame for both direct and arm factors.
 The direct factor uses the velocity key unchanged. Translation has no effect on either velocity prediction.
 With $g=(Q^\mathsf{T}a)^\mathsf{T}$, the range-rate term equals $g v_{\mathrm{nav}}$, yielding the pose and velocity Jacobian blocks.
 
@@ -495,7 +519,6 @@ H_T=\begin{bmatrix}gD_Rv_{\mathrm{nav}} & 0_{1\times3}\end{bmatrix},
 \qquad H_{v_o}=g.
 $$
 
-The [pseudorange epoch](../PseudorangeFactor.h) declares `ArmStates = std::tuple<Pose3>`, while both [Doppler epochs](../DopplerFactor.h) declare `ArmStates = std::tuple<Pose3, Vector3>`, selecting the matching `LeverArm` overload once per batch.
 In Section 6, the table omits the `Factor` and `FactorArm` suffixes; start with the leading state keys in the selected variant's column and append the additional keys in the listed order.
 
 ## 6. Composition of the public factors
