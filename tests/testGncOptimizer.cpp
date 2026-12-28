@@ -650,6 +650,33 @@ TEST(GncOptimizer, ZeroDimensionalFactor) {
 }
 
 /* ************************************************************************* */
+// Known labels on zero-row measurements are valid, but missing slots are not.
+TEST(GncOptimizer, KnownZeroDimensionalFactors) {
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<PriorFactor<Vector>>(X(0), Vector(0),
+                                            noiseModel::Unit::Create(0));
+  graph.emplace_shared<PriorFactor<Point3>>(X(1), Point3::Zero(),
+                                            noiseModel::Unit::Create(3));
+  graph.push_back(graph[0]);
+  graph.resize(4);  // Leave the last slot null.
+  Values values;
+  values.insert(X(1), Point3(1, 2, 3));
+  GncParams<LevenbergMarquardtParams> params;
+  params.setKnownInliers({0});
+  params.setKnownOutliers({2});
+  using Optimizer = GncOptimizer<decltype(params)>;
+  Optimizer optimizer(graph, values, params);
+  const auto weighted = optimizer.makeWeightedGraph(optimizer.getWeights());
+  EXPECT(!weighted[0] && weighted[1] && !weighted[2] && !weighted[3]);
+  EXPECT(optimizer.optimize().at<Point3>(X(1)).norm() < 1e-5);
+  params.setKnownInliers({3});
+  CHECK_EXCEPTION(Optimizer(graph, values, params), std::runtime_error);
+  params.setKnownOutliers({4});
+  params.knownInliers.clear();
+  CHECK_EXCEPTION(Optimizer(graph, values, params), std::runtime_error);
+}
+
+/* ************************************************************************* */
 // A scalar loop weight must preserve the weak direction of a correlated factor.
 TEST(GncOptimizer, CorrelatedLoopWeight) {
   Values values;

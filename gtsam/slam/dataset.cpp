@@ -508,13 +508,17 @@ template <> struct ParseMeasurement<BearingRange2D> {
   // The actual parser
   std::optional<BinaryMeasurement<BearingRange2D>>
   operator()(std::istream &is, const std::string &tag) {
+    // Check the tag first: reading ids from any other line can fail the stream.
+    if (tag != "BR" && tag != "LANDMARK")
+      return std::nullopt;
+
     size_t id1, id2;
     is >> id1 >> id2;
     double bearing, range, bearing_std, range_std;
 
     if (tag == "BR") {
       is >> bearing >> range >> bearing_std >> range_std;
-    } else if (tag == "LANDMARK") {
+    } else {
       // A landmark measurement, converted to bearing-range
       double lmx, lmy;
       double v1, v2, v3;
@@ -536,8 +540,6 @@ template <> struct ParseMeasurement<BearingRange2D> {
         bearing_std = 1;
         range_std = 1;
       }
-    } else {
-      return std::nullopt;
     }
 
     // optional filter
@@ -727,6 +729,20 @@ class DoubleWriter {
   DatasetPrecision precision_;
   int defaultDigits_;
 };
+
+noiseModel::Gaussian::shared_ptr poseEdgeGaussian(SharedNoiseModel model) {
+  if (auto robust = std::dynamic_pointer_cast<noiseModel::Robust>(model)) {
+    model = robust->noise();
+  }
+
+  auto gaussian = std::dynamic_pointer_cast<noiseModel::Gaussian>(model);
+  if (!gaussian) {
+    model->print("model\n");
+    throw std::invalid_argument("writeG2o: invalid noise model!");
+  }
+  return gaussian;
+}
+
 }  // namespace
 
 /* ************************************************************************* */
@@ -880,13 +896,7 @@ void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
   for (const auto &factor_ : graph) {
     auto factor = std::dynamic_pointer_cast<BetweenFactor<Pose2>>(factor_);
     if (factor) {
-      SharedNoiseModel model = factor->noiseModel();
-      auto gaussianModel =
-          std::dynamic_pointer_cast<noiseModel::Gaussian>(model);
-      if (!gaussianModel) {
-        model->print("model\n");
-        throw std::invalid_argument("writeG2o: invalid noise model!");
-      }
+      auto gaussianModel = poseEdgeGaussian(factor->noiseModel());
       Matrix3 Info = gaussianModel->R().transpose() * gaussianModel->R();
       Pose2 pose = factor->measured(); //.inverse();
       stream << "EDGE_SE2 " << index(factor->key<1>()) << " "
@@ -903,14 +913,7 @@ void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
     auto factor3D = std::dynamic_pointer_cast<BetweenFactor<Pose3>>(factor_);
 
     if (factor3D) {
-      SharedNoiseModel model = factor3D->noiseModel();
-
-      std::shared_ptr<noiseModel::Gaussian> gaussianModel =
-          std::dynamic_pointer_cast<noiseModel::Gaussian>(model);
-      if (!gaussianModel) {
-        model->print("model\n");
-        throw std::invalid_argument("writeG2o: invalid noise model!");
-      }
+      auto gaussianModel = poseEdgeGaussian(factor3D->noiseModel());
       Matrix6 Info = gaussianModel->R().transpose() * gaussianModel->R();
       const Pose3 pose3D = factor3D->measured();
       const Point3 p = pose3D.translation();

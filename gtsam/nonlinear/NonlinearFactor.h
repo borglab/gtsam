@@ -173,18 +173,22 @@ public:
     return shared_ptr();
   }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /**
    * Creates a shared_ptr clone of the
    * factor with different keys using
    * a map from old->new keys
+   * @deprecated Construct the factor with the desired keys.
    */
   virtual shared_ptr rekey(const std::map<Key,Key>& rekey_mapping) const;
 
   /**
    * Clones a factor and fully replaces its keys
    * @param new_keys is the full replacement set of keys
+   * @deprecated Construct the factor with the desired keys.
    */
   virtual shared_ptr rekey(const KeyVector& new_keys) const;
+#endif
 
   /**
    * Should the factor be evaluated in the same thread as the caller

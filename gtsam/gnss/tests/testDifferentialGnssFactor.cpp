@@ -537,7 +537,7 @@ TEST(DifferentialGnssFactor, ClockSecondsAndRepeatedKeys) {
                 1e-12);
   const DoubleDifferencePseudorangeFactor empty(X(1));
   DOUBLES_EQUAL(0., empty.error(Values()), 0.);
-  EXPECT_LONGS_EQUAL(0, empty.linearize(Values())->size());
+  EXPECT(empty.linearize(Values())->keys() == empty.keys());
   DoubleDifferencePseudorangeFactor single(X(1));
   single.add({p, sat, sat}, -1., 2.);
   DOUBLES_EQUAL(0., single.error(values), 1e-12);
@@ -769,8 +769,8 @@ TEST(DifferentialGnssFactor, SatelliteDifferenceEdgeCasesAndKeys) {
   EXPECT_LONGS_EQUAL(0, static_cast<long>(emptyPhase.dim()));
   DOUBLES_EQUAL(0.0, emptyCode.error(vals), 0.0);
   DOUBLES_EQUAL(0.0, emptyPhase.error(vals), 0.0);
-  EXPECT_LONGS_EQUAL(0, static_cast<long>(emptyCode.linearize(vals)->size()));
-  EXPECT_LONGS_EQUAL(0, static_cast<long>(emptyPhase.linearize(vals)->size()));
+  EXPECT(emptyCode.linearize(vals)->keys() == emptyCode.keys());
+  EXPECT(emptyPhase.linearize(vals)->keys() == emptyPhase.keys());
 
   SatelliteDifferencePseudorangeFactor singleCode(X(1));
   singleCode.add(B(1), {sat, 0.0}, 10.5, 0.5);
@@ -779,8 +779,8 @@ TEST(DifferentialGnssFactor, SatelliteDifferenceEdgeCasesAndKeys) {
   DOUBLES_EQUAL(0.0, singleCode.error(vals), 1e-12);
   DOUBLES_EQUAL(0.0, singlePhase.error(vals), 1e-12);
   EXPECT_LONGS_EQUAL(0, static_cast<long>(singleCode.dim()));
-  EXPECT_LONGS_EQUAL(0, static_cast<long>(singleCode.linearize(vals)->size()));
-  EXPECT_LONGS_EQUAL(0, static_cast<long>(singlePhase.linearize(vals)->size()));
+  EXPECT(singleCode.linearize(vals)->keys() == singleCode.keys());
+  EXPECT(singlePhase.linearize(vals)->keys() == singlePhase.keys());
 
   // Repeated correction/ambiguity keys in their own roles succeed, while
   // conflicting roles throw and leave the factor unchanged.

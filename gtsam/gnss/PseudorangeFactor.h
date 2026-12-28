@@ -640,7 +640,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 5)
+    if (version != 6)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeClockBatch(ar, *this);
   }
@@ -759,7 +759,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 5)
+    if (version != 6)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeClockBatch(ar, *this);
   }
@@ -1095,7 +1095,7 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 2)
+    if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -1163,7 +1163,7 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 2)
+    if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -1179,12 +1179,12 @@ struct traits<SatelliteDifferencePseudorangeFactorArm>
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactor, 3)
 BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactorArm, 4)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 5)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 5)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 6)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 6)
 BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactor, 5)
 BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactorArm, 6)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactor, 2)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactorArm, 2)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactor, 3)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactorArm, 3)
 BOOST_CLASS_VERSION(gtsam::PseudorangeFactor, 1)
 BOOST_CLASS_VERSION(gtsam::PseudorangeFactorArm, 1)
 BOOST_CLASS_VERSION(gtsam::ReceiverDifferencePseudorangeFactor, 1)

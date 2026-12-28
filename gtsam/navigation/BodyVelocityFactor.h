@@ -127,17 +127,8 @@ class GTSAM_EXPORT BodyVelocityFactor
                      const Vector3& angularVelocity,
                      const Pose3& body_P_sensor);
 
-  /**
-   * Velocity of a body-fixed point in a frame fixed to the body,
-   *   bRs^T * (nRb^T * velocity + angularVelocity x b_t_s),
-   * the measurement model shared by the factors on body-frame velocities. The
-   * Jacobians with respect to the poses are for right perturbations.
-   *
-   * @param pose            body pose nTb.
-   * @param velocity        navigation-frame velocity of the body origin.
-   * @param angularVelocity body-frame angular velocity.
-   * @param body_P_sensor   pose (bRs, b_t_s) of the frame at the point.
-   */
+  /// Convenience wrapper for the shared rigid-body kinematics VelocityAtFrame.
+  /// Both pose Jacobians use right perturbations.
   static Vector3 SensorVelocity(const Pose3& pose, const Vector3& velocity,
                                 const Vector3& angularVelocity,
                                 const Pose3& body_P_sensor,
@@ -225,7 +216,7 @@ struct traits<BodyVelocityFactor> : public Testable<BodyVelocityFactor> {};
  *
  * Do not use this factor if all measured velocities are zero by assumption,
  * because they pull the scale toward zero. For the non-holonomic constraint,
- * use NhcFactorCalib.
+ * use NhcFactor.
  *
  * To leave a part out of the estimation, such as the scale or the lever arm,
  * hold it at its prior value with a small sigma, e.g., 1e-6.

@@ -192,7 +192,7 @@ void ISAM2Clique::restoreFromOriginals(const Vector& originalValues,
                                        VectorValues* delta) const {
   size_t pos = 0;
   for (Key frontal : conditional_->frontals()) {
-    auto v = delta->at(frontal);
+    auto& v = delta->at(frontal);
     v = originalValues.segment(pos, v.size());
     pos += v.size();
   }

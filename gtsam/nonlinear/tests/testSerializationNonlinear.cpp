@@ -18,12 +18,14 @@
 
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/nonlinear/ISAM2.h>
+#include <gtsam/nonlinear/LinearContainerFactor.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/geometry/PinholeCamera.h>
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Cal3_S2.h>
 #include <gtsam/geometry/Cal3DS2.h>
 #include <gtsam/geometry/Cal3Bundler.h>
+#include <gtsam/slam/BetweenFactor.h>
 
 #include <gtsam/base/serializationTestHelpers.h>
 #include <CppUnitLite/TestHarness.h>
@@ -53,6 +55,7 @@ BOOST_CLASS_EXPORT_GUID(gtsam::PriorFactor<gtsam::Pose3>, "gtsam::PriorFactor<gt
 BOOST_CLASS_EXPORT_GUID(gtsam::JacobianFactor, "gtsam::JacobianFactor")
 BOOST_CLASS_EXPORT_GUID(gtsam::HessianFactor , "gtsam::HessianFactor")
 BOOST_CLASS_EXPORT_GUID(gtsam::GaussianConditional , "gtsam::GaussianConditional")
+BOOST_CLASS_EXPORT_GUID(gtsam::LinearContainerFactor , "gtsam::LinearContainerFactor")
 
 
 /* ************************************************************************* */
@@ -222,6 +225,40 @@ TEST(Serialization, ISAM2) {
     EXPECT(false);
   }
   EXPECT(assert_equal(p1, p2));
+}
+
+// The weights of robust factors on a fixed variable follow the estimate. They
+// have to do so in a loaded solver as well.
+TEST(Serialization, ISAM2RobustWeights) {
+  const Key state = 1, bias = 2;
+  const Pose3 origin, away(Rot3(), Point3(3, 0, 0));
+  const auto weak = noiseModel::Isotropic::Sigma(6, 1.0);
+  const auto robust =
+      noiseModel::Robust::Create(noiseModel::mEstimator::Huber::Create(1.345),
+                                 noiseModel::Isotropic::Sigma(6, 0.1));
+  NonlinearFactorGraph graph, sensor;
+  graph.addPrior(state, origin, weak);
+  graph.emplace_shared<BetweenFactor<Pose3>>(state, bias, origin, weak);
+  sensor.addPrior(bias, away, robust);
+  Values values;
+  values.insert(state, origin);
+  values.insert(bias, origin);
+  FastMap<Key, int> biasLast;
+  biasLast[bias] = 1;
+
+  ISAM2 solver, loaded;
+  solver.update(graph, values, FactorIndices(), biasLast);
+  solver.marginalizeLeaves({state});
+  solver.update(sensor);
+  deserializeFromString(serializeToString(solver), loaded);
+  for (size_t i = 0; i < 9; ++i) {
+    solver.update(sensor);
+    loaded.update(sensor);
+  }
+  // Nine good measurements against a prior with information 0.5
+  const Pose3 estimate = solver.calculateEstimate<Pose3>(bias);
+  EXPECT_DOUBLES_EQUAL(3.0 * 1000 / 1000.5, estimate.x(), 1e-2);
+  EXPECT(assert_equal(estimate, loaded.calculateEstimate<Pose3>(bias), 1e-9));
 }
 
 /* ************************************************************************* */

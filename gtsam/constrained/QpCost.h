@@ -112,12 +112,20 @@ class GTSAM_EXPORT QpCost : public NonlinearFactor {
     return NonlinearFactor::shared_ptr(new This(*this));
   }
 
-  /// Rename selected keys in both the cost and its Gaussian representations.
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /**
+   * Rename selected keys in both the cost and its Gaussian representations.
+   * @deprecated Construct the cost with the desired keys.
+   */
   NonlinearFactor::shared_ptr rekey(
       const std::map<Key, Key>& mapping) const override;
 
-  /// Replace all keys, preserving the order of the coefficient blocks.
+  /**
+   * Replace all keys, preserving the order of the coefficient blocks.
+   * @deprecated Construct the cost with the desired keys.
+   */
   NonlinearFactor::shared_ptr rekey(const KeyVector& newKeys) const override;
+#endif
 
  private:
   struct Expansion;

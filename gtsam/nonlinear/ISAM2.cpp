@@ -28,6 +28,7 @@
 #include <gtsam/linear/internal/PivotCheck.h>
 #include <gtsam/linear/GaussianBayesTreeQueries.h>
 #include <gtsam/nonlinear/LinearContainerFactor.h>
+#include <gtsam/nonlinear/internal/RobustLinearization.h>
 
 #include <algorithm>
 #include <map>
@@ -111,21 +112,25 @@ GaussianFactorGraph ISAM2::relinearizeAffectedFactors(
         useCachedLinear = false;
     }
     if (inside) {
+      // Robust weights on fixed variables follow the estimate, so the cached
+      // linear factor is out of date.
+      const NoiseModelFactor* reweighted =
+          internal::asRobustOn(reweightedVariables(), nonlinearFactors_[idx]);
       GaussianFactor::shared_ptr linearFactor;
-      if (useCachedLinear && linearFactors_[idx]) {
+      if (useCachedLinear && !reweighted && linearFactors_[idx]) {
 #ifdef GTSAM_EXTRA_CONSISTENCY_CHECKS
         assert(linearFactors_[idx]->keys() == nonlinearFactors_[idx]->keys());
 #endif
         linearFactor = linearFactors_[idx];
       } else {
-        linearFactor = nonlinearFactors_[idx]->linearize(theta_);
-        if (params_.cacheLinearizedFactors) {
+        linearFactor =
+            reweighted ? internal::linearizeRobust(*reweighted, theta_, delta_)
+                       : nonlinearFactors_[idx]->linearize(theta_);
 #ifdef GTSAM_EXTRA_CONSISTENCY_CHECKS
-          assert(!linearFactor ||
-                 linearFactor->keys() == nonlinearFactors_[idx]->keys());
+        assert(!linearFactor ||
+               linearFactor->keys() == nonlinearFactors_[idx]->keys());
 #endif
-          linearFactors_[idx] = linearFactor;
-        }
+        linearFactors_[idx] = linearFactor;
       }
       if (linearFactor) linearized.push_back(linearFactor);
     } else if (crossingFactors && params_.cacheLinearizedFactors &&
@@ -262,19 +267,19 @@ void ISAM2::recalculateBatch(const ISAM2UpdateParams& updateParams,
   gttoc(ordering);
 
   gttic(linearize);
-  auto linearized = nonlinearFactors_.linearize(theta_);
-  if (params_.cacheLinearizedFactors) linearFactors_ = *linearized;
+  linearizeAll();
   gttoc(linearize);
 
   gttic(eliminate);
   ISAM2BayesTree::shared_ptr bayesTree =
       ISAM2JunctionTree(
-          GaussianEliminationTree(*linearized, affectedFactorsVarIndex, order))
+          GaussianEliminationTree(linearFactors_, affectedFactorsVarIndex,
+                                  order))
           .eliminate(params_.getEliminationFunction())
           .first;
   internal::HardColumns hardColumns;
   const auto diagonal =
-      internal::unconstrainedHessianDiagonal(*linearized, &hardColumns);
+      internal::unconstrainedHessianDiagonal(linearFactors_, &hardColumns);
   internal::checkTreePivots(*bayesTree, diagonal, pivotTolerance(params_),
                             &hardColumns);
   gttoc(eliminate);
@@ -460,6 +465,25 @@ void ISAM2::addVariables(const Values& newTheta,
 }
 
 /* ************************************************************************* */
+bool ISAM2::anyRobust(const NonlinearFactorGraph& factors) {
+  return std::any_of(factors.begin(), factors.end(), internal::asRobust);
+}
+
+/* ************************************************************************* */
+const KeySet& ISAM2::reweightedVariables() const {
+  static const KeySet none;
+  const bool dogleg =
+      std::holds_alternative<ISAM2DoglegParams>(params_.optimizationParams);
+  return hasRobustFactors_ && !dogleg ? fixedVariables_ : none;
+}
+
+/* ************************************************************************* */
+void ISAM2::linearizeAll() {
+  linearFactors_ = *internal::linearize(nonlinearFactors_, theta_, delta_,
+                                        reweightedVariables());
+}
+
+/* ************************************************************************* */
 void ISAM2::removeVariables(const KeySet& unusedKeys) {
   gttic(removeVariables);
 
@@ -517,8 +541,12 @@ ISAM2Result ISAM2::update(const NonlinearFactorGraph& newFactors,
   // Needed before delta update if using Dogleg optimizer.
   addVariables(newTheta, result.details());
 
-  // Update delta if we need it to check relinearization later
-  if (update.relinarizationNeeded(update_count_) && !deltaReplacedMask_.empty())
+  // Update delta if we need it to check relinearization later, or to weight
+  // robust factors
+  hasRobustFactors_ = hasRobustFactors_ || anyRobust(newFactors);
+  if (!deltaReplacedMask_.empty() &&
+      (update.relinarizationNeeded(update_count_) ||
+       !reweightedVariables().empty()))
     updateDelta(updateParams.forceFullSolve);
 
   // 1. Add any new factors \Factors:=\Factors\cup\Factors'.
@@ -550,6 +578,10 @@ ISAM2Result ISAM2::update(const NonlinearFactorGraph& newFactors,
       // 6. Update linearization point for marked variables:
       // \Theta_{J}:=\Theta_{J}+\Delta_{J}.
       theta_.retractMasked(delta_, relinKeys);
+      // Robust weights need theta + delta to stay at the estimate.
+      if (!reweightedVariables().empty()) {
+        for (Key key : relinKeys) delta_.at(key).setZero();
+      }
     }
     result.variablesRelinearized = result.markedKeys.size();
   }
@@ -735,9 +767,14 @@ void ISAM2::marginalizeLeaves(
             }
           }
         }
-        // Create factor graph from factor indices
+        // Create factor graph from factor indices. Linearizing a reweighted
+        // factor again would change its weights, so take the linear factor that
+        // the clique was eliminated with.
         for (const auto index : factorsFromMarginalizedInClique_step1) {
-          graph.push_back(nonlinearFactors_[index]->linearize(theta_));
+          const auto& factor = nonlinearFactors_[index];
+          graph.push_back(internal::asRobustOn(reweightedVariables(), factor)
+                              ? linearFactors_[index]
+                              : factor->linearize(theta_));
         }
 
         // Reeliminate the linear graph to get the marginal and discard the
@@ -806,9 +843,7 @@ void ISAM2::marginalizeLeaves(
   for (const auto index : factorIndicesToRemove) {
     removedFactors.push_back(nonlinearFactors_[index]);
     nonlinearFactors_.remove(index);
-    if (params_.cacheLinearizedFactors) {
-      linearFactors_.remove(index);
-    }
+    linearFactors_.remove(index);
   }
   variableIndex_.remove(factorIndicesToRemove.begin(),
                         factorIndicesToRemove.end(), removedFactors);
@@ -831,11 +866,9 @@ void ISAM2::marginalizeLeaves(
   auto newFactorIndices = nonlinearFactors_.add_factors(nonlinearFactorsToAdd,
                                                         params_.findUnusedFactorSlots);
   // Add cached linear factors.
-  if (params_.cacheLinearizedFactors){
-    linearFactors_.resize(nonlinearFactors_.size());
-    for (std::size_t i = 0; i < nonlinearFactorsToAdd.size(); ++i){
-      linearFactors_[newFactorIndices[i]] = factorsToAdd[i];
-    }
+  linearFactors_.resize(nonlinearFactors_.size());
+  for (std::size_t i = 0; i < nonlinearFactorsToAdd.size(); ++i){
+    linearFactors_[newFactorIndices[i]] = factorsToAdd[i];
   }
   // Augment the variable index
   variableIndex_.augment(factorsToAdd, newFactorIndices);

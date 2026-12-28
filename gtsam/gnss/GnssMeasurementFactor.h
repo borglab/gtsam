@@ -427,12 +427,19 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
 
   /// Assemble and weight the augmented Jacobian.
   GaussianFactor::shared_ptr linearize(const Values& values) const override {
-    if (epoch_.empty()) return std::make_shared<JacobianFactor>();
+    if (epoch_.empty()) return emptyLinearization();
     if (!this->active(values)) return nullptr;
     return linearizeWithNoise(values, assemble(values));
   }
 
  protected:
+  // Keep the linear graph consistent with the nonlinear variable index even
+  // when the batch contributes no residuals.
+  GaussianFactor::shared_ptr emptyLinearization() const {
+    if (this->keys_.empty()) return std::make_shared<JacobianFactor>();
+    return std::make_shared<JacobianFactor>(this->keys_, allocateAugmented(0));
+  }
+
   VerticalBlockMatrix allocateAugmented(Eigen::Index n) const {
     if constexpr (rowKeyCount == 0) {
       return VerticalBlockMatrix(widths, n, true);
@@ -720,7 +727,7 @@ class ClockEliminatingMeasurementFactor
   }
 
   GaussianFactor::shared_ptr linearize(const Values& values) const override {
-    if (!dim()) return std::make_shared<JacobianFactor>();
+    if (!dim()) return this->emptyLinearization();
     if (!this->active(values)) return nullptr;
     auto augmented = this->assemble(values);
     differenceRows(augmented.matrix());

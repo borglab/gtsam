@@ -675,6 +675,49 @@ TEST(dataSet, readG2o3DRobustKernels) {
 }
 
 /* ************************************************************************* */
+// Huber edges retain the original measurements and precisions on plain reload.
+TEST(dataSet, writeG2oHuber) {
+  const string input = findExampleDataFile("pose2example");
+  const auto [expected, initial] = readG2o(input);
+  const auto [robust, values] = readG2o(input, false, KernelFunctionTypeHUBER);
+  const string filename = outputFile(".huber.g2o");
+  writeG2o(*robust, *values, filename);
+  const auto [actual, reloaded] = readG2o(filename);
+  EXPECT(assert_equal(*expected, *actual, 1e-5));
+}
+
+/* ************************************************************************* */
+// Tukey edges retain the full Pose3 information matrix, including cross terms.
+TEST(dataSet, writeG2o3DTukey) {
+  const auto [expected, values] =
+      readG2o(findExampleDataFile("pose3example-offdiagonal"), true);
+  const auto edge = expected->at<BetweenFactor<Pose3>>(0);
+  const auto model = noiseModel::Robust::Create(
+      noiseModel::mEstimator::Tukey::Create(4.6851), edge->noiseModel());
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BetweenFactor<Pose3>>(edge->key1(), edge->key2(),
+                                             edge->measured(), model);
+  const string filename = outputFile(".tukey.g2o");
+  DatasetWriteOptions options;
+  options.measurementPrecision = DatasetPrecision::MaxDigits10;
+  writeG2o(graph, *values, filename, options);
+  const auto [actual, reloaded] = readG2o(filename, true);
+  EXPECT(assert_equal(*expected, *actual, 1e-9));
+}
+
+/* ************************************************************************* */
+// A second robust wrapper is still non-Gaussian after one unwrap.
+TEST(dataSet, writeG2oRejectsNestedRobust) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+  const auto model = noiseModel::Robust::Create(
+      huber, noiseModel::Robust::Create(huber, noiseModel::Unit::Create(3)));
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BetweenFactor<Pose2>>(0, 1, Pose2(), model);
+  CHECK_EXCEPTION(writeG2o(graph, values2D(), outputFile(".nested.g2o")),
+                  std::invalid_argument);
+}
+
+/* ************************************************************************* */
 // With default options the writers keep their historical six significant
 // digits, so committed datasets stay reproducible.
 TEST(dataSet, writeG2oDefaultPrecisionIsUnchanged) {
@@ -987,6 +1030,59 @@ TEST(dataSet, shortestRoundTripWritesReloadableFilesInCommaLocale) {
     }
   }
 }
+
+/* ************************************************************************* */
+namespace skipped_lines_2d {
+
+const string kVertices =
+    "VERTEX_SE2 0 0 0 0\nVERTEX_SE2 1 1 0 0\nVERTEX_SE2 2 2 0 0\n";
+const string kEdge01 = "EDGE_SE2 0 1 1 0 0 100 0 0 100 0 1000\n";
+const string kEdge12 = "EDGE_SE2 1 2 1 0 0 100 0 0 100 0 1000\n";
+const string kEdge02 = "EDGE_SE2 0 2 2 0 0 100 0 0 100 0 1000\n";
+const string kLandmarks = "BR 1 7 0.5 2 0.1 0.2\nLANDMARK 2 8 3 4 1 0 1\n";
+
+string writeFile(const string& contents) {
+  const string filename = outputFile(".skipped.g2o");
+  ofstream(filename) << contents;
+  return filename;
+}
+
+// Lines that load2D does not use must not affect the lines after them, however
+// few numbers they contain.
+TEST(dataSet, readG2oSkipsUnusedLines) {
+  const auto [expectedGraph, expectedValues] =
+      readG2o(writeFile(kVertices + kEdge01 + kEdge12 + kLandmarks));
+  CHECK(expectedGraph->size() == 4);
+  CHECK(expectedValues->size() == 5);
+
+  for (const string line : {"FIX 0", "FIX 0 1", "# loop closures", "#"}) {
+    const string skipped = line + "\n";
+    const auto [graph, values] =
+        readG2o(writeFile(kVertices + skipped + kEdge01 + skipped + kEdge12 +
+                          skipped + kLandmarks));
+    EXPECT(assert_equal(*expectedGraph, *graph));
+    EXPECT(assert_equal(*expectedValues, *values));
+  }
+}
+
+// An edge beyond maxIndex is left out, but the edges after it are kept.
+TEST(dataSet, load2DKeepsEdgesAfterMaxIndex) {
+  const auto [graph, values] = load2D(
+      writeFile(kVertices + kEdge01 + kEdge12 + kEdge02 + kEdge01), nullptr, 1);
+  EXPECT_LONGS_EQUAL(2, graph->size());
+  EXPECT_LONGS_EQUAL(2, values->size());
+}
+
+// A malformed edge is still an error, also after a skipped line.
+TEST(dataSet, readG2oRejectsMalformedEdge) {
+  const string malformed = "EDGE_SE2 0 1 oops\n";
+  CHECK_EXCEPTION(readG2o(writeFile(kVertices + malformed)),
+                  std::runtime_error);
+  CHECK_EXCEPTION(readG2o(writeFile(kVertices + "FIX 0\n" + malformed)),
+                  std::runtime_error);
+}
+
+}  // namespace skipped_lines_2d
 
 /* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr); }

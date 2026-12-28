@@ -123,10 +123,13 @@ public:
     return NonlinearFactor::shared_ptr(new LinearContainerFactor(factor_,linearizationPoint_));
   }
 
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /**
    * Creates a shared_ptr clone of the
    * factor with different keys using
    * a map from old->new keys
+   * @deprecated Rebuild the Gaussian factor and any linearization point
+   * with the desired keys.
    */
   NonlinearFactor::shared_ptr rekey(
       const std::map<Key, Key>& rekey_mapping) const override;
@@ -134,8 +137,11 @@ public:
   /**
    * Clones a factor and fully replaces its keys
    * @param new_keys is the full replacement set of keys
+   * @deprecated Rebuild the Gaussian factor and any linearization point
+   * with the desired keys.
    */
   NonlinearFactor::shared_ptr rekey(const KeyVector& new_keys) const override;
+#endif
 
   /// Casting syntactic sugar
   inline bool hasLinearizationPoint() const { return linearizationPoint_.has_value(); }
