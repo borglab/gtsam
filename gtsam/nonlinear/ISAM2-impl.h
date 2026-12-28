@@ -159,7 +159,7 @@ struct GTSAM_EXPORT UpdateImpl {
     for (const auto index : updateParams_.removeFactorIndices) {
       removedFactors.push_back(nonlinearFactors->at(index));
       nonlinearFactors->remove(index);
-      if (params_.cacheLinearizedFactors) linearFactors->remove(index);
+      linearFactors->remove(index);
     }
 
     // Remove removed factors from the variable index so we do not attempt to

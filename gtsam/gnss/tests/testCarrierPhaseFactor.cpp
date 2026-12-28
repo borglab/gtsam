@@ -770,8 +770,7 @@ TEST(TestDoubleDifferenceCarrierPhaseFactor, ScalarNoiseAndAppend) {
     EXPECT_DOUBLES_EQUAL(factor.NoiseModelFactor::error(values),
                          factor.error(values), 1e-9);
     factor.add(3, next, 3.0, 0.6);
-    DoubleDifferenceCarrierPhaseFactor batch(
-        0, gnss::ClockElimination::DoubleDifference, estimator);
+    DoubleDifferenceCarrierPhaseFactor batch(0, estimator);
     batch.add(1, reference, 2.0, 0.0);
     batch.add(2, target, 5.0, 0.4);
     batch.add(3, next, 3.0, 0.6);

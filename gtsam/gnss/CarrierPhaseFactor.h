@@ -445,13 +445,11 @@ struct traits<CarrierPhaseFactorArm>
 
 namespace gnss::detail {
 inline void checkDoubleDifferencePhase(
-    bool ddMode, const Epoch<DifferencedCarrierPhase>& epoch,
-    const KeyVector& keys, Key ambiguityKey) {
-  if (ddMode && !epoch.empty()) {
-    if (ambiguityKey == keys[1]) {
-      throw std::invalid_argument(
-          "DD phase reference ambiguity must be distinct");
-    }
+    const Epoch<DifferencedCarrierPhase>& epoch, const KeyVector& keys,
+    Key ambiguityKey) {
+  if (!epoch.empty() && ambiguityKey == keys[1]) {
+    throw std::invalid_argument(
+        "DD phase reference ambiguity must be distinct");
   }
 }
 }  // namespace gnss::detail
@@ -514,21 +512,22 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
 
  public:
   /**
-   * Construct an empty epoch. In DD mode the first row is the reference.
-   * In either mode, a Block estimator gives the whole batch one weight, and a
-   * Scalar estimator gives each satellite its own.
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param positionKey Rover position in ECEF meters.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
    */
   explicit DoubleDifferenceCarrierPhaseFactor(
       Key positionKey,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(positionKey, mode, robust) {}
+      : Base(positionKey, robust) {}
 
   /// Append a satellite observation and its ambiguity key.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
-    gnss::detail::checkDoubleDifferencePhase(
-        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey);
+    gnss::detail::checkDoubleDifferencePhase(this->epoch_, this->keys_,
+                                             ambiguityKey);
     this->addClockEliminated({ambiguityKey}, model, measured, sigma);
   }
 
@@ -564,7 +563,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 7)
+    if (version != 8)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -596,21 +595,23 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
 
  public:
   /**
-   * Construct an empty epoch. In DD mode the first row is the reference.
-   * In either mode, a Block estimator gives the whole batch one weight, and a
-   * Scalar estimator gives each satellite its own.
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param poseKey Body pose in ECEF or the navigation frame.
+   * @param arm Antenna offset and optional frame transform.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
    */
   explicit DoubleDifferenceCarrierPhaseFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(poseKey, mode, robust, {arm}) {}
+      : Base(poseKey, robust, {arm}) {}
 
   /// Append a satellite observation and its ambiguity key.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
-    gnss::detail::checkDoubleDifferencePhase(
-        this->doubleDifferenceMode(), this->epoch_, this->keys_, ambiguityKey);
+    gnss::detail::checkDoubleDifferencePhase(this->epoch_, this->keys_,
+                                             ambiguityKey);
     this->addClockEliminated({ambiguityKey}, model, measured, sigma);
   }
 
@@ -676,7 +677,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 7)
+    if (version != 8)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -885,15 +886,16 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
   SatelliteDifferenceCarrierPhaseFactor() = default;
 
   /**
-   * Construct an empty batch that eliminates the receiver clock internally.
-   * In either mode, a Block estimator gives the whole batch one weight, and a
-   * Scalar estimator gives each satellite its own.
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param receiverPositionKey Receiver position in ECEF meters.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
    */
   explicit SatelliteDifferenceCarrierPhaseFactor(
       Key receiverPositionKey,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(receiverPositionKey, mode, robust) {}
+      : Base(receiverPositionKey, robust) {}
 
   /// Append an observation with explicit correction and ambiguity keys.
   void add(Key differentialCorrectionKey, Key ambiguityKey,
@@ -912,7 +914,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 1)
+    if (version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -935,15 +937,17 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
   SatelliteDifferenceCarrierPhaseFactorArm() = default;
 
   /**
-   * Construct an empty batch that eliminates the receiver clock internally.
-   * In either mode, a Block estimator gives the whole batch one weight, and a
-   * Scalar estimator gives each satellite its own.
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param poseKey Body pose in ECEF or the navigation frame.
+   * @param arm Antenna offset and optional frame transform.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
    */
   SatelliteDifferenceCarrierPhaseFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(poseKey, mode, robust, {arm}) {}
+      : Base(poseKey, robust, {arm}) {}
 
   /// Append an observation with explicit correction and ambiguity keys.
   void add(Key differentialCorrectionKey, Key ambiguityKey,
@@ -965,7 +969,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 1)
+    if (version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -983,8 +987,8 @@ BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactor, 2)
 BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactorArm, 3)
 BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactor, 3)
 BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactorArm, 3)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactor, 7)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactorArm, 7)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactor, 1)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactor, 8)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactorArm, 8)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactor, 2)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactorArm, 2)
 #endif

@@ -309,8 +309,7 @@ using SingleDifferenceDopplerBatch = ClockEliminatingMeasurementFactor<
 
 /**
  * Single-difference Doppler factor for one epoch of satellite range rates.
- * DoubleDifference uses the first satellite as reference with shared noise.
- * Projection (default) eliminates the common drift without selecting a reference.
+ * The first satellite is the reference. The n - 1 differences share its noise.
  *
  * Keys: [velocity (Vector3, ECEF m/s)].
  *
@@ -328,15 +327,17 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   SingleDifferenceDopplerFactor() = default;
   ~SingleDifferenceDopplerFactor() override = default;
 
-  /// Call add(RangeRate, measured, sigma) once per satellite (rates in m/s).
-  /// Projection removes receiver clock drift without a reference satellite.
-  /// Huber weights the epoch by default. For per-satellite projection weights,
-  /// pass noiseModel::mEstimator::Base::Scalar to Huber::Create.
+  /**
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param velocityKey Receiver velocity in m/s.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
+   */
   SingleDifferenceDopplerFactor(
       Key velocityKey,
-      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(velocityKey, mode, robust) {}
+      : Base(velocityKey, robust) {}
 
   /// Append a satellite rate and standard deviation (m/s).
   void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
@@ -353,7 +354,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 2)
+    if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -394,15 +395,19 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   SingleDifferenceDopplerFactorArm() = default;
   ~SingleDifferenceDopplerFactorArm() override = default;
 
-  /// Call add(RangeRate, measured, sigma) once per satellite (rates in m/s).
-  /// Projection removes receiver clock drift without a reference satellite.
-  /// Huber weights the epoch by default. For per-satellite projection weights,
-  /// pass noiseModel::mEstimator::Base::Scalar to Huber::Create.
+  /**
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param poseKey Body pose in ECEF or the navigation frame.
+   * @param velocityKey Receiver velocity in m/s.
+   * @param arm Antenna offset and optional frame transform.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
+   */
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
-      gnss::ClockElimination mode = gnss::ClockElimination::Projection,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, velocityKey}, mode, robust, {arm}) {}
+      : Base({poseKey, velocityKey}, robust, {arm}) {}
 
   /// Append a satellite rate and standard deviation (m/s).
   void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
@@ -422,7 +427,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 2)
+    if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -439,6 +444,6 @@ struct traits<SingleDifferenceDopplerFactorArm>
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 BOOST_CLASS_VERSION(gtsam::DopplerFactor, 1)
 BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 1)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 2)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 2)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 3)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 3)
 #endif

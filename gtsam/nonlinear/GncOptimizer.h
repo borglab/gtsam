@@ -152,6 +152,9 @@ class GncOptimizer {
         factorTypes_[i] = GncFactorType::NonNoiseModel;
         continue;
       }
+      // No chi-squared threshold or weight exists for zero residual rows.
+      // Keep the slot empty so later factor indices stay aligned.
+      if (factor->dim() == 0) continue;
       auto robust =
             std::dynamic_pointer_cast<noiseModel::Robust>(factor->noiseModel());
       // if the factor has a robust loss, we remove the robust loss
@@ -159,28 +162,32 @@ class GncOptimizer {
       factorTypes_[i] = GncFactorType::Normal;
     }
 
-    // check that known inliers are in the graph
-    for (size_t i = 0; i < params.knownInliers.size(); i++){
-      if( params.knownInliers[i] > nfg_.size()-1 || isNullType(factorTypes_[params.knownInliers[i]])) { // outside graph
-        throw std::runtime_error("GncOptimizer::constructor: the user has selected one or more measurements"
-                  "that are not in the factor graph to be known inliers.");
+    // Validate against the input graph. A present factor with zero rows has
+    // no entry in the weighted graph and needs no classification.
+    for (const size_t k : params.knownInliers) {
+      if (k >= graph.size() || !graph[k]) {
+        throw std::runtime_error(
+            "GncOptimizer::constructor: known inlier is not in the factor "
+            "graph.");
       }
-      if (!isNonNoiseModelType(factorTypes_[params.knownInliers[i]])) {
-        factorTypes_[params.knownInliers[i]] = GncFactorType::Inlier;
+      if (!nfg_[k]) continue;
+      if (!isNonNoiseModelType(factorTypes_[k])) {
+        factorTypes_[k] = GncFactorType::Inlier;
       }
     }
-    // check that known outliers are in the graph
-    for (size_t i = 0; i < params.knownOutliers.size(); i++){
-      if( params.knownOutliers[i] > nfg_.size()-1 || isNullType(factorTypes_[params.knownOutliers[i]])) { // outside graph
-        throw std::runtime_error("GncOptimizer::constructor: the user has selected one or more measurements"
-                  "that are not in the factor graph to be known outliers.");
+    for (const size_t k : params.knownOutliers) {
+      if (k >= graph.size() || !graph[k]) {
+        throw std::runtime_error(
+            "GncOptimizer::constructor: known outlier is not in the factor "
+            "graph.");
       }
-      if (!needsWeightUpdate(factorTypes_[params.knownOutliers[i]])) {
-        // it can only be Normal, Inlier, or NonNoiseModel here so this works
-        throw std::runtime_error("GncOptimizer::constructor: the user has selected one or more measurements"
-                  " to be an outlier that is either an inlier or a non noise model factor.");
+      if (!nfg_[k]) continue;
+      if (!needsWeightUpdate(factorTypes_[k])) {
+        throw std::runtime_error(
+            "GncOptimizer::constructor: known outlier is already classified "
+            "or has no noise model.");
       }
-      factorTypes_[params.knownOutliers[i]] = GncFactorType::Outlier;
+      factorTypes_[k] = GncFactorType::Outlier;
     }
 
     // initialize weights (if we don't have prior knowledge of inliers/outliers

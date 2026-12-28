@@ -717,7 +717,7 @@
         <div class="halo t3" data-halo="t3" style="left:14px;top:574px;width:1112px;height:1036px;">
           <span class="halo-label"><span class="halo-dot"></span>Table 3 · Differential Positioning</span>
           <div class="halo-guides">
-            <a class="guide-pill" data-tags="t3 guide" data-slug="clockprojectiongnssfactors" data-fallback="../../../../../gtsam/gnss/doc/ClockProjectionGnssFactors.ipynb" href="../../../../../gtsam/gnss/doc/ClockProjectionGnssFactors.ipynb" target="_top">&#x1F4D6; Clock Projection</a>
+            <a class="guide-pill" data-tags="t3 guide" data-slug="sharedclockgnssfactors" data-fallback="../../../../../gtsam/gnss/doc/SharedClockGnssFactors.ipynb" href="../../../../../gtsam/gnss/doc/SharedClockGnssFactors.ipynb" target="_top">&#x1F4D6; Shared Clock Elimination</a>
             <a class="guide-pill" data-tags="t3 guide" data-slug="ambiguitygraph" data-fallback="../../../../../gtsam/gnss/doc/AmbiguityGraph.ipynb" href="../../../../../gtsam/gnss/doc/AmbiguityGraph.ipynb" target="_top">&#x1F4D6; AmbiguityGraph</a>
             <a class="guide-pill" data-tags="t3 guide" data-slug="gnssarchitecture" data-fallback="../../../../../gtsam/gnss/doc/GnssArchitecture.md" href="../../../../../gtsam/gnss/doc/GnssArchitecture.md" target="_top">&#x1F4D6; Architecture</a>
           </div>
@@ -832,7 +832,7 @@
            data-slug="singledifferencedopplerexample"
            data-fallback="../SingleDifferenceDopplerExample.ipynb"
            data-title="Example · Single-Difference Doppler"
-           data-desc="Row 2.2 · Projection removes receiver clock drift without a reference satellite. Two satellites give one velocity constraint. The example uses a prior to complete the 3D estimate."
+           data-desc="Row 2.2 · Satellite differences remove receiver clock drift. Two satellites give one velocity constraint. The example uses a prior to complete the 3D estimate."
            data-guide-slug="singledifferencedopplerfactors" data-guide-label="SD Doppler Guide"
            data-modal-svgs="SingleDifferenceDopplerFactor.svg"
            href="../SingleDifferenceDopplerExample.ipynb" target="_top"
@@ -853,8 +853,8 @@
            data-slug="doubledifferencegnssfactors"
            data-fallback="../../../../../gtsam/gnss/doc/DoubleDifferenceGnssFactors.ipynb"
            data-title="User Guide · 3.1 Double Difference"
-           data-desc="Eliminates both satellite corrections and receiver clocks (reference differencing or weighted projection). Default RTK choice."
-           data-guide-slug="clockprojectiongnssfactors" data-guide-label="Clock Projection"
+           data-desc="Eliminates both satellite corrections and receiver clocks (correlated reference differencing). Default RTK choice."
+           data-guide-slug="sharedclockgnssfactors" data-guide-label="Shared Clock Elimination"
            data-modal-svgs="DoubleDifferenceCarrierPhaseFactor.svg"
            href="../../../../../gtsam/gnss/doc/DoubleDifferenceGnssFactors.ipynb" target="_top"
            style="left:214px;top:616px;width:330px;height:210px;">
@@ -931,9 +931,9 @@
            data-slug="gnsshybridambiguityexample"
            data-fallback="../GnssHybridAmbiguityExample.ipynb"
            data-title="Example · Hybrid Integer Ambiguities"
-           data-desc="Derives ReceiverDifference and clock-projected DoubleDifference, AmbiguityGraph gauges, LLL/KZ reduction, and K-best MAP vs. BIE."
+           data-desc="Derives ReceiverDifference and DoubleDifference, AmbiguityGraph gauges, LLL/KZ reduction, and K-best MAP vs. BIE."
            data-guide-slug="ambiguitygraph" data-guide-label="AmbiguityGraph"
-           data-guide2-slug="clockprojectiongnssfactors" data-guide2-label="Clock Projection"
+           data-guide2-slug="sharedclockgnssfactors" data-guide2-label="Shared Clock Elimination"
            data-modal-svgs="ReceiverDifferenceCarrierPhaseFactor.svg,DoubleDifferenceCarrierPhaseFactor.svg"
            href="../GnssHybridAmbiguityExample.ipynb" target="_top"
            style="left:774px;top:616px;width:334px;height:216px;">
@@ -941,10 +941,10 @@
           <div class="card-body">
             <div class="card-title">Hybrid Integer Ambiguities</div>
             <div class="sketch-box">
-              <img data-fgz="DoubleDifferenceCarrierPhaseFactor.svg" alt="Clock-projected double difference factor graph" />
+              <img data-fgz="DoubleDifferenceCarrierPhaseFactor.svg" alt="double difference factor graph" />
               <button class="zoom-btn" type="button" title="Zoom both RD & DD factor graphs">&#x2922;</button>
             </div>
-            <div class="chips"><span class="chip">Projection</span><span class="chip">LLL / KZ</span><span class="chip">MAP + BIE</span></div>
+            <div class="chips"><span class="chip">Differences</span><span class="chip">LLL / KZ</span><span class="chip">MAP + BIE</span></div>
           </div>
         </a>
 
@@ -1262,7 +1262,7 @@
         { from: "n-d-rd", to: "n-d-diff", fs: "b", ft: 0.5, ts: "l", tt: 0.28, color: "--t3", kind: "spine", label: "+ \u03b4s" },
         { from: "n-d-sd", to: "n-d-diff", fs: "b", ft: 0.5, ts: "r", tt: 0.28, color: "--t3", kind: "spine", label: "+ b_r" },
         // Offshoots to right column
-        { from: "n-d-dd", to: "n-hybrid", fs: "r", ft: 0.5, ts: "l", tt: 0.5, color: "--t3", kind: "off", label: "projection & BIE" },
+        { from: "n-d-dd", to: "n-hybrid", fs: "r", ft: 0.5, ts: "l", tt: 0.5, color: "--t3", kind: "off", label: "differences & BIE" },
         { from: "n-hybrid", to: "n-showcase", fs: "b", ft: 0.5, ts: "t", tt: 0.5, color: "--t3", kind: "off", label: "real 5.96 km CORS" },
         { from: "n-d-diff", to: "n-diff-pr", fs: "r", ft: 0.5, ts: "l", tt: 0.5, color: "--t3", kind: "off", label: "code-only CORS" },
         { from: "n-diff-pr", to: "n-bias", fs: "b", ft: 0.5, ts: "t", tt: 0.5, color: "--t3", kind: "off", label: "+ receiver biases" },

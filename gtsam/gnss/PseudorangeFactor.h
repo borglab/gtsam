@@ -511,15 +511,16 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
 
  public:
   /**
-   * Construct an empty epoch. In DD mode the first row is the reference.
-   * In either mode, a Block estimator gives the whole batch one weight, and a
-   * Scalar estimator gives each satellite its own.
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param positionKey Rover position in ECEF meters.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
    */
   explicit DoubleDifferencePseudorangeFactor(
       Key positionKey,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(positionKey, mode, robust) {}
+      : Base(positionKey, robust) {}
 
   /// Append a satellite observation. The first row is the DD reference.
   void add(const gnss::DifferencedPseudorange& model, double measured,
@@ -561,7 +562,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 4)
+    if (version != 5)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeClockBatch(ar, *this);
   }
@@ -594,15 +595,17 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
 
  public:
   /**
-   * Construct an empty epoch. In DD mode the first row is the reference.
-   * In either mode, a Block estimator gives the whole batch one weight, and a
-   * Scalar estimator gives each satellite its own.
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param poseKey Body pose in ECEF or the navigation frame.
+   * @param arm Antenna offset and optional frame transform.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
    */
   explicit DoubleDifferencePseudorangeFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(poseKey, mode, robust, {arm}) {}
+      : Base(poseKey, robust, {arm}) {}
 
   /// Append a satellite observation. The first row is the DD reference.
   void add(const gnss::DifferencedPseudorange& model, double measured,
@@ -666,7 +669,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 4)
+    if (version != 5)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeClockBatch(ar, *this);
   }
@@ -893,15 +896,16 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
   SatelliteDifferencePseudorangeFactor() = default;
 
   /**
-   * Construct an empty batch that eliminates the receiver clock internally.
-   * In either mode, a Block estimator gives the whole batch one weight, and a
-   * Scalar estimator gives each satellite its own.
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param receiverPositionKey Receiver position in ECEF meters.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
    */
   explicit SatelliteDifferencePseudorangeFactor(
       Key receiverPositionKey,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(receiverPositionKey, mode, robust) {}
+      : Base(receiverPositionKey, robust) {}
 
   /// Append a code observation with an explicit satellite correction key.
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
@@ -919,7 +923,7 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 1)
+    if (version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -942,15 +946,17 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
   SatelliteDifferencePseudorangeFactorArm() = default;
 
   /**
-   * Construct an empty batch that eliminates the receiver clock internally.
-   * In either mode, a Block estimator gives the whole batch one weight, and a
-   * Scalar estimator gives each satellite its own.
+   * Construct an empty batch. The first satellite supplies the reference.
+   *
+   * @param poseKey Body pose in ECEF or the navigation frame.
+   * @param arm Antenna offset and optional frame transform.
+   * @param robust Optional estimator. Block weights the batch and Scalar
+   *     weights individual satellites with positive observation sigmas.
    */
   SatelliteDifferencePseudorangeFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
-      gnss::ClockElimination mode = gnss::ClockElimination::DoubleDifference,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(poseKey, mode, robust, {arm}) {}
+      : Base(poseKey, robust, {arm}) {}
 
   /// Append a code observation with an explicit satellite correction key.
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
@@ -971,7 +977,7 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 1)
+    if (version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeClockBatch(ar, *this);
   }
@@ -987,10 +993,10 @@ struct traits<SatelliteDifferencePseudorangeFactorArm>
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactor, 2)
 BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactorArm, 3)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 4)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 4)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 5)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 5)
 BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactor, 4)
 BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactorArm, 5)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactor, 1)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactor, 2)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactorArm, 2)
 #endif

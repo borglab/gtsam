@@ -105,7 +105,6 @@ virtual class GPSFactor2ArmCalib : gtsam::NoiseModelFactor{
 #include <gtsam/gnss/GnssCommon.h>
 #include <gtsam/gnss/GnssEpoch.h>
 
-enum class ClockElimination { DoubleDifference, Projection };
 namespace gnss {
 gtsam::Point3 ecefFromLla(double latitudeDeg, double longitudeDeg, double height = 0.0);
 gtsam::Rot3 enuRotationFromEcef(double latitudeDeg, double longitudeDeg);
@@ -329,9 +328,7 @@ virtual class PseudorangeFactorArm : gtsam::NoiseModelFactor {
 
 virtual class DoubleDifferencePseudorangeFactor : gtsam::NoiseModelFactor {
   DoubleDifferencePseudorangeFactor(gtsam::Key positionKey,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  gtsam::ClockElimination clockElimination() const;
   void add(const gtsam::gnss::DifferencedPseudorange& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::DifferencedPseudorange>& epoch() const;
   @pybind_lambda
@@ -350,9 +347,7 @@ virtual class DoubleDifferencePseudorangeFactor : gtsam::NoiseModelFactor {
 
 virtual class DoubleDifferencePseudorangeFactorArm : gtsam::NoiseModelFactor {
   DoubleDifferencePseudorangeFactorArm(gtsam::Key poseKey, const gtsam::gnss::LeverArm& arm,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  gtsam::ClockElimination clockElimination() const;
 @GNSS_LEGACY_BEGIN@
   DoubleDifferencePseudorangeFactorArm(gtsam::Key poseKey,
                          double prRovRef, double prBaseRef,
@@ -446,9 +441,7 @@ virtual class ReceiverDifferencePseudorangeFactorArm : gtsam::NoiseModelFactor {
 virtual class SatelliteDifferencePseudorangeFactor : gtsam::NoiseModelFactor {
   SatelliteDifferencePseudorangeFactor(
       gtsam::Key receiverPositionKey,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  gtsam::ClockElimination clockElimination() const;
   void add(gtsam::Key differentialCorrectionKey,
            const gtsam::gnss::Pseudorange& model, double measured,
            double sigma = 1.0);
@@ -463,9 +456,7 @@ virtual class SatelliteDifferencePseudorangeFactorArm : gtsam::NoiseModelFactor 
   SatelliteDifferencePseudorangeFactorArm(
       gtsam::Key poseKey,
       const gtsam::gnss::LeverArm& arm,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  gtsam::ClockElimination clockElimination() const;
   void add(gtsam::Key differentialCorrectionKey,
            const gtsam::gnss::Pseudorange& model, double measured,
            double sigma = 1.0);
@@ -537,9 +528,7 @@ virtual class DopplerFactorArm : gtsam::NoiseModelFactor {
 virtual class SingleDifferenceDopplerFactor : gtsam::NoiseModelFactor {
   SingleDifferenceDopplerFactor(
       gtsam::Key velocityKey,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::Projection,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  gtsam::ClockElimination clockElimination() const;
 
   void add(const gtsam::gnss::RangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::RangeRate>& epoch() const;
@@ -553,9 +542,7 @@ virtual class SingleDifferenceDopplerFactorArm : gtsam::NoiseModelFactor {
   SingleDifferenceDopplerFactorArm(
       gtsam::Key poseKey, gtsam::Key velocityKey,
       const gtsam::gnss::LeverArm& arm,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::Projection,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  gtsam::ClockElimination clockElimination() const;
 
   void add(const gtsam::gnss::RangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::RangeRate>& epoch() const;
@@ -690,9 +677,7 @@ virtual class CarrierPhaseFactorArm : gtsam::NoiseModelFactor {
 
 virtual class DoubleDifferenceCarrierPhaseFactor : gtsam::NoiseModelFactor {
   DoubleDifferenceCarrierPhaseFactor(gtsam::Key positionKey,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  gtsam::ClockElimination clockElimination() const;
   void add(gtsam::Key ambiguityKey, const gtsam::gnss::DifferencedCarrierPhase& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::DifferencedCarrierPhase>& epoch() const;
   @pybind_lambda
@@ -713,9 +698,7 @@ virtual class DoubleDifferenceCarrierPhaseFactor : gtsam::NoiseModelFactor {
 
 virtual class DoubleDifferenceCarrierPhaseFactorArm : gtsam::NoiseModelFactor {
   DoubleDifferenceCarrierPhaseFactorArm(gtsam::Key poseKey, const gtsam::gnss::LeverArm& arm,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  gtsam::ClockElimination clockElimination() const;
   void add(gtsam::Key ambiguityKey, const gtsam::gnss::DifferencedCarrierPhase& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::DifferencedCarrierPhase>& epoch() const;
   @pybind_lambda
@@ -800,9 +783,7 @@ virtual class ReceiverDifferenceCarrierPhaseFactorArm : gtsam::NoiseModelFactor 
 virtual class SatelliteDifferenceCarrierPhaseFactor : gtsam::NoiseModelFactor {
   SatelliteDifferenceCarrierPhaseFactor(
       gtsam::Key receiverPositionKey,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  gtsam::ClockElimination clockElimination() const;
   void add(gtsam::Key differentialCorrectionKey,
            gtsam::Key ambiguityKey,
            const gtsam::gnss::CarrierPhase& model, double measured,
@@ -818,9 +799,7 @@ virtual class SatelliteDifferenceCarrierPhaseFactorArm : gtsam::NoiseModelFactor
   SatelliteDifferenceCarrierPhaseFactorArm(
       gtsam::Key poseKey,
       const gtsam::gnss::LeverArm& arm,
-      gtsam::ClockElimination mode = gtsam::ClockElimination::DoubleDifference,
       const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
-  gtsam::ClockElimination clockElimination() const;
   void add(gtsam::Key differentialCorrectionKey,
            gtsam::Key ambiguityKey,
            const gtsam::gnss::CarrierPhase& model, double measured,

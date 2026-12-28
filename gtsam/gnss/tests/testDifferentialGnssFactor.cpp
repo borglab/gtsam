@@ -124,7 +124,7 @@ double bisectClock(const NonlinearFactor& factor, Values values, Key clock,
 }  // namespace
 
 /* ************************************************************************* */
-// Verifies ReceiverDifference and clock-projected double difference match
+// Verifies ReceiverDifference and double difference match
 // correlated double differencing to machine precision (both state and
 // covariance).
 TEST(DifferentialGnssFactor, ExactEquivalenceWithClassicalDoubleDifferencing) {
@@ -176,10 +176,8 @@ TEST(DifferentialGnssFactor, ExactEquivalenceWithClassicalDoubleDifferencing) {
 
     ReceiverDifferencePseudorangeFactor smartCode(X(1), C(t));
     ReceiverDifferenceCarrierPhaseFactor smartPhase(X(1), Q(t));
-    DoubleDifferencePseudorangeFactor smarterCode(
-        X(1), gnss::ClockElimination::Projection);
-    DoubleDifferenceCarrierPhaseFactor smarterPhase(
-        X(1), gnss::ClockElimination::Projection);
+    DoubleDifferencePseudorangeFactor smarterCode(X(1));
+    DoubleDifferenceCarrierPhaseFactor smarterPhase(X(1));
     for (size_t s = 0; s < S; ++s) {
       const double bCode = 5.0 * static_cast<double>(s) - 3.0 * t;
       const double bPhase = -2.5 * static_cast<double>(s) + 1.7 * t;
@@ -328,35 +326,24 @@ TEST(DifferentialGnssFactor, AnalyticalGradientsMatchFiniteDifferences) {
   DifferentialPseudorangeFactor diffCode(X(1), Q(0));
   DifferentialCarrierPhaseFactor diffPhase(X(1), Q(0));
   ReceiverDifferenceCarrierPhaseFactor smartPhase(X(1), Q(0));
-  DoubleDifferenceCarrierPhaseFactor smarterPhase(
-      X(1), gnss::ClockElimination::Projection);
+  DoubleDifferenceCarrierPhaseFactor smarterPhase(X(1));
   ReceiverDifferenceCarrierPhaseFactorArm smartEcef(X(1), Q(0), ecefArm);
-  DoubleDifferenceCarrierPhaseFactorArm smarterEcef(
-      X(1), ecefArm, gnss::ClockElimination::Projection);
+  DoubleDifferenceCarrierPhaseFactorArm smarterEcef(X(1), ecefArm);
   const gnss::LeverArm navArm(leverArm, ecef_T_nav);
   ReceiverDifferenceCarrierPhaseFactorArm smartNav(X(1), Q(0), navArm);
-  DoubleDifferenceCarrierPhaseFactorArm smarterNav(
-      X(1), navArm, gnss::ClockElimination::Projection);
+  DoubleDifferenceCarrierPhaseFactorArm smarterNav(X(1), navArm);
   ReceiverDifferencePseudorangeFactor smartHuber(X(1), Q(0), huber);
   ReceiverDifferencePseudorangeFactor smartL2(X(1), Q(0));
-  DoubleDifferencePseudorangeFactor smarterHuber(
-      X(1), gnss::ClockElimination::Projection, huber);
+  DoubleDifferencePseudorangeFactor smarterHuber(X(1), huber);
   ReceiverDifferencePseudorangeFactorArm smartCodeArm(X(1), Q(0), ecefArm,
                                                       huber);
-  DoubleDifferencePseudorangeFactorArm smarterCodeArm(
-      X(1), ecefArm, gnss::ClockElimination::Projection, huber);
+  DoubleDifferencePseudorangeFactorArm smarterCodeArm(X(1), ecefArm, huber);
   SatelliteDifferencePseudorangeFactor satDiffCode(X(1));
-  SatelliteDifferencePseudorangeFactor satDiffCodeHuber(
-      X(1), gnss::ClockElimination::Projection, huber);
-  SatelliteDifferencePseudorangeFactor satDiffCodeProj(
-      X(1), gnss::ClockElimination::Projection);
+  SatelliteDifferencePseudorangeFactor satDiffCodeHuber(X(1), huber);
   SatelliteDifferencePseudorangeFactorArm satDiffCodeEcef(X(1), ecefArm);
   SatelliteDifferencePseudorangeFactorArm satDiffCodeNav(X(1), navArm);
   SatelliteDifferenceCarrierPhaseFactor satDiffPhase(X(1));
-  SatelliteDifferenceCarrierPhaseFactor satDiffPhaseHuber(
-      X(1), gnss::ClockElimination::Projection, huber);
-  SatelliteDifferenceCarrierPhaseFactor satDiffPhaseProj(
-      X(1), gnss::ClockElimination::Projection);
+  SatelliteDifferenceCarrierPhaseFactor satDiffPhaseHuber(X(1), huber);
   SatelliteDifferenceCarrierPhaseFactorArm satDiffPhaseEcef(X(1), ecefArm);
   SatelliteDifferenceCarrierPhaseFactorArm satDiffPhaseNav(X(1), navArm);
   Values valsDiff;
@@ -395,13 +382,11 @@ TEST(DifferentialGnssFactor, AnalyticalGradientsMatchFiniteDifferences) {
     diffPhase.add(bk, nk, {kGpsL1, sats[s]}, rngP3 + 0.1, 0.5);
     const double sigmaSat = 0.35 + 0.12 * static_cast<double>(s);
     satDiffCode.add(bk, {sats[s], 0.0}, rngP3 + 0.2, sigmaSat);
-    satDiffCodeProj.add(bk, {sats[s], 0.0}, rngP3 + 0.2, sigmaSat);
     satDiffCodeEcef.add(bk, {sats[s], 0.0}, rngEcef + 0.2, sigmaSat);
     satDiffCodeNav.add(bk, {sats[s], 0.0}, rngNav + 0.2, sigmaSat);
     satDiffPhase.add(bk, nk, {kGpsL1, sats[s]}, rngP3 + 0.1, sigmaSat);
     satDiffPhaseHuber.add(bk, nk, {kGpsL1, sats[s]},
                           rngP3 + (s == 2 ? 2.5 : 0.1), 0.2);
-    satDiffPhaseProj.add(bk, nk, {kGpsL1, sats[s]}, rngP3 + 0.1, sigmaSat);
     satDiffPhaseEcef.add(bk, nk, {kGpsL1, sats[s]}, rngEcef + 0.1, sigmaSat);
     satDiffPhaseNav.add(bk, nk, {kGpsL1, sats[s]}, rngNav + 0.1, sigmaSat);
 
@@ -458,12 +443,10 @@ TEST(DifferentialGnssFactor, AnalyticalGradientsMatchFiniteDifferences) {
   checkGradient(smarterCodeArm, valsPoseEcef);
   checkGradient(satDiffCode, valsP3);
   checkGradient(satDiffCodeHuber, valsP3);
-  checkGradient(satDiffCodeProj, valsP3);
   checkGradient(satDiffCodeEcef, valsPoseEcef);
   checkGradient(satDiffCodeNav, valsPoseNav);
   checkGradient(satDiffPhase, valsP3);
   checkGradient(satDiffPhaseHuber, valsP3);
-  checkGradient(satDiffPhaseProj, valsP3);
   checkGradient(satDiffPhaseEcef, valsPoseEcef);
   checkGradient(satDiffPhaseNav, valsPoseNav);
 }
@@ -503,8 +486,9 @@ TEST(DifferentialGnssFactor, SharedCorrectionElimination) {
                 1e-12);
 }
 
-// A shared clock moves code and phase by the same range. Projecting the
-// clock must remove that shift for unequal sigmas and repeated ambiguity keys.
+// A shared clock moves code and phase by the same range. Differencing
+// against a distinct reference must remove that shift for unequal sigmas and
+// repeated ambiguity keys.
 TEST(DifferentialGnssFactor, ClockSecondsAndRepeatedKeys) {
   const Point3 p = Point3::Zero(), sat(0, 0, 10);
   Values values;
@@ -513,39 +497,41 @@ TEST(DifferentialGnssFactor, ClockSecondsAndRepeatedKeys) {
   values.insert(N(0), 2.);
   ReceiverDifferencePseudorangeFactor sc(X(1), C(0));
   ReceiverDifferenceCarrierPhaseFactor sp(X(1), C(0));
-  DoubleDifferenceCarrierPhaseFactor projected(
-      X(1), gnss::ClockElimination::Projection);
+  DoubleDifferenceCarrierPhaseFactor differenced(X(1));
   sc.add({p, sat, sat}, -1., 1.);
   sc.add({p, sat, sat}, 3., 2.);
   const gnss::DifferencedCarrierPhase phase0(0.25, p, sat, sat),
       phase1(0.5, p, sat, sat);
+  // The reference fits exactly. Both targets use the same ambiguity key.
+  values.insert(N(1), 0.);
+  sp.add(N(1), phase0, 2., 1.);
+  differenced.add(N(1), phase0, 2., 1.);
   sp.add(N(0), phase0, -1., 1.);
   sp.add(N(0), phase1, 3., 2.);
-  projected.add(N(0), phase0, -1., 1.);
-  projected.add(N(0), phase1, 3., 2.);
+  differenced.add(N(0), phase0, -1., 1.);
+  differenced.add(N(0), phase1, 3., 2.);
   DOUBLES_EQUAL(4.625, sc.error(values), 1e-12);
   DOUBLES_EQUAL(6.125, sp.error(values), 1e-12);
   const Matrix j = sp.linearize(values)->augmentedJacobian();
-  EXPECT_LONGS_EQUAL(6, j.cols());
+  EXPECT_LONGS_EQUAL(7, j.cols());
   DOUBLES_EQUAL(gnss::C_LIGHT, j(0, 3), 1e-7);
-  DOUBLES_EQUAL(0.5 * gnss::C_LIGHT, j(1, 3), 1e-7);
-  DOUBLES_EQUAL(0.25, j(0, 4), 1e-12);
-  DOUBLES_EQUAL(0.25, j(1, 4), 1e-12);
-  const Matrix reduced = projected.linearize(values)->augmentedJacobian();
-  Matrix withoutClock(2, 5);
-  withoutClock << j.leftCols(3), j.rightCols(2);
+  DOUBLES_EQUAL(0.5 * gnss::C_LIGHT, j(2, 3), 1e-7);
+  DOUBLES_EQUAL(0.25, j(2, 5), 1e-12);
+  DOUBLES_EQUAL(0.25, j(1, 5), 1e-12);
+  const Matrix reduced = differenced.linearize(values)->augmentedJacobian();
+  Matrix withoutClock(3, 6);
+  withoutClock << j.leftCols(3), j.rightCols(3);
   const Vector direction = j.col(3).normalized();
-  EXPECT(assert_equal(
-      Matrix(withoutClock - direction * (direction.transpose() * withoutClock)),
-      reduced, 1e-12));
-  DOUBLES_EQUAL(0.5 * reduced.col(4).squaredNorm(), projected.error(values),
+  const Matrix schur =
+      withoutClock - direction * (direction.transpose() * withoutClock);
+  EXPECT(assert_equal(Matrix(schur.transpose() * schur),
+                      Matrix(reduced.transpose() * reduced), 1e-12));
+  DOUBLES_EQUAL(0.5 * reduced.col(5).squaredNorm(), differenced.error(values),
                 1e-12);
-  const DoubleDifferencePseudorangeFactor empty(
-      X(1), gnss::ClockElimination::Projection);
+  const DoubleDifferencePseudorangeFactor empty(X(1));
   DOUBLES_EQUAL(0., empty.error(Values()), 0.);
-  EXPECT_LONGS_EQUAL(0, empty.linearize(Values())->size());
-  DoubleDifferencePseudorangeFactor single(X(1),
-                                           gnss::ClockElimination::Projection);
+  EXPECT(empty.linearize(Values())->keys() == empty.keys());
+  DoubleDifferencePseudorangeFactor single(X(1));
   single.add({p, sat, sat}, -1., 2.);
   DOUBLES_EQUAL(0., single.error(values), 1e-12);
   EXPECT(single.linearize(values)->augmentedJacobian().isZero(1e-12));
@@ -620,7 +606,7 @@ TEST(DifferentialGnssFactor, TemporalClockSmoothnessImprovesPositioning) {
 }
 
 /* ************************************************************************* */
-// Verifies clock-projected double difference factors and AmbiguityGraph handle
+// Verifies double difference factors and AmbiguityGraph handle
 // a cycle slip.
 TEST(DifferentialGnssFactor, PureCppHybridAmbiguityResolutionWithCycleSlip) {
   const size_t S = 7;
@@ -655,10 +641,8 @@ TEST(DifferentialGnssFactor, PureCppHybridAmbiguityResolutionWithCycleSlip) {
 
   for (size_t t = 0; t < T; ++t) {
     const auto sats = makeSatelliteGeometry(S, static_cast<double>(t));
-    DoubleDifferencePseudorangeFactor code(X(1),
-                                           gnss::ClockElimination::Projection);
-    DoubleDifferenceCarrierPhaseFactor phase(
-        X(1), gnss::ClockElimination::Projection);
+    DoubleDifferencePseudorangeFactor code(X(1));
+    DoubleDifferenceCarrierPhaseFactor phase(X(1));
     for (size_t s = 0; s < S; ++s) {
       const double bCode = 6.0 * static_cast<double>(s) - 2.0 * t;
       const double bPhase = -3.0 * static_cast<double>(s) + 1.5 * t;
@@ -705,96 +689,25 @@ TEST(DifferentialGnssFactor, PureCppHybridAmbiguityResolutionWithCycleSlip) {
 }
 
 /* ************************************************************************* */
-// Gaussian and block-robust clock elimination give identical information.
-TEST(DifferentialGnssFactor, CommonClockEliminationModes) {
-  const auto sats = makeSatelliteGeometry(5, 0.0);
-  const Point3 base(1112000.0, -4840000.0, 3980000.0);
-  const Point3 rover = base + Point3(12, -7, 4);
-  Values values;
-  values.insert(X(0), rover);
-  values.insert(X(1), Pose3(Rot3(), rover));
-  for (size_t i = 0; i < sats.size(); ++i)
-    values.insert(N(i), static_cast<double>(i));
-
-  using Mode = gnss::ClockElimination;
-  using Robust = noiseModel::mEstimator::Base;
-  using Phase = gnss::DifferencedCarrierPhase;
-  auto compare = [&](const auto& dd, const auto& projected) {
-    EXPECT_LONGS_EQUAL(4, dd.dim());
-    EXPECT_LONGS_EQUAL(5, projected.dim());
-    DOUBLES_EQUAL(dd.error(values), projected.error(values), 1e-9);
-    const Matrix A = dd.linearize(values)->augmentedJacobian();
-    const Matrix B = projected.linearize(values)->augmentedJacobian();
-    EXPECT(assert_equal(Matrix(A.transpose() * A), Matrix(B.transpose() * B),
-                        1e-8));
-  };
-
-  for (const Robust::shared_ptr& robust :
-       {Robust::shared_ptr{},
-        Robust::shared_ptr(
-            noiseModel::mEstimator::Huber::Create(1.345, Robust::Block))}) {
-    DoubleDifferencePseudorangeFactor code(X(0), Mode::DoubleDifference,
-                                           robust),
-        projectedCode(X(0), Mode::Projection, robust);
-    const gnss::LeverArm arm(Point3(0.2, -0.3, 0.5));
-    DoubleDifferencePseudorangeFactorArm codeArm(
-        X(1), arm, Mode::DoubleDifference, robust),
-        projectedCodeArm(X(1), arm, Mode::Projection, robust);
-    DoubleDifferenceCarrierPhaseFactor phase(X(0), Mode::DoubleDifference,
-                                             robust),
-        projectedPhase(X(0), Mode::Projection, robust);
-    DoubleDifferenceCarrierPhaseFactorArm phaseArm(
-        X(1), arm, Mode::DoubleDifference, robust),
-        projectedPhaseArm(X(1), arm, Mode::Projection, robust);
-    for (size_t i = 0; i < sats.size(); ++i) {
-      const double range = gnss::geometricRange(sats[i], rover) -
-                           gnss::geometricRange(sats[i], base);
-      const double sigma = 0.4 + 0.3 * i;
-      const double measured = range + static_cast<double>(i * i);
-      const gnss::DifferencedPseudorange cr(base, sats[i], sats[i]);
-      const Phase cp(kGpsL1, base, sats[i], sats[i]);
-      code.add(cr, measured, sigma);
-      projectedCode.add(cr, measured, sigma);
-      codeArm.add(cr, measured, sigma);
-      projectedCodeArm.add(cr, measured, sigma);
-      phase.add(N(i), cp, measured, sigma);
-      projectedPhase.add(N(i), cp, measured, sigma);
-      phaseArm.add(N(i), cp, measured, sigma);
-      projectedPhaseArm.add(N(i), cp, measured, sigma);
-    }
-    compare(code, projectedCode);
-    compare(codeArm, projectedCodeArm);
-    compare(phase, projectedPhase);
-    compare(phaseArm, projectedPhaseArm);
-  }
-}
-
-/* ************************************************************************* */
-// Verifies SatelliteDifference projection matches explicit Gaussian receiver
-// clock elimination for code and phase independently, and matches correlated
-// reference differencing for Gaussian and block-Huber losses.
-TEST(DifferentialGnssFactor, SatelliteDifferenceEquivalenceAndModes) {
+// Compare both satellite difference factors with explicit clock elimination.
+TEST(DifferentialGnssFactor, SatelliteDifferenceSchurEquivalence) {
   const auto sats = makeSatelliteGeometry(5, 0.1);
   const Point3 rover(1112080.0, -4840050.0, 3980030.0);
-  const Pose3 pose(Rot3::RzRyRx(0.1, -0.2, 0.3), rover);
 
   Values vals;
   vals.insert(X(0), rover);
-  vals.insert(X(1), pose);
   vals.insert(C(0), 0.0);
   for (size_t i = 0; i < sats.size(); ++i) {
     vals.insert(B(i), 2.0 - 0.5 * static_cast<double>(i));
     vals.insert(N(i), -3.0 + 1.5 * static_cast<double>(i));
   }
 
-  // Compare SatelliteDifference (Projection) against Differential with its
+  // Compare SatelliteDifference against Differential with its
   // explicit clock eliminated by Schur complement.
   DifferentialPseudorangeFactor diffCode(X(0), C(0));
-  SatelliteDifferencePseudorangeFactor satCode(
-      X(0), gnss::ClockElimination::Projection);
+  SatelliteDifferencePseudorangeFactor satCode(X(0));
   DifferentialCarrierPhaseFactor diffPhase(X(0), C(0));
-  SatelliteDifferenceCarrierPhaseFactor satPhase(
-      X(0), gnss::ClockElimination::Projection);
+  SatelliteDifferenceCarrierPhaseFactor satPhase(X(0));
   for (size_t i = 0; i < sats.size(); ++i) {
     const double rng = gnss::geometricRange(sats[i], rover);
     const double sigmaC = 0.3 + 0.2 * static_cast<double>(i);
@@ -810,80 +723,25 @@ TEST(DifferentialGnssFactor, SatelliteDifferenceEquivalenceAndModes) {
   }
 
   auto checkSchurEquivalence = [&](const NonlinearFactor& withClock,
-                                   const NonlinearFactor& projected) {
+                                   const NonlinearFactor& differenced) {
     const Matrix Jc = withClock.linearize(vals)->augmentedJacobian();
-    const Matrix Jp = projected.linearize(vals)->augmentedJacobian();
+    const Matrix Jp = differenced.linearize(vals)->augmentedJacobian();
     // Column 3 of Jc is the receiver clock bias. Project it out.
     const Vector clkCol = Jc.col(3);
     const Vector u = clkCol.normalized();
     Matrix withoutClock(Jc.rows(), Jc.cols() - 1);
     withoutClock << Jc.leftCols(3), Jc.rightCols(Jc.cols() - 4);
     const Matrix schurJ = withoutClock - u * (u.transpose() * withoutClock);
-    EXPECT(assert_equal(schurJ, Jp, 1e-10));
+    EXPECT_LONGS_EQUAL(Jc.rows() - 1, Jp.rows());
     const double schurCost = 0.5 * schurJ.rightCols(1).squaredNorm();
-    DOUBLES_EQUAL(schurCost, projected.error(vals), 1e-10 + 1e-13 * schurCost);
+    DOUBLES_EQUAL(schurCost, differenced.error(vals),
+                  1e-10 + 1e-13 * schurCost);
     EXPECT(assert_equal(Matrix(schurJ.transpose() * schurJ),
                         Matrix(Jp.transpose() * Jp), 1e-9));
   };
 
   checkSchurEquivalence(diffCode, satCode);
   checkSchurEquivalence(diffPhase, satPhase);
-
-  // Compare Projection against DoubleDifference (correlated reference
-  // differencing) for both Gaussian and Block-Huber losses, Point3 and Arm.
-  using Mode = gnss::ClockElimination;
-  using Robust = noiseModel::mEstimator::Base;
-  for (const Robust::shared_ptr& robust :
-       {Robust::shared_ptr{},
-        Robust::shared_ptr(
-            noiseModel::mEstimator::Huber::Create(1.345, Robust::Block))}) {
-    SatelliteDifferencePseudorangeFactor codeProj(X(0), Mode::Projection,
-                                                  robust),
-        codeDd(X(0), Mode::DoubleDifference, robust);
-    const gnss::LeverArm arm(Point3(0.25, -0.15, 0.4));
-    SatelliteDifferencePseudorangeFactorArm codeArmProj(
-        X(1), arm, Mode::Projection, robust),
-        codeArmDd(X(1), arm, Mode::DoubleDifference, robust);
-    SatelliteDifferenceCarrierPhaseFactor phaseProj(X(0), Mode::Projection,
-                                                    robust),
-        phaseDd(X(0), Mode::DoubleDifference, robust);
-    SatelliteDifferenceCarrierPhaseFactorArm phaseArmProj(
-        X(1), arm, Mode::Projection, robust),
-        phaseArmDd(X(1), arm, Mode::DoubleDifference, robust);
-
-    for (size_t i = 0; i < sats.size(); ++i) {
-      const double rng = gnss::geometricRange(sats[i], rover);
-      const double sigma = 0.35 + 0.18 * static_cast<double>(i);
-      const double measured = rng + static_cast<double>(i * i);
-      const gnss::Pseudorange obsC(sats[i], 0.0);
-      const gnss::CarrierPhase obsP(kGpsL1, sats[i]);
-      codeProj.add(B(i), obsC, measured, sigma);
-      codeDd.add(B(i), obsC, measured, sigma);
-      codeArmProj.add(B(i), obsC, measured, sigma);
-      codeArmDd.add(B(i), obsC, measured, sigma);
-      phaseProj.add(B(i), N(i), obsP, measured, sigma);
-      phaseDd.add(B(i), N(i), obsP, measured, sigma);
-      phaseArmProj.add(B(i), N(i), obsP, measured, sigma);
-      phaseArmDd.add(B(i), N(i), obsP, measured, sigma);
-    }
-
-    auto compareModes = [&](const auto& proj, const auto& dd) {
-      EXPECT_LONGS_EQUAL(static_cast<long>(sats.size()),
-                         static_cast<long>(proj.dim()));
-      EXPECT_LONGS_EQUAL(static_cast<long>(sats.size() - 1),
-                         static_cast<long>(dd.dim()));
-      DOUBLES_EQUAL(proj.error(vals), dd.error(vals), 1e-9);
-      const Matrix A = proj.linearize(vals)->augmentedJacobian();
-      const Matrix Bmat = dd.linearize(vals)->augmentedJacobian();
-      EXPECT(assert_equal(Matrix(A.transpose() * A),
-                          Matrix(Bmat.transpose() * Bmat), 1e-8));
-    };
-
-    compareModes(codeProj, codeDd);
-    compareModes(codeArmProj, codeArmDd);
-    compareModes(phaseProj, phaseDd);
-    compareModes(phaseArmProj, phaseArmDd);
-  }
 }
 
 /* ************************************************************************* */
@@ -898,36 +756,24 @@ TEST(DifferentialGnssFactor, SatelliteDifferenceEdgeCasesAndKeys) {
   vals.insert(N(3), 2.0);
   vals.insert(N(4), -1.0);
 
-  for (const auto mode : {gnss::ClockElimination::Projection,
-                          gnss::ClockElimination::DoubleDifference}) {
-    const SatelliteDifferencePseudorangeFactor emptyCode(X(1), mode);
-    const SatelliteDifferenceCarrierPhaseFactor emptyPhase(X(1), mode);
-    EXPECT_LONGS_EQUAL(0, static_cast<long>(emptyCode.dim()));
-    EXPECT_LONGS_EQUAL(0, static_cast<long>(emptyPhase.dim()));
-    DOUBLES_EQUAL(0.0, emptyCode.error(vals), 0.0);
-    DOUBLES_EQUAL(0.0, emptyPhase.error(vals), 0.0);
-    EXPECT_LONGS_EQUAL(0, static_cast<long>(emptyCode.linearize(vals)->size()));
-    EXPECT_LONGS_EQUAL(0,
-                       static_cast<long>(emptyPhase.linearize(vals)->size()));
+  const SatelliteDifferencePseudorangeFactor emptyCode(X(1));
+  const SatelliteDifferenceCarrierPhaseFactor emptyPhase(X(1));
+  EXPECT_LONGS_EQUAL(0, static_cast<long>(emptyCode.dim()));
+  EXPECT_LONGS_EQUAL(0, static_cast<long>(emptyPhase.dim()));
+  DOUBLES_EQUAL(0.0, emptyCode.error(vals), 0.0);
+  DOUBLES_EQUAL(0.0, emptyPhase.error(vals), 0.0);
+  EXPECT(emptyCode.linearize(vals)->keys() == emptyCode.keys());
+  EXPECT(emptyPhase.linearize(vals)->keys() == emptyPhase.keys());
 
-    SatelliteDifferencePseudorangeFactor singleCode(X(1), mode);
-    singleCode.add(B(1), {sat, 0.0}, 10.5, 0.5);
-    SatelliteDifferenceCarrierPhaseFactor singlePhase(X(1), mode);
-    singlePhase.add(B(1), N(3), {0.25, sat, 0.0}, 10.5, 0.01);
-    DOUBLES_EQUAL(0.0, singleCode.error(vals), 1e-12);
-    DOUBLES_EQUAL(0.0, singlePhase.error(vals), 1e-12);
-    if (mode == gnss::ClockElimination::Projection) {
-      EXPECT_LONGS_EQUAL(1, static_cast<long>(singleCode.dim()));
-      EXPECT(singleCode.linearize(vals)->augmentedJacobian().isZero(1e-12));
-      EXPECT(singlePhase.linearize(vals)->augmentedJacobian().isZero(1e-12));
-    } else {
-      EXPECT_LONGS_EQUAL(0, static_cast<long>(singleCode.dim()));
-      EXPECT_LONGS_EQUAL(0,
-                         static_cast<long>(singleCode.linearize(vals)->size()));
-      EXPECT_LONGS_EQUAL(
-          0, static_cast<long>(singlePhase.linearize(vals)->size()));
-    }
-  }
+  SatelliteDifferencePseudorangeFactor singleCode(X(1));
+  singleCode.add(B(1), {sat, 0.0}, 10.5, 0.5);
+  SatelliteDifferenceCarrierPhaseFactor singlePhase(X(1));
+  singlePhase.add(B(1), N(3), {0.25, sat, 0.0}, 10.5, 0.01);
+  DOUBLES_EQUAL(0.0, singleCode.error(vals), 1e-12);
+  DOUBLES_EQUAL(0.0, singlePhase.error(vals), 1e-12);
+  EXPECT_LONGS_EQUAL(0, static_cast<long>(singleCode.dim()));
+  EXPECT(singleCode.linearize(vals)->keys() == singleCode.keys());
+  EXPECT(singlePhase.linearize(vals)->keys() == singlePhase.keys());
 
   // Repeated correction/ambiguity keys in their own roles succeed, while
   // conflicting roles throw and leave the factor unchanged.
@@ -1093,7 +939,6 @@ TEST(DifferentialGnssFactor, SatelliteDifferenceGaugesAndInvariance) {
 // the factor, has no prior and minimizes the same loss. Sigmas are unequal, and
 // both the first satellite and another one have an outlier.
 TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
-  using Mode = gnss::ClockElimination;
   using Robust = noiseModel::mEstimator::Base;
   const auto sats = makeSatelliteGeometry(8);
   const Point3 base(1112000.0, -4840000.0, 3980000.0);
@@ -1175,31 +1020,25 @@ TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
        30.0}};
   for (const auto& [loss, bound] : losses) {
     reach = bound;
-    for (const Mode mode : {Mode::DoubleDifference, Mode::Projection}) {
-      compare(ReceiverDifferencePseudorangeFactor(X(0), C(0), loss),
-              DoubleDifferencePseudorangeFactor(X(0), mode, loss), 1.0, code);
-      compare(ReceiverDifferencePseudorangeFactorArm(X(1), C(0), arm, loss),
-              DoubleDifferencePseudorangeFactorArm(X(1), arm, mode, loss), 1.0,
-              code);
-      compare(ReceiverDifferenceCarrierPhaseFactor(X(0), C(0), loss),
-              DoubleDifferenceCarrierPhaseFactor(X(0), mode, loss), 0.01,
-              phase);
-      compare(ReceiverDifferenceCarrierPhaseFactorArm(X(1), C(0), arm, loss),
-              DoubleDifferenceCarrierPhaseFactorArm(X(1), arm, mode, loss),
-              0.01, phase);
-      compare(DifferentialPseudorangeFactor(X(0), C(0), loss),
-              SatelliteDifferencePseudorangeFactor(X(0), mode, loss), 1.0,
-              rawCode);
-      compare(DifferentialPseudorangeFactorArm(X(1), C(0), arm, loss),
-              SatelliteDifferencePseudorangeFactorArm(X(1), arm, mode, loss),
-              1.0, rawCode);
-      compare(DifferentialCarrierPhaseFactor(X(0), C(0), loss),
-              SatelliteDifferenceCarrierPhaseFactor(X(0), mode, loss), 0.01,
-              rawPhase);
-      compare(DifferentialCarrierPhaseFactorArm(X(1), C(0), arm, loss),
-              SatelliteDifferenceCarrierPhaseFactorArm(X(1), arm, mode, loss),
-              0.01, rawPhase);
-    }
+    compare(ReceiverDifferencePseudorangeFactor(X(0), C(0), loss),
+            DoubleDifferencePseudorangeFactor(X(0), loss), 1.0, code);
+    compare(ReceiverDifferencePseudorangeFactorArm(X(1), C(0), arm, loss),
+            DoubleDifferencePseudorangeFactorArm(X(1), arm, loss), 1.0, code);
+    compare(ReceiverDifferenceCarrierPhaseFactor(X(0), C(0), loss),
+            DoubleDifferenceCarrierPhaseFactor(X(0), loss), 0.01, phase);
+    compare(ReceiverDifferenceCarrierPhaseFactorArm(X(1), C(0), arm, loss),
+            DoubleDifferenceCarrierPhaseFactorArm(X(1), arm, loss), 0.01,
+            phase);
+    compare(DifferentialPseudorangeFactor(X(0), C(0), loss),
+            SatelliteDifferencePseudorangeFactor(X(0), loss), 1.0, rawCode);
+    compare(DifferentialPseudorangeFactorArm(X(1), C(0), arm, loss),
+            SatelliteDifferencePseudorangeFactorArm(X(1), arm, loss), 1.0,
+            rawCode);
+    compare(DifferentialCarrierPhaseFactor(X(0), C(0), loss),
+            SatelliteDifferenceCarrierPhaseFactor(X(0), loss), 0.01, rawPhase);
+    compare(DifferentialCarrierPhaseFactorArm(X(1), C(0), arm, loss),
+            SatelliteDifferenceCarrierPhaseFactorArm(X(1), arm, loss), 0.01,
+            rawPhase);
   }
 }
 
@@ -1209,7 +1048,6 @@ TEST(DifferentialGnssFactor, SatelliteWeightsMatchLocalClock) {
 // other satellites give the information of a factor without it. With unequal
 // sigmas, this does not rely on rounding errors that happen to cancel.
 TEST(DifferentialGnssFactor, RejectedSatelliteLeavesItsKeyUndetermined) {
-  using Mode = gnss::ClockElimination;
   const auto tukey = noiseModel::mEstimator::Tukey::Create(
       4.685, noiseModel::mEstimator::Base::Scalar);
   const std::vector<double> sigmas{0.7, 1.1, 0.3, 0.9};
@@ -1219,37 +1057,34 @@ TEST(DifferentialGnssFactor, RejectedSatelliteLeavesItsKeyUndetermined) {
   values.insert(X(0), rover);
   for (size_t i = 0; i < sats.size(); ++i) values.insert(B(i), 0.0);
 
-  for (const Mode mode : {Mode::DoubleDifference, Mode::Projection}) {
-    for (const size_t rejected : {0, 2}) {
-      SatelliteDifferencePseudorangeFactor all(X(0), mode, tukey);
-      SatelliteDifferencePseudorangeFactor good(X(0), mode, tukey);
-      NonlinearFactorGraph priors;
-      priors.addPrior(X(0), rover, noiseModel::Unit::Create(3));
-      for (size_t i = 0; i < sats.size(); ++i) {
-        const double error =
-            i == rejected ? 20.0 : 0.1 * static_cast<double>(i);
-        const double measured = gnss::geometricRange(sats[i], rover) + error;
-        all.add(B(i), {sats[i], 0.0}, measured, sigmas[i]);
-        if (i == rejected) continue;
-        good.add(B(i), {sats[i], 0.0}, measured, sigmas[i]);
-        priors.addPrior(B(i), 0.0, noiseModel::Unit::Create(1));
-      }
-
-      GaussianFactorGraph actual, expected;
-      actual.push_back(all.linearize(values));
-      expected.push_back(good.linearize(values));
-      gtsam::Ordering ordering(good.keys());
-      const auto [H1, g1] = expected.hessian(ordering);
-      ordering.push_back(B(rejected));
-      const auto [H2, g2] = actual.hessian(ordering);
-      const Eigen::Index n = g1.size();
-      EXPECT(assert_equal(H1, Matrix(H2.topLeftCorner(n, n)), 1e-9));
-      EXPECT(assert_equal(g1, Vector(g2.head(n)), 1e-9));
-      EXPECT(H2.bottomRows(1).isZero(0.0) && g2(n) == 0.0);
-
-      actual.push_back(*priors.linearize(values));
-      CHECK_EXCEPTION(actual.optimize(), gtsam::IndeterminateSystemException);
+  for (const size_t rejected : {0, 2}) {
+    SatelliteDifferencePseudorangeFactor all(X(0), tukey);
+    SatelliteDifferencePseudorangeFactor good(X(0), tukey);
+    NonlinearFactorGraph priors;
+    priors.addPrior(X(0), rover, noiseModel::Unit::Create(3));
+    for (size_t i = 0; i < sats.size(); ++i) {
+      const double error = i == rejected ? 20.0 : 0.1 * static_cast<double>(i);
+      const double measured = gnss::geometricRange(sats[i], rover) + error;
+      all.add(B(i), {sats[i], 0.0}, measured, sigmas[i]);
+      if (i == rejected) continue;
+      good.add(B(i), {sats[i], 0.0}, measured, sigmas[i]);
+      priors.addPrior(B(i), 0.0, noiseModel::Unit::Create(1));
     }
+
+    GaussianFactorGraph actual, expected;
+    actual.push_back(all.linearize(values));
+    expected.push_back(good.linearize(values));
+    gtsam::Ordering ordering(good.keys());
+    const auto [H1, g1] = expected.hessian(ordering);
+    ordering.push_back(B(rejected));
+    const auto [H2, g2] = actual.hessian(ordering);
+    const Eigen::Index n = g1.size();
+    EXPECT(assert_equal(H1, Matrix(H2.topLeftCorner(n, n)), 1e-9));
+    EXPECT(assert_equal(g1, Vector(g2.head(n)), 1e-9));
+    EXPECT(H2.bottomRows(1).isZero(0.0) && g2(n) == 0.0);
+
+    actual.push_back(*priors.linearize(values));
+    CHECK_EXCEPTION(actual.optimize(), gtsam::IndeterminateSystemException);
   }
 }
 
@@ -1258,43 +1093,39 @@ TEST(DifferentialGnssFactor, RejectedSatelliteLeavesItsKeyUndetermined) {
 // rows and dimension, and GNC can remove the loss to get the Gaussian factor
 // back.
 TEST(DifferentialGnssFactor, SatelliteWeightsGaussianLimit) {
-  using Mode = gnss::ClockElimination;
   using Robust = noiseModel::mEstimator::Base;
   const auto sats = makeSatelliteGeometry(6);
   const Point3 base(1112000.0, -4840000.0, 3980000.0);
   Values values;
   values.insert(X(0), Point3(base + Point3(12, -7, 4)));
 
-  for (const Mode mode : {Mode::DoubleDifference, Mode::Projection}) {
-    DoubleDifferencePseudorangeFactor gaussian(X(0), mode);
-    DoubleDifferencePseudorangeFactor loose(
-        X(0), mode, noiseModel::mEstimator::Huber::Create(1e9, Robust::Scalar));
-    DoubleDifferencePseudorangeFactor tight(
-        X(0), mode,
-        noiseModel::mEstimator::Huber::Create(1.345, Robust::Scalar));
-    for (size_t i = 0; i < sats.size(); ++i) {
-      for (auto* factor : {&gaussian, &loose, &tight}) {
-        factor->add({base, sats[i], sats[i]}, static_cast<double>(i * i),
-                    0.4 + 0.3 * static_cast<double>(i));
-      }
+  DoubleDifferencePseudorangeFactor gaussian(X(0));
+  DoubleDifferencePseudorangeFactor loose(
+      X(0), noiseModel::mEstimator::Huber::Create(1e9, Robust::Scalar));
+  DoubleDifferencePseudorangeFactor tight(
+      X(0), noiseModel::mEstimator::Huber::Create(1.345, Robust::Scalar));
+  for (size_t i = 0; i < sats.size(); ++i) {
+    for (auto* factor : {&gaussian, &loose, &tight}) {
+      factor->add({base, sats[i], sats[i]}, static_cast<double>(i * i),
+                  0.4 + 0.3 * static_cast<double>(i));
     }
-    EXPECT_LONGS_EQUAL(gaussian.dim(), tight.dim());
-    EXPECT(assert_equal(gaussian.unwhitenedError(values),
-                        tight.unwhitenedError(values)));
-    EXPECT(tight.error(values) < 0.9 * gaussian.error(values));
+  }
+  EXPECT_LONGS_EQUAL(gaussian.dim(), tight.dim());
+  EXPECT(assert_equal(gaussian.unwhitenedError(values),
+                      tight.unwhitenedError(values)));
+  EXPECT(tight.error(values) < 0.9 * gaussian.error(values));
 
-    const auto robust =
-        std::dynamic_pointer_cast<const noiseModel::Robust>(tight.noiseModel());
-    CHECK(robust);
-    const auto stripped = tight.cloneWithNewNoiseModel(robust->noise());
-    const Matrix expected = gaussian.linearize(values)->augmentedInformation();
-    for (const gtsam::NoiseModelFactor* factor :
-         {static_cast<const gtsam::NoiseModelFactor*>(&loose),
-          static_cast<const gtsam::NoiseModelFactor*>(stripped.get())}) {
-      EXPECT_DOUBLES_EQUAL(gaussian.error(values), factor->error(values), 1e-7);
-      EXPECT(assert_equal(
-          expected, factor->linearize(values)->augmentedInformation(), 1e-6));
-    }
+  const auto robust =
+      std::dynamic_pointer_cast<const noiseModel::Robust>(tight.noiseModel());
+  CHECK(robust);
+  const auto stripped = tight.cloneWithNewNoiseModel(robust->noise());
+  const Matrix expected = gaussian.linearize(values)->augmentedInformation();
+  for (const gtsam::NoiseModelFactor* factor :
+       {static_cast<const gtsam::NoiseModelFactor*>(&loose),
+        static_cast<const gtsam::NoiseModelFactor*>(stripped.get())}) {
+    EXPECT_DOUBLES_EQUAL(gaussian.error(values), factor->error(values), 1e-7);
+    EXPECT(assert_equal(
+        expected, factor->linearize(values)->augmentedInformation(), 1e-6));
   }
 }
 

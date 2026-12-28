@@ -5,7 +5,7 @@ multi-epoch / cycle-slip handling) without double-differenced measurement
 factors or pivot-satellite bookkeeping:
 
 1. Coarse bootstrap with the batched ``gtsam.PseudorangeFactor``.
-2. Batched clock-projected double difference pseudorange and carrier-phase factors for a
+2. Batched correlated double difference pseudorange and carrier-phase factors for a
    known base. Each epoch eliminates satellite biases and the differential
    receiver clock, leaving rover positions and float ambiguities.
 3. Exact ambiguity gauge fixing via either:
@@ -353,7 +353,7 @@ def single_difference_ambiguities(
 
 
 # --------------------------------------------------------------------------- #
-# Step 4: clock-projected double difference Factor Graph + Hybrid Solver
+# Step 4: correlated double difference Factor Graph + Hybrid Solver
 # --------------------------------------------------------------------------- #
 @dataclass
 class HybridGnssResult:
@@ -441,7 +441,7 @@ def solve_gnss_hybrid(
         # Base station (r == 0) shares a single known position node X(0)
         return X(0) if r == 0 else X(r * T + t)
 
-    # clock-projected double difference factors eliminate satellite biases and the differential
+    # correlated double difference factors eliminate satellite biases and the differential
     # clock separately at each epoch.
     graph = gtsam.NonlinearFactorGraph()
     init = gtsam.Values()
@@ -462,8 +462,8 @@ def solve_gnss_hybrid(
     for r in range(1, R):
         for t in range(T):
             for f_idx in range(F):
-                code_factor = gtsam.DoubleDifferencePseudorangeFactor(x_key(r, t), gtsam.ClockElimination.Projection)
-                phase_factor = gtsam.DoubleDifferenceCarrierPhaseFactor(x_key(r, t), gtsam.ClockElimination.Projection)
+                code_factor = gtsam.DoubleDifferencePseudorangeFactor(x_key(r, t))
+                phase_factor = gtsam.DoubleDifferenceCarrierPhaseFactor(x_key(r, t))
                 for s in range(S):
                     k_rov = (r, s, t, f_idx)
                     k_base = (0, s, t, f_idx)
@@ -714,7 +714,7 @@ def build_gtsam_hybrid_posterior(
 def solve_classical_dd_float(scenario: GnssScenario, pivot_sat: int = 0) -> Tuple[np.ndarray, np.ndarray]:
     """Solve single-epoch, 2-receiver classical DD with exact correlated D Sigma D^T.
 
-    Used to check the float solution from the clock-projected double difference factors.
+    Used to check the float solution from the correlated double difference factors.
     """
     assert scenario.n_receivers == 2 and scenario.n_epochs == 1 and len(scenario.frequencies) == 1
     S = scenario.n_satellites
