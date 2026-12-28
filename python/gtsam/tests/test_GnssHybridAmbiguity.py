@@ -278,7 +278,7 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
 
         vals_dd = gtsam.Values()
         vals_dd.insert(0, rover_pt)
-        dd_geo = gtsam.DoubleDifferencePseudorangeFactor(0, gtsam.ClockElimination.Projection)
+        dd_geo = gtsam.DoubleDifferencePseudorangeFactor(0)
         pos_b2, _ = rre.sat_pos_clk(ephs, 2, t_rx, 2.1e7)
         pos_r2, _ = rre.sat_pos_clk(ephs, 2, t_rx, 2.1e7 - 3000.0)
         dd_geo.add(
@@ -299,9 +299,9 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
             (pos_b1, pos_r1, 5.0e-5, 5.0e-5 + 0.01 / rre.C_LIGHT, 12.0, 17.0),
             (pos_b2, pos_r2, -2.0e-5, -2.0e-5 - 0.02 / rre.C_LIGHT, -4.0, 9.0),
         ]
-        code_ok = gtsam.DoubleDifferencePseudorangeFactor(0, gtsam.ClockElimination.Projection)
-        code_bad = gtsam.DoubleDifferencePseudorangeFactor(0, gtsam.ClockElimination.Projection)
-        phase_ok = gtsam.DoubleDifferenceCarrierPhaseFactor(0, gtsam.ClockElimination.Projection)
+        code_ok = gtsam.DoubleDifferencePseudorangeFactor(0)
+        code_bad = gtsam.DoubleDifferencePseudorangeFactor(0)
+        phase_ok = gtsam.DoubleDifferenceCarrierPhaseFactor(0)
         vals_dd.insert(10, 0.0)
         vals_dd.insert(11, 0.0)
 

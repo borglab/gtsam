@@ -3,7 +3,7 @@ style node_size=13mm factor_size=8mm label_sep=1pt
 
 # Physical layout and fixed alignment for the table panels.
 title = \text{\sffamily\bfseries SatelliteDifferenceCarrierPhaseFactor}
-subtitle = \text{\sffamily\footnotesize Clock projected out}
+subtitle = \text{\sffamily\footnotesize Clock eliminated}
 pad = \phantom{.}
 rover = \gnssRover
 base = \gnssBase

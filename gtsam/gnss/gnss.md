@@ -67,13 +67,13 @@ The [Standalone GNSS notebook](doc/GnssFactors.ipynb) shows how the clock factor
 Two factor families (four classes including `Arm` variants) batch epoch observations to estimate receiver velocity in m/s.
 For `DopplerFactor`, construct a `RangeRate` model from the satellite position, velocity, and clock drift together with the nominal receiver position, then pass it with the measured range rate $-\lambda D$ (m/s) and optional `sigma` to `DopplerFactor.add(...)`, where $D$ is the Doppler shift in Hz.
 For `SingleDifferenceDopplerFactor`, pass the same per-satellite models, measured rates and sigmas to `add(...)`.
-Weighted projection removes receiver drift by default. Select `ClockElimination::DoubleDifference` to difference against the first satellite.
-Huber applies one weight to the whole epoch by default. For a separate weight per satellite, use the scalar reweighting scheme with projection.
+The factor subtracts each target from the first satellite to remove receiver drift and accounts for the shared reference noise.
+Huber applies one weight to the whole epoch by default. For a separate weight per satellite, use the scalar reweighting scheme.
 
 ```python
 estimator = gtsam.noiseModel.mEstimator
 huber = estimator.Huber.Create(1.345, estimator.Base.ReweightScheme.Scalar)
-factor = gtsam.SingleDifferenceDopplerFactor(velocity_key, gtsam.ClockElimination.Projection, huber)
+factor = gtsam.SingleDifferenceDopplerFactor(velocity_key, huber)
 for range_rate, measured, sigma in observations:
     factor.add(range_rate, measured, sigma)
 ```
@@ -85,7 +85,7 @@ See the [single-difference velocity example](../../python/gtsam/examples/gnss/Si
 | Model | Doppler | Clock treatment |
 | --- | --- | --- |
 | [Standalone](doc/DopplerFactors.ipynb) | `DopplerFactor` | Supply the clock keys in chronological order. The range-rate term is $c(b_k-b_{k-1})/\Delta t$. |
-| [Single difference](doc/SingleDifferenceDopplerFactors.ipynb) | `SingleDifferenceDopplerFactor` | Eliminate receiver clock drift by projection or satellite differencing. |
+| [Single difference](doc/SingleDifferenceDopplerFactors.ipynb) | `SingleDifferenceDopplerFactor` | Eliminate receiver clock drift by satellite differencing. |
 
 The `Arm` variants order keys as body pose, body velocity, and any clock keys, with pose and velocity expressed in the same frame.
 The predicted antenna velocity is $v_o + R(\omega \times b)$ for body-origin velocity $v_o$, whereas omitting $\omega$ assumes zero rotational velocity.
@@ -102,27 +102,27 @@ When the receiver clock difference $\Delta b = b_r - b_B$ is estimated explicitl
 
 | Model | Pseudorange | Carrier phase | Satellite correction | Receiver clock |
 | --- | --- | --- | --- | --- |
-| [Double difference](doc/DoubleDifferenceGnssFactors.ipynb) | `DoubleDifferencePseudorangeFactor` | `DoubleDifferenceCarrierPhaseFactor` | Eliminated | Differenced out or projected out |
+| [Double difference](doc/DoubleDifferenceGnssFactors.ipynb) | `DoubleDifferencePseudorangeFactor` | `DoubleDifferenceCarrierPhaseFactor` | Eliminated | Differenced out |
 | [Receiver difference](doc/ReceiverDifferenceGnssFactors.ipynb) | `ReceiverDifferencePseudorangeFactor` | `ReceiverDifferenceCarrierPhaseFactor` | Eliminated | Estimated |
-| [Satellite difference](doc/SatelliteDifferenceGnssFactors.ipynb) | `SatelliteDifferencePseudorangeFactor` | `SatelliteDifferenceCarrierPhaseFactor` | Estimated | Differenced out or projected out |
+| [Satellite difference](doc/SatelliteDifferenceGnssFactors.ipynb) | `SatelliteDifferencePseudorangeFactor` | `SatelliteDifferenceCarrierPhaseFactor` | Estimated | Differenced out |
 | [Differential](doc/DifferentialGnssFactors.ipynb) | `DifferentialPseudorangeFactor` | `DifferentialCarrierPhaseFactor` | Estimated | Estimated |
 
 `Differential` and `SatelliteDifference` batch raw observations per receiver and epoch and subtract $\delta_s$ in meters.
 This means base and rover factors share each satellite correction key and can link those corrections across epochs, as demonstrated in the [differential code example](../../python/gtsam/examples/gnss/DifferentialPseudorangeExample.ipynb).
 Several satellites can also share one correction key to estimate a receiver bias, such as the offset between Galileo and GPS, as shown in the [receiver bias example](../../python/gtsam/examples/gnss/GnssBiasExample.ipynb).
 `Differential` keeps each receiver clock explicit, whereas `SatelliteDifference` eliminates the receiver clock internally per observable.
-Like `DoubleDifference`, it defaults to reference differencing (row 0 as reference), with weighted clock projection selectable via `ClockElimination`.
+Like `DoubleDifference`, it uses the first satellite as the reference.
 
 The known-base rows batch single differences instead of raw observations.
 Use `ReceiverDifference` when connecting clock differences across epochs or sharing a clock difference between code and phase, and use `DoubleDifference` when each observable should eliminate its own clock.
-By default, `DoubleDifference` subtracts each target from the first observation and models the induced covariance; alternatively, [weighted clock projection](doc/ClockProjectionGnssFactors.ipynb) requires no reference satellite.
-Both modes yield the same information matrix under Gaussian noise or `Block` robust weighting.
+`DoubleDifference` subtracts each target from the first observation and models the [induced covariance](doc/SharedClockGnssFactors.ipynb).
+Changing the reference preserves the information matrix under Gaussian noise or `Block` robust weighting.
 
 **Satellite outliers.** If you supply Huber or Cauchy with its default `Block` setting, `DoubleDifference` and `SatelliteDifference` apply one weight to the entire batch. One bad satellite can downweight all the others.
 `Scalar` gives each satellite its own weight, as an explicit clock in `ReceiverDifference` or `Differential` does. See [clock elimination](doc/GnssArchitecture.md#gnss-clock-elimination).
 
 For `DoubleDifference` and `SatelliteDifference`, check `factor.epoch().size() >= 2` before adding the factor to the graph.
-A single satellite gives zero residuals in reference mode (`dim() == 0`). Projection retains one row but removes all its information.
+A single satellite gives zero residual rows (`dim() == 0`).
 
 Every carrier-phase family estimates one ambiguity in cycles per signal or tracking arc.
 For known-base factors, those ambiguities represent between-receiver differences, and `DoubleDifference` contributes $\lambda_{\mathrm{ref}} N_{\mathrm{ref}} - \lambda_{\mathrm{target}} N_{\mathrm{target}}$ per target row.

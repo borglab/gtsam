@@ -359,9 +359,8 @@ SIGMA = 0.05
 class TestSingleDifferenceDopplerFactor(GtsamTestCase):
     """Calls the wrapped single-difference Doppler factors through Python."""
 
-    def test_projected_common_drift(self):
+    def test_common_drift(self):
         arm = gtsam.gnss.LeverArm(np.zeros(3), np.zeros(3))
-        mode = gtsam.ClockElimination.Projection
         plain = gtsam.SingleDifferenceDopplerFactor(1)
         mounted = gtsam.SingleDifferenceDopplerFactorArm(0, 1, arm)
         values = gtsam.Values()
@@ -372,8 +371,6 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
                 sign * SAT_POS, np.zeros(3), RCV_POS, sign * 1e-9)
             plain.add(model, sign * 2., 0.1)
             mounted.add(model, sign * 2. + 7., 0.1)
-        self.assertEqual(plain.clockElimination(), mode)
-        self.assertEqual(mounted.clockElimination(), mode)
         self.assertAlmostEqual(plain.error(values), mounted.error(values))
         if hasattr(plain, "serialize"):
             for factor in (plain, mounted):
@@ -386,14 +383,14 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         factor.add(ref, -LAMBDA * -1400.0, 0.6 * SIGMA)
         factor.add(tgt, -LAMBDA * -1500.0, 0.8 * SIGMA)
 
-    def _factor(self, mode=gtsam.ClockElimination.Projection):
-        factor = gtsam.SingleDifferenceDopplerFactor(0, mode)
+    def _factor(self):
+        factor = gtsam.SingleDifferenceDopplerFactor(0)
         self._add_rates(factor)
         return factor
 
     def test_error_at_rest(self):
         """With zero velocity the error is the residual divided by sigma."""
-        factor = self._factor(gtsam.ClockElimination.DoubleDifference)
+        factor = self._factor()
         values = gtsam.Values()
         values.insert(0, np.zeros(3))
         expected = 0.5 * (factor.unwhitenedError(values)[0] / SIGMA) ** 2
@@ -433,11 +430,30 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         del factor
         self.assertTrue(transform.equals(ecef_t_nav, 1e-12))
 
-    def test_projected_epoch(self):
+    def test_epoch(self):
         factor = self._factor()
         self.assertEqual(factor.epoch().size(), 2)
-        self.assertEqual(factor.dim(), 2)
+        self.assertEqual(factor.dim(), 1)
         self.assertIsInstance(factor.epoch().model(0), gtsam.gnss.RangeRate)
+
+    def test_gnc_epoch_dimensions(self):
+        """A singleton has no threshold, and four satellites give three rows."""
+        graph = gtsam.NonlinearFactorGraph()
+        empty = gtsam.SingleDifferenceDopplerFactor(0)
+        singleton = gtsam.SingleDifferenceDopplerFactor(0)
+        batch = gtsam.SingleDifferenceDopplerFactor(0)
+        for i in range(4):
+            model = gtsam.gnss.RangeRate(SAT_POS_REF, SAT_VEL_REF, RECEIVER_POS, 0.)
+            if i == 0:
+                singleton.add(model, 0., SIGMA)
+            batch.add(model, 0., SIGMA)
+        for factor in (empty, singleton, batch):
+            graph.add(factor)
+        values = gtsam.Values()
+        values.insert(0, np.zeros(3))
+        optimizer = gtsam.GncLMOptimizer(graph, values, gtsam.GncLMParams())
+        self.assertEqual((empty.dim(), singleton.dim(), batch.dim()), (0, 0, 3))
+        self.assertAlmostEqual(optimizer.getInlierCostThresholds()[2], 5.672433365, places=6)
 
     def test_reference_minus_target(self):
         """Check the signed residual with unequal wavelengths."""
@@ -445,7 +461,7 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         ref = np.array([0., 0., 10.])
         target = np.array([10., 0., 0.])
         velocity = np.array([1., 0., 3.])
-        factor = gtsam.SingleDifferenceDopplerFactor(0, gtsam.ClockElimination.DoubleDifference)
+        factor = gtsam.SingleDifferenceDopplerFactor(0)
         factor.add(gtsam.gnss.RangeRate(ref, origin, origin, 0.), -0.5 * 2.)
         factor.add(gtsam.gnss.RangeRate(target, origin, origin, 0.), -0.25 * 3.)
         # Reference prediction -3, target -1, measured difference -1 - (-0.75).
@@ -454,23 +470,24 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         self.assertAlmostEqual(factor.unwhitenedError(values)[0], -1.75)
 
     def test_shared_reference_with_huber(self):
-        """DD and projection give the same block loss for unequal sigmas."""
+        """Huber uses a single weight after correlated whitening."""
         huber = gtsam.noiseModel.mEstimator.Huber.Create(1.345)
-        modes = gtsam.ClockElimination
         values = gtsam.Values()
         values.insert(0, np.array([2.5, -1.2, 0.4]))
         values.insert(1, gtsam.Pose3())
         arm = gtsam.gnss.LeverArm(np.ones(3), np.array([0., 0., 0.1]))
-        for make in (lambda mode: gtsam.SingleDifferenceDopplerFactor(0, mode, huber),
-                     lambda mode: gtsam.SingleDifferenceDopplerFactorArm(1, 0, arm, mode, huber)):
-            dd, projected = make(modes.DoubleDifference), make(modes.Projection)
-            for factor in (dd, projected):
-                self._add_rates(factor)
-                factor.add(gtsam.gnss.RangeRate(
-                    np.array([-1.5e7, 2.1e7, 0.8e7]),
-                    np.array([-600., -2100., 1200.]), RECEIVER_POS, 2.1e-9),
-                    900. * LAMBDA, 0.08)
-            self.assertAlmostEqual(dd.error(values), projected.error(values), places=8)
+        for factor in (gtsam.SingleDifferenceDopplerFactor(0, huber),
+                       gtsam.SingleDifferenceDopplerFactorArm(1, 0, arm, huber)):
+            self._add_rates(factor)
+            factor.add(gtsam.gnss.RangeRate(
+                np.array([-1.5e7, 2.1e7, 0.8e7]),
+                np.array([-600., -2100., 1200.]), RECEIVER_POS, 2.1e-9),
+                900. * LAMBDA, 0.08)
+            sigmas = np.array([0.6 * SIGMA, 0.8 * SIGMA, 0.08])
+            covariance = np.diag(sigmas[1:] ** 2) + sigmas[0] ** 2
+            residual = factor.unwhitenedError(values)
+            norm = np.linalg.norm(np.linalg.solve(np.linalg.cholesky(covariance), residual))
+            self.assertAlmostEqual(factor.error(values), huber.loss(norm), places=8)
 
     @unittest.skipUnless(hasattr(gtsam.SingleDifferenceDopplerFactor, 'serialize'),
                          'Serialization not enabled')

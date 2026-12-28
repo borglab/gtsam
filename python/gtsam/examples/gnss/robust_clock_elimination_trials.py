@@ -108,9 +108,8 @@ def build(args, data, ids, errors, method):
             code = gtsam.ReceiverDifferencePseudorangeFactor(X(0), B(k), robust)
             phase = gtsam.ReceiverDifferenceCarrierPhaseFactor(X(0), C(k), robust)
         else:
-            mode = getattr(gtsam.ClockElimination, args.elimination)
-            code = gtsam.DoubleDifferencePseudorangeFactor(X(0), mode, robust)
-            phase = gtsam.DoubleDifferenceCarrierPhaseFactor(X(0), mode, robust)
+            code = gtsam.DoubleDifferencePseudorangeFactor(X(0), robust)
+            phase = gtsam.DoubleDifferenceCarrierPhaseFactor(X(0), robust)
         for i, s in enumerate(ids):
             satellite = data.satellite(s, k).position
             rover, reference = (data.observation(r, s, k, BAND) for r in (ROVER, BASE))
@@ -194,8 +193,6 @@ def main():
     parser.add_argument("--sigma-phase", type=float, default=0.003, help="undifferenced, meters")
     parser.add_argument("--baseline", type=float, nargs=3, default=(1500.0, -800.0, 30.0))
     parser.add_argument("--loss", choices=("Huber", "Cauchy"), default="Huber")
-    parser.add_argument("--elimination", choices=("DoubleDifference", "Projection"),
-                        default="DoubleDifference")
     parser.add_argument("--ratio", type=float, default=3.0)
     parser.add_argument("--methods", nargs="+", choices=METHODS, default=METHODS)
     parser.add_argument("--cases", nargs="+", choices=CASES, default=CASES)
@@ -208,7 +205,7 @@ def main():
             for method in args.methods:
                 results[case, method].append(run_trial(args, seed, case, method))
 
-    print(f"{args.trials} trials per case, loss {args.loss}, {args.elimination}, "
+    print(f"{args.trials} trials per case, loss {args.loss}, "
           f"ratio {args.ratio}")
     print("case               method     full wrong partial wrong >0.3 m  float RMS "
           "fix median  fix max    solve")
