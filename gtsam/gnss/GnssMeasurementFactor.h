@@ -186,7 +186,12 @@ template <class Model, class States, class SharedScalars, class Policy,
           class Rows = IndependentRows>
 class MeasurementFactor;
 
-/// Expand the state and shared-scalar signatures into one typed evaluation.
+/**
+ * Build a batch with the constructor and a sequence of add() calls. Finish
+ * construction before sharing, evaluating or inserting the factor in a graph.
+ * Use only const operations thereafter. Graph insertion does not enforce this
+ * convention. Clones always reject add(), including reweighted clones.
+ */
 template <class Model, class Policy, class Rows, class... States,
           class... SharedScalars>
 class MeasurementFactor<Model, std::tuple<States...>,
@@ -214,9 +219,15 @@ class MeasurementFactor<Model, std::tuple<States...>,
   Epoch<Model> epoch_;
   Policy policy_;
   inline static constexpr Rows rows_{};
-  bool reweighted_ = false;
+  bool addDisabled_ = false;
 
-  void onNoiseModelReplaced() override { reweighted_ = true; }
+  /// Return a completed copy for clone(), including rekeying and reweighting.
+  template <class Derived>
+  static NonlinearFactor::shared_ptr cloneBatch(const Derived& batch) {
+    auto copy = std::make_shared<Derived>(batch);
+    copy->addDisabled_ = true;
+    return copy;
+  }
 
   using SharedKeys = std::array<Key, widths.size()>;
   using ReceiverJacobians =
@@ -288,8 +299,8 @@ class MeasurementFactor<Model, std::tuple<States...>,
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-  // Older archives stored the model but no record of its replacement. Only
-  // extend a batch if rebuilding its noise would preserve the active weights.
+  // Older archives have no construction state. Reject additions if they
+  // would discard a replacement noise model.
   bool matchesInputNoise() const {
     if (epoch_.empty()) return !noiseModel_;
     if (!noiseModel_ || noiseModel_->dim() != dim()) return false;
@@ -304,12 +315,13 @@ class MeasurementFactor<Model, std::tuple<States...>,
 
   /// Store the original observation models and their graph keys.
   template <class Archive>
-  void serializeObservations(Archive& ar, bool hasReweighting) {
+  void serializeObservations(Archive& ar, bool hasConstructionState) {
     epoch_.serialize(ar, Rows::allowZeroFirst);
-    if (hasReweighting) {
-      ar& BOOST_SERIALIZATION_NVP(reweighted_);
+    if (hasConstructionState) {
+      // Keep the XML tag used when only reweighted clones rejected add().
+      ar& boost::serialization::make_nvp("reweighted_", addDisabled_);
     } else if constexpr (Archive::is_loading::value) {
-      reweighted_ = !matchesInputNoise();
+      addDisabled_ = !matchesInputNoise();
     }
     if constexpr (rowKeyCount != 0) {
       std::vector<RowKeys> bindings;
@@ -333,7 +345,7 @@ class MeasurementFactor<Model, std::tuple<States...>,
     }
   }
 
-  /// Read or write the base and report whether the batch records reweighting.
+  /// Read or write the base and report whether it stores construction state.
   template <class Archive, class Derived>
   static bool serializeBase(Archive& ar, Derived& factor, unsigned version) {
     constexpr unsigned current = boost::serialization::version<Derived>::value;
@@ -355,8 +367,8 @@ class MeasurementFactor<Model, std::tuple<States...>,
       ar.template register_type<SharedReferenceGaussian>();
       ar.template register_type<SharedClockRobust>();
     }
-    const bool hasReweighting = serializeBase(ar, factor, version);
-    serializeObservations(ar, hasReweighting);
+    const bool hasConstructionState = serializeBase(ar, factor, version);
+    serializeObservations(ar, hasConstructionState);
     if (arm) ar& boost::serialization::make_nvp("arm_", *arm);
     ar& boost::serialization::make_nvp("ecef_T_nav_", this->ecef_T_nav_);
   }
@@ -376,9 +388,9 @@ class MeasurementFactor<Model, std::tuple<States...>,
   // Prepare the noise before publishing any new keys or observations.
   void addObservation(const RowKeys& keys, const Model& model, double measured,
                       double sigma = 1.0) {
-    if (reweighted_)
+    if (addDisabled_)
       throw std::logic_error(
-          "Cannot append to a reweighted GNSS factor. Rebuild the batch from "
+          "Cannot append to a completed GNSS factor. Rebuild the batch from "
           "its observations.");
     if (this->keys_.empty())
       throw std::logic_error("Use an epoch constructor to add observations");
@@ -446,9 +458,9 @@ class MeasurementFactor<Model, std::tuple<States...>,
  public:
   using NoiseModelFactor::unwhitenedError;
 
-  /// Append one measurement and its standard deviation in the same units.
+  /// During construction, append a measurement and its standard deviation.
   /// For reference differences the first observation supplies the reference.
-  /// @throws std::logic_error after cloneWithNewNoiseModel().
+  /// @throws std::logic_error on any clone, including a reweighted clone.
   template <size_t Count = rowKeyCount, std::enable_if_t<Count == 0, int> = 0>
   void add(const Model& model, double measured, double sigma = 1.0) {
     addObservation({}, model, measured, sigma);
@@ -486,7 +498,7 @@ class MeasurementFactor<Model, std::tuple<States...>,
   /// Active estimator, or the requested estimator before the first add().
   /// The original input remains available through epoch().robust().
   const Robust& robust() const {
-    if (!noiseModel_ && !reweighted_) return epoch_.robust();
+    if (!noiseModel_ && epoch_.empty()) return epoch_.robust();
     if (const auto* robust =
             dynamic_cast<const noiseModel::Robust*>(noiseModel_.get()))
       return robust->robust();
@@ -500,7 +512,7 @@ class MeasurementFactor<Model, std::tuple<States...>,
       const KeyFormatter& formatter = DefaultKeyFormatter) const override {
     NonlinearFactor::print(s, formatter);
     if (noiseModel_) noiseModel_->print("  active noise model: ");
-    if (reweighted_) std::cout << "  reweighted (add disabled)\n";
+    if (addDisabled_) std::cout << "  completed batch (add disabled)\n";
     if constexpr (!std::is_empty_v<Policy>) policy_.print();
     if (ecef_T_nav_) ecef_T_nav_->print("ecef_T_nav: ");
     epoch_.printRows([&](size_t i) {
@@ -516,9 +528,7 @@ class MeasurementFactor<Model, std::tuple<States...>,
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override {
     const auto* other = dynamic_cast<const MeasurementFactor*>(&expected);
-    if (!other || reweighted_ != other->reweighted_ ||
-        !Base::equals(*other, tol))
-      return false;
+    if (!other || !Base::equals(*other, tol)) return false;
     if constexpr (!std::is_empty_v<Policy>) {
       if (!policy_.equals(other->policy_, tol)) return false;
     }

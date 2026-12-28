@@ -25,6 +25,7 @@
 #include <gtsam/gnss/GnssEpoch.h>
 #include <gtsam/gnss/PseudorangeFactor.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
 #include <array>
 #include <cmath>
@@ -195,7 +196,7 @@ struct CountingFactor : PseudorangeFactor {
   }
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<CountingFactor>(*this);
+    return cloneBatch(*this);
   }
 
   Vector3 antennaState(const Point3& point,
@@ -252,6 +253,37 @@ TEST(GnssEpoch, ConstrainedLinearization) {
   EXPECT(assert_equal(noise->mu(), model->mu()));
 }
 
+// Cloning always completes the copy without changing the source or equality.
+TEST(GnssEpoch, CompletedClones) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.0);
+  const gnss::Pseudorange model(kSatelliteEcef, 0.0);
+  auto batch = std::make_shared<PseudorangeFactor>(0, 1, huber);
+  const auto checkClone = [&](const NonlinearFactor::shared_ptr& copy) {
+    const auto clone = std::dynamic_pointer_cast<PseudorangeFactor>(copy);
+    CHECK(clone);
+    EXPECT(clone->equals(*batch));
+    EXPECT(batch->equals(*clone));
+    EXPECT(clone->robust() == huber);
+    CHECK_EXCEPTION(clone->add(model, 2.3e7), std::logic_error);
+    EXPECT(batch->equals(*clone));
+  };
+  checkClone(batch->clone());
+  batch->add(model, 2.1e7, 2.0);
+  batch->add(model, 2.2e7, 2.0);
+  checkClone(batch->clone());
+  checkClone(batch->clone()->clone());
+  checkClone(batch->cloneWithNewNoiseModel(batch->noiseModel()));
+  NonlinearFactorGraph graph;
+  graph.add(batch);
+  checkClone(graph.clone().at(0));
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  const auto renamed = std::dynamic_pointer_cast<PseudorangeFactor>(
+      batch->rekey(KeyVector{3, 4}));
+  CHECK(renamed);
+  CHECK_EXCEPTION(renamed->add(model, 2.3e7), std::logic_error);
+#endif
+}
+
 // A base-pointer replacement must survive a rejected append and further clones.
 TEST(GnssEpoch, ReweightedBatch) {
   const auto huber = noiseModel::mEstimator::Huber::Create(1.0);
@@ -289,21 +321,14 @@ TEST(GnssEpoch, ReweightedBatch) {
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   checkClosed(factor->rekey(KeyVector{3, 4}));
 #endif
-  const auto equivalent = base->cloneWithNewNoiseModel(batch.noiseModel());
-  EXPECT(!equivalent->equals(batch));
-  checkClosed(equivalent);
-  const auto plain =
-      std::dynamic_pointer_cast<PseudorangeFactor>(batch.clone());
-  plain->add(model, 2.3e7);
-  batch.add(model, 2.3e7);
-  EXPECT(plain->equals(batch));
+  EXPECT(!factor->equals(batch));
   EXPECT(batch.robust() == huber);
   RedirectCout capture;
   factor->print();
   const auto output = capture.str();
   EXPECT(output.find("active noise model: unit") != std::string::npos);
   EXPECT(output.find("input estimator: huber") != std::string::npos);
-  EXPECT(output.find("reweighted (add disabled)") != std::string::npos);
+  EXPECT(output.find("completed batch (add disabled)") != std::string::npos);
 }
 
 // Replacing correlated noise closes the batch before validating new row keys.
@@ -789,6 +814,8 @@ TEST(GnssEpoch, ObservationKeys) {
   const auto copy =
       std::dynamic_pointer_cast<CarrierPhaseFactor>(batch.clone());
   EXPECT(copy->observationKeys(2) == saved);
+  CHECK_EXCEPTION(copy->add(Symbol('n', 3), phase, 40.0), std::logic_error);
+  EXPECT(copy->equals(batch));
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   const auto renamed = std::dynamic_pointer_cast<CarrierPhaseFactor>(
       batch.rekey(KeyVector{0, 1, 2, 3}));

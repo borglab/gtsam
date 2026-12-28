@@ -18,6 +18,10 @@ For raw observations, choose the observable and the variables you want to estima
 | Estimate velocity from range rates | [Doppler](#2-velocity-from-doppler) with two clock bias keys, or `SingleDifferenceDopplerFactor` to eliminate clock drift |
 | Combine receivers or estimate satellite corrections | [Differential positioning](#3-differential-positioning) using the choices below |
 
+**Build each batch before using it.** The constructor and all calls to `add()` form one construction step.
+Once the observations are in place, treat the factor as immutable. Finish construction before sharing it, adding it to a graph, evaluating it or linearizing it.
+Every [clone](#active-weights-and-original-observations) is already complete. To change the observations, construct a new factor.
+
 ### Differential factor selection
 
 First decide whether to provide raw observations with satellite correction keys or rover-minus-base measurements from a known base.
@@ -183,13 +187,15 @@ For integer ambiguity resolution and complete multi-epoch graphs, see [Ambiguity
 
 ### Active weights and original observations
 
-Finish calling `add()` before inserting the factor into a graph. Each addition can change the keys, residual dimension and noise model.
-Use `factor.noiseModel()` and `factor.robust()` to inspect the weights used for evaluation and linearization.
-The epoch retains each input standard deviation and the estimator selected at construction.
+The original factor follows the GTSAM convention of const access after construction. Graph insertion and evaluation do not enforce that convention.
+A graph can share the same object with your code. An additional `add()` through any alias can change its keys, residual dimension and noise model, invalidating an optimizer’s variable index or cached linearization.
 
-`cloneWithNewNoiseModel()` replaces the weights of the entire batch. The clone can be evaluated, linearized or reweighted again.
-Any `add()` on that clone throws `std::logic_error` in C++ or `RuntimeError` in Python, even if the replacement has equivalent weights.
-The original batch and ordinary copies of it remain appendable.
+Clones enforce the rule. Both `clone()` and `cloneWithNewNoiseModel()` return completed factors, including when called on an empty batch.
+Calling `add()` on a clone raises `std::logic_error` in C++, `RuntimeError` in Python or an error in MATLAB. You can still evaluate, linearize, clone or reweight it.
+A plain clone compares equal to its source. Reweighting changes the active model on the new copy only.
+
+Use `factor.noiseModel()` and `factor.robust()` to inspect the active weights.
+The epoch retains each input standard deviation and the estimator selected at construction.
 
 This Python example replaces Huber weighting with unit noise. When another observation arrives, it builds a new batch using the original estimator and sigmas.
 
@@ -206,18 +212,19 @@ phase.add(3, gtsam.gnss.CarrierPhase(0.25, 2 * sat, 0.), 20., 0.03)
 graph = gtsam.NonlinearFactorGraph()
 graph.add(phase)
 
+snapshot = phase.clone()
+assert snapshot.equals(phase, 1e-12)
 unit = phase.cloneWithNewNoiseModel(gtsam.noiseModel.Unit.Create(2))
 epoch = unit.epoch()
 assert unit.robust() is None and epoch.robust() is huber
-try:
-    unit.add(2, model, 10.1, 0.02)
-except RuntimeError:
-    extended = gtsam.CarrierPhaseFactor(0, 1, epoch.robust())
-    for i in range(epoch.size()):
-        extended.add(*unit.observationKeys(i), epoch.model(i),
-                     epoch.measured(i), epoch.sigma(i))
-    extended.add(2, model, 10.1, 0.02)
-    assert extended.dim() == 3
+
+# A new observation calls for a new factor. Both clones are complete.
+extended = gtsam.CarrierPhaseFactor(0, 1, epoch.robust())
+for i in range(epoch.size()):
+    extended.add(*unit.observationKeys(i), epoch.model(i),
+                 epoch.measured(i), epoch.sigma(i))
+extended.add(2, model, 10.1, 0.02)
+assert extended.dim() == 3 and phase.dim() == 2
 ```
 
 Omit the estimator argument for Gaussian weighting. To keep unit weights, replace the model after building the extended batch using `Unit.Create(extended.dim())`.

@@ -439,17 +439,21 @@ With a fixed reference ($\sigma_j=0$), each whitened row already corresponds to 
 
 Keep the clock explicit with `ReceiverDifference*` or `Differential*` to share it between code and phase or to link it across epochs.
 
-### 4.3. Input noise and replacement weights
+### 4.3. Construction, cloning and noise models
 
-The epoch owns the observations, input sigmas and original estimator. The factor owns the active noise model.
-During construction, `add()` derives the model for the extended batch from the input sigmas and estimator.
-After a replacement, that calculation would discard the caller's weights. The factor therefore rejects additions before validating or modifying any rows or keys.
-See the [worked example](../gnss.md#active-weights-and-original-observations) for rebuilding a batch.
+Construction starts with the shared receiver keys and includes one `add()` call per observation.
+During construction, each addition binds the observation keys and derives the active noise model from the input sigmas and estimator.
+Finish construction before sharing the factor, inserting it into a graph or using it for evaluation or linearization.
+After construction, use only const operations. The original factor follows this convention without a separate finalization call or a state change on first use.
 
-`NoiseModelFactor::cloneWithNewNoiseModel()` calls the protected virtual `onNoiseModelReplaced()` on the copy after assigning its model.
-This also covers calls through a base pointer, including GNC. The default implementation does nothing.
-`MeasurementFactor` records the replacement, and ordinary clones and rekeyed copies preserve that state.
-Equality checks include the state because it determines whether `add()` is legal.
+Every GNSS measurement factor implements `clone()` with `return cloneBatch(*this);`.
+The helper copies the concrete type and disables `add()` on the copy, leaving the source untouched.
+This also covers graph cloning, rekeying and `NoiseModelFactor::cloneWithNewNoiseModel()`, which calls `clone()` before replacing the weights.
+An ordinary C++ copy preserves the source’s construction state. A shared pointer aliases the same object.
+
+`equals()` compares the measurements, keys, receiver configuration and active noise model independently of construction state.
+An ordinary clone and a clone with equivalent weights compare equal to the original.
+The epoch retains the input sigmas and estimator even after reweighting. See the [worked example](../gnss.md#active-weights-and-original-observations) for rebuilding a batch.
 
 ### 4.4. Observation keys and graph columns
 
@@ -465,7 +469,8 @@ See the [role table and examples](../gnss.md#keys-for-each-observation) for the 
 
 ### Saved batches
 
-New Boost archives and Python pickles record the replacement flag once per factor.
+Boost archives and Python pickles preserve the restriction on `add()` for all clones.
+Restoring a graph still requires the same const access convention as building one in memory.
 Readers must support at least the class versions below to open new files. Each pair gives the plain and `Arm` versions, respectively.
 
 | Family | Pseudorange | Carrier phase | Doppler |
@@ -479,8 +484,8 @@ Readers must support at least the class versions below to open new files. Each p
 | SingleDifference | | | 6 / 6 |
 
 The reader also accepts the immediately preceding versions. Doppler additionally accepts versions 2 / 1 for standalone and 4 / 4 for single differences, converting their navigation-frame gradients to ECEF.
-These older layouts lack replacement history. The reader permits additions only when the stored weights match the model reconstructed from the inputs.
-An equivalent replacement in an old file is indistinguishable from the original model. Rebuild unsupported older batches from observations.
+Older layouts lack construction state. The reader rejects additions if the stored weights differ from the model reconstructed from the inputs.
+When weights match, an old clone cannot be distinguished from its original. Treat previously completed batches as immutable and rebuild unsupported batches from observations.
 
 ## 5. Antenna coordinates and derivatives
 
@@ -517,7 +522,7 @@ using DifferencedBodyRate = PoseVelocityMeasurementFactor<
     ReferenceDifferences>;
 ```
 
-Rebuild downstream binaries after changing the receiver hierarchy or the virtual methods of `NoiseModelFactor`.
+Rebuild downstream binaries after changing the receiver hierarchy.
 The concrete factor constructors and key order stay the same.
 
 **Taking the address of `add()` in C++.** Ordinary calls to `factor.add(model, measured, sigma)` are unchanged.

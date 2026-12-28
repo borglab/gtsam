@@ -623,18 +623,23 @@ TEST(GnssMeasurementBatch, RestoreObservationKeys) {
 }
 
 /* ************************************************************************* */
-// Even an identical replacement closes a batch across a new archive.
-TEST(GnssMeasurementBatch, ReweightedRoundTrip) {
+// Restored ordinary and reweighted clones both reject additions.
+TEST(GnssMeasurementBatch, CompletedCloneRoundTrip) {
   const auto check = [&](auto batch, const auto& model) {
     batch.add(model, 1.0, 0.5);
     batch.add(model, 2.0, 1.5);
     using Factor = decltype(batch);
-    const auto closed = std::dynamic_pointer_cast<Factor>(
-        batch.cloneWithNewNoiseModel(batch.noiseModel()));
     Factor restored;
-    roundtrip(*closed, restored);
-    EXPECT(restored.equals(*closed));
-    CHECK_EXCEPTION(restored.add(model, 3.0), std::logic_error);
+    const auto checkClone = [&](const NonlinearFactor::shared_ptr& copy) {
+      const auto clone = std::dynamic_pointer_cast<Factor>(copy);
+      CHECK(clone);
+      roundtrip(*clone, restored);
+      EXPECT(restored.equals(*clone));
+      CHECK_EXCEPTION(restored.add(model, 3.0), std::logic_error);
+    };
+    checkClone(batch.clone());
+    checkClone(
+        batch.cloneWithNewNoiseModel(noiseModel::Unit::Create(batch.dim())));
     roundtrip(batch, restored);
     restored.add(model, 3.0);
     EXPECT_LONGS_EQUAL(3, restored.epoch().size());

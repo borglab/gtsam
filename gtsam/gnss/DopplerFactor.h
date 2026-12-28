@@ -178,7 +178,7 @@ class GTSAM_EXPORT DopplerFactor
 #endif
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -195,10 +195,10 @@ class GTSAM_EXPORT DopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    const bool hasReweighting = Base::serializeBase(ar, *this, version);
+    const bool hasConstructionState = Base::serializeBase(ar, *this, version);
     policy_.serializeInterval(ar);
     ar& BOOST_SERIALIZATION_NVP(ecef_T_nav_);
-    Base::serializeObservations(ar, hasReweighting);
+    Base::serializeObservations(ar, hasConstructionState);
     if constexpr (ARCHIVE::is_loading::value) {
       if (version == 2) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
     }
@@ -300,7 +300,7 @@ class GTSAM_EXPORT DopplerFactorArm
 #endif
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -322,12 +322,12 @@ class GTSAM_EXPORT DopplerFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    const bool hasReweighting = Base::serializeBase(ar, *this, version);
+    const bool hasConstructionState = Base::serializeBase(ar, *this, version);
     policy_.serializeInterval(ar);
     ar& boost::serialization::make_nvp("bL_", arm_.b);
     ar& boost::serialization::make_nvp("ecef_T_nav_", ecef_T_nav_);
     ar& boost::serialization::make_nvp("leverVel_", arm_.leverVelocity);
-    Base::serializeObservations(ar, hasReweighting);
+    Base::serializeObservations(ar, hasConstructionState);
     if constexpr (ARCHIVE::is_loading::value) {
       if (version == 1) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
     }
@@ -386,7 +386,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
       : Base({velocityKey}, ecef_T_nav, robust) {}
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
  private:
@@ -468,7 +468,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
       : Base({poseKey, velocityKey}, ecef_T_nav, robust, arm) {}
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
  private:

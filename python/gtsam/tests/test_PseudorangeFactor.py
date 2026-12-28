@@ -302,8 +302,8 @@ class TestPseudorangeFactor(GtsamTestCase):
             restored = pickle.loads(pickle.dumps(batch))
             self.assertEqual(restored.observationKeys(2), [iono, n1])
 
-    def test_reweighted_batch(self):
-        """Replacing the active noise leaves the input epoch intact and closed."""
+    def test_completed_clones(self):
+        """All clones preserve the epoch and reject further observations."""
         huber = gtsam.noiseModel.mEstimator.Huber.Create(1.)
         batch = gtsam.PseudorangeFactor(0, 1, huber)
         model = gtsam.gnss.Pseudorange(np.array([0., 0., 10.]))
@@ -311,7 +311,13 @@ class TestPseudorangeFactor(GtsamTestCase):
             batch.add(model, measured, 2.)
         unit = gtsam.noiseModel.Unit.Create(2)
         clone = batch.cloneWithNewNoiseModel(unit)
-        copies = [clone, clone.clone(), batch.cloneWithNewNoiseModel(batch.noiseModel())]
+        plain = batch.clone()
+        self.assertTrue(plain.equals(batch, 1e-12))
+        self.assertFalse(clone.equals(batch, 1e-12))
+        graph = gtsam.NonlinearFactorGraph()
+        graph.add(batch)
+        copies = [plain, plain.clone(), graph.clone().at(0), clone, clone.clone(),
+                  batch.cloneWithNewNoiseModel(batch.noiseModel())]
         if hasattr(batch, "serialize"):
             copies.extend(pickle.loads(pickle.dumps(copies)))
         for copy in copies:
@@ -322,8 +328,7 @@ class TestPseudorangeFactor(GtsamTestCase):
         self.assertIs(clone.epoch().robust(), huber)
         self.assertEqual(clone.epoch().sigma(0), 2.)
         self.assertTrue(clone.noiseModel().equals(unit, 1e-12))
-        batch.add(model, 7.)
-        self.assertEqual(batch.epoch().size(), 3)
+        self.assertTrue(plain.equals(batch, 1e-12))
 
     def test_keyed_batch_robust_noise_introspection(self):
         """A robust keyed batch exposes the same weighting used by its linearization."""

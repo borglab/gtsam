@@ -103,7 +103,6 @@ NoiseModelFactor::shared_ptr NoiseModelFactor::cloneWithNewNoiseModel(
     const SharedNoiseModel newNoise) const {
   NoiseModelFactor::shared_ptr new_factor = std::dynamic_pointer_cast<NoiseModelFactor>(clone());
   new_factor->noiseModel_ = newNoise;
-  new_factor->onNoiseModelReplaced();
   return new_factor;
 }
 

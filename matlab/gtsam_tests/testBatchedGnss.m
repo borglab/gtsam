@@ -163,13 +163,18 @@ assert(abs(epoch.robust().weight(2) - 1.345 / 2) < 1e-12);
 reweighted = rangeFactor.cloneWithNewNoiseModel(gtsam.noiseModel.Unit.Create(2));
 assert(isempty(reweighted.robust()));
 assert(isa(reweighted.epoch().robust(), 'gtsam.noiseModel.mEstimator.Huber'));
-rejected = false;
-try
-    reweighted.add(rangeModel, 10);
-catch exception
-    rejected = contains(exception.message, 'Rebuild the batch');
+plainClone = rangeFactor.clone();
+assert(plainClone.equals(rangeFactor, 1e-12));
+for item = {plainClone, reweighted}
+    clone = item{1};
+    rejected = false;
+    try
+        clone.add(rangeModel, 10);
+    catch exception
+        rejected = contains(exception.message, 'Rebuild the batch');
+    end
+    assert(rejected && clone.epoch().size() == 2);
 end
-assert(rejected && reweighted.epoch().size() == 2);
 threw = false;
 try
     epoch.model(2);
