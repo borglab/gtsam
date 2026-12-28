@@ -80,6 +80,7 @@ class GTSAM_EXPORT CarrierPhaseFactor
       : Base({receiverPositionKey, receiverClockBiasKey}, ecef_T_nav, robust) {}
 
   /// Append one observation and its satellite-specific keys.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key ambiguityKey, const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {
     this->addObservation({ambiguityKey}, model, measured, sigma);
@@ -191,6 +192,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
              ecef_T_nav, robust) {}
 
   /// Append one observation and its satellite-specific keys.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key slantIonoKey, Key ambiguityKey,
            const gnss::AtmosphericCarrierPhase& model, double measured,
            double sigma = 1.0) {
@@ -293,6 +295,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
              robust, arm) {}
 
   /// Append one observation and its satellite-specific keys.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key slantIonoKey, Key ambiguityKey,
            const gnss::AtmosphericCarrierPhase& model, double measured,
            double sigma = 1.0) {
@@ -420,6 +423,7 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
       : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, arm) {}
 
   /// Append one observation and its satellite-specific keys.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key ambiguityKey, const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {
     this->addObservation({ambiguityKey}, model, measured, sigma);
@@ -481,16 +485,18 @@ template <>
 struct traits<CarrierPhaseFactorArm>
     : public Testable<CarrierPhaseFactorArm> {};
 
-namespace gnss::detail {
-inline void checkDoubleDifferencePhase(
-    const Epoch<DifferencedCarrierPhase>& epoch, const KeyVector& keys,
-    Key ambiguityKey) {
-  if (!epoch.empty() && ambiguityKey == keys[1]) {
-    throw std::invalid_argument(
-        "DD phase reference ambiguity must be distinct");
+namespace gnss {
+/// Only target observations may share a double-difference ambiguity.
+struct DoubleDifferencePhasePolicy
+    : RangePolicy<DifferencedCarrierPhase, 1, false> {
+  static void checkKeys(const std::array<Key, 1>& reference,
+                        const std::array<Key, 1>& row) {
+    if (row == reference)
+      throw std::invalid_argument(
+          "DD phase reference ambiguity must be distinct");
   }
-}
-}  // namespace gnss::detail
+};
+}  // namespace gnss
 
 /**
  * Double-difference carrier phase factor.
@@ -543,8 +549,7 @@ inline void checkDoubleDifferencePhase(
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
     : public gnss::PositionMeasurementFactor<
           gnss::DifferencedCarrierPhase, std::tuple<>,
-          gnss::RangePolicy<gnss::DifferencedCarrierPhase, 1, false>,
-          gnss::ReferenceDifferences> {
+          gnss::DoubleDifferencePhasePolicy, gnss::ReferenceDifferences> {
   using Base = PositionMeasurementFactor;
 
  public:
@@ -571,11 +576,11 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({positionKey}, ecef_T_nav, robust) {}
 
-  /// Append a satellite observation and its ambiguity key.
+  /// Append an observation. Targets must use a different key from the
+  /// reference.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
-    gnss::detail::checkDoubleDifferencePhase(this->epoch_, this->keys_,
-                                             ambiguityKey);
     this->addObservation({ambiguityKey}, model, measured, sigma);
   }
 
@@ -633,8 +638,7 @@ struct traits<DoubleDifferenceCarrierPhaseFactor>
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
     : public gnss::PoseMeasurementFactor<
           gnss::DifferencedCarrierPhase, std::tuple<>,
-          gnss::RangePolicy<gnss::DifferencedCarrierPhase, 1, false>,
-          gnss::ReferenceDifferences> {
+          gnss::DoubleDifferencePhasePolicy, gnss::ReferenceDifferences> {
   using Base = PoseMeasurementFactor;
 
  public:
@@ -663,11 +667,11 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey}, ecef_T_nav, robust, arm) {}
 
-  /// Append a satellite observation and its ambiguity key.
+  /// Append an observation. Targets must use a different key from the
+  /// reference.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
-    gnss::detail::checkDoubleDifferencePhase(this->epoch_, this->keys_,
-                                             ambiguityKey);
     this->addObservation({ambiguityKey}, model, measured, sigma);
   }
 
@@ -770,6 +774,7 @@ class GTSAM_EXPORT DifferentialCarrierPhaseFactor
       : Base({receiverPositionKey, receiverClockBiasKey}, ecef_T_nav, robust) {}
 
   /// Append an observation and its satellite-specific keys.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key differentialCorrectionKey, Key ambiguityKey,
            const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {
@@ -830,6 +835,7 @@ class GTSAM_EXPORT DifferentialCarrierPhaseFactorArm
       : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, arm) {}
 
   /// Append an observation and its satellite-specific keys.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key differentialCorrectionKey, Key ambiguityKey,
            const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {
@@ -888,6 +894,7 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactor
       : Base({receiverPositionKey, receiverClockBiasKey}, ecef_T_nav, robust) {}
 
   /// Append an observation and its satellite-specific keys.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
     this->addObservation({ambiguityKey}, model, measured, sigma);
@@ -945,6 +952,7 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactorArm
       : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, arm) {}
 
   /// Append an observation and its satellite-specific keys.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
     this->addObservation({ambiguityKey}, model, measured, sigma);
@@ -1012,6 +1020,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
       : Base({receiverPositionKey}, ecef_T_nav, robust) {}
 
   /// Append an observation with explicit correction and ambiguity keys.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key differentialCorrectionKey, Key ambiguityKey,
            const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {
@@ -1077,6 +1086,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
       : Base({poseKey}, ecef_T_nav, robust, arm) {}
 
   /// Append an observation with explicit correction and ambiguity keys.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key differentialCorrectionKey, Key ambiguityKey,
            const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {

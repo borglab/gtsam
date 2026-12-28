@@ -310,8 +310,13 @@ class Epoch {
     return independentNoise(allSigmas, robust_);
   }
 
-  /// Build the clock-eliminated noise, optionally appending one more sigma.
-  SharedNoiseModel clockEliminatedNoiseWith(
+  /// Build the clock-eliminated noise model after appending one more sigma.
+  SharedNoiseModel clockEliminatedNoiseWith(double nextSigma) const {
+    return clockEliminatedNoiseModel(nextSigma);
+  }
+
+  /// Reconstruct the reference covariance, optionally including a new sigma.
+  SharedNoiseModel clockEliminatedNoiseModel(
       std::optional<double> nextSigma = std::nullopt) const {
     if (sigmas_.empty() && !nextSigma) return nullptr;
     const double reference = sigmas_.empty() ? *nextSigma : sigmas_.front();
@@ -333,10 +338,18 @@ class Epoch {
 
   /// Print the stored observation count, measurements, sigmas and loss.
   void print() const {
+    printRows([](size_t) {});
+  }
+
+  /// Let a factor label each input row with its reference status and keys.
+  template <class PrintKeys>
+  void printRows(PrintKeys printKeys) const {
     std::cout << "  observations: " << models_.size() << '\n';
     for (size_t i = 0; i < models_.size(); ++i) {
-      std::cout << "  measured " << measured_[i] << ", input sigma "
-                << sigmas_[i] << '\n';
+      std::cout << "  row " << i;
+      printKeys(i);
+      std::cout << "  measured=" << measured_[i]
+                << "  input sigma=" << sigmas_[i] << '\n';
     }
     if (robust_) robust_->print("  input estimator: ");
   }

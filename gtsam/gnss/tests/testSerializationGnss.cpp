@@ -609,6 +609,20 @@ TEST(PseudorangeFactor, BatchedSerialization) {
 }
 
 /* ************************************************************************* */
+// Bindings remain in add order even when columns are shared by multiple rows.
+TEST(GnssMeasurementBatch, RestoreObservationKeys) {
+  const gnss::CarrierPhase model(kLam, kSat1, 0.0);
+  SatelliteDifferenceCarrierPhaseFactor batch(0), restored;
+  batch.add(2, 3, model, kPr);
+  batch.add(4, 5, model, kPr);
+  batch.add(2, 5, model, kPr);
+  roundtrip(batch, restored);
+  EXPECT(restored.observationKeys(0) == KeyVector({2, 3}));
+  EXPECT(restored.observationKeys(1) == KeyVector({4, 5}));
+  EXPECT(restored.observationKeys(2) == KeyVector({2, 5}));
+}
+
+/* ************************************************************************* */
 // Even an identical replacement closes a batch across a new archive.
 TEST(GnssMeasurementBatch, ReweightedRoundTrip) {
   const auto check = [&](auto batch, const auto& model) {

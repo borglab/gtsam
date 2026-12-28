@@ -219,6 +219,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
              ecef_T_nav, robust) {}
 
   /// Append one observation and its satellite-specific keys.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key slantIonoKey, const gnss::AtmosphericPseudorange& model,
            double measured, double sigma = 1.0) {
     this->addObservation({slantIonoKey}, model, measured, sigma);
@@ -319,6 +320,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
              robust, arm) {}
 
   /// Append one observation and its satellite-specific keys.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key slantIonoKey, const gnss::AtmosphericPseudorange& model,
            double measured, double sigma = 1.0) {
     this->addObservation({slantIonoKey}, model, measured, sigma);
@@ -753,6 +755,7 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
 #endif
 
   /// Append a code observation with an explicit satellite correction key.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
            double measured, double sigma = 1.0) {
     this->addObservation({differentialCorrectionKey}, model, measured, sigma);
@@ -833,6 +836,7 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
 #endif
 
   /// Append a code observation with an explicit satellite correction key.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
            double measured, double sigma = 1.0) {
     this->addObservation({differentialCorrectionKey}, model, measured, sigma);
@@ -1000,6 +1004,7 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
       : Base({receiverPositionKey}, ecef_T_nav, robust) {}
 
   /// Append a code observation with an explicit satellite correction key.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
            double measured, double sigma = 1.0) {
     this->addObservation({differentialCorrectionKey}, model, measured, sigma);
@@ -1063,6 +1068,7 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
       : Base({poseKey}, ecef_T_nav, robust, arm) {}
 
   /// Append a code observation with an explicit satellite correction key.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
            double measured, double sigma = 1.0) {
     this->addObservation({differentialCorrectionKey}, model, measured, sigma);

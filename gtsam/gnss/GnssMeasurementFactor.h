@@ -47,6 +47,13 @@ struct EpochPolicyBase {
   static constexpr size_t rowKeyCount = RowKeys;
   static constexpr bool rowDependentSharedJacobian = false;
 
+  /// Label for custom policies without named observation keys.
+  static constexpr const char* rowKeyName(size_t) { return "key"; }
+
+  /// Most models allow observations to reuse a key in the same role.
+  static void checkKeys(const std::array<Key, RowKeys>&,
+                        const std::array<Key, RowKeys>&) {}
+
   /// No shared scalars remain when the receiver clock is eliminated.
   static auto sharedValues() {
     return std::make_pair(0.0, std::array<double, 0>{});
@@ -271,7 +278,7 @@ class MeasurementFactor<Model, std::tuple<States...>,
   virtual Vector3 antennaState(const States&... states,
                                ReceiverJacobians* H) const = 0;
 
-  RowKeys observationKeys(size_t row) const {
+  RowKeys rowKeyArray(size_t row) const {
     RowKeys result{};
     if constexpr (rowKeyCount != 0) {
       for (size_t j = 0; j < rowKeyCount; ++j)
@@ -287,7 +294,7 @@ class MeasurementFactor<Model, std::tuple<States...>,
     if (epoch_.empty()) return !noiseModel_;
     if (!noiseModel_ || noiseModel_->dim() != dim()) return false;
     const auto original = Rows::allowZeroFirst
-                              ? epoch_.clockEliminatedNoiseWith()
+                              ? epoch_.clockEliminatedNoiseModel()
                               : epoch_.independentNoiseModel();
     // Gaussian::equals compares square-root information with sqrt(tol).
     constexpr double tol = 1e-12;
@@ -308,8 +315,7 @@ class MeasurementFactor<Model, std::tuple<States...>,
       std::vector<RowKeys> bindings;
       if constexpr (Archive::is_saving::value) {
         bindings.resize(epoch_.size());
-        for (size_t i = 0; i < epoch_.size(); ++i)
-          bindings[i] = observationKeys(i);
+        for (size_t i = 0; i < epoch_.size(); ++i) bindings[i] = rowKeyArray(i);
       }
       ar& BOOST_SERIALIZATION_NVP(bindings);
       if constexpr (Archive::is_loading::value) {
@@ -376,6 +382,7 @@ class MeasurementFactor<Model, std::tuple<States...>,
           "its observations.");
     if (this->keys_.empty())
       throw std::logic_error("Use an epoch constructor to add observations");
+    if (!epoch_.empty()) Policy::checkKeys(rowKeyArray(0), keys);
     const bool allowZero = Rows::allowZeroFirst && epoch_.empty();
     Epoch<Model>::checkedSigma(sigma, allowZero);
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -441,6 +448,7 @@ class MeasurementFactor<Model, std::tuple<States...>,
 
   /// Append one measurement and its standard deviation in the same units.
   /// For reference differences the first observation supplies the reference.
+  /// @throws std::logic_error after cloneWithNewNoiseModel().
   template <size_t Count = rowKeyCount, std::enable_if_t<Count == 0, int> = 0>
   void add(const Model& model, double measured, double sigma = 1.0) {
     addObservation({}, model, measured, sigma);
@@ -454,6 +462,26 @@ class MeasurementFactor<Model, std::tuple<States...>,
 
   /// Original models, measurements and sigmas, reusable in any receiver frame.
   const Epoch<Model>& epoch() const { return epoch_; }
+
+  /**
+   * Return a copy of the keys supplied to add() for observation i, in order.
+   * Shared constructor keys are excluded. Doppler returns an empty vector.
+   *
+   * | Model | Code | Phase |
+   * | ----- | ---- | ----- |
+   * | Standalone or known base | empty | ambiguity |
+   * | PPP | ionosphere | ionosphere, ambiguity |
+   * | Explicit correction | correction | correction, ambiguity |
+   *
+   * @param i Zero-based epoch index, including the reference at index zero.
+   * @throws std::out_of_range if i is outside [0, epoch().size()).
+   */
+  KeyVector observationKeys(size_t i) const {
+    if (i >= epoch_.size())
+      throw std::out_of_range("GNSS observation index out of range");
+    const auto keys = rowKeyArray(i);
+    return KeyVector(keys.begin(), keys.end());
+  }
 
   /// Active estimator, or the requested estimator before the first add().
   /// The original input remains available through epoch().robust().
@@ -475,7 +503,13 @@ class MeasurementFactor<Model, std::tuple<States...>,
     if (reweighted_) std::cout << "  reweighted (add disabled)\n";
     if constexpr (!std::is_empty_v<Policy>) policy_.print();
     if (ecef_T_nav_) ecef_T_nav_->print("ecef_T_nav: ");
-    epoch_.print();
+    epoch_.printRows([&](size_t i) {
+      if (Rows::allowZeroFirst && i == 0) std::cout << " (reference)";
+      const auto keys = rowKeyArray(i);
+      for (size_t role = 0; role < keys.size(); ++role)
+        std::cout << "  " << Policy::rowKeyName(role) << '='
+                  << formatter(keys[role]);
+    });
   }
 
   /// Compare the keys, receiver frame, policy and observations.
@@ -643,6 +677,8 @@ class MeasurementFactor<Model, std::tuple<States...>,
 /// Policy for range and phase models with an explicit or eliminated clock.
 template <class Model, size_t KeyCount, bool ModelTakesClock>
 struct RangePolicy : EpochPolicyBase<Model, KeyCount> {
+  static constexpr const char* rowKeyName(size_t) { return "ambiguity"; }
+
   static double predict(const Model& model, const Point3& antenna, double clock,
                         const std::array<double, KeyCount>& scalars,
                         Matrix13* H,
@@ -673,6 +709,10 @@ template <class Model, size_t ExtraKeys =
                            std::is_same_v<Model, CarrierPhase> ? 1 : 0>
 struct CorrectionPolicy : EpochPolicyBase<Model, 1 + ExtraKeys> {
   static constexpr size_t rowKeyCount = 1 + ExtraKeys;
+
+  static constexpr const char* rowKeyName(size_t role) {
+    return role == 0 ? "correction" : "ambiguity";
+  }
 
   static double predict(const Model& model, const Point3& antenna, double clock,
                         const std::array<double, rowKeyCount>& scalars,
@@ -705,6 +745,10 @@ struct PppPolicy
   static constexpr bool phase = std::is_same_v<Model, AtmosphericCarrierPhase>;
   static constexpr size_t rowKeyCount = phase ? 2 : 1;
   static constexpr bool rowDependentSharedJacobian = true;
+
+  static constexpr const char* rowKeyName(size_t role) {
+    return role == 0 ? "ionosphere" : "ambiguity";
+  }
 
   static auto sharedValues(double bias, double wet) {
     return std::make_pair(std::array{bias, wet}, std::array{C_LIGHT, 0.0});
