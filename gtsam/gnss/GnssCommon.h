@@ -29,7 +29,6 @@
 #endif
 
 #include <stdexcept>
-#include <type_traits>
 
 namespace gtsam {
 
@@ -215,20 +214,6 @@ struct GTSAM_EXPORT LeverArm {
   }
 #endif
 };
-
-/// Only Arm factors store antenna geometry.
-template <bool Arm>
-struct ArmStorage {};
-
-/// The lever arm is shared by all rows.
-template <>
-struct ArmStorage<true> {
-  LeverArm arm_;
-};
-
-/// Position measurements use either an antenna point or a body pose.
-template <bool Arm>
-using PositionState = std::conditional_t<Arm, Pose3, Point3>;
 
 }  // namespace gnss
 }  // namespace gtsam

@@ -518,8 +518,7 @@ TEST(GnssMeasurementFactor, PositionOnly) {
   struct RangeFactorArm
       : gnss::PoseMeasurementFactor<Range, std::tuple<>, RangePolicy> {
     RangeFactorArm()
-        : PoseMeasurementFactor({8}, nullptr,
-                                {gnss::LeverArm(Point3(1, 0, 0))}) {
+        : PoseMeasurementFactor({8}, nullptr, gnss::LeverArm(Point3(1, 0, 0))) {
       this->add({}, 4.0);
     }
   };

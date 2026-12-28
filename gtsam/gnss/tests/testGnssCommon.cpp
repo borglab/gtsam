@@ -180,9 +180,37 @@ TEST(TestGnssGeometricRange, JacobianIncludesSagnacContribution) {
                       Matrix(H_with_sagnac), 1e-9));
 }
 
-// Direct factors have no antenna geometry, while Arm factors store it once.
-static_assert(std::is_empty_v<gnss::ArmStorage<false>>);
-static_assert(sizeof(gnss::ArmStorage<true>) == sizeof(gnss::LeverArm));
+// Each batch evaluates the antenna once, with derivatives only when needed.
+TEST(GnssEpoch, AntennaEvaluationPerBatch) {
+  struct CountingFactor : PseudorangeFactor {
+    using PseudorangeFactor::PseudorangeFactor;
+    mutable size_t evaluations = 0;
+    mutable size_t derivatives = 0;
+
+    Vector3 antennaState(const Point3& point,
+                         ReceiverJacobians* H) const override {
+      ++evaluations;
+      if (H) ++derivatives;
+      return PseudorangeFactor::antennaState(point, H);
+    }
+  };
+  CountingFactor factor(0, 1);
+  factor.add({kSatelliteEcef, 0.0}, 2.1e7);
+  factor.add({Point3(1e7, 2e7, -1e7), 0.0}, 2.3e7);
+  Values values;
+  values.insert(0, kReceiverEcef);
+  values.insert(1, 0.0);
+  const Vector expected = factor.unwhitenedError(values);
+  EXPECT_LONGS_EQUAL(1, factor.evaluations);
+  EXPECT_LONGS_EQUAL(0, factor.derivatives);
+  std::vector<Matrix> H;
+  EXPECT(assert_equal(expected, factor.unwhitenedError(values, H)));
+  EXPECT_LONGS_EQUAL(2, factor.evaluations);
+  EXPECT_LONGS_EQUAL(1, factor.derivatives);
+  factor.linearize(values);
+  EXPECT_LONGS_EQUAL(3, factor.evaluations);
+  EXPECT_LONGS_EQUAL(2, factor.derivatives);
+}
 
 // Check position and its Jacobian in the parent frame of the pose.
 TEST(TestGnssCommon, LeverArmPosition) {

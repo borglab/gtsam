@@ -47,6 +47,9 @@ template <class Model, size_t RowKeys = 0>
 struct EpochPolicyBase {
   static constexpr size_t rowKeyCount = RowKeys;
   static constexpr bool rowDependentSharedJacobian = false;
+
+  /// Prepare an observation for storage in the receiver frame.
+  static void prepare(Model&, const std::optional<Pose3>&) {}
 };
 
 /// Prepare the observation model and clock arguments shared by a batch.
@@ -118,35 +121,44 @@ class BatchKeySlots<0> {};
 struct IndependentRows {
   static constexpr bool allowZeroFirst = false;
 
+  /// Each observation contributes one row.
   size_t dim(size_t n) const { return n; }
 
+  /// Construct the independent noise model before appending a measurement.
   template <class Model>
   SharedNoiseModel noiseWith(const Epoch<Model>& epoch, double sigma) const {
     return epoch.independentNoiseWith(sigma);
   }
 
-  void reduce(Vector&) const {}
-  void reduce(VerticalBlockMatrix&) const {}
+  /// Independent residuals and linear systems already have the required rows.
+  template <class System>
+  void reduce(System&) const {}
 };
 
 /// Subtract each target from the first satellite before whitening.
 struct ReferenceDifferences {
   static constexpr bool allowZeroFirst = true;
 
+  /// Each target contributes one difference against the reference.
   size_t dim(size_t n) const { return n ? n - 1 : 0; }
 
+  /// Include the shared reference covariance when extending the epoch.
   template <class Model>
   SharedNoiseModel noiseWith(const Epoch<Model>& epoch, double sigma) const {
     return epoch.clockEliminatedNoiseWith(sigma);
   }
 
+  /// Replace raw errors with reference-minus-target errors.
   void reduce(Vector& errors) const {
+    if (!errors.size()) return;
     errors =
         (errors[0] - errors.tail(errors.size() - 1).array()).matrix().eval();
   }
 
+  /// Difference all Jacobian blocks and the right-hand side together.
   void reduce(VerticalBlockMatrix& system) const {
     auto& matrix = system.matrix();
+    if (!matrix.rows()) return;
     auto targets = matrix.bottomRows(matrix.rows() - 1);
     targets.rowwise() -= matrix.row(0);
     targets *= -1.0;
@@ -157,21 +169,16 @@ struct ReferenceDifferences {
 /// The first keys describe a receiver position or velocity, or the body states
 /// needed to compute them. Policy supplies any remaining shared and per-row
 /// keys.
-template <class Model, bool Arm = false,
-          class States = std::conditional_t<
-              Arm, typename EpochPolicy<Model>::ArmStates, std::tuple<Vector3>>,
-          class Clocks = typename EpochPolicy<Model>::Clocks,
-          class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
+template <class Model, class States, class Clocks, class Policy,
+          class Rows = IndependentRows>
 class MeasurementFactor;
 
 /// Expand the state and shared-scalar signatures into one typed evaluation.
-template <class Model, bool Arm, class Policy, class Rows, class... States,
+template <class Model, class Policy, class Rows, class... States,
           class... Clocks>
-class MeasurementFactor<Model, Arm, std::tuple<States...>,
-                        std::tuple<Clocks...>, Policy, Rows>
-    : public NoiseModelFactor,
-      protected ArmStorage<Arm>,
-      private BatchKeySlots<Policy::rowKeyCount> {
+class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
+                        Policy, Rows>
+    : public NoiseModelFactor, private BatchKeySlots<Policy::rowKeyCount> {
  protected:
   using Base = NoiseModelFactor;
   using Robust = noiseModel::mEstimator::Base::shared_ptr;
@@ -194,21 +201,20 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   Policy policy_;
   inline static constexpr Rows rows_{};
 
+  using SharedKeys = std::array<Key, widths.size()>;
+  using ReceiverJacobians =
+      std::tuple<Eigen::Matrix<double, 3, traits<States>::dimension>...>;
+
   MeasurementFactor() = default;
 
-  MeasurementFactor(const std::array<Key, widths.size()>& keys,
-                    const Robust& robust, const ArmStorage<Arm>& storage = {},
+  MeasurementFactor(const SharedKeys& keys, const Robust& robust,
                     const Policy& policy = {})
-      : MeasurementFactor(keys, std::nullopt, robust, storage, policy) {}
+      : MeasurementFactor(keys, std::nullopt, robust, policy) {}
 
-  MeasurementFactor(const std::array<Key, widths.size()>& keys,
+  MeasurementFactor(const SharedKeys& keys,
                     const std::optional<Pose3>& ecef_T_nav,
-                    const Robust& robust, const ArmStorage<Arm>& storage = {},
-                    const Policy& policy = {})
-      : ArmStorage<Arm>(storage),
-        ecef_T_nav_(ecef_T_nav),
-        epoch_(robust),
-        policy_(policy) {
+                    const Robust& robust, const Policy& policy = {})
+      : ecef_T_nav_(ecef_T_nav), epoch_(robust), policy_(policy) {
     this->keys_.assign(keys.begin(), keys.end());
     for (size_t j = 0; j < keys.size(); ++j) {
       if (std::find(keys.begin(), keys.begin() + j, keys[j]) !=
@@ -218,12 +224,10 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
-  MeasurementFactor(const SharedNoiseModel& model,
-                    const std::array<Key, widths.size()>& sharedKeys,
+  MeasurementFactor(const SharedNoiseModel& model, const SharedKeys& sharedKeys,
                     const RowKeys& rowKeys, Model rowModel, double measured,
-                    const ArmStorage<Arm>& storage = {},
                     const Policy& policy = {})
-      : MeasurementFactor(sharedKeys, nullptr, storage, policy) {
+      : MeasurementFactor(sharedKeys, nullptr, policy) {
     if (model && model->dim() != 1)
       throw std::invalid_argument("Expected a scalar GNSS noise model");
     double sigma = 1.0;
@@ -243,9 +247,8 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   MeasurementFactor(const SharedNoiseModel& noise, Key key,
                     const RowKeys& refKeys, const Model& refModel,
                     double refMeasured, const RowKeys& targetKeys,
-                    const Model& targetModel, double targetMeasured,
-                    const ArmStorage<Arm>& arm = {})
-      : MeasurementFactor({key}, nullptr, arm) {
+                    const Model& targetModel, double targetMeasured)
+      : MeasurementFactor({key}, nullptr) {
     if (noise && noise->dim() != 1)
       throw std::invalid_argument("Expected a scalar DD noise model");
     appendObservation(refKeys, refModel, refMeasured, 0.0, true);
@@ -254,20 +257,9 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 #endif
 
-  // Range-rate observations already carry gradients in the velocity frame.
-  static constexpr bool isDoppler = std::is_same_v<Model, RangeRate>;
-
-  Point3 antennaPosition(const PositionState<Arm>& state,
-                         Matrix36* H = nullptr) const {
-    Point3 position;
-    if constexpr (Arm) {
-      position = this->arm_(state, H);
-      if (H && ecef_T_nav_) *H = ecef_T_nav_->rotation().matrix() * (*H);
-    } else {
-      position = state;
-    }
-    return ecef_T_nav_ ? ecef_T_nav_->transformFrom(position) : position;
-  }
+  /// Evaluate the receiver once per batch, with one optional block per state.
+  virtual Vector3 antennaState(const States&... states,
+                               ReceiverJacobians* H) const = 0;
 
   RowKeys observationKeys(size_t row) const {
     RowKeys result{};
@@ -276,16 +268,6 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
         result[j] = this->keys_[Slots::column(widths.size(), row, j)];
     }
     return result;
-  }
-
-  Vector3 antennaState(const States&... states) const {
-    if constexpr (!isDoppler) {
-      return antennaPosition(states...);
-    } else if constexpr (!Arm) {
-      return (states, ...);
-    } else {
-      return this->arm_(states...);
-    }
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -325,14 +307,14 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   }
 
   template <class Archive, class Derived>
-  void serializeBatch(Archive& ar, Derived& factor) {
+  void serializeBatch(Archive& ar, Derived& factor, LeverArm* arm = nullptr) {
     if constexpr (Rows::allowZeroFirst) {
       ar.template register_type<SharedReferenceGaussian>();
       ar.template register_type<SharedClockRobust>();
     }
     serializeBase(ar, factor);
     serializeObservations(ar, Rows::allowZeroFirst);
-    if constexpr (Arm) ar& boost::serialization::make_nvp("arm_", this->arm_);
+    if (arm) ar& boost::serialization::make_nvp("arm_", *arm);
     ar& boost::serialization::make_nvp("ecef_T_nav_", this->ecef_T_nav_);
   }
 #endif
@@ -341,11 +323,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
   void appendObservation(const RowKeys& rowKeys, Model model, double measured,
                          double sigma, bool allowZero = false) {
     Epoch<Model>::checkedSigma(sigma, allowZero);
-    if constexpr (isDoppler) {
-      if (ecef_T_nav_)
-        model.velocityGradient =
-            ecef_T_nav_->rotation().unrotate(model.velocityGradient);
-    }
+    Policy::prepare(model, ecef_T_nav_);
     if constexpr (rowKeyCount != 0) {
       epoch_.reserveNext();
       Slots::append(this->keys_, widths.size(), rowKeys);
@@ -363,7 +341,8 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
     // A legacy scalar observation may have a fixed, zero-sigma reference.
     constexpr size_t target = Rows::allowZeroFirst ? 1 : 0;
-    if (epoch_.size() == target + 1 && (!target || epoch_.sigma(0) == 0.0)) {
+    if (epoch_.size() == target + 1 &&
+        (!Rows::allowZeroFirst || epoch_.sigma(0) == 0.0)) {
       double firstSigma;
       Robust robust;
       extractScalarNoiseModel(this->noiseModel_, firstSigma, robust);
@@ -371,7 +350,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
         throw std::invalid_argument(
             "Cannot batch a constrained GNSS observation");
       const Vector2 sigmas(firstSigma, sigma);
-      SharedNoiseModel noise = target
+      SharedNoiseModel noise = Rows::allowZeroFirst
                                    ? sharedReferenceNoise(0.0, sigmas, robust)
                                    : independentNoise(sigmas, robust);
       appendObservation(keys, model, measured, sigma);
@@ -402,7 +381,7 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
           values,
           [&](const States&... states, const Clocks&... clocks) {
             Vector errors(epoch_.size());
-            const auto antenna = antennaState(states...);
+            const auto antenna = antennaState(states..., nullptr);
             const auto clock = policy_.clock(clocks...);
             for (size_t i = 0; i < epoch_.size(); ++i)
               errors(i) = rowResidual(i, antenna, clock.first, nullptr, &values);
@@ -466,11 +445,10 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     Base::print(s, formatter);
     if constexpr (!std::is_empty_v<Policy>) policy_.print();
     if (ecef_T_nav_) ecef_T_nav_->print("ecef_T_nav: ");
-    if constexpr (Arm) this->arm_.print();
     epoch_.print();
   }
 
-  /// Compare the keys, receiver, model and independent observations.
+  /// Compare the keys, receiver frame, policy and observations.
   bool equals(const NonlinearFactor& expected,
               double tol = 1e-9) const override {
     const auto* other = dynamic_cast<const MeasurementFactor*>(&expected);
@@ -481,9 +459,6 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     if (ecef_T_nav_.has_value() != other->ecef_T_nav_.has_value()) return false;
     if (ecef_T_nav_ && !ecef_T_nav_->equals(*other->ecef_T_nav_, tol))
       return false;
-    if constexpr (Arm) {
-      if (!this->arm_.equals(other->arm_, tol)) return false;
-    }
     if constexpr (rowKeyCount != 0) {
       if (!(static_cast<const Slots&>(*this) ==
             static_cast<const Slots&>(*other)))
@@ -565,37 +540,20 @@ class MeasurementFactor<Model, Arm, std::tuple<States...>,
     withValues(
         values,
         [&](const States&... states, const Clocks&... clocks) {
-          Vector3 antenna;
-          Matrix36 Dpose;
-          Matrix3 Drot;
-          if constexpr (Arm && !isDoppler) {
-            antenna = antennaPosition(states..., &Dpose);
-          } else if constexpr (Arm) {
-            antenna = this->arm_(states..., &Drot);
-          } else {
-            antenna = antennaState(states...);
-          }
+          ReceiverJacobians receiver;
+          const Vector3 antenna = antennaState(states..., &receiver);
           const auto clock = policy_.clock(clocks...);
           for (Eigen::Index i = 0; i < n; ++i) {
             Matrix13 gradient;
             std::array<Matrix1, rowKeyCount> derivatives;
             b(i, 0) = -rowResidual(i, antenna, clock.first, &gradient, &values,
                                    &derivatives);
-            if constexpr (Arm && !isDoppler) {
-              writeBlock(matrix, i, 0, gradient * Dpose);
-            } else if constexpr (Arm) {
-              Matrix16 Hpose;
-              Hpose.head<3>() = gradient * Drot;
-              Hpose.tail<3>().setZero();
-              writeBlock(matrix, i, 0, Hpose);
-              writeBlock(matrix, i, 1, gradient);
-            } else {
-              if constexpr (!isDoppler) {
-                if (ecef_T_nav_) gradient *= ecef_T_nav_->rotation().matrix();
-              }
-              writeBlock(matrix, i, 0, gradient);
-            }
-            size_t j = sizeof...(States);
+            size_t j = 0;
+            std::apply(
+                [&](const auto&... block) {
+                  (writeBlock(matrix, i, j++, gradient * block), ...);
+                },
+                receiver);
             auto coefficients = clock.second;
             if constexpr (Policy::rowDependentSharedJacobian) {
               policy_.sharedDerivatives(epoch_.model(i), coefficients);
@@ -748,48 +706,176 @@ struct PppPolicy
 template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
           class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
 class PositionMeasurementFactor
-    : public MeasurementFactor<Model, false, std::tuple<Point3>, Clocks, Policy,
+    : public MeasurementFactor<Model, std::tuple<Point3>, Clocks, Policy,
                                Rows> {
  protected:
   using Base =
-      MeasurementFactor<Model, false, std::tuple<Point3>, Clocks, Policy, Rows>;
+      MeasurementFactor<Model, std::tuple<Point3>, Clocks, Policy, Rows>;
   using Base::Base;
+  using typename Base::ReceiverJacobians;
+
+  Vector3 antennaState(const Point3& point,
+                       ReceiverJacobians* H) const override {
+    if (this->ecef_T_nav_) {
+      if (H) std::get<0>(*H) = this->ecef_T_nav_->rotation().matrix();
+      return this->ecef_T_nav_->transformFrom(point);
+    }
+    if (H) std::get<0>(*H).setIdentity();
+    return point;
+  }
 };
 
 /// Antenna position from a body pose and a fixed lever arm.
 template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
           class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
 class PoseMeasurementFactor
-    : public MeasurementFactor<Model, true, std::tuple<Pose3>, Clocks, Policy,
-                               Rows> {
+    : public MeasurementFactor<Model, std::tuple<Pose3>, Clocks, Policy, Rows> {
  protected:
   using Base =
-      MeasurementFactor<Model, true, std::tuple<Pose3>, Clocks, Policy, Rows>;
-  using Base::Base;
+      MeasurementFactor<Model, std::tuple<Pose3>, Clocks, Policy, Rows>;
+  using typename Base::ReceiverJacobians;
+  using typename Base::Robust;
+  using typename Base::SharedKeys;
+  LeverArm arm_;
+
+  PoseMeasurementFactor() = default;
+
+  PoseMeasurementFactor(const SharedKeys& keys, const Robust& robust,
+                        const LeverArm& arm, const Policy& policy = {})
+      : Base(keys, robust, policy), arm_(arm) {}
+
+  PoseMeasurementFactor(const SharedKeys& keys, const Pose3& ecef_T_nav,
+                        const Robust& robust, const LeverArm& arm,
+                        const Policy& policy = {})
+      : Base(keys, ecef_T_nav, robust, policy), arm_(arm) {}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  using typename Base::RowKeys;
+  PoseMeasurementFactor(const SharedNoiseModel& noise, const SharedKeys& keys,
+                        const RowKeys& rowKeys, const Model& model,
+                        double measured, const LeverArm& arm)
+      : Base(noise, keys, rowKeys, model, measured), arm_(arm) {}
+
+  PoseMeasurementFactor(const SharedNoiseModel& noise, Key key,
+                        const RowKeys& refKeys, const Model& refModel,
+                        double refMeasured, const RowKeys& targetKeys,
+                        const Model& targetModel, double targetMeasured,
+                        const LeverArm& arm)
+      : Base(noise, key, refKeys, refModel, refMeasured, targetKeys,
+             targetModel, targetMeasured),
+        arm_(arm) {}
+#endif
+
+  Vector3 antennaState(const Pose3& pose, ReceiverJacobians* H) const override {
+    Matrix36* Dpose = H ? &std::get<0>(*H) : nullptr;
+    const Point3 point = arm_(pose, Dpose);
+    if (!this->ecef_T_nav_) return point;
+    if (Dpose) *Dpose = this->ecef_T_nav_->rotation().matrix() * (*Dpose);
+    return this->ecef_T_nav_->transformFrom(point);
+  }
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  template <class Archive, class Derived>
+  void serializeBatch(Archive& ar, Derived& factor) {
+    Base::serializeBatch(ar, factor, &arm_);
+  }
+#endif
+
+ public:
+  /// Print the measurement batch and the body-frame lever arm.
+  void print(
+      const std::string& s = "",
+      const KeyFormatter& formatter = DefaultKeyFormatter) const override {
+    Base::print(s, formatter);
+    arm_.print();
+  }
+
+  /// Compare the lever arm as well as the measurement batch.
+  bool equals(const NonlinearFactor& expected,
+              double tol = 1e-9) const override {
+    const auto* other = dynamic_cast<const PoseMeasurementFactor*>(&expected);
+    return other && arm_.equals(other->arm_, tol) &&
+           Base::equals(expected, tol);
+  }
 };
 
 /// Antenna velocity from a receiver velocity.
 template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
           class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
 class VelocityMeasurementFactor
-    : public MeasurementFactor<Model, false, std::tuple<Vector3>, Clocks,
-                               Policy, Rows> {
+    : public MeasurementFactor<Model, std::tuple<Vector3>, Clocks, Policy,
+                               Rows> {
  protected:
-  using Base = MeasurementFactor<Model, false, std::tuple<Vector3>, Clocks,
-                                 Policy, Rows>;
+  using Base =
+      MeasurementFactor<Model, std::tuple<Vector3>, Clocks, Policy, Rows>;
   using Base::Base;
+  using typename Base::ReceiverJacobians;
+
+  Vector3 antennaState(const Vector3& velocity,
+                       ReceiverJacobians* H) const override {
+    if (H) std::get<0>(*H).setIdentity();
+    return velocity;
+  }
 };
 
 /// Antenna velocity from body rotation, velocity and a lever arm.
 template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
           class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
 class PoseVelocityMeasurementFactor
-    : public MeasurementFactor<Model, true, std::tuple<Pose3, Vector3>, Clocks,
+    : public MeasurementFactor<Model, std::tuple<Pose3, Vector3>, Clocks,
                                Policy, Rows> {
  protected:
-  using Base = MeasurementFactor<Model, true, std::tuple<Pose3, Vector3>,
-                                 Clocks, Policy, Rows>;
-  using Base::Base;
+  using Base = MeasurementFactor<Model, std::tuple<Pose3, Vector3>, Clocks,
+                                 Policy, Rows>;
+  using typename Base::ReceiverJacobians;
+  using typename Base::Robust;
+  using typename Base::SharedKeys;
+  LeverArm arm_;
+
+  PoseVelocityMeasurementFactor() = default;
+
+  PoseVelocityMeasurementFactor(const SharedKeys& keys, const Robust& robust,
+                                const LeverArm& arm, const Policy& policy = {})
+      : Base(keys, robust, policy), arm_(arm) {}
+
+  PoseVelocityMeasurementFactor(const SharedKeys& keys, const Pose3& ecef_T_nav,
+                                const Robust& robust, const LeverArm& arm,
+                                const Policy& policy = {})
+      : Base(keys, ecef_T_nav, robust, policy), arm_(arm) {}
+
+  Vector3 antennaState(const Pose3& pose, const Vector3& velocity,
+                       ReceiverJacobians* H) const override {
+    if (!H) return arm_(pose, velocity);
+    OptionalJacobian<3, 6> Dpose(std::get<0>(*H));
+    Dpose->rightCols<3>().setZero();
+    std::get<1>(*H).setIdentity();
+    return arm_(pose, velocity, Dpose.cols<3>(0));
+  }
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  template <class Archive, class Derived>
+  void serializeBatch(Archive& ar, Derived& factor) {
+    Base::serializeBatch(ar, factor, &arm_);
+  }
+#endif
+
+ public:
+  /// Print the measurement batch and the body-frame lever arm.
+  void print(
+      const std::string& s = "",
+      const KeyFormatter& formatter = DefaultKeyFormatter) const override {
+    Base::print(s, formatter);
+    arm_.print();
+  }
+
+  /// Compare the lever arm as well as the measurement batch.
+  bool equals(const NonlinearFactor& expected,
+              double tol = 1e-9) const override {
+    const auto* other =
+        dynamic_cast<const PoseVelocityMeasurementFactor*>(&expected);
+    return other && arm_.equals(other->arm_, tol) &&
+           Base::equals(expected, tol);
+  }
 };
 
 }  // namespace gtsam::gnss

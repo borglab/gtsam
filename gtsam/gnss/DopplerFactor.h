@@ -33,6 +33,15 @@ namespace gtsam {
 
 namespace gnss {
 
+/// Cache the ECEF gradient in the velocity frame once, when adding each rate.
+template <>
+inline void EpochPolicyBase<RangeRate>::prepare(
+    RangeRate& model, const std::optional<Pose3>& ecef_T_nav) {
+  if (ecef_T_nav)
+    model.velocityGradient =
+        ecef_T_nav->rotation().unrotate(model.velocityGradient);
+}
+
 /**
  * Difference two clock biases once per batch to estimate drift in s/s.
  *
@@ -41,7 +50,6 @@ namespace gnss {
  */
 template <>
 struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
-  using ArmStates = std::tuple<Pose3, Vector3>;
   using Clocks = std::tuple<double, double>;
   double dt;           ///< Time between the two clock epochs in seconds.
   double coefficient;  ///< Range-rate derivative with respect to current bias.
@@ -144,7 +152,7 @@ class GTSAM_EXPORT DopplerFactor
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({velocityKey, clockBiasPrevKey, clockBiasCurrKey}, ecef_T_nav,
-             robust, {}, {dt}) {}
+             robust, {dt}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use the batched constructor and add().
@@ -244,7 +252,7 @@ class GTSAM_EXPORT DopplerFactorArm
       const gnss::LeverArm& arm, double dt, const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey},
-             ecef_T_nav, robust, {arm}, {dt}) {}
+             ecef_T_nav, robust, arm, {dt}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use the batched constructor and add().
@@ -436,7 +444,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, velocityKey}, robust, {arm}) {}
+      : Base({poseKey, velocityKey}, robust, arm) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -450,7 +458,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
       Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, velocityKey}, ecef_T_nav, robust, {arm}) {}
+      : Base({poseKey, velocityKey}, ecef_T_nav, robust, arm) {}
 
   /// Append a satellite rate and standard deviation (m/s).
   void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {

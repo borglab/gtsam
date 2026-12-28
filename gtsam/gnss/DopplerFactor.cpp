@@ -30,8 +30,7 @@ DopplerFactor::DopplerFactor(
     const Key velocityKey, const Key clockBiasPrevKey,
     const Key clockBiasCurrKey, const double dt,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({velocityKey, clockBiasPrevKey, clockBiasCurrKey}, robust, {},
-           {dt}) {}
+    : Base({velocityKey, clockBiasPrevKey, clockBiasCurrKey}, robust, {dt}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 DopplerFactor::DopplerFactor(const Key velocityKey, const Key clockBiasPrevKey,
@@ -76,7 +75,7 @@ DopplerFactorArm::DopplerFactorArm(
     const Key clockBiasCurrKey, const gnss::LeverArm& arm, const double dt,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
     : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey}, robust,
-           {arm}, {dt}) {}
+           arm, {dt}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 DopplerFactorArm::DopplerFactorArm(
