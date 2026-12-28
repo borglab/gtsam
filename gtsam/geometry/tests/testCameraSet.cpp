@@ -136,6 +136,23 @@ TEST(CameraSet, Pinhole) {
 }
 
 /* ************************************************************************* */
+#include <gtsam/geometry/PinholePose.h>
+// Checks that cameras without a calibration can be compared.
+TEST(CameraSet, EqualsMissingCalibration) {
+  using Camera = PinholePose<Cal3Bundler>;
+  const Camera calibrated{Pose3()}, uncalibrated;
+  EXPECT(uncalibrated.equals(uncalibrated));
+  EXPECT(!uncalibrated.equals(calibrated));
+  EXPECT(!calibrated.equals(uncalibrated));
+
+  const CameraSet<Camera> set1{calibrated, uncalibrated};
+  const CameraSet<Camera> set2{calibrated, calibrated};
+  EXPECT(set1.equals(set1));
+  EXPECT(!set1.equals(set2));
+  EXPECT(!set2.equals(set1));
+}
+
+/* ************************************************************************* */
 // Verifies projections and Jacobians for every combination of optional outputs.
 TEST(CameraSet, OptionalProjectionJacobians) {
   using Camera = PinholeCamera<Cal3Bundler>;

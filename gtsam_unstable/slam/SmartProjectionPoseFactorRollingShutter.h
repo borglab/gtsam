@@ -231,6 +231,7 @@ class SmartProjectionPoseFactorRollingShutter
     const SmartProjectionPoseFactorRollingShutter<CAMERA>* e =
         dynamic_cast<const SmartProjectionPoseFactorRollingShutter<CAMERA>*>(
             &p);
+    if (!e) return false;
 
     double keyPairsEqual = true;
     if (this->world_P_body_key_pairs_.size() ==
@@ -249,8 +250,8 @@ class SmartProjectionPoseFactorRollingShutter
       keyPairsEqual = false;
     }
 
-    return e && Base::equals(p, tol) && alphas_ == e->alphas() &&
-           keyPairsEqual && cameraRig_->equals(*(e->cameraRig())) &&
+    return Base::equals(p, tol) && alphas_ == e->alphas() &&
+           keyPairsEqual && cameraRig_->equals(*(e->cameraRig()), tol) &&
            std::equal(cameraIds_.begin(), cameraIds_.end(),
                       e->cameraIds().begin());
   }

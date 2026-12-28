@@ -137,6 +137,28 @@ TEST(SmartProjectionRigFactor, Equals) {
   CHECK(assert_equal(*factor1, *factor3));
 }
 
+/* ************************************************************************* */
+// Checks that the tolerance is used for every camera in the rig.
+TEST(SmartProjectionRigFactor, EqualsTolerance) {
+  using namespace vanillaRig;
+  const auto makeFactor = [](double x0, double x1) {
+    const auto cameraRig = std::make_shared<Cameras>();
+    cameraRig->push_back(Camera(Pose3(Rot3(), Point3(x0, 0, 0)), sharedK));
+    cameraRig->push_back(Camera(Pose3(Rot3(), Point3(x1, 0, 0)), sharedK));
+    SmartRigFactor factor(model, cameraRig, params);
+    factor.add(measurement1, X(1), cameraId1);
+    return factor;
+  };
+
+  const SmartRigFactor factor = makeFactor(0, 0);
+  for (const auto& other : {makeFactor(1e-5, 0), makeFactor(0, 1e-5)}) {
+    EXPECT(factor.equals(other, 1e-4));
+    EXPECT(other.equals(factor, 1e-4));
+    EXPECT(!factor.equals(other, 1e-6));
+    EXPECT(!other.equals(factor, 1e-6));
+  }
+}
+
 /* *************************************************************************/
 TEST(SmartProjectionRigFactor, noiseless) {
   using namespace vanillaRig;

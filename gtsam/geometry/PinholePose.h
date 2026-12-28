@@ -330,7 +330,9 @@ public:
 
   /// Compare with another camera of the same concrete type.
   bool equals(const PinholePose& camera, double tol = 1e-9) const {
-    return Base::equals(camera, tol) && K_->equals(camera.calibration(), tol);
+    if (!Base::equals(camera, tol)) return false;
+    if (!K_ || !camera.K_) return K_ == camera.K_;
+    return K_->equals(*camera.K_, tol);
   }
 
   /// stream operator
