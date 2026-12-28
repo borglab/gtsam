@@ -569,7 +569,12 @@ def plot_incremental_trajectory(fignum: int,
     for key in keys[start:]:
         if values.exists(key):
             pose_i = values.atPose3(key)
-            plot_pose3(fignum, pose_i, scale)
+            if marginals:
+                covariance = marginals.marginalCovariance(key)
+            else:
+                covariance = None
+
+            plot_pose3(fignum, pose_i, scale, covariance)
 
     # Update the plot space to encompass all plotted points
     axes.autoscale()
@@ -577,5 +582,5 @@ def plot_incremental_trajectory(fignum: int,
     # Set the 3 axes equal
     set_axes_equal(fignum)
 
-    # Pause for a fixed amount of seconds
-    plt.pause(time_interval)
+    # Pause for a fixed amount of seconds. A pause of 0 would never return.
+    plt.pause(max(time_interval, 0.001))
