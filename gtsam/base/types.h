@@ -24,6 +24,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <string>
 
 #ifdef GTSAM_USE_TBB
@@ -47,6 +48,33 @@ namespace gtsam {
 
   /// The index type for Eigen objects
   typedef ptrdiff_t DenseIndex;
+
+  namespace internal {
+  /**
+   * Memory for objects that need a given alignment. Boost loads an object into
+   * memory from operator new(size). Unlike a new expression, that ignores the
+   * alignment, and with AVX, some fixed-size matrices then crash. Boost prefers
+   * an operator new of the class itself, which can use these functions.
+   */
+  template <std::size_t Alignment>
+  struct AlignedMemory {
+    static void* allocate(std::size_t size) {
+      if constexpr (Alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
+        return ::operator new(size, std::align_val_t{Alignment});
+      } else {
+        return ::operator new(size);
+      }
+    }
+
+    static void release(void* memory) {
+      if constexpr (Alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
+        ::operator delete(memory, std::align_val_t{Alignment});
+      } else {
+        ::operator delete(memory);
+      }
+    }
+  };
+  }  // namespace internal
 
   /* ************************************************************************* */
   /**
