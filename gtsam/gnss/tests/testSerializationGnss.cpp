@@ -47,28 +47,26 @@ BOOST_CLASS_EXPORT_GUID(SharedNoiseModel, "gtsam_SharedNoiseModel")
 BOOST_CLASS_EXPORT_GUID(SharedDiagonal, "gtsam_SharedDiagonal")
 
 /* ************************************************************************* */
-// Reject both the mode-bearing and pre-frame layouts before reading any payload.
-TEST(GnssMeasurementBatch, RejectsOldClockBatchArchives) {
+// A mismatched class version must fail before the reader consumes any data.
+TEST(GnssMeasurementBatch, RequiresCurrentVersion) {
   std::istringstream input;
   boost::archive::text_iarchive archive(input, boost::archive::no_header);
-  const auto check = [&](auto factor, unsigned int modeVersion) {
-    for (unsigned int oldVersion : {modeVersion, modeVersion + 1}) {
+  const auto check = [&](auto factor) {
+    constexpr unsigned current =
+        boost::serialization::version<decltype(factor)>::value;
+    for (unsigned version : {current - 1, current + 1}) {
       CHECK_EXCEPTION(
-          boost::serialization::access::serialize(archive, factor, oldVersion),
+          boost::serialization::access::serialize(archive, factor, version),
           std::invalid_argument);
       EXPECT(input.good());
     }
   };
-  check(DoubleDifferencePseudorangeFactor(), 4);
-  check(DoubleDifferencePseudorangeFactorArm(), 4);
-  check(DoubleDifferenceCarrierPhaseFactor(), 7);
-  check(DoubleDifferenceCarrierPhaseFactorArm(), 7);
-  check(SatelliteDifferencePseudorangeFactor(), 1);
-  check(SatelliteDifferencePseudorangeFactorArm(), 1);
-  check(SatelliteDifferenceCarrierPhaseFactor(), 1);
-  check(SatelliteDifferenceCarrierPhaseFactorArm(), 1);
-  check(SingleDifferenceDopplerFactor(), 2);
-  check(SingleDifferenceDopplerFactorArm(), 2);
+  check(PseudorangeFactor());
+  check(DoubleDifferenceCarrierPhaseFactorArm());
+  check(DopplerFactor());
+  check(DopplerFactorArm());
+  check(SingleDifferenceDopplerFactor());
+  check(SingleDifferenceDopplerFactorArm());
 }
 
 /* ************************************************************************* */
@@ -629,52 +627,28 @@ TEST(GnssMeasurementBatch, CompletedCloneRoundTrip) {
     batch.add(model, 1.0, 0.5);
     batch.add(model, 2.0, 1.5);
     using Factor = decltype(batch);
-    Factor restored;
-    const auto checkClone = [&](const NonlinearFactor::shared_ptr& copy) {
-      const auto clone = std::dynamic_pointer_cast<Factor>(copy);
-      CHECK(clone);
-      roundtrip(*clone, restored);
-      EXPECT(restored.equals(*clone));
-      CHECK_EXCEPTION(restored.add(model, 3.0), std::logic_error);
-    };
-    checkClone(batch.clone());
-    checkClone(
+    const auto plain = std::dynamic_pointer_cast<Factor>(batch.clone());
+    const auto reweighted = std::dynamic_pointer_cast<Factor>(
         batch.cloneWithNewNoiseModel(noiseModel::Unit::Create(batch.dim())));
-    roundtrip(batch, restored);
-    restored.add(model, 3.0);
-    EXPECT_LONGS_EQUAL(3, restored.epoch().size());
+    CHECK(plain && reweighted);
+    for (auto restore :
+         {roundtrip<Factor>, roundtripXML<Factor>, roundtripBinary<Factor>}) {
+      Factor restored;
+      for (const auto& clone : {plain, reweighted}) {
+        restore(*clone, restored);
+        EXPECT(restored.equals(*clone));
+        CHECK_EXCEPTION(restored.add(model, 3.0), std::logic_error);
+      }
+      restore(batch, restored);
+      restored.add(model, 3.0);
+      EXPECT_LONGS_EQUAL(3, restored.epoch().size());
+    }
   };
   const gnss::RangeRate rate(kSat1, Vector3(-1200, 2400, 800), kBase);
   check(PseudorangeFactor(0, 1), gnss::Pseudorange(kSat1, 0.0));
   check(DopplerFactor(0, 1, 2, 0.5), rate);
   check(DopplerFactorArm(0, 1, 2, 3, gnss::LeverArm(kBase), 0.5), rate);
   check(SingleDifferenceDopplerFactor(0), rate);
-}
-
-// A previous archive has only the active noise and the original input sigmas.
-TEST(GnssMeasurementBatch, PreviousNoiseLayout) {
-  const auto restore = [](PseudorangeFactor factor) {
-    std::stringstream stream;
-    {
-      boost::archive::text_oarchive output(stream);
-      boost::serialization::access::serialize(output, factor, 1);
-    }
-    PseudorangeFactor restored;
-    boost::archive::text_iarchive input(stream);
-    boost::serialization::access::serialize(input, restored, 1);
-    return restored;
-  };
-  const gnss::Pseudorange model(kSat1, 0.0);
-  PseudorangeFactor batch(0, 1, noiseModel::mEstimator::Huber::Create(1.0));
-  batch.add(model, kPr, 2.0);
-  batch.add(model, kPr, 2.0);
-  auto original = restore(batch);
-  original.add(model, kPr);
-  const auto closed = std::dynamic_pointer_cast<PseudorangeFactor>(
-      batch.cloneWithNewNoiseModel(noiseModel::Unit::Create(2)));
-  auto restored = restore(*closed);
-  CHECK_EXCEPTION(restored.add(model, kPr), std::logic_error);
-  EXPECT(restored.equals(*closed));
 }
 
 /* ************************************************************************* */
@@ -695,36 +669,6 @@ TEST(GnssFactors, LocalFrameWithoutArm) {
   EXPECT(restored.epoch().model(0).equals(model));
   restored.add(model, 200.0);
   EXPECT(restored.epoch().model(0).equals(restored.epoch().model(1)));
-}
-
-// *************************************************************************
-// Previous local Doppler archives stored the gradient in navigation
-// coordinates.
-TEST(DopplerFactor, RestoreNavigationGradients) {
-  const Pose3 nav(Rot3::RzRyRx(0.1, 0.2, 0.3), kBase);
-  const gnss::LeverArm arm(Point3(0.2, -0.1, 0.5));
-  const gnss::RangeRate original(kSat1, Vector3(-1200, 2400, 800), kBase);
-  auto prepared = original;
-  prepared.velocityGradient =
-      nav.rotation().unrotate(original.velocityGradient);
-  const auto check = [&](auto factor, unsigned int version) {
-    factor.add(prepared, 100.0, 0.5);
-    std::stringstream stream;
-    {
-      boost::archive::text_oarchive output(stream);
-      boost::serialization::access::serialize(output, factor, version);
-    }
-    decltype(factor) restored;
-    boost::archive::text_iarchive input(stream);
-    boost::serialization::access::serialize(input, restored, version);
-    EXPECT(restored.epoch().model(0).equals(original));
-    restored.add(original, 200.0);
-    EXPECT(restored.epoch().model(1).equals(original));
-  };
-  check(DopplerFactor(0, 1, 2, 0.5, nav), 2);
-  check(DopplerFactorArm(0, 1, 2, 3, arm, 0.5, nav), 1);
-  check(SingleDifferenceDopplerFactor(0, nav), 4);
-  check(SingleDifferenceDopplerFactorArm(0, 1, arm, nav), 4);
 }
 
 // *************************************************************************
@@ -795,7 +739,7 @@ TEST(DopplerFactor, BatchedSerialization) {
                         0.5, ecef_T_nav, huber);
   for (size_t i = 0; i < f.epoch().size(); ++i)
     fArm.add(f.epoch().model(i), f.epoch().measured(i), f.epoch().sigma(i));
-  // Preserve the navigation-frame gradients and non-unit clock interval.
+  // Preserve the ECEF gradients, navigation frame and non-unit clock interval.
   DopplerFactorArm restored;
   roundtrip(fArm, restored);
   Values values;

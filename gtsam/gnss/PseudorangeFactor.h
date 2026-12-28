@@ -1097,16 +1097,16 @@ struct traits<SatelliteDifferencePseudorangeFactorArm>
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactor, 4)
-BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactorArm, 5)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 7)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 7)
-BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactor, 6)
-BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactorArm, 7)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactor, 4)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactorArm, 4)
-BOOST_CLASS_VERSION(gtsam::PseudorangeFactor, 2)
-BOOST_CLASS_VERSION(gtsam::PseudorangeFactorArm, 2)
-BOOST_CLASS_VERSION(gtsam::ReceiverDifferencePseudorangeFactor, 2)
-BOOST_CLASS_VERSION(gtsam::ReceiverDifferencePseudorangeFactorArm, 2)
+BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactor, 5)
+BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactorArm, 6)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 8)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 8)
+BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactor, 7)
+BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactorArm, 8)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactor, 5)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactorArm, 5)
+BOOST_CLASS_VERSION(gtsam::PseudorangeFactor, 3)
+BOOST_CLASS_VERSION(gtsam::PseudorangeFactorArm, 3)
+BOOST_CLASS_VERSION(gtsam::ReceiverDifferencePseudorangeFactor, 3)
+BOOST_CLASS_VERSION(gtsam::ReceiverDifferencePseudorangeFactorArm, 3)
 #endif

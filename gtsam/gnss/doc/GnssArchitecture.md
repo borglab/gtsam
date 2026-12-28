@@ -469,23 +469,13 @@ See the [role table and examples](../gnss.md#keys-for-each-observation) for the 
 
 ### Saved batches
 
-Boost archives and Python pickles preserve the restriction on `add()` for all clones.
-Restoring a graph still requires the same const access convention as building one in memory.
-Readers must support at least the class versions below to open new files. Each pair gives the plain and `Arm` versions, respectively.
+GNSS measurement factors support round trips with the current format only.
+The reader checks each factor’s Boost class version before loading its data and rejects any mismatch.
+To use observations saved with an older format, rebuild the factors from the original inputs.
 
-| Family | Pseudorange | Carrier phase | Doppler |
-| --- | --- | --- | --- |
-| Standalone | 2 / 2 | 5 / 5 | 4 / 3 |
-| Undifferenced (PPP) | 4 / 5 | 4 / 5 | |
-| Differential | 6 / 7 | 2 / 2 | |
-| ReceiverDifference | 2 / 2 | 2 / 2 | |
-| SatelliteDifference | 4 / 4 | 4 / 4 | |
-| DoubleDifference | 7 / 7 | 10 / 10 | |
-| SingleDifference | | | 6 / 6 |
-
-The reader also accepts the immediately preceding versions. Doppler additionally accepts versions 2 / 1 for standalone and 4 / 4 for single differences, converting their navigation-frame gradients to ECEF.
-Older layouts lack construction state. The reader rejects additions if the stored weights differ from the model reconstructed from the inputs.
-When weights match, an old clone cannot be distinguished from its original. Treat previously completed batches as immutable and rebuild unsupported batches from observations.
+Boost archives and Python pickles preserve the observations, their key bindings, the active noise model and the receiver configuration.
+Doppler observations store velocity gradients in ECEF. Standalone Doppler factors also store the epoch interval.
+A restored clone still rejects `add()`. Treat factors restored as part of a graph as immutable.
 
 ## 5. Antenna coordinates and derivatives
 

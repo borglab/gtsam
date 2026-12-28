@@ -34,7 +34,6 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
-#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -311,29 +310,28 @@ class Epoch {
   }
 
   /// Build the clock-eliminated noise model after appending one more sigma.
+  /// Scalar estimators weight each satellite. With a fixed reference, every
+  /// difference already holds a single satellite, so its rows are weighted.
   SharedNoiseModel clockEliminatedNoiseWith(double nextSigma) const {
-    return clockEliminatedNoiseModel(nextSigma);
-  }
-
-  /// Reconstruct the reference covariance, optionally including a new sigma.
-  SharedNoiseModel clockEliminatedNoiseModel(
-      std::optional<double> nextSigma = std::nullopt) const {
-    if (sigmas_.empty() && !nextSigma) return nullptr;
-    const double reference = sigmas_.empty() ? *nextSigma : sigmas_.front();
-    // Scalar estimators weight individual satellites. With a fixed reference
-    // each difference already contains just one uncertain satellite.
-    const bool perSatellite =
-        robust_ && reference > 0.0 &&
-        robust_->reweightScheme() == noiseModel::mEstimator::Base::Scalar;
-    const size_t first = perSatellite ? 0 : 1;
-    Vector sigmas(sigmas_.size() + nextSigma.has_value() - first);
-    for (size_t i = first; i < sigmas_.size(); ++i)
-      sigmas(i - first) = sigmas_[i];
-    if (nextSigma && sigmas.size()) sigmas(sigmas.size() - 1) = *nextSigma;
-    if (!perSatellite) return sharedReferenceNoise(reference, sigmas, robust_);
-    const auto eliminated = sharedReferenceNoise(
-        reference, sigmas.tail(sigmas.size() - 1), nullptr);
-    return std::make_shared<SharedClockRobust>(robust_, eliminated, sigmas);
+    const double firstSigma = sigmas_.empty() ? nextSigma : sigmas_.front();
+    if (robust_ && firstSigma > 0.0 &&
+        robust_->reweightScheme() == noiseModel::mEstimator::Base::Scalar) {
+      Vector all(sigmas_.size() + 1);
+      std::copy(sigmas_.begin(), sigmas_.end(), all.data());
+      all(all.size() - 1) = nextSigma;
+      const auto eliminated =
+          sharedReferenceNoise(firstSigma, all.tail(all.size() - 1), nullptr);
+      return std::make_shared<SharedClockRobust>(robust_, eliminated, all);
+    }
+    if (sigmas_.empty()) {
+      return sharedReferenceNoise(nextSigma, Vector(0), robust_);
+    }
+    Vector targets(sigmas_.size());
+    for (size_t i = 1; i < sigmas_.size(); ++i) {
+      targets(i - 1) = sigmas_[i];
+    }
+    targets(targets.size() - 1) = nextSigma;
+    return sharedReferenceNoise(sigmas_.front(), targets, robust_);
   }
 
   /// Print the stored observation count, measurements, sigmas and loss.

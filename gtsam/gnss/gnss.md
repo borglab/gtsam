@@ -62,8 +62,8 @@ The same arm can serve [code and phase factors](doc/UndifferencedGnssFactors.ipy
 
 To migrate a local-frame call, replace `LeverArm(b, omega, ecef_T_nav)` with `LeverArm(b, omega)` and pass `ecef_T_nav` to the factor as shown above.
 Read the transform with `factor.ecefTnav()` and the antenna geometry with `factor.arm()`.
-Upgrade readers before sharing new [GNSS archives or Python pickles](doc/GnssArchitecture.md#saved-batches).
-For unsupported older archive versions, rebuild saved graphs from the original observations.
+GNSS measurement factors read only the [current archive format](doc/GnssArchitecture.md#saved-batches).
+Keep the original observations so you can rebuild a graph if a Boost archive or Python pickle uses an older format.
 
 See [Inspecting a batch](#inspecting-a-batch) for examples of reweighting and looking up the keys of an observation.
 

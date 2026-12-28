@@ -1121,16 +1121,16 @@ struct traits<SatelliteDifferenceCarrierPhaseFactorArm>
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactor, 4)
-BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactorArm, 5)
-BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactor, 5)
-BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactorArm, 5)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactor, 10)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactorArm, 10)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactor, 4)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactorArm, 4)
-BOOST_CLASS_VERSION(gtsam::DifferentialCarrierPhaseFactor, 2)
-BOOST_CLASS_VERSION(gtsam::DifferentialCarrierPhaseFactorArm, 2)
-BOOST_CLASS_VERSION(gtsam::ReceiverDifferenceCarrierPhaseFactor, 2)
-BOOST_CLASS_VERSION(gtsam::ReceiverDifferenceCarrierPhaseFactorArm, 2)
+BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactor, 5)
+BOOST_CLASS_VERSION(gtsam::UndifferencedCarrierPhaseFactorArm, 6)
+BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactor, 6)
+BOOST_CLASS_VERSION(gtsam::CarrierPhaseFactorArm, 6)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactor, 11)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferenceCarrierPhaseFactorArm, 11)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactor, 5)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferenceCarrierPhaseFactorArm, 5)
+BOOST_CLASS_VERSION(gtsam::DifferentialCarrierPhaseFactor, 3)
+BOOST_CLASS_VERSION(gtsam::DifferentialCarrierPhaseFactorArm, 3)
+BOOST_CLASS_VERSION(gtsam::ReceiverDifferenceCarrierPhaseFactor, 3)
+BOOST_CLASS_VERSION(gtsam::ReceiverDifferenceCarrierPhaseFactorArm, 3)
 #endif

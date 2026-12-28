@@ -16,18 +16,17 @@
  **/
 #pragma once
 
-#include <gtsam/base/std_optional_serialization.h>
 #include <gtsam/geometry/Point3.h>
-#include <gtsam/linear/LossFunctions.h>
 #include <gtsam/gnss/GnssCommon.h>
 #include <gtsam/gnss/GnssMeasurementFactor.h>
+#include <gtsam/linear/LossFunctions.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
+#include <array>
 #include <cmath>
-#include <optional>
 #include <stdexcept>
-#include <string>
-#include <vector>
+#include <tuple>
+#include <utility>
 
 namespace gtsam {
 
@@ -83,27 +82,6 @@ struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
     return model(antenna, drift, H);
   }
 };
-
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-namespace internal {
-
-// Local Doppler archives previously stored gradients in the receiver frame.
-// Recover the ECEF observation after both the epoch and the frame have loaded.
-inline void restoreEcefRates(Epoch<RangeRate>& epoch,
-                             const std::optional<Pose3>& ecef_T_nav) {
-  if (!ecef_T_nav) return;
-  Epoch<RangeRate> restored(epoch.robust());
-  for (size_t i = 0; i < epoch.size(); ++i) {
-    RangeRate model = epoch.model(i);
-    model.velocityGradient =
-        ecef_T_nav->rotation().rotate(model.velocityGradient);
-    restored.push(model, epoch.measured(i), epoch.sigma(i), i == 0);
-  }
-  epoch = std::move(restored);
-}
-
-}  // namespace internal
-#endif
 
 }  // namespace gnss
 
@@ -195,13 +173,8 @@ class GTSAM_EXPORT DopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    const bool hasConstructionState = Base::serializeBase(ar, *this, version);
+    this->serializeBatch(ar, *this, version);
     policy_.serializeInterval(ar);
-    ar& BOOST_SERIALIZATION_NVP(ecef_T_nav_);
-    Base::serializeObservations(ar, hasConstructionState);
-    if constexpr (ARCHIVE::is_loading::value) {
-      if (version == 2) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
-    }
   }
 #endif
 };
@@ -322,15 +295,8 @@ class GTSAM_EXPORT DopplerFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    const bool hasConstructionState = Base::serializeBase(ar, *this, version);
+    this->serializeBatch(ar, *this, version);
     policy_.serializeInterval(ar);
-    ar& boost::serialization::make_nvp("bL_", arm_.b);
-    ar& boost::serialization::make_nvp("ecef_T_nav_", ecef_T_nav_);
-    ar& boost::serialization::make_nvp("leverVel_", arm_.leverVelocity);
-    Base::serializeObservations(ar, hasConstructionState);
-    if constexpr (ARCHIVE::is_loading::value) {
-      if (version == 1) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
-    }
   }
 #endif
 };
@@ -395,9 +361,6 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
     this->serializeBatch(ar, *this, version);
-    if constexpr (ARCHIVE::is_loading::value) {
-      if (version == 4) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
-    }
   }
 #endif
 };
@@ -477,9 +440,6 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
     this->serializeBatch(ar, *this, version);
-    if constexpr (ARCHIVE::is_loading::value) {
-      if (version == 4) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
-    }
   }
 #endif
 };
@@ -492,8 +452,8 @@ struct traits<SingleDifferenceDopplerFactorArm>
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::DopplerFactor, 4)
-BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 3)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 6)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 6)
+BOOST_CLASS_VERSION(gtsam::DopplerFactor, 5)
+BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 4)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 7)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 7)
 #endif

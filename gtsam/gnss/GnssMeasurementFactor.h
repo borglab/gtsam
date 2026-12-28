@@ -299,30 +299,11 @@ class MeasurementFactor<Model, std::tuple<States...>,
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-  // Older archives have no construction state. Reject additions if they
-  // would discard a replacement noise model.
-  bool matchesInputNoise() const {
-    if (epoch_.empty()) return !noiseModel_;
-    if (!noiseModel_ || noiseModel_->dim() != dim()) return false;
-    const auto original = Rows::allowZeroFirst
-                              ? epoch_.clockEliminatedNoiseModel()
-                              : epoch_.independentNoiseModel();
-    // Gaussian::equals compares square-root information with sqrt(tol).
-    constexpr double tol = 1e-12;
-    return original->equals(*noiseModel_, tol * tol) &&
-           robustEquals(epoch_.robust(), robust(), tol);
-  }
-
-  /// Store the original observation models and their graph keys.
+  /// Store the original observations, clone restriction and graph key bindings.
   template <class Archive>
-  void serializeObservations(Archive& ar, bool hasConstructionState) {
+  void serializeObservations(Archive& ar) {
     epoch_.serialize(ar, Rows::allowZeroFirst);
-    if (hasConstructionState) {
-      // Keep the XML tag used when only reweighted clones rejected add().
-      ar& boost::serialization::make_nvp("reweighted_", addDisabled_);
-    } else if constexpr (Archive::is_loading::value) {
-      addDisabled_ = !matchesInputNoise();
-    }
+    ar& BOOST_SERIALIZATION_NVP(addDisabled_);
     if constexpr (rowKeyCount != 0) {
       std::vector<RowKeys> bindings;
       if constexpr (Archive::is_saving::value) {
@@ -345,30 +326,20 @@ class MeasurementFactor<Model, std::tuple<States...>,
     }
   }
 
-  /// Read or write the base and report whether it stores construction state.
-  template <class Archive, class Derived>
-  static bool serializeBase(Archive& ar, Derived& factor, unsigned version) {
-    constexpr unsigned current = boost::serialization::version<Derived>::value;
-    // Doppler also supports the preceding navigation-frame gradient layout.
-    constexpr unsigned oldest =
-        current - (std::is_same_v<Model, RangeRate> ? 2 : 1);
-    if (version < oldest || version > current)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    ar.template register_type<IndependentRobust>();
-    ar& boost::serialization::make_nvp(
-        "Base", boost::serialization::base_object<NoiseModelFactor>(factor));
-    return version == current;
-  }
-
+  /// Serialize the current layout shared by all GNSS measurement factors.
   template <class Archive, class Derived>
   void serializeBatch(Archive& ar, Derived& factor, unsigned version,
                       LeverArm* arm = nullptr) {
+    if (version != boost::serialization::version<Derived>::value)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     if constexpr (Rows::allowZeroFirst) {
       ar.template register_type<SharedReferenceGaussian>();
       ar.template register_type<SharedClockRobust>();
     }
-    const bool hasConstructionState = serializeBase(ar, factor, version);
-    serializeObservations(ar, hasConstructionState);
+    ar.template register_type<IndependentRobust>();
+    ar& boost::serialization::make_nvp(
+        "Base", boost::serialization::base_object<NoiseModelFactor>(factor));
+    serializeObservations(ar);
     if (arm) ar& boost::serialization::make_nvp("arm_", *arm);
     ar& boost::serialization::make_nvp("ecef_T_nav_", this->ecef_T_nav_);
   }
