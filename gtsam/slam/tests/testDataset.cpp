@@ -963,5 +963,58 @@ TEST(dataSet, shortestRoundTripWritesReloadableFilesInCommaLocale) {
 }
 
 /* ************************************************************************* */
+namespace skipped_lines_2d {
+
+const string kVertices =
+    "VERTEX_SE2 0 0 0 0\nVERTEX_SE2 1 1 0 0\nVERTEX_SE2 2 2 0 0\n";
+const string kEdge01 = "EDGE_SE2 0 1 1 0 0 100 0 0 100 0 1000\n";
+const string kEdge12 = "EDGE_SE2 1 2 1 0 0 100 0 0 100 0 1000\n";
+const string kEdge02 = "EDGE_SE2 0 2 2 0 0 100 0 0 100 0 1000\n";
+const string kLandmarks = "BR 1 7 0.5 2 0.1 0.2\nLANDMARK 2 8 3 4 1 0 1\n";
+
+string writeFile(const string& contents) {
+  const string filename = outputFile(".skipped.g2o");
+  ofstream(filename) << contents;
+  return filename;
+}
+
+// Lines that load2D does not use must not affect the lines after them, however
+// few numbers they contain.
+TEST(dataSet, readG2oSkipsUnusedLines) {
+  const auto [expectedGraph, expectedValues] =
+      readG2o(writeFile(kVertices + kEdge01 + kEdge12 + kLandmarks));
+  CHECK(expectedGraph->size() == 4);
+  CHECK(expectedValues->size() == 5);
+
+  for (const string line : {"FIX 0", "FIX 0 1", "# loop closures", "#"}) {
+    const string skipped = line + "\n";
+    const auto [graph, values] =
+        readG2o(writeFile(kVertices + skipped + kEdge01 + skipped + kEdge12 +
+                          skipped + kLandmarks));
+    EXPECT(assert_equal(*expectedGraph, *graph));
+    EXPECT(assert_equal(*expectedValues, *values));
+  }
+}
+
+// An edge beyond maxIndex is left out, but the edges after it are kept.
+TEST(dataSet, load2DKeepsEdgesAfterMaxIndex) {
+  const auto [graph, values] = load2D(
+      writeFile(kVertices + kEdge01 + kEdge12 + kEdge02 + kEdge01), nullptr, 1);
+  EXPECT_LONGS_EQUAL(2, graph->size());
+  EXPECT_LONGS_EQUAL(2, values->size());
+}
+
+// A malformed edge is still an error, also after a skipped line.
+TEST(dataSet, readG2oRejectsMalformedEdge) {
+  const string malformed = "EDGE_SE2 0 1 oops\n";
+  CHECK_EXCEPTION(readG2o(writeFile(kVertices + malformed)),
+                  std::runtime_error);
+  CHECK_EXCEPTION(readG2o(writeFile(kVertices + "FIX 0\n" + malformed)),
+                  std::runtime_error);
+}
+
+}  // namespace skipped_lines_2d
+
+/* ************************************************************************* */
 int main() { TestResult tr; return TestRegistry::runAllTests(tr); }
 /* ************************************************************************* */
