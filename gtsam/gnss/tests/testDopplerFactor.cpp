@@ -100,7 +100,7 @@ TEST(TestDopplerFactor, Model) {
 }
 
 // *************************************************************************
-// Rotate each ECEF gradient once, leaving the velocity free of translation.
+// Rotate the antenna velocity once, leaving it free of translation.
 TEST(TestDopplerFactor, LocalVelocity) {
   const Pose3 nav = tokyo::ecefTnav();
   const Vector3 velocity(3, -2, 0.5);
@@ -130,6 +130,36 @@ TEST(TestDopplerFactor, LocalVelocity) {
                       differences.unwhitenedError(values), 1e-10));
   EXPECT_CORRECT_FACTOR_JACOBIANS(local, values, 1e-3, 1e-5);
   EXPECT_CORRECT_FACTOR_JACOBIANS(differences, values, 1e-3, 1e-5);
+}
+
+// *************************************************************************
+// Reusing local observations in another frame preserves the original ECEF
+// model.
+TEST(TestDopplerFactor, ReuseEpochModels) {
+  const Pose3 frame = tokyo::ecefTnav();
+  const Vector3 velocity(3, -2, 0.5);
+  DopplerFactor original(0, 1, 2, 0.5, frame), rebuilt(0, 1, 2, 0.5, frame);
+  DopplerFactor global(0, 1, 2, 0.5);
+  for (const auto& satellite : {sample::kSatPos, dd::kSatTargetRov}) {
+    const gnss::RangeRate model(satellite, Vector3(-1200, 2400, 800),
+                                sample::kReceiverPos, 1.2e-9);
+    original.add(model, 120.0, 0.5);
+    const auto& epoch = original.epoch();
+    const size_t i = epoch.size() - 1;
+    EXPECT(model.equals(epoch.model(i)));
+    rebuilt.add(epoch.model(i), epoch.measured(i), epoch.sigma(i));
+    global.add(epoch.model(i), epoch.measured(i), epoch.sigma(i));
+  }
+  Values values;
+  values.insert(0, velocity);
+  values.insert(1, 0.0);
+  values.insert(2, 2e-9);
+  EXPECT(original.equals(rebuilt));
+  EXPECT(assert_equal(original.linearize(values)->augmentedJacobian(),
+                      rebuilt.linearize(values)->augmentedJacobian()));
+  const Vector expected = original.unwhitenedError(values);
+  values.update(0, frame.rotation().rotate(velocity));
+  EXPECT(assert_equal(expected, global.unwhitenedError(values), 1e-10));
 }
 
 // *************************************************************************

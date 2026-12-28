@@ -84,6 +84,27 @@ struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
   }
 };
 
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+namespace internal {
+
+// Local Doppler archives previously stored gradients in the receiver frame.
+// Recover the ECEF observation after both the epoch and the frame have loaded.
+inline void restoreEcefRates(Epoch<RangeRate>& epoch,
+                             const std::optional<Pose3>& ecef_T_nav) {
+  if (!ecef_T_nav) return;
+  Epoch<RangeRate> restored(epoch.robust());
+  for (size_t i = 0; i < epoch.size(); ++i) {
+    RangeRate model = epoch.model(i);
+    model.velocityGradient =
+        ecef_T_nav->rotation().rotate(model.velocityGradient);
+    restored.push(model, epoch.measured(i), epoch.sigma(i), i == 0);
+  }
+  epoch = std::move(restored);
+}
+
+}  // namespace internal
+#endif
+
 }  // namespace gnss
 
 /**
@@ -174,12 +195,15 @@ class GTSAM_EXPORT DopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 2)
+    if (version != 2 && version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
     policy_.serializeInterval(ar);
     ar& BOOST_SERIALIZATION_NVP(ecef_T_nav_);
     Base::serializeObservations(ar);
+    if constexpr (ARCHIVE::is_loading::value) {
+      if (version == 2) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
+    }
   }
 #endif
 };
@@ -302,7 +326,7 @@ class GTSAM_EXPORT DopplerFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 1)
+    if (version != 1 && version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
     policy_.serializeInterval(ar);
@@ -310,6 +334,9 @@ class GTSAM_EXPORT DopplerFactorArm
     ar& boost::serialization::make_nvp("ecef_T_nav_", ecef_T_nav_);
     ar& boost::serialization::make_nvp("leverVel_", arm_.leverVelocity);
     Base::serializeObservations(ar);
+    if constexpr (ARCHIVE::is_loading::value) {
+      if (version == 1) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
+    }
   }
 #endif
 };
@@ -379,9 +406,12 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 4)
+    if (version != 4 && version != 5)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
+    if constexpr (ARCHIVE::is_loading::value) {
+      if (version == 4) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
+    }
   }
 #endif
 };
@@ -469,9 +499,12 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 4)
+    if (version != 4 && version != 5)
       throw std::invalid_argument("Unsupported GNSS archive version");
     this->serializeBatch(ar, *this);
+    if constexpr (ARCHIVE::is_loading::value) {
+      if (version == 4) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
+    }
   }
 #endif
 };
@@ -484,8 +517,8 @@ struct traits<SingleDifferenceDopplerFactorArm>
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::DopplerFactor, 2)
-BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 1)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 4)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 4)
+BOOST_CLASS_VERSION(gtsam::DopplerFactor, 3)
+BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 2)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 5)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 5)
 #endif

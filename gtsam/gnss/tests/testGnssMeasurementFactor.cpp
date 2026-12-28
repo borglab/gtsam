@@ -20,7 +20,7 @@
 using namespace gtsam;
 
 // Keep DopplerFactor.h out of this translation unit. A custom batch must
-// rotate ECEF gradients even when no concrete Doppler factor is visible.
+// transform local velocities even when no concrete Doppler factor is visible.
 TEST(GnssMeasurementFactor, LocalVelocity) {
   using Batch = gnss::VelocityMeasurementFactor<
       gnss::RangeRate, std::tuple<>,
@@ -39,10 +39,8 @@ TEST(GnssMeasurementFactor, LocalVelocity) {
 
   const Matrix3 Q = rotation.matrix();
   const auto& epoch = factor.epoch();
-  EXPECT(assert_equal(Vector3(Q.transpose() * reference.velocityGradient),
-                      epoch.model(0).velocityGradient));
-  EXPECT(assert_equal(Vector3(Q.transpose() * target.velocityGradient),
-                      epoch.model(1).velocityGradient));
+  EXPECT(reference.equals(epoch.model(0)));
+  EXPECT(target.equals(epoch.model(1)));
 
   const Vector3 velocity = Vector3::UnitY();
   Values values;

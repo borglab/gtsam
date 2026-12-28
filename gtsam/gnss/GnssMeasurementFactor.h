@@ -47,21 +47,9 @@ template <class Model, size_t RowKeys = 0>
 struct EpochPolicyBase {
   static constexpr size_t rowKeyCount = RowKeys;
   static constexpr bool rowDependentSharedJacobian = false;
-
-  /// Prepare an observation for storage in the receiver frame.
-  static void prepare(Model&, const std::optional<Pose3>&) {}
 };
 
-/// Cache the ECEF gradient in the velocity frame when adding each range rate.
-template <>
-inline void EpochPolicyBase<RangeRate>::prepare(
-    RangeRate& model, const std::optional<Pose3>& ecef_T_nav) {
-  if (ecef_T_nav)
-    model.velocityGradient =
-        ecef_T_nav->rotation().unrotate(model.velocityGradient);
-}
-
-/// Prepare the observation model and clock arguments shared by a batch.
+/// Bind the shared scalar arguments for a batch.
 template <class Model>
 struct EpochPolicy;
 
@@ -280,7 +268,7 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-  /// Store prepared observations in the receiver frame.
+  /// Store the original observation models and their graph keys.
   template <class Archive>
   void serializeObservations(Archive& ar, bool allowZeroFirst = false) {
     epoch_.serialize(ar, allowZeroFirst);
@@ -332,7 +320,6 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
   void appendObservation(const RowKeys& rowKeys, Model model, double measured,
                          double sigma, bool allowZero = false) {
     Epoch<Model>::checkedSigma(sigma, allowZero);
-    Policy::prepare(model, ecef_T_nav_);
     if constexpr (rowKeyCount != 0) {
       epoch_.reserveNext();
       Slots::append(this->keys_, widths.size(), rowKeys);
@@ -420,7 +407,7 @@ class MeasurementFactor<Model, std::tuple<States...>, std::tuple<Clocks...>,
   /// Number of residuals after any reference differencing.
   size_t dim() const override { return rows_.dim(epoch_.size()); }
 
-  /// Read-only access to the epoch's stored models, measurements and sigmas.
+  /// Original models, measurements and sigmas, reusable in any receiver frame.
   const Epoch<Model>& epoch() const { return epoch_; }
 
   /// Return the optional estimator applied independently to each row.
@@ -805,7 +792,7 @@ class PoseMeasurementFactor
   }
 };
 
-/// Antenna velocity from a receiver velocity.
+/// ECEF antenna velocity from a receiver velocity.
 template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
           class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
 class VelocityMeasurementFactor
@@ -819,12 +806,15 @@ class VelocityMeasurementFactor
 
   Vector3 antennaState(const Vector3& velocity,
                        ReceiverJacobians* H) const override {
+    if (this->ecef_T_nav_)
+      return this->ecef_T_nav_->rotation().rotate(
+          velocity, {}, H ? &std::get<0>(*H) : nullptr);
     if (H) std::get<0>(*H).setIdentity();
     return velocity;
   }
 };
 
-/// Antenna velocity from body rotation, velocity and a lever arm.
+/// ECEF antenna velocity from body rotation, velocity and a lever arm.
 template <class Model, class Clocks = typename EpochPolicy<Model>::Clocks,
           class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
 class PoseVelocityMeasurementFactor
@@ -851,11 +841,19 @@ class PoseVelocityMeasurementFactor
 
   Vector3 antennaState(const Pose3& pose, const Vector3& velocity,
                        ReceiverJacobians* H) const override {
-    if (!H) return arm_(pose, velocity);
-    OptionalJacobian<3, 6> Dpose(std::get<0>(*H));
-    Dpose->rightCols<3>().setZero();
-    std::get<1>(*H).setIdentity();
-    return arm_(pose, velocity, Dpose.cols<3>(0));
+    OptionalJacobian<3, 6> Dpose(H ? &std::get<0>(*H) : nullptr);
+    const Vector3 antenna = arm_(pose, velocity, Dpose.cols<3>(0));
+    if (H) Dpose->rightCols<3>().setZero();
+    if (!this->ecef_T_nav_) {
+      if (H) std::get<1>(*H).setIdentity();
+      return antenna;
+    }
+    const Rot3& rotation = this->ecef_T_nav_->rotation();
+    if (H) {
+      std::get<1>(*H) = rotation.matrix();
+      Dpose->leftCols<3>() = std::get<1>(*H) * Dpose->leftCols<3>();
+    }
+    return rotation.rotate(antenna);
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION

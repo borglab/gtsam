@@ -385,7 +385,7 @@ struct AtmosphericCarrierPhase {
  * @ingroup gnss
  */
 struct RangeRate {
-  Vector3 velocityGradient{0, 0, 0};  ///< Input-frame gradient with Sagnac.
+  Vector3 velocityGradient{0, 0, 0};  ///< ECEF velocity gradient with Sagnac.
   double satelliteRate = 0.0;  ///< Satellite motion and clock term (m/s).
 
   Point3 lineOfSight = Point3::Zero();  ///< ECEF direction for Doppler factors.
