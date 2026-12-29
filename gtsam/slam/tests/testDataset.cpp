@@ -26,6 +26,7 @@
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/base/TestableAssertions.h>
 #include <gtsam/sam/BearingRangeFactor.h>
+#include <gtsam/nonlinear/PriorFactor.h>
 
 #include <CppUnitLite/TestHarness.h>
 
@@ -34,6 +35,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <vector>
 
@@ -647,6 +649,128 @@ string outputFile(const string& name) {
 }
 
 }  // namespace
+
+/* ************************************************************************* */
+// Dynamic vectors of size two are landmarks, whichever factors observe them.
+TEST(dataSet, writeG2oDynamicPoint2) {
+  const auto model = noiseModel::Diagonal::Sigmas(Vector2(0.1, 0.2));
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BearingRangeFactor<Pose2, Point2>>(
+      0, L(1), Rot2::fromAngle(0.5), 2.0, model);
+  graph.emplace_shared<BearingRangeFactor<Pose2, Point2>>(
+      0, L(2), Rot2::fromAngle(-3.0), 4.0, noiseModel::Unit::Create(2));
+  const NonlinearFactorGraph expectedGraph(graph);
+  graph.emplace_shared<PriorFactor<Vector>>(L(3), Vector{{6.0, 7.0}}, model);
+
+  Values expectedValues;
+  expectedValues.insert(0, Pose2(1.0, 2.0, 0.5));
+  expectedValues.insert(L(1), Point2(2.0, 3.0));
+  expectedValues.insert(L(2), Point2(4.0, 5.0));
+  expectedValues.insert(L(3), Point2(6.0, 7.0));
+
+  Values values;
+  values.insert(0, Pose2(1.0, 2.0, 0.5));
+  values.insert(L(1), Vector{{2.0, 3.0}});
+  values.insert(L(2), Point2(4.0, 5.0));
+  values.insert(L(3), Vector{{6.0, 7.0}});
+  values.insert(L(4), Vector{{8.0}});
+  values.insert(L(5), Vector{{1.0, 2.0, 3.0, 4.0}});
+
+  const string filename = outputFile(".dynamic2.g2o");
+  writeG2o(graph, values, filename);
+  EXPECT(exactlyEqual(numbers(tokensOfLine(filename, "BR"), 0, 6),
+                      {0, 1, 0.5, 2.0, 0.1, 0.2}));
+  const auto [actualGraph, actualValues] = readG2o(filename);
+  EXPECT(assert_equal(expectedValues, *actualValues, 1e-9));
+  EXPECT(assert_equal(expectedGraph, *actualGraph, 1e-9));
+}
+
+// Dynamic vectors of size three are landmarks, including velocities.
+TEST(dataSet, writeG2oDynamicPoint3) {
+  const auto [graph, fixed] =
+      readG2o(findExampleDataFile("edge_se3_trackxyz_example"), true);
+  const Point3 point = fixed->at<Point3>(L(9));
+  const string filename = outputFile(".dynamic3.g2o");
+  Values values(*fixed);
+  values.erase(L(9));
+  CHECK_EXCEPTION(writeG2o(*graph, values, filename), std::invalid_argument);
+  values.insert(L(9), Vector{{2.0, 3.0}});
+  CHECK_EXCEPTION(writeG2o(*graph, values, filename), NoMatchFoundForFixed);
+  values.erase(L(9));
+  values.insert(L(9), Vector(point));
+  values.insert(V(10), Vector{{1.0, 2.0, 3.0}});
+
+  writeG2o(*graph, values, filename);
+  const auto [actualGraph, actualValues] = readG2o(filename, true);
+  Values expectedValues(*fixed);
+  expectedValues.insert(L(10), Point3(1.0, 2.0, 3.0));
+  EXPECT(assert_equal(expectedValues, *actualValues, 1e-4));
+  EXPECT(assert_equal(*graph, *actualGraph, 1e-4));
+}
+
+// Odometry must initialize missing poses before observations use them.
+TEST(dataSet, writeG2oOdometryBeforeBearingRange) {
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<BearingRangeFactor<Pose2, Point2>>(
+      2, L(3), Rot2(), 2.0, noiseModel::Unit::Create(2));
+  const auto model = noiseModel::Unit::Create(3);
+  graph.emplace_shared<BetweenFactor<Pose2>>(0, 1, Pose2(10, 0, 0), model);
+  graph.emplace_shared<BetweenFactor<Pose2>>(1, 2, Pose2(0, 4, 0), model);
+
+  const string filename = outputFile(".odometryFirst.g2o");
+  writeG2o(graph, Values(), filename);
+  const auto [factors, values] = readG2o(filename);
+  EXPECT_LONGS_EQUAL(3, factors->size());
+  EXPECT(assert_equal(Pose2(10, 4, 0), values->at<Pose2>(2)));
+  EXPECT(assert_equal(Point2(12, 4), values->at<Point2>(L(3))));
+}
+
+// Real 2D bearing-range observations survive a round trip.
+TEST(dataSet, writeG2oBearingRange2D) {
+  const auto [expectedGraph, expectedValues] =
+      load2D(findExampleDataFile("example"));
+  DatasetWriteOptions options;
+  options.vertexPrecision = DatasetPrecision::MaxDigits10;
+  options.measurementPrecision = DatasetPrecision::MaxDigits10;
+
+  const string filename = outputFile(".bearingrange2.g2o");
+  writeG2o(*expectedGraph, *expectedValues, filename, options);
+  const auto [actualGraph, actualValues] = readG2o(filename);
+  EXPECT_LONGS_EQUAL(516, actualGraph->size());
+  EXPECT(assert_equal(*expectedValues, *actualValues, 1e-9));
+  EXPECT(assert_equal(*expectedGraph, *actualGraph, 1e-9));
+}
+
+// Observations that a BR record cannot represent are not written.
+TEST(dataSet, writeG2oSkipsUnsupportedBearingRange2D) {
+  using BearingRangeFactor2D = BearingRangeFactor<Pose2, Point2>;
+  const auto unit = noiseModel::Unit::Create(2);
+  const double infinity = std::numeric_limits<double>::infinity();
+  const Matrix2 covariance{{2.0, 0.5}, {0.5, 1.0}};
+  const vector<SharedNoiseModel> models{
+      noiseModel::Gaussian::Covariance(covariance),
+      noiseModel::Robust::Create(noiseModel::mEstimator::Huber::Create(1.345),
+                                 unit),
+      noiseModel::Diagonal::Sigmas(Vector2(0.1, infinity)),
+      noiseModel::Unit::Create(3), nullptr};
+
+  NonlinearFactorGraph graph;
+  for (const auto& model : models) {
+    graph.emplace_shared<BearingRangeFactor2D>(0, L(1), Rot2(), 1.0, model);
+  }
+  graph.emplace_shared<BearingRangeFactor2D>(0, L(1), Rot2(), infinity, unit);
+  graph.emplace_shared<BearingRangeFactor2D>();
+  graph.push_back(graph2D());
+  Values values = values2D();
+  values.insert(L(1), Point2(1.0, 0.0));
+
+  const string filename = outputFile(".unsupported2.g2o");
+  writeG2o(graph, values, filename);
+  EXPECT(tokensOfLine(filename, "BR").empty());
+  const auto [actualGraph, actualValues] = readG2o(filename);
+  EXPECT_LONGS_EQUAL(3, actualValues->size());
+  EXPECT_LONGS_EQUAL(1, actualGraph->size());
+}
 
 /* ************************************************************************* */
 // Both Pose3 edge formats give a whitened translation error of 10.

@@ -20,6 +20,7 @@ import unittest
 import gtsam
 import numpy as np
 from gtsam import BetweenFactorPose3
+from gtsam.symbol_shorthand import L
 from gtsam.utils.test_case import GtsamTestCase
 
 
@@ -57,6 +58,48 @@ class TestDataset(GtsamTestCase):
 
         self.assertTrue(graph.equals(actual_graph, 1e-4))
         self.assertTrue(values.equals(actual_values, 1e-4))
+
+    def test_read_write_g2o_2d_inserted_landmark(self):
+        """A 2D landmark added with Values.insert and its observation survive."""
+        point = gtsam.Point2(3.0, 4.0)
+        values = gtsam.Values()
+        values.insert(0, gtsam.Pose2())
+        values.insert(L(1), point)
+        graph = gtsam.NonlinearFactorGraph()
+        graph.add(gtsam.BearingRangeFactor2D(
+            0, L(1), gtsam.Rot2.atan2(4.0, 3.0), 5.0,
+            gtsam.noiseModel.Diagonal.Sigmas(np.array([0.1, 0.2]))))
+
+        with TemporaryDirectory() as directory:
+            output_file = str(Path(directory) / "roundtrip.g2o")
+            gtsam.writeG2o(graph, values, output_file)
+            actual_graph, actual_values = gtsam.readG2o(output_file, is3D=False)
+
+        self.assertEqual(actual_values.size(), 2)
+        np.testing.assert_allclose(actual_values.atPoint2(L(1)), point)
+        self.assertTrue(graph.equals(actual_graph, 1e-5))
+
+    def test_read_write_g2o_3d_inserted_landmark(self):
+        """A 3D landmark added with Values.insert survives a round trip."""
+        pose = gtsam.Pose3()
+        point = gtsam.Point3(2.0, 1.0, 3.0)
+        values = gtsam.Values()
+        values.insert(0, pose)
+        values.insert(L(1), point)
+        graph = gtsam.NonlinearFactorGraph()
+        graph.add(gtsam.BearingRangeFactor3D(
+            0, L(1), pose.bearing(point), pose.range(point),
+            gtsam.noiseModel.Unit.Create(3)))
+
+        with TemporaryDirectory() as directory:
+            output_file = str(Path(directory) / "roundtrip.g2o")
+            gtsam.writeG2o(graph, values, output_file)
+            actual_graph, actual_values = gtsam.readG2o(output_file, is3D=True)
+
+        self.assertEqual(actual_values.size(), 2)
+        np.testing.assert_allclose(actual_values.atPoint3(L(1)), point)
+        self.assertEqual(actual_graph.size(), 1)
+        self.assertEqual(actual_graph.at(0).keys(), [0, L(1)])
 
     def test_parse3Dfactors(self):
         """Test parsing into data structure."""

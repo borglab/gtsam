@@ -743,6 +743,19 @@ noiseModel::Gaussian::shared_ptr poseEdgeGaussian(SharedNoiseModel model) {
   return gaussian;
 }
 
+// Landmarks of the given point type, including those stored as dynamic vectors
+// of the same dimension, as Python's Values.insert does.
+template <typename Point>
+std::map<Key, Point> extractLandmarks(const Values &values) {
+  auto landmarks = values.extract<Point>();
+  for (const auto &[key, vector] : values.extract<Vector>()) {
+    if (vector.size() == Point::RowsAtCompileTime) {
+      landmarks.try_emplace(key, vector);
+    }
+  }
+  return landmarks;
+}
+
 }  // namespace
 
 /* ************************************************************************* */
@@ -865,7 +878,7 @@ void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
   }
 
   // save 2D landmarks
-  for (const auto &pair : estimate.extract<Point2>()) {
+  for (const auto &pair : extractLandmarks<Point2>(estimate)) {
     const Point2 &point = pair.second;
     stream << "VERTEX_XY " << index(pair.first);
     writeValues(writeVertex, {point.x(), point.y()});
@@ -873,7 +886,7 @@ void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
   }
 
   // save 3D landmarks
-  for (const auto &pair : estimate.extract<Point3>()) {
+  for (const auto &pair : extractLandmarks<Point3>(estimate)) {
     const Point3 &point = pair.second;
     stream << "VERTEX_TRACKXYZ " << index(pair.first);
     writeValues(writeVertex, {point.x(), point.y(), point.z()});
@@ -988,6 +1001,31 @@ void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
         }
       }
       stream << endl;
+    }
+  }
+
+  // Let load2D initialize missing poses from odometry before it reads BR.
+  for (const auto &factor_ : graph) {
+    auto bearingRange =
+        std::dynamic_pointer_cast<BearingRangeFactor<Pose2, Point2>>(factor_);
+    if (bearingRange) {
+      // BR stores two standard deviations, so it only fits diagonal noise.
+      auto diagonalModel = std::dynamic_pointer_cast<noiseModel::Diagonal>(
+          bearingRange->noiseModel());
+      if (diagonalModel && diagonalModel->dim() == 2) {
+        const auto &measured = bearingRange->measured();
+        const Vector2 sigmas = diagonalModel->sigmas();
+        const Vector4 record{measured.bearing().theta(), measured.range(),
+                             sigmas(0), sigmas(1)};
+        // The reader cannot parse "nan" or "inf".
+        if (record.allFinite()) {
+          stream << "BR " << index(bearingRange->key<1>()) << " "
+                 << index(bearingRange->key<2>());
+          writeValues(writeMeasurement,
+                      {record(0), record(1), record(2), record(3)});
+          stream << endl;
+        }
+      }
     }
   }
   stream.close();
