@@ -20,8 +20,9 @@ import gtsam
 try:
     import cssrlib.rinex as rn
     import cssrlib.gnss as gn
-    from cssrlib.gnss import (rSigRnx, uTYP, sat2prn, uGNSS, ecef2pos as llaFromEcef,
-                              Nav, time2gpst, time2doy, epoch2time)
+    from cssrlib.gnss import (rCST, rSigRnx, uTYP, sat2prn, uGNSS,
+                              ecef2pos as llaFromEcef, Nav, time2gpst, time2doy,
+                              epoch2time)
     from cssrlib.gnss import geodist as _geodist
     from cssrlib.rtk import rtkpos
 except ImportError:
@@ -257,7 +258,7 @@ def undiff_observations(frame, data):
                            else 0.05, 0.01)
             yield SimpleNamespace(
                 sat=s, sys=sys, f=f, lam=lam, s_el=s_el, iono_sig=iono_sig,
-                clock_init=float(m_code - geom),
+                clock_init=float(m_code - geom) / rCST.CLIGHT,  # [s]
                 amb_init=float((m_phase - geom - (m_code - geom)) / lam),
                 pr_args=(m_code, sat_pos, fr.mapfw[i], mu, 0.0),
                 cp_args=(m_phase, sat_pos, fr.mapfw[i], mu, lam, 0.0))
