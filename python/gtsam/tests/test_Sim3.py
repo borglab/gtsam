@@ -75,6 +75,18 @@ class TestSim3(GtsamTestCase):
         self.gtsamAssertEquals(self.S1.compose(S_id), self.S1)
         self.gtsamAssertEquals(S_id.compose(self.S1), self.S1)
 
+    def test_expmap_logmap_jacobians(self) -> None:
+        """Expmap and Logmap accept optional, mutually inverse Jacobians."""
+        v = Similarity3.Logmap(self.S1)
+        self.gtsamAssertEquals(Similarity3.Expmap(v), self.S1)
+
+        Hv = np.zeros((7, 7))
+        Hs = np.zeros((7, 7))
+        s = Similarity3.Expmap(v, Hv=Hv)
+        self.gtsamAssertEquals(s, self.S1)
+        np.testing.assert_allclose(Similarity3.Logmap(s, Hs=Hs), v)
+        np.testing.assert_allclose(Hs @ Hv, np.eye(7), atol=1e-12)
+
     def test_transform_from_point3(self):
         """Test Similarity3.transformFrom with a Point3."""
         p = Point3(2.0, 0.0, 1.0)
