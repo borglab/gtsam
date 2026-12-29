@@ -313,9 +313,24 @@ vector<size_t> SubgraphBuilder::kruskal(const GaussianFactorGraph &gfg,
 /****************************************************************/
 vector<size_t> SubgraphBuilder::sample(const vector<double> &weights,
                                        const size_t t) const {
+  if (t == 0) return {};
+
+  // WeightedSampler divides by the weight when filling its reservoir.
+  vector<double> positiveWeights;
+  vector<size_t> originalIndices;
+  for (size_t i = 0; i < weights.size(); ++i) {
+    if (weights[i] > 0.0) {
+      positiveWeights.push_back(weights[i]);
+      originalIndices.push_back(i);
+    }
+  }
+
   std::mt19937 rng(42);  // TODO(frank): allow us to use a different seed
   WeightedSampler<std::mt19937> sampler(&rng);
-  return sampler.sampleWithoutReplacement(t, weights);
+  auto sampled = sampler.sampleWithoutReplacement(
+      std::min(t, positiveWeights.size()), positiveWeights);
+  for (size_t &index : sampled) index = originalIndices[index];
+  return sampled;
 }
 
 /****************************************************************/
@@ -342,16 +357,13 @@ Subgraph SubgraphBuilder::operator()(const GaussianFactorGraph &gfg) const {
         "SubgraphBuilder::operator() failure: tree.size() != n-1, might be caused by disconnected graph");
   }
 
-  // Downweight the tree edges to zero.
-  for (const size_t index : tree) {
+  vector<size_t> subgraph = unary(gfg);
+  subgraph.insert(subgraph.end(), tree.begin(), tree.end());
+  for (const size_t index : subgraph) {
     weights[index] = 0.0;
   }
 
-  /* decide how many edges to augment */
-  vector<size_t> offTree = sample(weights, numExtraEdges);
-
-  vector<size_t> subgraph = unary(gfg);
-  subgraph.insert(subgraph.end(), tree.begin(), tree.end());
+  const auto offTree = sample(weights, numExtraEdges);
   subgraph.insert(subgraph.end(), offTree.begin(), offTree.end());
 
   return Subgraph(subgraph);

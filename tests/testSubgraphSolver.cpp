@@ -26,6 +26,8 @@
 
 #include <CppUnitLite/TestHarness.h>
 
+#include <set>
+
 using namespace std;
 using namespace gtsam;
 
@@ -67,14 +69,73 @@ TEST( SubgraphSolver, splitFactorGraph )
 }
 
 /* ************************************************************************* */
+// Conflicting priors expose a change in the least-squares objective.
+TEST(SubgraphSolver, ConflictingPriors) {
+  GaussianFactorGraph graph;
+  const Matrix A = Matrix::Identity(1, 1);
+  graph.add(0, A, Vector1{0.0});
+  graph.add(1, A, Vector1{2.0});
+  graph.add(0, -A, 1, A, Vector1{0.0});
+
+  const Ordering ordering = Ordering::Natural(graph);
+  const auto solution =
+      SubgraphSolver(graph, SubgraphSolverParameters(), ordering).optimize();
+  EXPECT_DOUBLES_EQUAL(2.0 / 3.0, solution.at(0)(0), 1e-9);
+  EXPECT_DOUBLES_EQUAL(4.0 / 3.0, solution.at(1)(0), 1e-9);
+}
+
+/* ************************************************************************* */
+// Each tree and weight scheme should add exactly one distinct loop edge.
+TEST(SubgraphSolver, DistinctAugmentation) {
+  using Params = SubgraphBuilderParameters;
+  GaussianFactorGraph graph;
+  const Matrix A = Matrix::Identity(1, 1);
+  graph.add(0, A, Vector1{1.0});
+  graph.add(0, -A, 1, A, Vector1{1.0});
+  graph.add(1, -A, 2, A, Vector1{1.0});
+  graph.add(0, -A, 2, A, Vector1{3.0});
+  graph.add(0, -A, 2, A, Vector1{4.0});
+
+  for (auto tree : {Params::NATURALCHAIN, Params::BFS, Params::KRUSKAL}) {
+    for (auto weight : {Params::EQUAL, Params::RHS_2NORM, Params::LHS_FNORM,
+                        Params::RANDOM}) {
+      Params params;
+      params.skeletonType = tree;
+      params.skeletonWeight = weight;
+      const auto indices = SubgraphBuilder(params)(graph).edgeIndices();
+      const set<size_t> unique(indices.begin(), indices.end());
+      EXPECT_LONGS_EQUAL(4, indices.size());
+      EXPECT_LONGS_EQUAL(4, unique.size());
+      EXPECT(unique.count(0));
+    }
+  }
+}
+
+/* ************************************************************************* */
+// Only one loop has positive weight, even though the budget allows two.
+TEST(SubgraphSolver, ZeroWeightLoop) {
+  GaussianFactorGraph graph;
+  const Matrix A = Matrix::Identity(1, 1);
+  graph.add(0, A, Vector1{0.0});
+  graph.add(0, -A, 1, A, Vector1{1.0});
+  graph.add(1, -A, 2, A, Vector1{1.0});
+  graph.add(2, A, Vector1{0.0});
+  graph.add(0, -A, 2, A, Vector1{0.0});
+  graph.add(0, -A, 2, A, Vector1{3.0});
+
+  SubgraphBuilderParameters params;
+  params.skeletonType = SubgraphBuilderParameters::NATURALCHAIN;
+  params.skeletonWeight = SubgraphBuilderParameters::RHS_2NORM;
+  const auto indices = SubgraphBuilder(params)(graph).edgeIndices();
+  EXPECT(indices == vector<size_t>({0, 3, 1, 2, 5}));
+}
+
+/* ************************************************************************* */
+// Exercise the automatic split with the default augmentation factor.
 TEST( SubgraphSolver, constructor1 )
 {
   // Build a planar graph
   const auto [Ab, xtrue] = example::planarGraph(N); // A*x-b
-
-  // Set augmentation factor to 0.0, preventing zeroed tree edge landing in 
-  // the first numSamples position of the weight vector
-  kParameters.builderParams.augmentationFactor = 0.0;
 
   // The first constructor just takes a factor graph (and kParameters)
   // and it will split the graph into A1 and A2, where A1 is a spanning tree
