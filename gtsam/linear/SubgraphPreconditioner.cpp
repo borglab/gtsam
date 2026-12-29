@@ -25,7 +25,6 @@
 #include <gtsam/linear/linearExceptions.h>
 
 #include <cassert>
-#include <optional>
 #include <stdexcept>
 
 using std::cout;
@@ -266,23 +265,9 @@ void SubgraphPreconditioner::build(const GaussianFactorGraph &gfg, const KeyInfo
   const SubgraphBuilder builder(parameters_.builderParams);
   auto subgraph = builder(gfg);
 
+  const auto sample = buildFactorSubgraph(gfg, subgraph, true);
+  Rc1_ = *sample.eliminateSequential(keyInfo.ordering(), EliminateQR);
   keyInfo_ = keyInfo;
-
-  /* build factor subgraph */
-  auto gfg_subgraph = buildFactorSubgraph(gfg, subgraph, true);
-
-  /* factorize and cache BayesNet */
-  try {
-    Rc1_ = *gfg_subgraph.eliminateSequential();
-  } catch (const IndeterminateSystemException&) {
-    // A connected sample may leave some coordinates unconstrained.
-    if (gfg_subgraph.size() == gfg.size()) throw;
-    if (parameters_.verbosity()) {
-      cout << "SubgraphPreconditioner: indeterminate sample, retrying full-graph QR"
-           << endl;
-    }
-    Rc1_ = *gfg.eliminateSequential(std::nullopt, EliminateQR);
-  }
 }
 
 /*****************************************************************************/

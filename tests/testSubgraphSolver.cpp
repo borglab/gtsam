@@ -18,7 +18,6 @@
 #include <gtsam/linear/SubgraphSolver.h>
 
 #include <tests/smallExample.h>
-#include <gtsam/base/utilities.h>
 #include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/iterative.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
@@ -237,88 +236,24 @@ TEST(SubgraphSolver, RejectTernaryBfs) {
 }
 
 /* ************************************************************************* */
-// Connectivity alone leaves the second coordinate of key 1 unconstrained.
-// Disable augmentation to force recovery regardless of the random stream.
+// The omitted loop observes v. Both automatic paths must propagate the
+// sample's QR failure even though the full graph has a unique solution.
 TEST(SubgraphSolver, RankDeficientSample) {
-  using Params = SubgraphBuilderParameters;
-  Params params;
-  params.skeletonType = Params::BFS;
-  params.skeletonWeight = Params::EQUAL;
+  GaussianFactorGraph graph;
   const Matrix12 u{{1.0, 0.0}}, v{{0.0, 1.0}};
-  for (bool swapLoops : {false, true}) {
-    GaussianFactorGraph graph;
-    graph.add(0, I_1x1, Vector1{1.0});
-    graph.add(0, -I_1x1, 1, u, Vector1{1.0});
-    graph.add(0, -I_1x1, 1, v, Vector1{1.0});
-    graph.add(0, -I_1x1, 1, u, Vector1{3.0});
-    if (swapLoops) std::swap(graph[2], graph[3]);
-    const auto ordering = Ordering::Natural(graph);
-    for (double budget : {0.0, 1.0}) {
-      params.augmentationFactor = budget;
-      const auto solution =
-          SubgraphSolver(graph, SubgraphSolverParameters(params), ordering)
-              .optimize();
-      EXPECT(assert_equal(Vector1{1.0}, solution.at(0), 1e-8));
-      EXPECT(assert_equal(Vector2{3.0, 2.0}, solution.at(1), 1e-8));
+  graph.add(0, I_1x1, Vector1{1.0});
+  graph.add(0, -I_1x1, 1, u, Vector1{1.0});
+  graph.add(0, -I_1x1, 1, v, Vector1{1.0});
+  graph.add(0, -I_1x1, 1, u, Vector1{3.0});
+  const auto ordering = Ordering::Natural(graph);
+  const auto full = graph.eliminateSequential(ordering, EliminateQR)->optimize();
+  EXPECT(assert_equal(Vector1{1.0}, full.at(0), 1e-8));
+  EXPECT(assert_equal(Vector2{3.0, 2.0}, full.at(1), 1e-8));
 
-      PCGSolverParameters pcg(
-          std::make_shared<SubgraphPreconditionerParameters>(params));
-      const auto result = PCGSolver(pcg).optimizeDetailed(graph);
-      CHECK(result.stats.converged());
-      EXPECT(assert_equal(solution, result.solution, 1e-8));
-      EXPECT_DOUBLES_EQUAL(1.0, graph.error(result.solution), 1e-8);
-      // Full QR gives an exact split preconditioner for the normal matrix.
-      if (budget == 0.0) EXPECT_LONGS_EQUAL(1, result.stats.iterations);
-    }
-  }
-}
-
-/* ************************************************************************* */
-// Each verbose consumer reports only its own full-graph retry. A successful
-// sample and the default silent mode should produce no retry messages.
-TEST(SubgraphSolver, RecoveryDiagnostics) {
   SubgraphBuilderParameters params;
   params.skeletonType = SubgraphBuilderParameters::BFS;
   params.skeletonWeight = SubgraphBuilderParameters::EQUAL;
   params.augmentationFactor = 0.0;
-  for (bool deficient : {false, true}) {
-    GaussianFactorGraph graph;
-    graph.add(0, I_1x1, Vector1{0.0});
-    graph.add(0, -I_1x1, 1, (deficient ? 0.0 : 1.0) * I_1x1, Vector1{0.0});
-    graph.add(0, -I_1x1, 1, I_1x1, Vector1{1.0});
-    for (bool verbose : {false, true}) {
-      SubgraphSolverParameters solverParams(params);
-      SubgraphPreconditionerParameters pcParams(params);
-      if (verbose) {
-        solverParams.setVerbosity("COMPLEXITY");
-        pcParams.verbosity_ = PreconditionerParameters::COMPLEXITY;
-      }
-      RedirectCout capture;
-      const SubgraphSolver solver(graph, solverParams, Ordering::Natural(graph));
-      SubgraphPreconditioner pc(pcParams);
-      pc.build(graph, KeyInfo(graph), {});
-      const string output = capture.str();
-      for (const string name : {"SubgraphSolver", "SubgraphPreconditioner"}) {
-        const string message = name + ": indeterminate sample, retrying full-graph QR";
-        const auto first = output.find(message);
-        EXPECT((first != string::npos) == (verbose && deficient));
-        EXPECT(first == output.rfind(message));
-      }
-    }
-  }
-}
-
-/* ************************************************************************* */
-// Retrying with every row must still expose a singular full system.
-TEST(SubgraphSolver, SingularFullGraph) {
-  GaussianFactorGraph graph;
-  const Matrix12 u{{1.0, 0.0}};
-  graph.add(0, I_1x1, Vector1{1.0});
-  graph.add(0, -I_1x1, 1, u, Vector1{1.0});
-  graph.add(0, -I_1x1, 1, u, Vector1{2.0});
-  SubgraphBuilderParameters params;
-  params.augmentationFactor = 0.0;
-  const auto ordering = Ordering::Natural(graph);
   CHECK_EXCEPTION(SubgraphSolver(graph, SubgraphSolverParameters(params),
                                  ordering),
                   IndeterminateSystemException);
@@ -326,6 +261,33 @@ TEST(SubgraphSolver, SingularFullGraph) {
       std::make_shared<SubgraphPreconditionerParameters>(params));
   CHECK_EXCEPTION(PCGSolver(pcg).optimizeDetailed(graph),
                   IndeterminateSystemException);
+}
+
+/* ************************************************************************* */
+// With every factor in the tree, the ordered QR preconditioner is exact.
+// A non-diagonal system also checks the order of the two triangular solves.
+TEST(SubgraphSolver, OrderedQRPreconditioner) {
+  GaussianFactorGraph graph;
+  graph.add(0, I_1x1, Vector1{1.0});
+  graph.add(0, -I_1x1, 1, I_1x1, Vector1{2.0});
+  graph.add(1, -I_1x1, 2, I_1x1, Vector1{3.0});
+  const Ordering ordering{1, 2, 0};
+  const KeyInfo keyInfo(graph, ordering);
+  SubgraphBuilderParameters params;
+  params.skeletonType = SubgraphBuilderParameters::NATURALCHAIN;
+  params.skeletonWeight = SubgraphBuilderParameters::EQUAL;
+  const auto expected = graph.eliminateSequential(ordering, EliminateQR);
+  auto settings = std::make_shared<SubgraphPreconditionerParameters>(params);
+  SubgraphPreconditioner pc(*settings);
+  pc.build(graph, keyInfo, {});
+  EXPECT(pc.Rc1().ordering() == ordering);
+  EXPECT(pc.Rc1().equals(*expected));
+
+  const auto result = PCGSolver(PCGSolverParameters(settings))
+                          .optimizeDetailed(graph, keyInfo, {}, keyInfo.x0());
+  CHECK(result.stats.converged());
+  EXPECT_LONGS_EQUAL(1, result.stats.iterations);
+  EXPECT_DOUBLES_EQUAL(0.0, graph.error(result.solution), 1e-10);
 }
 
 /* ************************************************************************* */

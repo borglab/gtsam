@@ -143,7 +143,7 @@ namespace gtsam {
     /// Apply L^{-T} = R^{-1}.
     void transposeSolve(const Vector& y, Vector& x) const override;
 
-    /// Factor the sample, retrying with full-graph QR on rank failure.
+    /// Factor the sample by QR in the ordering supplied by KeyInfo.
     void build(
       const GaussianFactorGraph &gfg,
       const KeyInfo &info,

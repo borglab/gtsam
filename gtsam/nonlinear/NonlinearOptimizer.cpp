@@ -22,6 +22,7 @@
 #include <gtsam/nonlinear/LevenbergMarquardtParams.h>
 #include <gtsam/linear/GaussianEliminationTree.h>
 #include <gtsam/linear/VectorValues.h>
+#include <gtsam/linear/SubgraphPreconditioner.h>
 #include <gtsam/linear/SubgraphSolver.h>
 #include <gtsam/linear/PCGSolver.h>
 #include <gtsam/linear/GaussianBayesNet.h>
@@ -225,7 +226,14 @@ VectorValues NonlinearOptimizer::solve(const GaussianFactorGraph& gfg,
 
     if (auto pcg = std::dynamic_pointer_cast<PCGSolverParameters>(
             params.iterativeParams)) {
-      delta = PCGSolver(*pcg).optimize(gfg);
+      if (params.ordering &&
+          std::dynamic_pointer_cast<SubgraphPreconditionerParameters>(
+              pcg->preconditioner)) {
+        const KeyInfo keyInfo(gfg, *params.ordering);
+        delta = PCGSolver(*pcg).optimize(gfg, keyInfo, {});
+      } else {
+        delta = PCGSolver(*pcg).optimize(gfg);
+      }
     } else if (auto spcg =
                    std::dynamic_pointer_cast<SubgraphSolverParameters>(
                        params.iterativeParams)) {

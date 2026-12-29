@@ -87,9 +87,8 @@ class GTSAM_EXPORT SubgraphSolver : public IterativeSolver {
   /**
    * Split a Gaussian graph into a sampled subgraph and its complement.
    * The skeleton uses binary edges. BFS rejects higher-arity factors.
-   * If QR detects a rank-deficient sample, retry on the full graph using
-   * the same ordering. If full-graph QR reports an indeterminate system,
-   * the exception propagates.
+   * Factor the sample by QR in the supplied ordering. If QR reports an
+   * indeterminate sample, the exception propagates to the caller.
    */
   SubgraphSolver(const GaussianFactorGraph &A, const Parameters &parameters,
                  const Ordering &ordering);
