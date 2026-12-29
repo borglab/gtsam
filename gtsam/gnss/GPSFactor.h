@@ -263,7 +263,7 @@ public:
   bool equals(const NonlinearFactor& expected, double tol = 1e-9) const override;
 
   /// vector of errors
-  Vector3 evaluateError(const Pose3& nTb, const Point3& bL,
+  Vector3 evaluateError(const Pose3& nTb, const Point3& leverArm,
                         OptionalMatrixType H1,
                         OptionalMatrixType H2) const override;
 
@@ -514,7 +514,7 @@ public:
   bool equals(const NonlinearFactor& expected, double tol = 1e-9) const override;
 
   /// vector of errors
-  Vector3 evaluateError(const NavState& nTb, const Point3& bL,
+  Vector3 evaluateError(const NavState& nTb, const Point3& leverArm,
                         OptionalMatrixType H1,
                         OptionalMatrixType H2) const override;
 
