@@ -242,6 +242,11 @@ struct GTSAM_EXPORT GnssPartialAmbiguityParams {
  * `targetState` and `targetCovariance`. When `fixed` is false, `targetState`
  * and `targetCovariance` hold the float estimate and covariance.
  *
+ * A partial fix can leave the targets almost as uncertain as the float
+ * estimate, even if all its integers are right. The combinations that are the
+ * easiest to fix may hardly depend on the targets. Compare `targetCovariance`
+ * with the accuracy that you need before you rely on a partial fix.
+ *
  * @ingroup gnss
  */
 struct GTSAM_EXPORT GnssPartialAmbiguityResult {
