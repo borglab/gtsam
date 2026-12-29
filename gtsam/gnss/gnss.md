@@ -289,3 +289,62 @@ reference = batch.observationKeys(0);
 assert(reference.at(0) == 2);
 assert(batch.observationKeys(1).at(0) == 3 && batch.observationKeys(2).at(0) == 3);
 ```
+
+(gnss-solver-settings)=
+## Solver settings
+
+Clock biases are in seconds, so a change of one microsecond moves a range by 300 m.
+Solver defaults that suit meters and radians are therefore too coarse for clocks.
+
+### Robust weights in iSAM2
+
+iSAM2 updates a robust weight only when it relinearizes a variable of the factor.
+This happens once the variable has changed by more than `relinearizeThreshold`, which defaults to 0.1 in the unit of each variable.
+A clock would have to change by 0.1 s, so the weights keep reflecting the initial estimate.
+Set a threshold below the measurement noise for each type of variable instead:
+
+```python
+import gtsam
+import numpy as np
+from gtsam import gnss
+
+thresholds = gtsam.ISAM2ThresholdMap()
+for symbol, threshold in {
+    "x": [1e-3, 1e-3, 1e-3],     # position (m)
+    "b": [1e-3 / gnss.C_LIGHT],  # clock bias (s), equal to 1 mm
+    "n": [5e-3],                 # ambiguity (cycles), about 1 mm for GPS L1
+}.items():
+    thresholds.insert((symbol, np.array(threshold)))
+
+params = gtsam.ISAM2Params()
+params.setRelinearizeThreshold(thresholds)
+params.relinearizeSkip = 1
+isam = gtsam.ISAM2(params)
+```
+
+The map needs an entry for every symbol in the graph.
+These values suit carrier phase. For code alone, 1 cm and `0.01 / gnss.C_LIGHT` are small enough.
+Without robust weights the default works for clocks and ambiguities, because the measurements depend on them linearly.
+
+Read clocks with `calculateBestEstimate()`.
+`calculateEstimate()` leaves out changes below 0.001 in any unit, so older clock biases can lag behind.
+
+### Clock priors for Doppler alone
+
+`DopplerFactor` determines changes of the clock bias but not the bias itself.
+In a graph without code or carrier phase, the prior on the first bias does not influence the velocity, so give it a small standard deviation such as 1 ns.
+With 10 µs or more, Cholesky factorization can reject the clock as undetermined.
+Gauss-Newton and iSAM2 then throw an exception, but Levenberg-Marquardt returns the initial estimate, because its default damping has almost no effect on a variable in seconds.
+`SingleDifferenceDopplerFactor` needs no clock.
+
+### Graduated non-convexity
+
+`GncOptimizer` weights whole factors, so a single bad satellite can remove a complete batch.
+Add one factor per observation to judge each satellite separately.
+
+### Batches for several frequency bands
+
+Use one carrier-phase factor per epoch and frequency band.
+A batch connects all of its ambiguities during elimination, so a single batch over many signals makes the linear system denser.
+With 60 signals in three bands, separate factors reduced the time to optimize a 200-epoch graph by about a third.
+Codes and range rates have no ambiguities and fit in one batch.
