@@ -122,6 +122,36 @@ TEST( InitializePose3, orientationsPrecisions ) {
 }
 
 /* *************************************************************************** */
+namespace chordal_weights {
+
+constexpr double kYaw = 0.01;
+
+double relativeYaw(const SharedNoiseModel& secondModel) {
+  NonlinearFactorGraph graph;
+  graph.addPrior(x0, Pose3(), model);
+  graph.emplace_shared<BetweenFactor<Pose3>>(x0, x1, Pose3(), model);
+  graph.emplace_shared<BetweenFactor<Pose3>>(
+      x0, x1, Pose3(Rot3::Rz(kYaw), Point3::Zero()), secondModel);
+  const Values rotations = InitializePose3::initializeOrientations(graph);
+  return rotations.at<Rot3>(x0).between(rotations.at<Rot3>(x1)).yaw();
+}
+
+// Doubling sigma gives the second rotation one quarter of the first weight.
+TEST(InitializePose3, ChordalInverseVariance) {
+  const auto secondModel = noiseModel::Isotropic::Sigma(6, 0.2);
+  const double expected = std::atan2(std::sin(kYaw), 4.0 + std::cos(kYaw));
+  EXPECT_DOUBLES_EQUAL(expected, relativeYaw(secondModel), 1e-9);
+}
+
+// Equal sigmas give the midpoint even when one measurement uses a Huber loss.
+TEST(InitializePose3, ChordalRobustNoise) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.345);
+  const auto robust = noiseModel::Robust::Create(huber, model);
+  EXPECT_DOUBLES_EQUAL(kYaw / 2.0, relativeYaw(robust), 1e-9);
+}
+
+}  // namespace chordal_weights
+/* *************************************************************************** */
 TEST( InitializePose3, orientationsGradientSymbolicGraph ) {
   NonlinearFactorGraph pose3Graph = InitializePose3::buildPose3graph(simple::graph());
 

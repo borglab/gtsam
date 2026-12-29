@@ -46,10 +46,11 @@ GaussianFactorGraph InitializePose3::buildLinearOrientationGraph(const Nonlinear
     auto pose3Between = std::dynamic_pointer_cast<BetweenFactor<Pose3> >(factor);
     if (pose3Between){
       Rij = pose3Between->measured().rotation().matrix();
-      Vector precisions = Vector::Zero(6);
-      precisions[0] = 1.0; // vector of all zeros except first entry equal to 1
-      pose3Between->noiseModel()->whitenInPlace(precisions); // gets marginal precision of first variable
-      rotationPrecision = precisions[0]; // rotations first
+      // Use the first rotation axis to estimate precision. The unit vector
+      // is a basis direction, so it should not trigger robust reweighting.
+      rotationPrecision = pose3Between->noiseModel()
+                              ->unweightedWhiten(Vector6::Unit(0))
+                              .squaredNorm();
     }else{
       cout << "Error in buildLinearOrientationGraph" << endl;
     }
