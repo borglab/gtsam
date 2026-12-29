@@ -284,11 +284,12 @@ Matrix7 Similarity3::adjointMap(const Vector7& xi) {
 }
 
 namespace {
-// Functor that implements the Similarity3 V(ω, λ) kernel:
-// See http://www.ethaneade.org/latex2html/lie/node29.html
+// Functor that implements the Similarity3 V(ω, λ) kernel and its derivatives:
+// See http://www.ethaneade.org/latex2html/lie/node29.html and doc/Jacobians.md
 struct LocalV : public so3::DexpFunctor {
   double lambda;  ///< scale log parameter
-  double alpha{0}, beta{0}, mu{0};
+  double inverseNorm2{0};  // 1/(λ²+θ²), or zero when both are tiny
+  double alpha{0}, beta{0}, mu{0}, nu{0};
   double P{0}, Q{0}, R{0};
 
   explicit LocalV(const Vector3& omega, double lambda,
@@ -304,19 +305,29 @@ struct LocalV : public so3::DexpFunctor {
   }
 
   void compute_() {
-    const double lambda2 = lambda * lambda, lambda3 = lambda2 * lambda;
-    if (lambda2 > 1e-9) {
-      const double e = std::exp(-lambda);
-      P = (1.0 - e) / lambda;
-      alpha = 1.0 / (1.0 + (theta2 / lambda2));  // = λ²/(λ²+θ²)
-      beta = (e - 1.0 + lambda) / lambda2;
-      mu = (1.0 - lambda + 0.5 * lambda2 - e) / lambda3;
+    // P, beta, mu, and nu are the series Σⱼ (-λ)ʲ/(j+k)! for k = 1, 2, 3, 4.
+    // Each one equals 1/k! - λ * (the next one). Near zero, sum the last series
+    // and recur backwards, because dividing by a small λ amplifies roundoff.
+    const double lambda2 = lambda * lambda;
+    if (lambda2 > 1e-6) {
+      const double inverse = 1.0 / lambda;
+      P = -std::expm1(-lambda) * inverse;
+      beta = (1.0 - P) * inverse;
+      mu = (0.5 - beta) * inverse;
+      nu = (1.0 / 6.0 - mu) * inverse;
     } else {
-      P = 1.0 - lambda / 2.0 + lambda2 / 6.0;
-      alpha = 0.0;
-      beta = 0.5 - lambda / 6.0 + lambda2 / 24.0 - lambda3 / 120.0;
-      mu = 1.0 / 6.0 - lambda / 24.0 + lambda2 / 120.0 - lambda3 / 720.0;
+      nu = 1.0 / 24.0 - lambda / 120.0 + lambda2 / 720.0 -
+           lambda2 * lambda / 5040.0;
+      mu = 1.0 / 6.0 - lambda * nu;
+      beta = 0.5 - lambda * mu;
+      P = 1.0 - lambda * beta;
     }
+
+    // Below the threshold, the two sides of each blend differ by under 1e-13.
+    const double norm2 = lambda2 + theta2;
+    inverseNorm2 = norm2 > 1e-12 ? 1.0 / norm2 : 0.0;
+    alpha = lambda2 * inverseNorm2;
+
     const double one_minus_alpha = 1.0 - alpha;
     const double C_value = C();
     Q = alpha * beta + one_minus_alpha * (B - lambda * C_value);
@@ -325,10 +336,9 @@ struct LocalV : public so3::DexpFunctor {
 
   Matrix3 V() const { return P * I_3x3 + Q * W + R * WW; }
 
+  // Kernel for V, with radial derivatives to differentiate with respect to ω.
   so3::Kernel kernel() const {
-    const double lambda2 = lambda * lambda;
-    const double dalpha =
-        (lambda2 > 1e-9) ? (-2.0 * alpha * alpha / lambda2) : 0.0;
+    const double dalpha = -2.0 * alpha * inverseNorm2;
     const double C_value = C(), dC_value = dC();
     const double dQ = (beta - (B - lambda * C_value)) * dalpha +
                       (1.0 - alpha) * (dB() - lambda * dC_value);
@@ -336,25 +346,48 @@ struct LocalV : public so3::DexpFunctor {
                       (1.0 - alpha) * (dC_value - lambda * dE());
     return so3::Kernel{this, P, Q, R, dQ, dR};
   }
+
+  // Kernel for ∂V/∂λ, the partial derivatives of P, Q, and R.
+  so3::Kernel lambdaKernel() const {
+    const double dalpha = 2.0 * lambda * (1.0 - alpha) * inverseNorm2;
+    const double C_value = C(), E_value = E();
+    const double dP = beta - P;
+    const double dQ = (beta - (B - lambda * C_value)) * dalpha +
+                      alpha * (2.0 * mu - beta) - (1.0 - alpha) * C_value;
+    const double dR = (mu - (C_value - lambda * E_value)) * dalpha +
+                      alpha * (3.0 * nu - mu) - (1.0 - alpha) * E_value;
+    return so3::Kernel{this, dP, dQ, dR, 0.0, 0.0};
+  }
 };
 }  // namespace
 
-Matrix3 Similarity3::GetV(Vector3 w, double lambda) {
-  return LocalV(w, lambda).V();
-}
-Vector7 Similarity3::Logmap(const Similarity3& T) {
+Vector7 Similarity3::Logmap(const Similarity3& s, OptionalJacobian<7, 7> Hs) {
   // To get the logmap, calculate w and lambda, then solve for u as shown by Ethan at
   // www.ethaneade.org/latex2html/lie/node29.html
-  const Vector3 w = Rot3::Logmap(T.R_);
-  const double lambda = log(T.s_);
+  const Vector3 w = Rot3::Logmap(s.R_);
+  const double lambda = log(s.s_);
+  const LocalV local(w, lambda);
+  const Matrix3 Vinv = local.V().inverse();
+  const Vector3 u = Vinv * s.t_;
+
+  if (Hs) {
+    // Blockwise inverse of the lower-triangular Jacobian in Expmap below.
+    const Matrix3 Jr_inv = local.InvJacobian().right();
+    Matrix3 t_H_w;
+    local.kernel().applyLeft(u, t_H_w);
+    const Vector3 t_H_lambda = local.lambdaKernel().applyLeft(u);
+    *Hs << Jr_inv, Z_3x3, Matrix31::Zero(),  //
+        -Vinv * t_H_w * Jr_inv, Vinv * s.R_.matrix(), -Vinv * t_H_lambda - u,
+        Matrix16::Zero(), 1.0;
+  }
+
   Vector7 result;
-  result << w, GetV(w, lambda).inverse() * T.t_, lambda;
+  result << w, u, lambda;
   return result;
 }
 
-Similarity3 Similarity3::Expmap(const Vector7& v) {
-  const auto w = v.head<3>();
-  const auto rho = v.segment<3>(3);
+Similarity3 Similarity3::Expmap(const Vector7& v, OptionalJacobian<7, 7> Hv) {
+  const Vector3 w = v.head<3>(), u = v.segment<3>(3);
   const double lambda = v[6];
   const LocalV local(w, lambda);
   const Matrix3 V = local.V();
@@ -363,7 +396,21 @@ Similarity3 Similarity3::Expmap(const Vector7& v) {
 #else
   const Rot3 R(local.expmap());
 #endif
-  return Similarity3(R, Point3(V * rho), exp(lambda));
+  const Point3 t = V * u;
+
+  if (Hv) {
+    // Right Jacobian, see doc/Jacobians.md. The translation in inv(S) * dS is
+    // R' * (dt + t * dλ), where the last term comes from the 1/s matrix entry.
+    const Matrix3 Rt = R.transpose();
+    Matrix3 t_H_w;
+    local.kernel().applyLeft(u, t_H_w);
+    const Vector3 t_H_lambda = local.lambdaKernel().applyLeft(u);
+    *Hv << local.rightJacobian(), Z_3x3, Matrix31::Zero(),  //
+        Rt * t_H_w, Rt * V, Rt * (t_H_lambda + t),          //
+        Matrix16::Zero(), 1.0;
+  }
+
+  return Similarity3(R, t, exp(lambda));
 }
 
 std::ostream &operator<<(std::ostream &os, const Similarity3& p) {
