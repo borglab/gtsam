@@ -56,6 +56,37 @@ TEST(GnssMeasurementFactor, LocalVelocity) {
   EXPECT(assert_equal(Matrix(expectedH), H.at(0)));
 }
 
+// A translated frame changes position but leaves velocity unchanged, even
+// when both factors use the same keys, observations and prediction policy.
+TEST(GnssMeasurementFactor, PositionAndVelocityAreDistinct) {
+  using Policy = gnss::RangePolicy<gnss::RangeRate, 0, true>;
+  struct Position
+      : gnss::PositionMeasurementFactor<gnss::RangeRate, std::tuple<>, Policy> {
+    explicit Position(const Pose3& frame)
+        : PositionMeasurementFactor({1}, frame, nullptr) {}
+  };
+  struct Velocity
+      : gnss::VelocityMeasurementFactor<gnss::RangeRate, std::tuple<>, Policy> {
+    explicit Velocity(const Pose3& frame)
+        : VelocityMeasurementFactor({1}, frame, nullptr) {}
+  };
+
+  const Pose3 frame(Rot3(), Point3(10, 0, 0));
+  Position position(frame);
+  Velocity velocity(frame);
+  gnss::RangeRate xCoordinate;
+  xCoordinate.velocityGradient = Vector3::UnitX();
+  position.add(xCoordinate, 0.0);
+  velocity.add(xCoordinate, 0.0);
+
+  Values values;
+  values.insert(1, Vector3(1, 0, 0));
+  EXPECT_DOUBLES_EQUAL(11.0, position.unwhitenedError(values)(0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(1.0, velocity.unwhitenedError(values)(0), 1e-12);
+  EXPECT(!position.equals(velocity));
+  EXPECT(!velocity.equals(position));
+}
+
 /* ************************************************************************* */
 int main() {
   TestResult tr;

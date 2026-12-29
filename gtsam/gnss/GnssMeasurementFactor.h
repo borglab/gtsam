@@ -779,6 +779,14 @@ class PositionMeasurementFactor
     if (H) std::get<0>(*H).setIdentity();
     return point;
   }
+
+ public:
+  /// Distinguish position from velocity even though Point3 aliases Vector3.
+  bool equals(const NonlinearFactor& expected,
+              double tol = 1e-9) const override {
+    return dynamic_cast<const PositionMeasurementFactor*>(&expected) &&
+           Base::equals(expected, tol);
+  }
 };
 
 /// Antenna position from a body pose and a fixed lever arm.
@@ -880,6 +888,14 @@ class VelocityMeasurementFactor
           velocity, {}, H ? &std::get<0>(*H) : nullptr);
     if (H) std::get<0>(*H).setIdentity();
     return velocity;
+  }
+
+ public:
+  /// Distinguish velocity from position even though Point3 aliases Vector3.
+  bool equals(const NonlinearFactor& expected,
+              double tol = 1e-9) const override {
+    return dynamic_cast<const VelocityMeasurementFactor*>(&expected) &&
+           Base::equals(expected, tol);
   }
 };
 
