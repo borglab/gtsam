@@ -137,13 +137,13 @@ namespace gtsam {
     /*****************************************************************************/
     /* implement virtual functions of Preconditioner */
 
-    /// implement x = R^{-1} y
+    /// Apply L^{-1} = R^{-T} for the sampled normal matrix R^T R = L L^T.
     void solve(const Vector& y, Vector &x) const override;
 
-    /// implement x = R^{-T} y
+    /// Apply L^{-T} = R^{-1}.
     void transposeSolve(const Vector& y, Vector& x) const override;
 
-    /// build/factorize the preconditioner
+    /// Factor the sample, retrying with full-graph QR on rank failure.
     void build(
       const GaussianFactorGraph &gfg,
       const KeyInfo &info,

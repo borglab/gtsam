@@ -24,6 +24,7 @@
 #include <gtsam/linear/iterative-inl.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/SubgraphPreconditioner.h>
+#include <gtsam/linear/linearExceptions.h>
 
 using namespace std;
 
@@ -39,9 +40,19 @@ SubgraphSolver::SubgraphSolver(const GaussianFactorGraph &Ab,
     cout << "Split A into (A1) " << Ab1.size() << " and (A2) " << Ab2.size()
          << " factors" << endl;
 
-  auto Rc1 = *Ab1.eliminateSequential(ordering, EliminateQR);
-  auto xbar = Rc1.optimize();
-  pc_ = std::make_shared<SubgraphPreconditioner>(Ab2, Rc1, xbar);
+  GaussianBayesNet::shared_ptr net;
+  try {
+    net = Ab1.eliminateSequential(ordering, EliminateQR);
+  } catch (const IndeterminateSystemException&) {
+    // Connectivity does not imply full column rank. Retry with every row
+    // exactly once, leaving no constraints for the iterative correction.
+    if (Ab1.size() == Ab.size()) throw;
+    net = Ab.eliminateSequential(ordering, EliminateQR);
+    pc_ = std::make_shared<SubgraphPreconditioner>(
+        GaussianFactorGraph{}, *net, net->optimize());
+    return;
+  }
+  pc_ = std::make_shared<SubgraphPreconditioner>(Ab2, *net, net->optimize());
 }
 
 /**************************************************************************************************/

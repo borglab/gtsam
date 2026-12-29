@@ -25,6 +25,7 @@
 #include <gtsam/linear/linearExceptions.h>
 
 #include <cassert>
+#include <optional>
 #include <stdexcept>
 
 using std::cout;
@@ -203,7 +204,7 @@ void SubgraphPreconditioner::print(const std::string& s) const {
 }
 
 /*****************************************************************************/
-void SubgraphPreconditioner::solve(const Vector &y, Vector &x) const {
+void SubgraphPreconditioner::transposeSolve(const Vector& y, Vector& x) const {
   assert(x.size() == y.size());
 
   /* back substitute */
@@ -229,7 +230,7 @@ void SubgraphPreconditioner::solve(const Vector &y, Vector &x) const {
 }
 
 /*****************************************************************************/
-void SubgraphPreconditioner::transposeSolve(const Vector &y, Vector &x) const {
+void SubgraphPreconditioner::solve(const Vector& y, Vector& x) const {
   /* copy first */
   assert(x.size() == y.size());
   std::copy(y.data(), y.data() + y.rows(), x.data());
@@ -271,7 +272,13 @@ void SubgraphPreconditioner::build(const GaussianFactorGraph &gfg, const KeyInfo
   auto gfg_subgraph = buildFactorSubgraph(gfg, subgraph, true);
 
   /* factorize and cache BayesNet */
-  Rc1_ = *gfg_subgraph.eliminateSequential();
+  try {
+    Rc1_ = *gfg_subgraph.eliminateSequential();
+  } catch (const IndeterminateSystemException&) {
+    // A connected sample may leave some coordinates unconstrained.
+    if (gfg_subgraph.size() == gfg.size()) throw;
+    Rc1_ = *gfg.eliminateSequential(std::nullopt, EliminateQR);
+  }
 }
 
 /*****************************************************************************/

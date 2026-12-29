@@ -16,9 +16,9 @@
  */
 
 #include <gtsam/base/DSFVector.h>
-#include <gtsam/base/FastMap.h>
 #include <gtsam/base/WeightedSampler.h>
 #include <gtsam/inference/VariableIndex.h>
+#include <gtsam/linear/BatchJacobianFactor.h>
 #include <gtsam/linear/Errors.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/SubgraphBuilder.h>
@@ -315,30 +315,18 @@ vector<size_t> SubgraphBuilder::sample(const vector<double> &weights,
                                        const size_t t) const {
   if (t == 0) return {};
 
-  // WeightedSampler divides by the weight when filling its reservoir.
-  vector<double> positiveWeights;
-  vector<size_t> originalIndices;
-  for (size_t i = 0; i < weights.size(); ++i) {
-    if (weights[i] > 0.0) {
-      positiveWeights.push_back(weights[i]);
-      originalIndices.push_back(i);
-    }
-  }
-
+  const size_t eligible = std::count_if(weights.begin(), weights.end(),
+                                        [](double w) { return w > 0.0; });
   std::mt19937 rng(42);  // TODO(frank): allow us to use a different seed
   WeightedSampler<std::mt19937> sampler(&rng);
-  auto sampled = sampler.sampleWithoutReplacement(
-      std::min(t, positiveWeights.size()), positiveWeights);
-  for (size_t &index : sampled) index = originalIndices[index];
-  return sampled;
+  return sampler.sampleWithoutReplacement(std::min(t, eligible), weights);
 }
 
 /****************************************************************/
 Subgraph SubgraphBuilder::operator()(const GaussianFactorGraph &gfg) const {
   const auto &p = parameters_;
-  const auto inverse_ordering = Ordering::Natural(gfg);
-  const FastMap<Key, size_t> forward_ordering = inverse_ordering.invert();
-  const size_t n = inverse_ordering.size(), m = gfg.size();
+  if (gfg.empty()) return {};
+  const size_t n = Ordering::Natural(gfg).size(), m = gfg.size();
 
   // Make sure the subgraph preconditioner does not include more than half of
   // the edges beyond the spanning tree, or we might as well solve the whole
@@ -378,28 +366,46 @@ SubgraphBuilder::Weights SubgraphBuilder::weights(
   weight.reserve(m);
 
   for (const GaussianFactor::shared_ptr &gf : gfg) {
+    if (!gf || gf->empty()) {
+      throw std::invalid_argument(
+          "SubgraphBuilder requires nonempty factors");
+    }
+    if (parameters_.skeletonType == SubgraphBuilderParameters::BFS &&
+        gf->size() > 2) {
+      throw std::invalid_argument(
+          "SubgraphBuilder BFS requires unary or binary factors");
+    }
     switch (parameters_.skeletonWeight) {
       case SubgraphBuilderParameters::EQUAL:
         weight.push_back(1.0);
         break;
-      case SubgraphBuilderParameters::RHS_2NORM: {
-        if (JacobianFactor::shared_ptr jf =
-                std::dynamic_pointer_cast<JacobianFactor>(gf)) {
-          weight.push_back(jf->getb().norm());
-        } else if (HessianFactor::shared_ptr hf =
-                       std::dynamic_pointer_cast<HessianFactor>(gf)) {
-          weight.push_back(hf->linearTerm().norm());
-        }
-      } break;
+      case SubgraphBuilderParameters::RHS_2NORM:
       case SubgraphBuilderParameters::LHS_FNORM: {
-        if (JacobianFactor::shared_ptr jf =
-                std::dynamic_pointer_cast<JacobianFactor>(gf)) {
-          weight.push_back(std::sqrt(jf->getA().squaredNorm()));
-        } else if (HessianFactor::shared_ptr hf =
-                       std::dynamic_pointer_cast<HessianFactor>(gf)) {
-          weight.push_back(std::sqrt(hf->information().squaredNorm()));
+        const bool rhs =
+            parameters_.skeletonWeight == SubgraphBuilderParameters::RHS_2NORM;
+        const auto norm = [rhs](const JacobianFactor& factor) {
+          return rhs ? factor.getb().norm() : factor.getA().norm();
+        };
+        if (const auto* jf = dynamic_cast<const JacobianFactor*>(gf.get())) {
+          weight.push_back(norm(*jf));
+        } else if (const auto* hf =
+                       dynamic_cast<const HessianFactor*>(gf.get())) {
+          weight.push_back(rhs ? hf->linearTerm().norm()
+                               : hf->information().norm());
+        } else if (const auto* batch =
+                       dynamic_cast<const BatchJacobianFactorBase*>(gf.get())) {
+          weight.push_back(norm(batch->toJacobianFactor()));
+        } else {
+          throw std::invalid_argument(
+              "SubgraphBuilder cannot compute a norm for this factor type");
         }
-      } break;
+        // Check before Kruskal sorts or the tree mask hides an invalid norm.
+        if (!std::isfinite(weight.back())) {
+          throw std::invalid_argument(
+              "SubgraphBuilder requires finite factor norms");
+        }
+        break;
+      }
 
       case SubgraphBuilderParameters::RANDOM:
         weight.push_back(std::rand() % 100 + 1.0);

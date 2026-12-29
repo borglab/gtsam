@@ -21,11 +21,16 @@
 #include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/iterative.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
+#include <gtsam/linear/BatchJacobianFactor.h>
+#include <gtsam/linear/PCGSolver.h>
 #include <gtsam/linear/SubgraphBuilder.h>
+#include <gtsam/linear/SubgraphPreconditioner.h>
+#include <gtsam/linear/linearExceptions.h>
 #include <gtsam/inference/Symbol.h>
 
 #include <CppUnitLite/TestHarness.h>
 
+#include <limits>
 #include <set>
 
 using namespace std;
@@ -128,6 +133,107 @@ TEST(SubgraphSolver, ZeroWeightLoop) {
   params.skeletonWeight = SubgraphBuilderParameters::RHS_2NORM;
   const auto indices = SubgraphBuilder(params)(graph).edgeIndices();
   EXPECT(indices == vector<size_t>({0, 3, 1, 2, 5}));
+}
+
+/* ************************************************************************* */
+// A compact unary row needs a weight slot even with zero augmentation.
+TEST(SubgraphSolver, CompactUnaryWeight) {
+  GaussianFactorGraph graph;
+  auto batch = std::make_shared<BatchJacobianFactor<1, 1>>(
+      KeyVector{0}, vector<size_t>{1});
+  batch->addRow({0}, {I_1x1}, Vector1{2.0});
+  graph.push_back(batch);
+  using Params = SubgraphBuilderParameters;
+  Params params;
+  params.skeletonType = Params::NATURALCHAIN;
+  for (auto scheme : {Params::RHS_2NORM, Params::LHS_FNORM}) {
+    params.skeletonWeight = scheme;
+    const auto indices = SubgraphBuilder(params)(graph).edgeIndices();
+    EXPECT(indices == vector<size_t>({0}));
+  }
+}
+
+/* ************************************************************************* */
+// Invalid norms must be rejected before sorting or masking even a prior.
+TEST(SubgraphSolver, NonfiniteNorm) {
+  SubgraphBuilderParameters params;
+  params.skeletonWeight = SubgraphBuilderParameters::RHS_2NORM;
+  const SubgraphBuilder builder(params);
+  for (double rhs : {numeric_limits<double>::quiet_NaN(),
+                     numeric_limits<double>::infinity(), 1e200}) {
+    GaussianFactorGraph graph;
+    graph.add(0, I_1x1, Vector1{rhs});
+    CHECK_EXCEPTION(builder(graph), invalid_argument);
+  }
+}
+
+/* ************************************************************************* */
+// BFS would otherwise emit the ternary factor twice as it discovers two keys.
+TEST(SubgraphSolver, RejectTernaryBfs) {
+  GaussianFactorGraph graph;
+  graph.add(0, I_1x1, Vector1{1.0});
+  graph.add(0, I_1x1, 1, I_1x1, 2, I_1x1, Vector1{0.0});
+  SubgraphBuilderParameters params;
+  params.skeletonType = SubgraphBuilderParameters::BFS;
+  const SubgraphBuilder builder(params);
+  CHECK_EXCEPTION(builder(graph), invalid_argument);
+}
+
+/* ************************************************************************* */
+// Connectivity alone leaves the second coordinate of key 1 unconstrained.
+// Disable augmentation to force recovery regardless of the random stream.
+TEST(SubgraphSolver, RankDeficientSample) {
+  using Params = SubgraphBuilderParameters;
+  Params params;
+  params.skeletonType = Params::BFS;
+  params.skeletonWeight = Params::EQUAL;
+  const Matrix12 u{{1.0, 0.0}}, v{{0.0, 1.0}};
+  for (bool swapLoops : {false, true}) {
+    GaussianFactorGraph graph;
+    graph.add(0, I_1x1, Vector1{1.0});
+    graph.add(0, -I_1x1, 1, u, Vector1{1.0});
+    graph.add(0, -I_1x1, 1, v, Vector1{1.0});
+    graph.add(0, -I_1x1, 1, u, Vector1{3.0});
+    if (swapLoops) std::swap(graph[2], graph[3]);
+    const auto ordering = Ordering::Natural(graph);
+    for (double budget : {0.0, 1.0}) {
+      params.augmentationFactor = budget;
+      const auto solution =
+          SubgraphSolver(graph, SubgraphSolverParameters(params), ordering)
+              .optimize();
+      EXPECT(assert_equal(Vector1{1.0}, solution.at(0), 1e-8));
+      EXPECT(assert_equal(Vector2{3.0, 2.0}, solution.at(1), 1e-8));
+
+      PCGSolverParameters pcg(
+          std::make_shared<SubgraphPreconditionerParameters>(params));
+      const auto result = PCGSolver(pcg).optimizeDetailed(graph);
+      CHECK(result.stats.converged());
+      EXPECT(assert_equal(solution, result.solution, 1e-8));
+      EXPECT_DOUBLES_EQUAL(1.0, graph.error(result.solution), 1e-8);
+      // Full QR gives an exact split preconditioner for the normal matrix.
+      if (budget == 0.0) EXPECT_LONGS_EQUAL(1, result.stats.iterations);
+    }
+  }
+}
+
+/* ************************************************************************* */
+// Retrying with every row must still expose a singular full system.
+TEST(SubgraphSolver, SingularFullGraph) {
+  GaussianFactorGraph graph;
+  const Matrix12 u{{1.0, 0.0}};
+  graph.add(0, I_1x1, Vector1{1.0});
+  graph.add(0, -I_1x1, 1, u, Vector1{1.0});
+  graph.add(0, -I_1x1, 1, u, Vector1{2.0});
+  SubgraphBuilderParameters params;
+  params.augmentationFactor = 0.0;
+  const auto ordering = Ordering::Natural(graph);
+  CHECK_EXCEPTION(SubgraphSolver(graph, SubgraphSolverParameters(params),
+                                 ordering),
+                  IndeterminateSystemException);
+  PCGSolverParameters pcg(
+      std::make_shared<SubgraphPreconditionerParameters>(params));
+  CHECK_EXCEPTION(PCGSolver(pcg).optimizeDetailed(graph),
+                  IndeterminateSystemException);
 }
 
 /* ************************************************************************* */
