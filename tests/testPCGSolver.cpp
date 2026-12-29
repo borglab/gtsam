@@ -26,6 +26,7 @@
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/PCGSolver.h>
 #include <gtsam/linear/SubgraphPreconditioner.h>
+#include <gtsam/linear/linearExceptions.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/slam/RegularImplicitSchurFactor.h>
 #include <tests/smallExample.h>
@@ -212,6 +213,50 @@ TEST(PCGSolver, subgraph) {
   Values actualPCG = LevenbergMarquardtOptimizer(fg, c0, params).optimize();
 
   DOUBLES_EQUAL(0, fg.error(actualPCG), kTolerance);
+}
+
+// Every PCG preconditioner should receive the optimizer's complete layout.
+// An incomplete ordering would pass unnoticed if natural order were used.
+TEST(PCGSolver, OptimizerOrderingForOtherPreconditioners) {
+  GaussianFactorGraph graph;
+  graph.add(0, I_1x1, Vector1{2.0});
+  graph.add(1, I_2x2, Vector2{3.0, 4.0});
+  LevenbergMarquardtOptimizer optimizer(NonlinearFactorGraph{}, Values{});
+  const vector<shared_ptr<PreconditionerParameters>> preconditioners{
+      make_shared<DummyPreconditionerParameters>(),
+      make_shared<BlockJacobiPreconditionerParameters>()};
+  for (const auto& preconditioner : preconditioners) {
+    LevenbergMarquardtParams params;
+    params.linearSolverType = LevenbergMarquardtParams::Iterative;
+    params.iterativeParams = make_shared<PCGSolverParameters>(preconditioner);
+    params.setOrdering(Ordering{1, 0});
+    const auto solution = optimizer.solve(graph, params);
+    EXPECT_DOUBLES_EQUAL(0.0, graph.error(solution), 1e-10);
+
+    params.setOrdering(Ordering{1});
+    CHECK_EXCEPTION(optimizer.solve(graph, params), invalid_argument);
+  }
+}
+
+// Both columns are unobservable, so QR reports the first key it eliminates.
+// This checks the ordering passed from the nonlinear optimizer through PCG.
+TEST(PCGSolver, SubgraphOrderingFromOptimizer) {
+  GaussianFactorGraph graph;
+  graph.add(0, Matrix11::Zero(), 1, Matrix11::Zero(), Vector1{0.0});
+  LevenbergMarquardtOptimizer optimizer(NonlinearFactorGraph{}, Values{});
+  LevenbergMarquardtParams params;
+  params.linearSolverType = LevenbergMarquardtParams::Iterative;
+  params.iterativeParams = std::make_shared<PCGSolverParameters>(
+      std::make_shared<SubgraphPreconditionerParameters>());
+  for (Key first : {0, 1}) {
+    params.setOrdering(Ordering{first, 1 - first});
+    try {
+      optimizer.solve(graph, params);
+      FAIL("Expected an indeterminate sample");
+    } catch (const IndeterminateSystemException& error) {
+      EXPECT_LONGS_EQUAL(first, error.nearbyVariable());
+    }
+  }
 }
 
 }  // namespace nonlinear_solver_fixture

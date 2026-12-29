@@ -16,12 +16,12 @@
  */
 
 #include <gtsam/base/DSFVector.h>
-#include <gtsam/base/FastMap.h>
 #include <gtsam/base/WeightedSampler.h>
 #include <gtsam/inference/VariableIndex.h>
 #include <gtsam/linear/Errors.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/SubgraphBuilder.h>
+#include <gtsam/linear/internal/BatchJacobianFactorElimination.h>
 #include <gtsam/inference/kruskal.h>
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -256,13 +256,16 @@ vector<size_t> SubgraphBuilder::unary(const GaussianFactorGraph &gfg) const {
 vector<size_t> SubgraphBuilder::natural_chain(
     const GaussianFactorGraph &gfg) const {
   vector<size_t> chainFactorIndices;
-  size_t index = 0;
-  for (const GaussianFactor::shared_ptr &gf : gfg) {
-    if (gf->size() == 2) {
-      const Key k0 = gf->keys()[0], k1 = gf->keys()[1];
-      if ((k1 - k0) == 1 || (k0 - k1) == 1) chainFactorIndices.push_back(index);
+  // Distinct consecutive pairs form a forest. Taking at most one edge per
+  // pair makes the n-1 edge check sufficient to establish connectivity.
+  std::set<Key> starts;
+  for (size_t index = 0; index < gfg.size(); ++index) {
+    const auto& factor = gfg[index];
+    if (factor->size() != 2) continue;
+    const auto [lower, upper] = std::minmax(factor->keys()[0], factor->keys()[1]);
+    if (upper - lower == 1 && starts.insert(lower).second) {
+      chainFactorIndices.push_back(index);
     }
-    index++;
   }
   return chainFactorIndices;
 }
@@ -270,8 +273,10 @@ vector<size_t> SubgraphBuilder::natural_chain(
 /****************************************************************/
 vector<size_t> SubgraphBuilder::bfs(const GaussianFactorGraph &gfg) const {
   const VariableIndex variableIndex(gfg);
-  /* start from the first key of the first factor */
-  Key seed = gfg[0]->keys()[0];
+  // A leading constant has no key from which to start the traversal.
+  const auto first = std::find_if(gfg.begin(), gfg.end(),
+                                  [](const auto& f) { return !f->empty(); });
+  const Key seed = (*first)->front();
 
   const size_t n = variableIndex.size();
 
@@ -315,44 +320,27 @@ vector<size_t> SubgraphBuilder::sample(const vector<double> &weights,
                                        const size_t t) const {
   if (t == 0) return {};
 
-  // WeightedSampler divides by the weight when filling its reservoir.
-  vector<double> positiveWeights;
-  vector<size_t> originalIndices;
-  for (size_t i = 0; i < weights.size(); ++i) {
-    if (weights[i] > 0.0) {
-      positiveWeights.push_back(weights[i]);
-      originalIndices.push_back(i);
-    }
-  }
-
+  const size_t eligible = std::count_if(weights.begin(), weights.end(),
+                                        [](double w) { return w > 0.0; });
   std::mt19937 rng(42);  // TODO(frank): allow us to use a different seed
   WeightedSampler<std::mt19937> sampler(&rng);
-  auto sampled = sampler.sampleWithoutReplacement(
-      std::min(t, positiveWeights.size()), positiveWeights);
-  for (size_t &index : sampled) index = originalIndices[index];
-  return sampled;
+  return sampler.sampleWithoutReplacement(std::min(t, eligible), weights);
 }
 
 /****************************************************************/
 Subgraph SubgraphBuilder::operator()(const GaussianFactorGraph &gfg) const {
   const auto &p = parameters_;
-  const auto inverse_ordering = Ordering::Natural(gfg);
-  const FastMap<Key, size_t> forward_ordering = inverse_ordering.invert();
-  const size_t n = inverse_ordering.size(), m = gfg.size();
-
-  // Make sure the subgraph preconditioner does not include more than half of
-  // the edges beyond the spanning tree, or we might as well solve the whole
-  // thing.
-  size_t numExtraEdges = n * p.augmentationFactor;
-  const size_t numRemaining = m - (n - 1);
-  numExtraEdges = std::min(numExtraEdges, numRemaining / 2);
-
-  // Calculate weights
+  const size_t n = Ordering::Natural(gfg).size();
+  if (n == 0) return {};
   vector<double> weights = this->weights(gfg);
 
   // Build spanning tree.
   const vector<size_t> tree = buildTree(gfg, weights);
   if (tree.size() != n - 1) {
+    if (p.skeletonType == SubgraphBuilderParameters::NATURALCHAIN) {
+      throw std::runtime_error(
+          "SubgraphBuilder requires a complete chain of consecutive keys");
+    }
     throw std::runtime_error(
         "SubgraphBuilder::operator() failure: tree.size() != n-1, might be caused by disconnected graph");
   }
@@ -363,6 +351,11 @@ Subgraph SubgraphBuilder::operator()(const GaussianFactorGraph &gfg) const {
     weights[index] = 0.0;
   }
 
+  // Constants contribute to the objective but cannot increase the budget.
+  const size_t keyed = std::count_if(gfg.begin(), gfg.end(),
+                                      [](const auto& f) { return !f->empty(); });
+  const size_t requested = n * p.augmentationFactor;
+  const size_t numExtraEdges = std::min(requested, (keyed - tree.size()) / 2);
   const auto offTree = sample(weights, numExtraEdges);
   subgraph.insert(subgraph.end(), offTree.begin(), offTree.end());
 
@@ -378,28 +371,51 @@ SubgraphBuilder::Weights SubgraphBuilder::weights(
   weight.reserve(m);
 
   for (const GaussianFactor::shared_ptr &gf : gfg) {
+    if (!gf) {
+      throw std::invalid_argument("SubgraphBuilder received a null factor");
+    }
+    if (gf->empty()) {
+      weight.push_back(0.0);
+      continue;
+    }
+    if (parameters_.skeletonType == SubgraphBuilderParameters::BFS &&
+        gf->size() > 2) {
+      throw std::invalid_argument(
+          "SubgraphBuilder BFS requires unary or binary factors");
+    }
     switch (parameters_.skeletonWeight) {
       case SubgraphBuilderParameters::EQUAL:
         weight.push_back(1.0);
         break;
-      case SubgraphBuilderParameters::RHS_2NORM: {
-        if (JacobianFactor::shared_ptr jf =
-                std::dynamic_pointer_cast<JacobianFactor>(gf)) {
-          weight.push_back(jf->getb().norm());
-        } else if (HessianFactor::shared_ptr hf =
-                       std::dynamic_pointer_cast<HessianFactor>(gf)) {
-          weight.push_back(hf->linearTerm().norm());
-        }
-      } break;
+      case SubgraphBuilderParameters::RHS_2NORM:
       case SubgraphBuilderParameters::LHS_FNORM: {
-        if (JacobianFactor::shared_ptr jf =
-                std::dynamic_pointer_cast<JacobianFactor>(gf)) {
-          weight.push_back(std::sqrt(jf->getA().squaredNorm()));
-        } else if (HessianFactor::shared_ptr hf =
-                       std::dynamic_pointer_cast<HessianFactor>(gf)) {
-          weight.push_back(std::sqrt(hf->information().squaredNorm()));
+        const bool rhs =
+            parameters_.skeletonWeight == SubgraphBuilderParameters::RHS_2NORM;
+        const auto norm = [rhs](const JacobianFactor& factor) {
+          return rhs ? factor.getb().norm() : factor.getA().norm();
+        };
+        if (const auto* jf = dynamic_cast<const JacobianFactor*>(gf.get())) {
+          weight.push_back(norm(*jf));
+        } else if (const auto* hf =
+                       dynamic_cast<const HessianFactor*>(gf.get())) {
+          weight.push_back(rhs ? hf->linearTerm().norm()
+                               : hf->information().norm());
+        } else if (const auto* batch =
+                       dynamic_cast<const BatchJacobianFactorBase*>(gf.get())) {
+          weight.push_back(
+              internal::BatchJacobianFactorElimination::unweightedNorm(*batch,
+                                                                       rhs));
+        } else {
+          throw std::invalid_argument(
+              "SubgraphBuilder cannot compute a norm for this factor type");
         }
-      } break;
+        // Check before Kruskal sorts or the tree mask hides an invalid norm.
+        if (!std::isfinite(weight.back())) {
+          throw std::invalid_argument(
+              "SubgraphBuilder requires finite factor norms");
+        }
+        break;
+      }
 
       case SubgraphBuilderParameters::RANDOM:
         weight.push_back(std::rand() % 100 + 1.0);

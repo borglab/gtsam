@@ -78,6 +78,11 @@ class BatchJacobianFactorElimination {
     }
   }
 
+  /// Return the stored RHS or Jacobian norm before noise-model scaling.
+  static double unweightedNorm(const BatchJacobianFactorBase& factor, bool rhs) {
+    return factor.unweightedNorm(rhs);
+  }
+
   /** Scatter compact Jacobian rows into preallocated clique storage. */
   static size_t scatterRows(const BatchJacobianFactorBase& factor,
                             VerticalBlockMatrix& target, size_t rowOffset,

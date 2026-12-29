@@ -203,7 +203,7 @@ void SubgraphPreconditioner::print(const std::string& s) const {
 }
 
 /*****************************************************************************/
-void SubgraphPreconditioner::solve(const Vector &y, Vector &x) const {
+void SubgraphPreconditioner::transposeSolve(const Vector& y, Vector& x) const {
   assert(x.size() == y.size());
 
   /* back substitute */
@@ -229,7 +229,7 @@ void SubgraphPreconditioner::solve(const Vector &y, Vector &x) const {
 }
 
 /*****************************************************************************/
-void SubgraphPreconditioner::transposeSolve(const Vector &y, Vector &x) const {
+void SubgraphPreconditioner::solve(const Vector& y, Vector& x) const {
   /* copy first */
   assert(x.size() == y.size());
   std::copy(y.data(), y.data() + y.rows(), x.data());
@@ -265,13 +265,9 @@ void SubgraphPreconditioner::build(const GaussianFactorGraph &gfg, const KeyInfo
   const SubgraphBuilder builder(parameters_.builderParams);
   auto subgraph = builder(gfg);
 
+  const auto sample = buildFactorSubgraph(gfg, subgraph, true);
+  Rc1_ = *sample.eliminateSequential(keyInfo.ordering(), EliminateQR);
   keyInfo_ = keyInfo;
-
-  /* build factor subgraph */
-  auto gfg_subgraph = buildFactorSubgraph(gfg, subgraph, true);
-
-  /* factorize and cache BayesNet */
-  Rc1_ = *gfg_subgraph.eliminateSequential();
 }
 
 /*****************************************************************************/

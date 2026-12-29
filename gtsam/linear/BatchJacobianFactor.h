@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -91,6 +92,12 @@ class GTSAM_EXPORT BatchJacobianFactorBase : public GaussianFactor,
 
  private:
   friend class internal::BatchJacobianFactorElimination;
+
+  // Compatibility path for batch implementations without compact norm access.
+  virtual double unweightedNorm(bool rhs) const {
+    const auto factor = toJacobianFactor();
+    return rhs ? factor.getb().norm() : factor.getA().norm();
+  }
 
   /** Scatter nonzero row blocks into preallocated solver storage. */
   virtual size_t scatterInto(
@@ -401,6 +408,23 @@ class BatchJacobianFactor : public BatchJacobianFactorBase {
   void addBlocks(const std::vector<Matrix>& blocks,
                  std::index_sequence<Indices...>) {
     (addBlock<Indices>(blocks[Indices]), ...);
+  }
+
+  // Dense conversion assigns blocks in slot order. When a row repeats a
+  // key, only the last block for that key contributes to the stored matrix.
+  template <size_t Slot>
+  double blockSquaredNorm(size_t row) const {
+    const auto& slots = rowSlots_[row];
+    if (std::find(slots.begin() + Slot + 1, slots.end(), slots[Slot]) !=
+        slots.end()) {
+      return 0.0;
+    }
+    return std::get<Slot>(blocks_)[row].squaredNorm();
+  }
+
+  template <size_t... Slots>
+  double rowSquaredNorm(size_t row, std::index_sequence<Slots...>) const {
+    return (0.0 + ... + blockSquaredNorm<Slots>(row));
   }
 
   /// Copy one compact row block into its dense JacobianFactor block.
@@ -1116,6 +1140,19 @@ class BatchJacobianFactor : public BatchJacobianFactorBase {
   }
 
  private:
+  // Match the stored Jacobian or RHS without allocating structural zeros.
+  double unweightedNorm(bool rhs) const override {
+    double sum = 0.0;
+    if (rhs) {
+      for (const auto& value : rhs_) sum += value.squaredNorm();
+    } else {
+      for (size_t row = 0; row < rowSlots_.size(); ++row) {
+        sum += rowSquaredNorm(row, std::make_index_sequence<NumSlots>{});
+      }
+    }
+    return std::sqrt(sum);
+  }
+
   /**
    * Scatter this factor into a preallocated vertical block matrix.
    *

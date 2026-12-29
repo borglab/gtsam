@@ -85,10 +85,10 @@ class GTSAM_EXPORT SubgraphSolver : public IterativeSolver {
   /// @name Constructors
   /// @{
   /**
-   * Given a gaussian factor graph, split it into a spanning tree (A1) + others
-   * (A2) for SPCG Will throw exception if there are ternary factors or higher
-   * arity, as we use Kruskal's algorithm to split the graph, treating binary
-   * factors as edges.
+   * Split a Gaussian graph into a sampled subgraph and its complement.
+   * The skeleton uses binary edges. BFS rejects higher-arity factors.
+   * Factor the sample by QR in the supplied ordering. If QR reports an
+   * indeterminate sample, the exception propagates to the caller.
    */
   SubgraphSolver(const GaussianFactorGraph &A, const Parameters &parameters,
                  const Ordering &ordering);

@@ -225,7 +225,9 @@ VectorValues NonlinearOptimizer::solve(const GaussianFactorGraph& gfg,
 
     if (auto pcg = std::dynamic_pointer_cast<PCGSolverParameters>(
             params.iterativeParams)) {
-      delta = PCGSolver(*pcg).optimize(gfg);
+      const KeyInfo keyInfo =
+          params.ordering ? KeyInfo(gfg, *params.ordering) : KeyInfo(gfg);
+      delta = PCGSolver(*pcg).optimize(gfg, keyInfo, {});
     } else if (auto spcg =
                    std::dynamic_pointer_cast<SubgraphSolverParameters>(
                        params.iterativeParams)) {
