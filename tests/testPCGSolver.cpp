@@ -215,6 +215,29 @@ TEST(PCGSolver, subgraph) {
   DOUBLES_EQUAL(0, fg.error(actualPCG), kTolerance);
 }
 
+// Every PCG preconditioner should receive the optimizer's complete layout.
+// An incomplete ordering would pass unnoticed if natural order were used.
+TEST(PCGSolver, OptimizerOrderingForOtherPreconditioners) {
+  GaussianFactorGraph graph;
+  graph.add(0, I_1x1, Vector1{2.0});
+  graph.add(1, I_2x2, Vector2{3.0, 4.0});
+  LevenbergMarquardtOptimizer optimizer(NonlinearFactorGraph{}, Values{});
+  const vector<shared_ptr<PreconditionerParameters>> preconditioners{
+      make_shared<DummyPreconditionerParameters>(),
+      make_shared<BlockJacobiPreconditionerParameters>()};
+  for (const auto& preconditioner : preconditioners) {
+    LevenbergMarquardtParams params;
+    params.linearSolverType = LevenbergMarquardtParams::Iterative;
+    params.iterativeParams = make_shared<PCGSolverParameters>(preconditioner);
+    params.setOrdering(Ordering{1, 0});
+    const auto solution = optimizer.solve(graph, params);
+    EXPECT_DOUBLES_EQUAL(0.0, graph.error(solution), 1e-10);
+
+    params.setOrdering(Ordering{1});
+    CHECK_EXCEPTION(optimizer.solve(graph, params), invalid_argument);
+  }
+}
+
 // Both columns are unobservable, so QR reports the first key it eliminates.
 // This checks the ordering passed from the nonlinear optimizer through PCG.
 TEST(PCGSolver, SubgraphOrderingFromOptimizer) {

@@ -90,18 +90,14 @@ class GTSAM_EXPORT BatchJacobianFactorBase : public GaussianFactor,
   /// Convert compact storage to a dense-block JacobianFactor.
   virtual JacobianFactor toJacobianFactor() const = 0;
 
-  /// Frobenius norm of the stored Jacobian before applying the noise model.
-  virtual double unweightedJacobianNorm() const {
-    return toJacobianFactor().getA().norm();
-  }
-
-  /// Euclidean norm of the stored RHS before applying the noise model.
-  virtual double unweightedRhsNorm() const {
-    return toJacobianFactor().getb().norm();
-  }
-
  private:
   friend class internal::BatchJacobianFactorElimination;
+
+  // Compatibility path for batch implementations without compact norm access.
+  virtual double unweightedNorm(bool rhs) const {
+    const auto factor = toJacobianFactor();
+    return rhs ? factor.getb().norm() : factor.getA().norm();
+  }
 
   /** Scatter nonzero row blocks into preallocated solver storage. */
   virtual size_t scatterInto(
@@ -1024,22 +1020,6 @@ class BatchJacobianFactor : public BatchJacobianFactorBase {
     return static_cast<DenseIndex>(keyDims_.at(variable - begin()));
   }
 
-  /// Accumulate only stored row blocks, without allocating structural zeros.
-  double unweightedJacobianNorm() const override {
-    double sum = 0.0;
-    for (size_t row = 0; row < rowSlots_.size(); ++row) {
-      sum += rowSquaredNorm(row, std::make_index_sequence<NumSlots>{});
-    }
-    return std::sqrt(sum);
-  }
-
-  /// Accumulate directly from the compact right-hand sides.
-  double unweightedRhsNorm() const override {
-    double sum = 0.0;
-    for (const auto& rhs : rhs_) sum += rhs.squaredNorm();
-    return std::sqrt(sum);
-  }
-
   /// Return the compact key slot used by each row group and factor slot.
   const std::vector<SlotIndices>& rowSlots() const { return rowSlots_; }
 
@@ -1160,6 +1140,19 @@ class BatchJacobianFactor : public BatchJacobianFactorBase {
   }
 
  private:
+  // Match the stored Jacobian or RHS without allocating structural zeros.
+  double unweightedNorm(bool rhs) const override {
+    double sum = 0.0;
+    if (rhs) {
+      for (const auto& value : rhs_) sum += value.squaredNorm();
+    } else {
+      for (size_t row = 0; row < rowSlots_.size(); ++row) {
+        sum += rowSquaredNorm(row, std::make_index_sequence<NumSlots>{});
+      }
+    }
+    return std::sqrt(sum);
+  }
+
   /**
    * Scatter this factor into a preallocated vertical block matrix.
    *

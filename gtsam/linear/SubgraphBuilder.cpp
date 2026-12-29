@@ -18,10 +18,10 @@
 #include <gtsam/base/DSFVector.h>
 #include <gtsam/base/WeightedSampler.h>
 #include <gtsam/inference/VariableIndex.h>
-#include <gtsam/linear/BatchJacobianFactor.h>
 #include <gtsam/linear/Errors.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
 #include <gtsam/linear/SubgraphBuilder.h>
+#include <gtsam/linear/internal/BatchJacobianFactorElimination.h>
 #include <gtsam/inference/kruskal.h>
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -273,8 +273,10 @@ vector<size_t> SubgraphBuilder::natural_chain(
 /****************************************************************/
 vector<size_t> SubgraphBuilder::bfs(const GaussianFactorGraph &gfg) const {
   const VariableIndex variableIndex(gfg);
-  /* start from the first key of the first factor */
-  Key seed = gfg[0]->keys()[0];
+  // A leading constant has no key from which to start the traversal.
+  const auto first = std::find_if(gfg.begin(), gfg.end(),
+                                  [](const auto& f) { return !f->empty(); });
+  const Key seed = (*first)->front();
 
   const size_t n = variableIndex.size();
 
@@ -328,17 +330,8 @@ vector<size_t> SubgraphBuilder::sample(const vector<double> &weights,
 /****************************************************************/
 Subgraph SubgraphBuilder::operator()(const GaussianFactorGraph &gfg) const {
   const auto &p = parameters_;
-  if (gfg.empty()) return {};
-  const size_t n = Ordering::Natural(gfg).size(), m = gfg.size();
-
-  // Make sure the subgraph preconditioner does not include more than half of
-  // the edges beyond the spanning tree, or we might as well solve the whole
-  // thing.
-  size_t numExtraEdges = n * p.augmentationFactor;
-  const size_t numRemaining = m - (n - 1);
-  numExtraEdges = std::min(numExtraEdges, numRemaining / 2);
-
-  // Calculate weights
+  const size_t n = Ordering::Natural(gfg).size();
+  if (n == 0) return {};
   vector<double> weights = this->weights(gfg);
 
   // Build spanning tree.
@@ -358,6 +351,11 @@ Subgraph SubgraphBuilder::operator()(const GaussianFactorGraph &gfg) const {
     weights[index] = 0.0;
   }
 
+  // Constants contribute to the objective but cannot increase the budget.
+  const size_t keyed = std::count_if(gfg.begin(), gfg.end(),
+                                      [](const auto& f) { return !f->empty(); });
+  const size_t requested = n * p.augmentationFactor;
+  const size_t numExtraEdges = std::min(requested, (keyed - tree.size()) / 2);
   const auto offTree = sample(weights, numExtraEdges);
   subgraph.insert(subgraph.end(), offTree.begin(), offTree.end());
 
@@ -373,9 +371,12 @@ SubgraphBuilder::Weights SubgraphBuilder::weights(
   weight.reserve(m);
 
   for (const GaussianFactor::shared_ptr &gf : gfg) {
-    if (!gf || gf->empty()) {
-      throw std::invalid_argument(
-          "SubgraphBuilder requires nonempty factors");
+    if (!gf) {
+      throw std::invalid_argument("SubgraphBuilder received a null factor");
+    }
+    if (gf->empty()) {
+      weight.push_back(0.0);
+      continue;
     }
     if (parameters_.skeletonType == SubgraphBuilderParameters::BFS &&
         gf->size() > 2) {
@@ -401,8 +402,9 @@ SubgraphBuilder::Weights SubgraphBuilder::weights(
                                : hf->information().norm());
         } else if (const auto* batch =
                        dynamic_cast<const BatchJacobianFactorBase*>(gf.get())) {
-          weight.push_back(rhs ? batch->unweightedRhsNorm()
-                               : batch->unweightedJacobianNorm());
+          weight.push_back(
+              internal::BatchJacobianFactorElimination::unweightedNorm(*batch,
+                                                                       rhs));
         } else {
           throw std::invalid_argument(
               "SubgraphBuilder cannot compute a norm for this factor type");

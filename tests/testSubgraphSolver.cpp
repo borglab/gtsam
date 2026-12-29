@@ -118,6 +118,48 @@ TEST(SubgraphSolver, DistinctAugmentation) {
 }
 
 /* ************************************************************************* */
+// A constant adds error but has no incidence, even when it precedes the
+// first keyed factor. It must not increase the one-loop sampling budget.
+TEST(SubgraphSolver, ConstantFactors) {
+  using Params = SubgraphBuilderParameters;
+  GaussianFactorGraph graph;
+  const Vector constant = Vector1{4.0};
+  graph.add(constant);
+  const auto constants = graph;
+  graph.add(0, I_1x1, Vector1{1.0});
+  graph.add(0, -I_1x1, 1, I_1x1, Vector1{1.0});
+  graph.add(1, -I_1x1, 2, I_1x1, Vector1{1.0});
+  graph.add(0, -I_1x1, 2, I_1x1, Vector1{2.0});
+  graph.add(0, -I_1x1, 2, I_1x1, Vector1{2.0});
+  for (auto tree : {Params::NATURALCHAIN, Params::BFS, Params::KRUSKAL}) {
+    Params params;
+    params.skeletonType = tree;
+    for (auto weight : {Params::EQUAL, Params::RHS_2NORM, Params::LHS_FNORM,
+                        Params::RANDOM}) {
+      params.skeletonWeight = weight;
+      const SubgraphBuilder builder(params);
+      EXPECT_LONGS_EQUAL(0, builder(constants).size());
+      const auto sample = builder(graph);
+      EXPECT_LONGS_EQUAL(4, sample.size());
+      const auto split = splitFactorGraph(graph, sample);
+      EXPECT(split.second.at(0) == graph.at(0));
+    }
+  }
+
+  Params params;
+  params.skeletonType = Params::BFS;
+  params.skeletonWeight = Params::EQUAL;
+  const auto solution =
+      SubgraphSolver(graph, SubgraphSolverParameters(params),
+                     Ordering::Natural(graph)).optimize();
+  EXPECT_DOUBLES_EQUAL(3.0, solution.at(2)(0), 1e-9);
+  EXPECT_DOUBLES_EQUAL(8.0, graph.error(solution), 1e-9);
+  PCGSolverParameters pcg(
+      std::make_shared<SubgraphPreconditionerParameters>(params));
+  EXPECT(assert_equal(solution, PCGSolver(pcg).optimize(graph), 1e-9));
+}
+
+/* ************************************************************************* */
 // Only one loop has positive weight, even though the budget allows two.
 TEST(SubgraphSolver, ZeroWeightLoop) {
   GaussianFactorGraph graph;
