@@ -41,8 +41,7 @@ namespace gnss {
  */
 template <>
 struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
-  using ArmStates = std::tuple<Pose3, Vector3>;
-  using Clocks = std::tuple<double, double>;
+  using SharedScalars = std::tuple<double, double>;
   double dt;           ///< Time between the two clock epochs in seconds.
   double coefficient;  ///< Range-rate derivative with respect to current bias.
 
@@ -72,7 +71,7 @@ struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
   }
 
   /// Return drift in s/s and the range-rate derivatives w.r.t. both biases.
-  auto clock(double previous, double current) const {
+  auto sharedValues(double previous, double current) const {
     return std::make_pair((current - previous) / dt,
                           std::array{-coefficient, coefficient});
   }
@@ -85,24 +84,46 @@ struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
   }
 };
 
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+namespace internal {
+
+// Local Doppler archives previously stored gradients in the receiver frame.
+// Recover the ECEF observation after both the epoch and the frame have loaded.
+inline void restoreEcefRates(Epoch<RangeRate>& epoch,
+                             const std::optional<Pose3>& ecef_T_nav) {
+  if (!ecef_T_nav) return;
+  Epoch<RangeRate> restored(epoch.robust());
+  for (size_t i = 0; i < epoch.size(); ++i) {
+    RangeRate model = epoch.model(i);
+    model.velocityGradient =
+        ecef_T_nav->rotation().rotate(model.velocityGradient);
+    restored.push(model, epoch.measured(i), epoch.sigma(i), i == 0);
+  }
+  epoch = std::move(restored);
+}
+
+}  // namespace internal
+#endif
+
 }  // namespace gnss
 
 /**
  * GNSS Doppler (range-rate) factor batching all satellites observed at one
  * epoch.
  *
- * Constrains receiver velocity in ECEF or local navigation coordinates and
- * the receiver clock drift, where
- * the drift is not a separate state but the time difference of the clock-bias
- * states at adjacent epochs:
+ * Constrains receiver velocity in ECEF or local navigation coordinates.
+ * The clock drift comes from the two adjacent clock bias keys.
  *
  *   error_i = e_i . (v_{s,i} - v_r)
  *           + c * ((dt_r(k) - dt_r(k-1)) / dt - ddt_{s,i})
  *           + sagnac_rate_i
  *           - (-lambda_i * Doppler_i)
  *
- * Construct with a vector of range-rate observations or incrementally via
- * add(). When an optional M-estimator is provided, per-satellite IRLS weights
+ * Construct an empty batch with the receiver keys and time interval.
+ * Call add(model, measured, sigma) for each satellite. Convert Doppler in Hz
+ * to measured range rate in m/s as -wavelength * Doppler. Supply sigma in m/s.
+ * The epoch retains the original ECEF models for reuse in other frames.
+ * When an optional M-estimator is provided, per-satellite IRLS weights
  * are applied independently to each satellite residual so a single outlier
  * does not downweight clean satellites in the same epoch.
  *
@@ -113,9 +134,8 @@ struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
  * @ingroup gnss
  */
 class GTSAM_EXPORT DopplerFactor
-    : public gnss::MeasurementFactor<gnss::RangeRate> {
- private:
-  using Base = MeasurementFactor;
+    : public gnss::VelocityMeasurementFactor<gnss::RangeRate> {
+  using Base = VelocityMeasurementFactor;
 
  public:
   typedef std::shared_ptr<DopplerFactor> shared_ptr;
@@ -145,7 +165,7 @@ class GTSAM_EXPORT DopplerFactor
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({velocityKey, clockBiasPrevKey, clockBiasCurrKey}, ecef_T_nav,
-             robust, {}, {dt}) {}
+             robust, {dt}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use the batched constructor and add().
@@ -157,9 +177,8 @@ class GTSAM_EXPORT DopplerFactor
                 const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        std::make_shared<This>(*this));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -176,12 +195,15 @@ class GTSAM_EXPORT DopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 2)
+    if (version != 2 && version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
     policy_.serializeInterval(ar);
     ar& BOOST_SERIALIZATION_NVP(ecef_T_nav_);
     Base::serializeObservations(ar);
+    if constexpr (ARCHIVE::is_loading::value) {
+      if (version == 2) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
+    }
   }
 #endif
 };
@@ -197,13 +219,14 @@ struct traits<DopplerFactor> : public Testable<DopplerFactor> {};
  * When the body rotates at angular rate omega, the antenna moves relative to
  * the body origin, so the range-rate error uses
  *
- *   v_antenna = v_body + ecef_R_body * (omega x leverArm)
+ *   v_antenna = v_origin + R * (omega x leverArm)
  *
  * in place of v_r, computed once per epoch for all satellites.
  *
- * With the optional ecef_T_nav transform the pose key is a local nav-frame
- * pose (e.g. ENU); `velocity` is then also nav-frame and rotated to ECEF by
- * ecef_R_nav, like the other lever-arm factors. Without it, both are ECEF.
+ * R maps body vectors into the frame of the body-origin velocity. For local
+ * states, the factor rotates the resulting antenna velocity into ECEF once
+ * before evaluating the observations. The translation in ecef_T_nav has no
+ * effect on the velocity.
  *
  * Keys: [pose (Pose3), velocity (Vector3, ECEF m/s; nav-frame with ecef_T_nav),
  *        clock bias k-1 (double, s), clock bias k (double, s)].
@@ -211,9 +234,8 @@ struct traits<DopplerFactor> : public Testable<DopplerFactor> {};
  * @ingroup gnss
  */
 class GTSAM_EXPORT DopplerFactorArm
-    : public gnss::MeasurementFactor<gnss::RangeRate, true> {
- private:
-  using Base = MeasurementFactor;
+    : public gnss::PoseVelocityMeasurementFactor<gnss::RangeRate> {
+  using Base = PoseVelocityMeasurementFactor;
 
  public:
   typedef std::shared_ptr<DopplerFactorArm> shared_ptr;
@@ -246,7 +268,7 @@ class GTSAM_EXPORT DopplerFactorArm
       const gnss::LeverArm& arm, double dt, const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, velocityKey, clockBiasPrevKey, clockBiasCurrKey},
-             ecef_T_nav, robust, {arm}, {dt}) {}
+             ecef_T_nav, robust, arm, {dt}) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use the batched constructor and add().
@@ -279,9 +301,8 @@ class GTSAM_EXPORT DopplerFactorArm
                    const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        std::make_shared<This>(*this));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -292,8 +313,6 @@ class GTSAM_EXPORT DopplerFactorArm
 #endif
   /// Epoch interval t_k - t_{k-1} [s].
   inline double dt() const { return policy_.dt; }
-  /// Antenna configuration shared by all observations in this factor.
-  const gnss::LeverArm& arm() const { return arm_; }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
@@ -305,7 +324,7 @@ class GTSAM_EXPORT DopplerFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 1)
+    if (version != 1 && version != 2)
       throw std::invalid_argument("Unsupported GNSS archive version");
     Base::serializeBase(ar, *this);
     policy_.serializeInterval(ar);
@@ -313,6 +332,9 @@ class GTSAM_EXPORT DopplerFactorArm
     ar& boost::serialization::make_nvp("ecef_T_nav_", ecef_T_nav_);
     ar& boost::serialization::make_nvp("leverVel_", arm_.leverVelocity);
     Base::serializeObservations(ar);
+    if constexpr (ARCHIVE::is_loading::value) {
+      if (version == 1) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
+    }
   }
 #endif
 };
@@ -320,16 +342,6 @@ class GTSAM_EXPORT DopplerFactorArm
 /// traits
 template <>
 struct traits<DopplerFactorArm> : public Testable<DopplerFactorArm> {};
-
-namespace gnss {
-
-template <bool Arm>
-using SingleDifferenceDopplerBatch = ClockEliminatingMeasurementFactor<
-    RangeRate, Arm, 0, RangePolicy<RangeRate, 0, true>,
-    std::conditional_t<Arm, EpochPolicy<RangeRate>::ArmStates,
-                       std::tuple<Vector3>>>;
-
-}  // namespace gnss
 
 /**
  * Single-difference Doppler factor for one epoch of satellite range rates.
@@ -340,8 +352,11 @@ using SingleDifferenceDopplerBatch = ClockEliminatingMeasurementFactor<
  * @ingroup gnss
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactor
-    : public gnss::SingleDifferenceDopplerBatch<false> {
-  using Base = ClockEliminatingMeasurementFactor;
+    : public gnss::VelocityMeasurementFactor<
+          gnss::RangeRate, std::tuple<>,
+          gnss::RangePolicy<gnss::RangeRate, 0, true>,
+          gnss::ReferenceDifferences> {
+  using Base = VelocityMeasurementFactor;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerFactor> shared_ptr;
@@ -361,7 +376,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   SingleDifferenceDopplerFactor(
       Key velocityKey,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(velocityKey, robust) {}
+      : Base({velocityKey}, robust) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -374,14 +389,8 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({velocityKey}, ecef_T_nav, robust) {}
 
-  /// Append a satellite rate and standard deviation (m/s).
-  void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
-    this->addClockEliminated({}, model, measured, sigma);
-  }
-
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        std::make_shared<This>(*this));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
  private:
@@ -389,9 +398,12 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 4)
+    if (version != 4 && version != 5)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeClockBatch(ar, *this);
+    this->serializeBatch(ar, *this);
+    if constexpr (ARCHIVE::is_loading::value) {
+      if (version == 4) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
+    }
   }
 #endif
 };
@@ -419,8 +431,11 @@ struct traits<SingleDifferenceDopplerFactor>
  * @ingroup gnss
  */
 class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
-    : public gnss::SingleDifferenceDopplerBatch<true> {
-  using Base = ClockEliminatingMeasurementFactor;
+    : public gnss::PoseVelocityMeasurementFactor<
+          gnss::RangeRate, std::tuple<>,
+          gnss::RangePolicy<gnss::RangeRate, 0, true>,
+          gnss::ReferenceDifferences> {
+  using Base = PoseVelocityMeasurementFactor;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerFactorArm> shared_ptr;
@@ -442,7 +457,7 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
   SingleDifferenceDopplerFactorArm(
       Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, velocityKey}, robust, {arm}) {}
+      : Base({poseKey, velocityKey}, robust, arm) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -456,29 +471,23 @@ class GTSAM_EXPORT SingleDifferenceDopplerFactorArm
       Key poseKey, Key velocityKey, const gnss::LeverArm& arm,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, velocityKey}, ecef_T_nav, robust, {arm}) {}
+      : Base({poseKey, velocityKey}, ecef_T_nav, robust, arm) {}
 
-  /// Append a satellite rate and standard deviation (m/s).
-  void add(const gnss::RangeRate& model, double measured, double sigma = 1.0) {
-    this->addClockEliminated({}, model, measured, sigma);
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
-
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        std::make_shared<This>(*this));
-  }
-
-  /// Antenna configuration shared by all observations in this factor.
-  const gnss::LeverArm& arm() const { return arm_; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 4)
+    if (version != 4 && version != 5)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeClockBatch(ar, *this);
+    this->serializeBatch(ar, *this);
+    if constexpr (ARCHIVE::is_loading::value) {
+      if (version == 4) gnss::internal::restoreEcefRates(epoch_, ecef_T_nav_);
+    }
   }
 #endif
 };
@@ -491,8 +500,8 @@ struct traits<SingleDifferenceDopplerFactorArm>
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::DopplerFactor, 2)
-BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 1)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 4)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 4)
+BOOST_CLASS_VERSION(gtsam::DopplerFactor, 3)
+BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 2)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 5)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 5)
 #endif

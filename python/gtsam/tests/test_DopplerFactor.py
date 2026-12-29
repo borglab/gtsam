@@ -426,6 +426,20 @@ class TestSingleDifferenceDopplerFactor(GtsamTestCase):
         np.testing.assert_allclose(local.unwhitenedError(values),
                                    ecef.unwhitenedError(global_values), atol=1e-10)
 
+    def test_reuse_local_epoch(self):
+        """A local factor exposes the original ECEF observations for reuse."""
+        nav = gtsam.Pose3(gtsam.Rot3.Ypr(0.3, -0.2, 0.5), RCV_POS)
+        first = gtsam.SingleDifferenceDopplerFactor(0, nav)
+        self._add_rates(first)
+        other = gtsam.SingleDifferenceDopplerFactor(0, nav)
+        epoch = first.epoch()
+        for i in range(epoch.size()):
+            other.add(epoch.model(i), epoch.measured(i), epoch.sigma(i))
+        values = gtsam.Values()
+        values.insert(0, np.array([2., -3., 0.5]))
+        np.testing.assert_allclose(first.unwhitenedError(values),
+                                   other.unwhitenedError(values), rtol=0, atol=1e-10)
+
     def test_arm_nav_constructs(self):
         """The ecef_T_nav constructor and error are usable from Python."""
         ecef_t_nav = gtsam.Pose3(gtsam.Rot3.Ypr(0.3, -0.2, 0.5),

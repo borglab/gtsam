@@ -609,7 +609,7 @@ TEST(PseudorangeFactor, BatchedSerialization) {
 }
 
 /* ************************************************************************* */
-// Restoring a local batch preserves its frame and prepares only new rows.
+// Restoring a local batch preserves its frame and original ECEF observations.
 TEST(GnssFactors, LocalFrameWithoutArm) {
   const Pose3 nav(Rot3::RzRyRx(0.1, 0.2, 0.3), kBase);
   PseudorangeFactor code(0, 1, nav);
@@ -623,12 +623,43 @@ TEST(GnssFactors, LocalFrameWithoutArm) {
   factor.add(model, 100.0);
   roundtrip(factor, restored);
   EXPECT(factor.equals(restored));
+  EXPECT(restored.epoch().model(0).equals(model));
   restored.add(model, 200.0);
   EXPECT(restored.epoch().model(0).equals(restored.epoch().model(1)));
 }
 
 // *************************************************************************
-// A restored local rate batch keeps its reference and rotates new rows once.
+// Previous local Doppler archives stored the gradient in navigation
+// coordinates.
+TEST(DopplerFactor, RestoreNavigationGradients) {
+  const Pose3 nav(Rot3::RzRyRx(0.1, 0.2, 0.3), kBase);
+  const gnss::LeverArm arm(Point3(0.2, -0.1, 0.5));
+  const gnss::RangeRate original(kSat1, Vector3(-1200, 2400, 800), kBase);
+  auto prepared = original;
+  prepared.velocityGradient =
+      nav.rotation().unrotate(original.velocityGradient);
+  const auto check = [&](auto factor, unsigned int version) {
+    factor.add(prepared, 100.0, 0.5);
+    std::stringstream stream;
+    {
+      boost::archive::text_oarchive output(stream);
+      boost::serialization::access::serialize(output, factor, version);
+    }
+    decltype(factor) restored;
+    boost::archive::text_iarchive input(stream);
+    boost::serialization::access::serialize(input, restored, version);
+    EXPECT(restored.epoch().model(0).equals(original));
+    restored.add(original, 200.0);
+    EXPECT(restored.epoch().model(1).equals(original));
+  };
+  check(DopplerFactor(0, 1, 2, 0.5, nav), 2);
+  check(DopplerFactorArm(0, 1, 2, 3, arm, 0.5, nav), 1);
+  check(SingleDifferenceDopplerFactor(0, nav), 4);
+  check(SingleDifferenceDopplerFactorArm(0, 1, arm, nav), 4);
+}
+
+// *************************************************************************
+// A restored local rate batch keeps its ECEF reference when adding targets.
 TEST(SingleDifferenceDopplerFactor, LocalReferenceRoundTrip) {
   const Pose3 nav(Rot3::RzRyRx(0.1, 0.2, 0.3), kBase);
   SingleDifferenceDopplerFactor local(0, nav), restored, global(0);
@@ -640,6 +671,7 @@ TEST(SingleDifferenceDopplerFactor, LocalReferenceRoundTrip) {
   roundtrip(local, restored);
   CHECK(restored.ecefTnav());
   EXPECT(nav.equals(*restored.ecefTnav()));
+  EXPECT(restored.epoch().model(0).equals(reference));
   for (const auto& sat : {kSat2, kSat3}) {
     const gnss::RangeRate target(sat, satVelocity, kBase, 2e-9);
     restored.add(target, 200.0, 1.5);

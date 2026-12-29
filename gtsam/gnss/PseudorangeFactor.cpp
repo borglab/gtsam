@@ -68,7 +68,7 @@ PseudorangeFactorArm::PseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
     const gnss::LeverArm& arm,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
+    : Base({poseKey, receiverClockBiasKey}, robust, arm) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 PseudorangeFactorArm::PseudorangeFactorArm(const Key poseKey,
@@ -121,7 +121,7 @@ UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
            gnss::AtmosphericPseudorange{{satellitePosition, satelliteClockBias},
                                         tropoWetMapping,
                                         ionoCoefficient},
-           measuredPseudorange, {arm}) {}
+           measuredPseudorange, arm) {}
 
 UndifferencedPseudorangeFactorArm::UndifferencedPseudorangeFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
@@ -182,7 +182,7 @@ DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const SharedNoiseModel& model)
     : Base(model, poseKey, {}, {basePos, satRefBase, satRefRov},
            prRovRef - prBaseRef, {}, {basePos, satTargetBase, satTargetRov},
-           prRovTarget - prBaseTarget, {arm}) {}
+           prRovTarget - prBaseTarget, arm) {}
 
 DoubleDifferencePseudorangeFactorArm::DoubleDifferencePseudorangeFactorArm(
     const Key poseKey, const double prRovRef, const double prBaseRef,
@@ -241,7 +241,7 @@ DifferentialPseudorangeFactor::DifferentialPseudorangeFactor(
 DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
     Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
     const noiseModel::mEstimator::Base::shared_ptr& robust)
-    : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
+    : Base({poseKey, receiverClockBiasKey}, robust, arm) {}
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
@@ -250,8 +250,7 @@ DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
     const gnss::LeverArm& arm, double satelliteClockBias,
     const SharedNoiseModel& model)
     : Base(model, {poseKey, receiverClockBiasKey}, {differentialCorrectionKey},
-           {satellitePosition, satelliteClockBias}, measuredPseudorange,
-           {arm}) {}
+           {satellitePosition, satelliteClockBias}, measuredPseudorange, arm) {}
 
 DifferentialPseudorangeFactorArm::DifferentialPseudorangeFactorArm(
     Key poseKey, Key receiverClockBiasKey, Key differentialCorrectionKey,

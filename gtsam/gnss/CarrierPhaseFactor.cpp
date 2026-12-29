@@ -79,7 +79,7 @@ UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
                {lambda_, satellitePosition, satelliteClockBias},
                tropoWetMapping,
                ionoCoefficient},
-           measuredCarrierPhaseMeters, {arm}) {}
+           measuredCarrierPhaseMeters, arm) {}
 
 UndifferencedCarrierPhaseFactorArm::UndifferencedCarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey,
@@ -118,7 +118,7 @@ CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     double wavelength, const SharedNoiseModel& model)
     : Base(model, {poseKey, receiverClockBiasKey}, {ambiguityKey},
            {wavelength, satellitePosition, satelliteClockBias},
-           measuredCarrierPhaseMeters, {arm}) {}
+           measuredCarrierPhaseMeters, arm) {}
 
 CarrierPhaseFactorArm::CarrierPhaseFactorArm(
     const Key poseKey, const Key receiverClockBiasKey, const Key ambiguityKey,
@@ -183,7 +183,7 @@ DoubleDifferenceCarrierPhaseFactorArm::DoubleDifferenceCarrierPhaseFactorArm(
     : Base(model, poseKey, {ambRefKey}, {lam, basePos, satRefBase, satRefRov},
            cpRovRefMeters - cpBaseRefMeters, {ambTargetKey},
            {lam, basePos, satTargetBase, satTargetRov},
-           cpRovTargetMeters - cpBaseTargetMeters, {arm}) {
+           cpRovTargetMeters - cpBaseTargetMeters, arm) {
   if (ambRefKey == ambTargetKey) {
     throw std::invalid_argument(
         "DD phase reference ambiguity must be distinct");

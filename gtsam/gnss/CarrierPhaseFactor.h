@@ -34,7 +34,7 @@ using CarrierPhaseBase = GnssMeasurementBase;
 #endif
 
 /**
- * Undifferenced GNSS carrier phase factor for point positioning.
+ * Standalone carrier phase observations at one receiver epoch.
  *
  * The error model is:
  *   error = geometricRange(satPos, recv_pos) + c*(dt_u - dt_s)
@@ -53,9 +53,11 @@ using CarrierPhaseBase = GnssMeasurementBase;
  *
  * @ingroup gnss
  */
-class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
- private:
-  using Base = gnss::CarrierPhaseBatch<false>;
+class GTSAM_EXPORT CarrierPhaseFactor
+    : public gnss::PositionMeasurementFactor<
+          gnss::CarrierPhase, std::tuple<double>,
+          gnss::RangePolicy<gnss::CarrierPhase, 1, true>> {
+  using Base = PositionMeasurementFactor;
 
  public:
   /// Construct a batch with shared receiver keys.
@@ -80,7 +82,7 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
   /// Append one observation and its satellite-specific keys.
   void add(Key ambiguityKey, const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {
-    this->addIndependent({ambiguityKey}, model, measured, sigma);
+    this->addObservation({ambiguityKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<CarrierPhaseFactor> shared_ptr;
@@ -107,10 +109,8 @@ class GTSAM_EXPORT CarrierPhaseFactor : public gnss::CarrierPhaseBatch<false> {
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  /// @return a deep copy of this factor
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
  private:
@@ -132,10 +132,10 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
 /**
  * Undifferenced (raw) PPP carrier phase factor.
  *
- * Models a single raw carrier phase (in meters, with the satellite-side SSR
- * corrections including the phase bias already folded into the measurement) and
- * carries the receiver clock, zenith wet tropo, slant ionosphere and the
- * integer ambiguity as state variables:
+ * Batches carrier phase observations in meters with satellite-side SSR
+ * corrections including phase bias already applied. Each observation uses
+ * the shared receiver clock and zenith wet delay, a slant ionosphere key
+ * and a signal-specific ambiguity key.
  *
  * @verbatim
  *   error = geometricRange(sat, rcv) + c*(dt_u - dt_s)
@@ -145,7 +145,7 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  * Compared with the pseudorange model, the ionospheric term is *advanced*
  * (negative sign).  The ambiguity N is in cycles and lambda is the wavelength
  * [m/cycle], so the integer structure is preserved for ambiguity resolution.
- * The wet mapping function and iono coefficient are held constant per factor.
+ * The wet mapping function and ionosphere coefficient are fixed per observation.
  *
  * @note The ambiguity N is represented as a continuous `double` (in cycles)
  * and is estimated as a *float* ambiguity in the factor graph.
@@ -164,9 +164,10 @@ struct traits<CarrierPhaseFactor> : public Testable<CarrierPhaseFactor> {};
  * @ingroup gnss
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
-    : public gnss::PppBatch<gnss::AtmosphericCarrierPhase, false> {
- private:
-  using Base = gnss::PppBatch<gnss::AtmosphericCarrierPhase, false>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::AtmosphericCarrierPhase, std::tuple<double, double>,
+          gnss::PppPolicy<gnss::AtmosphericCarrierPhase>> {
+  using Base = PositionMeasurementFactor;
 
  public:
   /// Construct a batch with shared receiver keys.
@@ -195,7 +196,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
   void add(Key slantIonoKey, Key ambiguityKey,
            const gnss::AtmosphericCarrierPhase& model, double measured,
            double sigma = 1.0) {
-    this->addIndependent({slantIonoKey, ambiguityKey}, model, measured, sigma);
+    this->addObservation({slantIonoKey, ambiguityKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<UndifferencedCarrierPhaseFactor> shared_ptr;
@@ -214,9 +215,8 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactor
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -267,9 +267,10 @@ struct traits<UndifferencedCarrierPhaseFactor>
  * @ingroup gnss
  */
 class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
-    : public gnss::PppBatch<gnss::AtmosphericCarrierPhase, true> {
- private:
-  using Base = gnss::PppBatch<gnss::AtmosphericCarrierPhase, true>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::AtmosphericCarrierPhase, std::tuple<double, double>,
+          gnss::PppPolicy<gnss::AtmosphericCarrierPhase>> {
+  using Base = PoseMeasurementFactor;
 
  public:
   /// Construct a batch with shared receiver keys.
@@ -277,8 +278,7 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
       Key poseKey, Key receiverClockBiasKey, Key tropoZenithWetKey,
       const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, robust,
-             {arm}) {}
+      : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, robust, arm) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -294,13 +294,13 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
       const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, ecef_T_nav,
-             robust, {arm}) {}
+             robust, arm) {}
 
   /// Append one observation and its satellite-specific keys.
   void add(Key slantIonoKey, Key ambiguityKey,
            const gnss::AtmosphericCarrierPhase& model, double measured,
            double sigma = 1.0) {
-    this->addIndependent({slantIonoKey, ambiguityKey}, model, measured, sigma);
+    this->addObservation({slantIonoKey, ambiguityKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<UndifferencedCarrierPhaseFactorArm> shared_ptr;
@@ -338,13 +338,9 @@ class GTSAM_EXPORT UndifferencedCarrierPhaseFactorArm
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
-
-  /// Antenna configuration shared by all observations in this factor.
-  const gnss::LeverArm& arm() const { return arm_; }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
@@ -403,16 +399,17 @@ struct traits<UndifferencedCarrierPhaseFactorArm>
  * @ingroup gnss
  */
 class GTSAM_EXPORT CarrierPhaseFactorArm
-    : public gnss::CarrierPhaseBatch<true> {
- private:
-  using Base = gnss::CarrierPhaseBatch<true>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::CarrierPhase, std::tuple<double>,
+          gnss::RangePolicy<gnss::CarrierPhase, 1, true>> {
+  using Base = PoseMeasurementFactor;
 
  public:
   /// Construct a batch with shared receiver keys.
   CarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
+      : Base({poseKey, receiverClockBiasKey}, robust, arm) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -426,12 +423,12 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, {arm}) {}
+      : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, arm) {}
 
   /// Append one observation and its satellite-specific keys.
   void add(Key ambiguityKey, const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {
-    this->addIndependent({ambiguityKey}, model, measured, sigma);
+    this->addObservation({ambiguityKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<CarrierPhaseFactorArm> shared_ptr;
@@ -466,14 +463,9 @@ class GTSAM_EXPORT CarrierPhaseFactorArm
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  /// @return a deep copy of this factor
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
-
-  /// Antenna configuration shared by all observations in this factor.
-  const gnss::LeverArm& arm() const { return arm_; }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
@@ -557,12 +549,11 @@ inline void checkDoubleDifferencePhase(
  * @ingroup gnss
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
-    : public gnss::ClockEliminatingMeasurementFactor<
-          gnss::DifferencedCarrierPhase, false, 1> {
- private:
-  using Base =
-      gnss::ClockEliminatingMeasurementFactor<gnss::DifferencedCarrierPhase,
-                                              false, 1>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::DifferencedCarrierPhase, std::tuple<>,
+          gnss::RangePolicy<gnss::DifferencedCarrierPhase, 1, false>,
+          gnss::ReferenceDifferences> {
+  using Base = PositionMeasurementFactor;
 
  public:
   /**
@@ -575,7 +566,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   explicit DoubleDifferenceCarrierPhaseFactor(
       Key positionKey,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(positionKey, robust) {}
+      : Base({positionKey}, robust) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -593,7 +584,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
            double measured, double sigma = 1.0) {
     gnss::detail::checkDoubleDifferencePhase(this->epoch_, this->keys_,
                                              ambiguityKey);
-    this->addClockEliminated({ambiguityKey}, model, measured, sigma);
+    this->addObservation({ambiguityKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<DoubleDifferenceCarrierPhaseFactor> shared_ptr;
@@ -615,9 +606,8 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
   void print(const std::string& s = "", const KeyFormatter& keyFormatter =
@@ -630,7 +620,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactor
   void serialize(ARCHIVE& ar, const unsigned int version) {
     if (version != 9)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeClockBatch(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -651,12 +641,11 @@ struct traits<DoubleDifferenceCarrierPhaseFactor>
  * @ingroup gnss
  */
 class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
-    : public gnss::ClockEliminatingMeasurementFactor<
-          gnss::DifferencedCarrierPhase, true, 1> {
- private:
-  using Base =
-      gnss::ClockEliminatingMeasurementFactor<gnss::DifferencedCarrierPhase,
-                                              true, 1>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::DifferencedCarrierPhase, std::tuple<>,
+          gnss::RangePolicy<gnss::DifferencedCarrierPhase, 1, false>,
+          gnss::ReferenceDifferences> {
+  using Base = PoseMeasurementFactor;
 
  public:
   /**
@@ -670,7 +659,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   explicit DoubleDifferenceCarrierPhaseFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(poseKey, robust, {arm}) {}
+      : Base({poseKey}, robust, arm) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -682,14 +671,14 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   DoubleDifferenceCarrierPhaseFactorArm(
       Key poseKey, const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey}, ecef_T_nav, robust, {arm}) {}
+      : Base({poseKey}, ecef_T_nav, robust, arm) {}
 
   /// Append a satellite observation and its ambiguity key.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
     gnss::detail::checkDoubleDifferencePhase(this->epoch_, this->keys_,
                                              ambiguityKey);
-    this->addClockEliminated({ambiguityKey}, model, measured, sigma);
+    this->addObservation({ambiguityKey}, model, measured, sigma);
   }
 
   typedef std::shared_ptr<DoubleDifferenceCarrierPhaseFactorArm> shared_ptr;
@@ -731,16 +720,12 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  gtsam::NonlinearFactor::shared_ptr clone() const override {
-    return std::static_pointer_cast<gtsam::NonlinearFactor>(
-        gtsam::NonlinearFactor::shared_ptr(new This(*this)));
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<This>(*this);
   }
 
   void print(const std::string& s = "", const KeyFormatter& keyFormatter =
                                             DefaultKeyFormatter) const override;
-
-  /// Antenna configuration shared by all observations in this factor.
-  const gnss::LeverArm& arm() const { return arm_; }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
   /// @deprecated Use arm().b.
@@ -754,7 +739,7 @@ class GTSAM_EXPORT DoubleDifferenceCarrierPhaseFactorArm
   void serialize(ARCHIVE& ar, const unsigned int version) {
     if (version != 9)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeClockBatch(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -766,8 +751,10 @@ struct traits<DoubleDifferenceCarrierPhaseFactorArm>
 /// Differential phase factor with explicit clock, correction and ambiguity
 /// keys.
 class GTSAM_EXPORT DifferentialCarrierPhaseFactor
-    : public gnss::CorrectedMeasurementBatch<gnss::CarrierPhase, false> {
-  using Base = gnss::CorrectedMeasurementBatch<gnss::CarrierPhase, false>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::CarrierPhase, std::tuple<double>,
+          gnss::CorrectionPolicy<gnss::CarrierPhase>> {
+  using Base = PositionMeasurementFactor;
 
  public:
   using This = DifferentialCarrierPhaseFactor;
@@ -798,7 +785,7 @@ class GTSAM_EXPORT DifferentialCarrierPhaseFactor
   void add(Key differentialCorrectionKey, Key ambiguityKey,
            const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {
-    this->addIndependent({differentialCorrectionKey, ambiguityKey}, model,
+    this->addObservation({differentialCorrectionKey, ambiguityKey}, model,
                          measured, sigma);
   }
 
@@ -825,8 +812,10 @@ struct traits<DifferentialCarrierPhaseFactor>
 /// Differential phase factor with explicit clock, correction and ambiguity
 /// keys.
 class GTSAM_EXPORT DifferentialCarrierPhaseFactorArm
-    : public gnss::CorrectedMeasurementBatch<gnss::CarrierPhase, true> {
-  using Base = gnss::CorrectedMeasurementBatch<gnss::CarrierPhase, true>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::CarrierPhase, std::tuple<double>,
+          gnss::CorrectionPolicy<gnss::CarrierPhase>> {
+  using Base = PoseMeasurementFactor;
 
  public:
   using This = DifferentialCarrierPhaseFactorArm;
@@ -838,7 +827,7 @@ class GTSAM_EXPORT DifferentialCarrierPhaseFactorArm
   DifferentialCarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
+      : Base({poseKey, receiverClockBiasKey}, robust, arm) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -852,22 +841,19 @@ class GTSAM_EXPORT DifferentialCarrierPhaseFactorArm
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, {arm}) {}
+      : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, arm) {}
 
   /// Append an observation and its satellite-specific keys.
   void add(Key differentialCorrectionKey, Key ambiguityKey,
            const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {
-    this->addIndependent({differentialCorrectionKey, ambiguityKey}, model,
+    this->addObservation({differentialCorrectionKey, ambiguityKey}, model,
                          measured, sigma);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
     return std::make_shared<This>(*this);
   }
-
-  /// Antenna configuration shared by all rows.
-  const gnss::LeverArm& arm() const { return this->arm_; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -887,10 +873,10 @@ struct traits<DifferentialCarrierPhaseFactorArm>
 
 /// Known-base factor with an explicit differential receiver clock.
 class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactor
-    : public gnss::DifferentialMeasurementBatch<gnss::DifferencedCarrierPhase,
-                                                false, 1> {
-  using Base = gnss::DifferentialMeasurementBatch<gnss::DifferencedCarrierPhase,
-                                                  false, 1>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::DifferencedCarrierPhase, std::tuple<double>,
+          gnss::RangePolicy<gnss::DifferencedCarrierPhase, 1, false>> {
+  using Base = PositionMeasurementFactor;
 
  public:
   using This = ReceiverDifferenceCarrierPhaseFactor;
@@ -920,7 +906,7 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactor
   /// Append an observation and its satellite-specific keys.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
-    this->addIndependent({ambiguityKey}, model, measured, sigma);
+    this->addObservation({ambiguityKey}, model, measured, sigma);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
@@ -945,10 +931,10 @@ struct traits<ReceiverDifferenceCarrierPhaseFactor>
 
 /// Known-base factor with an explicit differential receiver clock.
 class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactorArm
-    : public gnss::DifferentialMeasurementBatch<gnss::DifferencedCarrierPhase,
-                                                true, 1> {
-  using Base = gnss::DifferentialMeasurementBatch<gnss::DifferencedCarrierPhase,
-                                                  true, 1>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::DifferencedCarrierPhase, std::tuple<double>,
+          gnss::RangePolicy<gnss::DifferencedCarrierPhase, 1, false>> {
+  using Base = PoseMeasurementFactor;
 
  public:
   using This = ReceiverDifferenceCarrierPhaseFactorArm;
@@ -960,7 +946,7 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactorArm
   ReceiverDifferenceCarrierPhaseFactorArm(
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, receiverClockBiasKey}, robust, {arm}) {}
+      : Base({poseKey, receiverClockBiasKey}, robust, arm) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -974,20 +960,17 @@ class GTSAM_EXPORT ReceiverDifferenceCarrierPhaseFactorArm
       Key poseKey, Key receiverClockBiasKey, const gnss::LeverArm& arm,
       const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, {arm}) {}
+      : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, arm) {}
 
   /// Append an observation and its satellite-specific keys.
   void add(Key ambiguityKey, const gnss::DifferencedCarrierPhase& model,
            double measured, double sigma = 1.0) {
-    this->addIndependent({ambiguityKey}, model, measured, sigma);
+    this->addObservation({ambiguityKey}, model, measured, sigma);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
     return std::make_shared<This>(*this);
   }
-
-  /// Antenna configuration shared by all rows.
-  const gnss::LeverArm& arm() const { return this->arm_; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -1013,8 +996,11 @@ struct traits<ReceiverDifferenceCarrierPhaseFactorArm>
  * float.
  */
 class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
-    : public gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, false> {
-  using Base = gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, false>;
+    : public gnss::PositionMeasurementFactor<
+          gnss::CarrierPhase, std::tuple<>,
+          gnss::CorrectionPolicy<gnss::CarrierPhase>,
+          gnss::ReferenceDifferences> {
+  using Base = PositionMeasurementFactor;
 
  public:
   using This = SatelliteDifferenceCarrierPhaseFactor;
@@ -1032,7 +1018,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
   explicit SatelliteDifferenceCarrierPhaseFactor(
       Key receiverPositionKey,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(receiverPositionKey, robust) {}
+      : Base({receiverPositionKey}, robust) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -1049,8 +1035,8 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
   void add(Key differentialCorrectionKey, Key ambiguityKey,
            const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {
-    this->addClockEliminated({differentialCorrectionKey, ambiguityKey}, model,
-                             measured, sigma);
+    this->addObservation({differentialCorrectionKey, ambiguityKey}, model,
+                         measured, sigma);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
@@ -1064,7 +1050,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactor
   void serialize(Archive& ar, unsigned int version) {
     if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeClockBatch(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };
@@ -1075,8 +1061,11 @@ struct traits<SatelliteDifferenceCarrierPhaseFactor>
 
 /// Satellite-corrected phase factor with lever arm and eliminated clock.
 class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
-    : public gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, true> {
-  using Base = gnss::SatelliteDifferenceBatch<gnss::CarrierPhase, true>;
+    : public gnss::PoseMeasurementFactor<
+          gnss::CarrierPhase, std::tuple<>,
+          gnss::CorrectionPolicy<gnss::CarrierPhase>,
+          gnss::ReferenceDifferences> {
+  using Base = PoseMeasurementFactor;
 
  public:
   using This = SatelliteDifferenceCarrierPhaseFactorArm;
@@ -1095,7 +1084,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
   SatelliteDifferenceCarrierPhaseFactorArm(
       Key poseKey, const gnss::LeverArm& arm,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base(poseKey, robust, {arm}) {}
+      : Base({poseKey}, robust, arm) {}
 
   /**
    * Construct a batch for receiver states in a local navigation frame.
@@ -1107,22 +1096,19 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
   SatelliteDifferenceCarrierPhaseFactorArm(
       Key poseKey, const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
-      : Base({poseKey}, ecef_T_nav, robust, {arm}) {}
+      : Base({poseKey}, ecef_T_nav, robust, arm) {}
 
   /// Append an observation with explicit correction and ambiguity keys.
   void add(Key differentialCorrectionKey, Key ambiguityKey,
            const gnss::CarrierPhase& model, double measured,
            double sigma = 1.0) {
-    this->addClockEliminated({differentialCorrectionKey, ambiguityKey}, model,
-                             measured, sigma);
+    this->addObservation({differentialCorrectionKey, ambiguityKey}, model,
+                         measured, sigma);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
     return std::make_shared<This>(*this);
   }
-
-  /// Antenna configuration shared by all rows.
-  const gnss::LeverArm& arm() const { return this->arm_; }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
@@ -1131,7 +1117,7 @@ class GTSAM_EXPORT SatelliteDifferenceCarrierPhaseFactorArm
   void serialize(Archive& ar, unsigned int version) {
     if (version != 3)
       throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeClockBatch(ar, *this);
+    this->serializeBatch(ar, *this);
   }
 #endif
 };

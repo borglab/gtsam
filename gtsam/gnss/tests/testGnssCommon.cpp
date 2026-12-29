@@ -19,6 +19,7 @@
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/gnss/CarrierPhaseFactor.h>
+#include <gtsam/gnss/DopplerFactor.h>
 #include <gtsam/gnss/GnssCommon.h>
 #include <gtsam/gnss/GnssEpoch.h>
 #include <gtsam/gnss/PseudorangeFactor.h>
@@ -179,9 +180,77 @@ TEST(TestGnssGeometricRange, JacobianIncludesSagnacContribution) {
                       Matrix(H_with_sagnac), 1e-9));
 }
 
-// Direct factors have no antenna geometry, while Arm factors store it once.
-static_assert(std::is_empty_v<gnss::ArmStorage<false>>);
-static_assert(sizeof(gnss::ArmStorage<true>) == sizeof(gnss::LeverArm));
+/* ************************************************************************* */
+namespace antenna_evaluation {
+
+struct CountingFactor : PseudorangeFactor {
+  mutable size_t evaluations = 0;
+  mutable size_t derivatives = 0;
+
+  CountingFactor() : PseudorangeFactor(0, 1) {
+    add({kSatelliteEcef, 0.0}, 2.1e7);
+    add({Point3(1e7, 2e7, -1e7), 0.0}, 2.3e7);
+  }
+
+  NonlinearFactor::shared_ptr clone() const override {
+    return std::make_shared<CountingFactor>(*this);
+  }
+
+  Vector3 antennaState(const Point3& point,
+                       ReceiverJacobians* H) const override {
+    ++evaluations;
+    if (H) ++derivatives;
+    return PseudorangeFactor::antennaState(point, H);
+  }
+};
+
+Values receiverValues() {
+  Values values;
+  values.insert(0, kReceiverEcef);
+  values.insert(1, 0.0);
+  return values;
+}
+
+// Each batch evaluates the antenna once, with derivatives only when needed.
+TEST(GnssEpoch, AntennaEvaluationPerBatch) {
+  CountingFactor factor;
+  const Values values = receiverValues();
+  const Vector expected = factor.unwhitenedError(values);
+  EXPECT_LONGS_EQUAL(1, factor.evaluations);
+  EXPECT_LONGS_EQUAL(0, factor.derivatives);
+  std::vector<Matrix> H;
+  EXPECT(assert_equal(expected, factor.unwhitenedError(values, H)));
+  EXPECT_LONGS_EQUAL(2, factor.evaluations);
+  EXPECT_LONGS_EQUAL(1, factor.derivatives);
+  factor.linearize(values);
+  EXPECT_LONGS_EQUAL(3, factor.evaluations);
+  EXPECT_LONGS_EQUAL(2, factor.derivatives);
+}
+
+// A hard constraint and a soft row keep their weights in a single evaluation.
+TEST(GnssEpoch, ConstrainedLinearization) {
+  const auto noise = noiseModel::Constrained::MixedSigmas(42.0, Vector2(0, 2));
+  const auto factor = std::dynamic_pointer_cast<CountingFactor>(
+      CountingFactor().cloneWithNewNoiseModel(noise));
+  CHECK(factor);
+  const Values values = receiverValues();
+  const auto linear =
+      std::dynamic_pointer_cast<JacobianFactor>(factor->linearize(values));
+  CHECK(linear);
+  EXPECT_LONGS_EQUAL(1, factor->evaluations);
+  EXPECT_LONGS_EQUAL(1, factor->derivatives);
+  const auto expected = factor->NoiseModelFactor::linearize(values);
+  EXPECT(
+      assert_equal(expected->augmentedJacobian(), linear->augmentedJacobian()));
+  const auto model =
+      std::dynamic_pointer_cast<noiseModel::Constrained>(linear->get_model());
+  CHECK(model);
+  EXPECT(assert_equal(Vector2(0, 1), model->sigmas()));
+  EXPECT(assert_equal(noise->mu(), model->mu()));
+}
+
+}  // namespace antenna_evaluation
+/* ************************************************************************* */
 
 // Check position and its Jacobian in the parent frame of the pose.
 TEST(TestGnssCommon, LeverArmPosition) {
@@ -261,6 +330,54 @@ TEST(TestGnssCommon, LegacyObservations) {
 
 /* ************************************************************************* */
 namespace shared_reference {
+
+// Removing the clock must difference every receiver block in the same way.
+TEST(GnssEpoch, ReferenceRowsAcrossReceiverTypes) {
+  const Pose3 frame(Rot3::Ry(-0.4), kReceiverEcef);
+  const gnss::LeverArm arm(Point3(0.2, 0.1, -0.5), Vector3(1, 2, 3));
+  Values values;
+  values.insert(0, Point3(5, 2, -1));
+  values.insert(1, Pose3(Rot3::Rx(0.3), Point3(5, 2, -1)));
+  values.insert(2, Vector3(4, 5, 6));
+  values.insert(3, 0.0);
+  values.insert(4, 0.0);
+
+  const Matrix23 difference{{1, -1, 0}, {1, 0, -1}};
+  const auto check = [&](auto raw, auto reduced, const auto& model) {
+    for (int i = 0; i < 3; ++i) {
+      const Point3 satellite = kSatelliteEcef + Point3(i * 1e6, -i * 2e6, 0);
+      raw.add(model(satellite), 10.0 + i, 0.5 + i);
+      reduced.add(model(satellite), 10.0 + i, 0.5 + i);
+    }
+    std::vector<Matrix> H, G;
+    const Vector errors = raw.unwhitenedError(values, H);
+    const Vector expected = difference * errors;
+    EXPECT(assert_equal(expected, reduced.unwhitenedError(values)));
+    EXPECT(assert_equal(expected, reduced.unwhitenedError(values, G)));
+    CHECK(G.size() == reduced.keys().size());
+    for (size_t i = 0; i < G.size(); ++i) {
+      EXPECT_LONGS_EQUAL(raw.keys()[i], reduced.keys()[i]);
+      EXPECT(assert_equal(Matrix(difference * H[i]), G[i]));
+    }
+    EXPECT(assert_equal(
+        reduced.NoiseModelFactor::linearize(values)->augmentedJacobian(),
+        reduced.linearize(values)->augmentedJacobian()));
+  };
+  const auto range = [](const Point3& satellite) {
+    return gnss::DifferencedPseudorange(kReceiverEcef, satellite, satellite);
+  };
+  const auto rate = [](const Point3& satellite) {
+    return gnss::RangeRate(satellite, Vector3::Zero(), kReceiverEcef);
+  };
+  check(ReceiverDifferencePseudorangeFactor(0, 3, frame),
+        DoubleDifferencePseudorangeFactor(0, frame), range);
+  check(ReceiverDifferencePseudorangeFactorArm(1, 3, arm, frame),
+        DoubleDifferencePseudorangeFactorArm(1, arm, frame), range);
+  check(DopplerFactor(2, 3, 4, 0.5, frame),
+        SingleDifferenceDopplerFactor(2, frame), rate);
+  check(DopplerFactorArm(1, 2, 3, 4, arm, 0.5, frame),
+        SingleDifferenceDopplerFactorArm(1, 2, arm, frame), rate);
+}
 
 // Form the original triangular whitener to check its orientation as well as
 // its information matrix.
