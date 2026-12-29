@@ -60,7 +60,7 @@ class TestDataset(GtsamTestCase):
         self.assertTrue(values.equals(actual_values, 1e-4))
 
     def test_read_write_g2o_2d_inserted_landmark(self):
-        """A 2D landmark added with Values.insert survives a round trip."""
+        """A 2D landmark added with Values.insert and its observation survive."""
         point = gtsam.Point2(3.0, 4.0)
         values = gtsam.Values()
         values.insert(0, gtsam.Pose2())
@@ -68,15 +68,16 @@ class TestDataset(GtsamTestCase):
         graph = gtsam.NonlinearFactorGraph()
         graph.add(gtsam.BearingRangeFactor2D(
             0, L(1), gtsam.Rot2.atan2(4.0, 3.0), 5.0,
-            gtsam.noiseModel.Unit.Create(2)))
+            gtsam.noiseModel.Diagonal.Sigmas(np.array([0.1, 0.2]))))
 
         with TemporaryDirectory() as directory:
             output_file = str(Path(directory) / "roundtrip.g2o")
             gtsam.writeG2o(graph, values, output_file)
-            _, actual_values = gtsam.readG2o(output_file, is3D=False)
+            actual_graph, actual_values = gtsam.readG2o(output_file, is3D=False)
 
         self.assertEqual(actual_values.size(), 2)
         np.testing.assert_allclose(actual_values.atPoint2(L(1)), point)
+        self.assertTrue(graph.equals(actual_graph, 1e-5))
 
     def test_read_write_g2o_3d_inserted_landmark(self):
         """A 3D landmark added with Values.insert survives a round trip."""

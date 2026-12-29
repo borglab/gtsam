@@ -229,10 +229,12 @@ readG2o(const std::string& g2oFile, const bool is3D = false,
  * NonlinearFactorGraph and a Values structure
  * @note g2o stores the underlying Gaussian information but omits robust kernels,
  * so callers must specify the kernel again on reload.
- * @note A dynamic Vector, such as a point added with Python's Values.insert, is
- * written as a landmark vertex only if its size matches and a
- * BearingRangeFactor<Pose2, Point2> or BearingRangeFactor<Pose3, Point3>
- * observes its key.
+ * @note Only graphs that readG2o can read are supported, and all values must
+ * be finite. Dynamic vectors of length 2 or 3 are treated as Point2 or Point3
+ * landmarks, respectively, even when unobserved.
+ * @note A 2D bearing-range observation is written as BR only if its noise
+ * model is a two-dimensional noiseModel::Diagonal and its measurement and
+ * standard deviations are finite.
  * @param filename The name of the g2o file to write
  * @param graph NonlinearFactor graph storing the measurements
  * @param estimate Values
