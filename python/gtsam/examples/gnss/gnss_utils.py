@@ -118,7 +118,7 @@ def plotMap(lat, lon):
     return IFrame(osm_url, width=700, height=500)
 
 def iterateObservations(recv_data: RINEXData, sat_positions: SatellitePositions, pr_code: int = rtklib.CODE_L1C, n: int = -1):
-    for i in range(n):
+    for i in range(sat_positions.n if n < 0 else n):
         obsd = recv_data.obs.data[i]
         sat_bias = sat_positions.satClockBias(i)
         sat_pos = sat_positions.satPosition(i)

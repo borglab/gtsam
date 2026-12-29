@@ -117,14 +117,15 @@ bool GPSFactorArmCalib::equals(const NonlinearFactor& expected, double tol) cons
 }
 
 //***************************************************************************
-Vector3 GPSFactorArmCalib::evaluateError(const Pose3& nTb, const Point3& bL,
+Vector3 GPSFactorArmCalib::evaluateError(const Pose3& nTb,
+                                         const Point3& leverArm,
                                          OptionalMatrixType H1,
                                          OptionalMatrixType H2) const {
   const Matrix3 nRb = nTb.rotation().matrix();
   if (H1) {
     H1->resize(3, 6);
 
-    H1->block<3, 3>(0, 0) = -nRb * skewSymmetric(bL);
+    H1->block<3, 3>(0, 0) = -nRb * skewSymmetric(leverArm);
     H1->block<3, 3>(0, 3) = nRb;
   }
   if (H2){
@@ -132,7 +133,7 @@ Vector3 GPSFactorArmCalib::evaluateError(const Pose3& nTb, const Point3& bL,
     *H2 = nRb;
   }
 
-  return nTb.translation() + nRb * bL - nT_;
+  return nTb.translation() + nRb * leverArm - nT_;
 }
 
 //***************************************************************************
@@ -202,14 +203,14 @@ bool GPSFactor2ArmCalib::equals(const NonlinearFactor& expected, double tol) con
 
 //***************************************************************************
 Vector3 GPSFactor2ArmCalib::evaluateError(const NavState& nTb,
-                                          const Point3& bL,
+                                          const Point3& leverArm,
                                           OptionalMatrixType H1,
                                           OptionalMatrixType H2) const {
   const Matrix3 nRb = nTb.attitude().matrix();
   if (H1) {
     H1->resize(3, 9);
 
-    H1->block<3, 3>(0, 0) = -nRb * skewSymmetric(bL);
+    H1->block<3, 3>(0, 0) = -nRb * skewSymmetric(leverArm);
     H1->block<3, 3>(0, 3) = nRb;
     H1->block<3, 3>(0, 6).setZero();
   }
@@ -218,7 +219,7 @@ Vector3 GPSFactor2ArmCalib::evaluateError(const NavState& nTb,
     *H2 = nRb;
   }
 
-  return nTb.position() + nRb * bL - nT_;
+  return nTb.position() + nRb * leverArm - nT_;
 }
 
 }/// namespace gtsam
