@@ -12,8 +12,6 @@ OPTIMIZER_PARAMS_MAP = {
     gtsam.GaussNewtonOptimizer: gtsam.GaussNewtonParams,
     gtsam.LevenbergMarquardtOptimizer: gtsam.LevenbergMarquardtParams,
     gtsam.DoglegOptimizer: gtsam.DoglegParams,
-    gtsam.GncGaussNewtonOptimizer: gtsam.GaussNewtonParams,
-    gtsam.GncLMOptimizer: gtsam.LevenbergMarquardtParams
 }
 
 
@@ -37,7 +35,15 @@ def optimize_using(OptimizerClass, hook, *args) -> gtsam.Values:
             graph, init, [params]
     Returns:
         (gtsam.Values): A Values object representing the optimization solution.
+    Raises:
+        TypeError: GNC optimizers do not expose the iteration hook or error() used here.
     """
+    if OptimizerClass in (gtsam.GncGaussNewtonOptimizer, gtsam.GncLMOptimizer):
+        raise TypeError(
+            f"optimize_using does not support {OptimizerClass.__name__}. "
+            "Construct the optimizer directly and call optimize() instead."
+        )
+
     # Add the iteration hook to the NonlinearOptimizerParams
     for arg in args:
         if isinstance(arg, gtsam.NonlinearOptimizerParams):

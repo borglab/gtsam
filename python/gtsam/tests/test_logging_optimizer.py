@@ -18,7 +18,7 @@ import numpy as np
 from gtsam import Rot3
 from gtsam.utils.test_case import GtsamTestCase
 
-from gtsam.utils.logging_optimizer import gtsam_optimize, optimize_using
+from gtsam.utils.logging_optimizer import OPTIMIZER_PARAMS_MAP, gtsam_optimize, optimize_using
 
 KEY = 0
 MODEL = gtsam.noiseModel.Unit.Create(3)
@@ -87,6 +87,19 @@ class TestOptimizeComet(GtsamTestCase):
         self.check(actual)
         actual = gtsam_optimize(gtsam.LevenbergMarquardtOptimizer(self.graph, self.initial, params),
                                 params, hook)
+
+    def test_gnc_optimizers_unsupported(self):
+        """Reject GNC optimizers with or without explicit GNC parameters."""
+        for optimizer, params in (
+            (gtsam.GncGaussNewtonOptimizer, gtsam.GncGaussNewtonParams()),
+            (gtsam.GncLMOptimizer, gtsam.GncLMParams()),
+        ):
+            self.assertNotIn(optimizer, OPTIMIZER_PARAMS_MAP)
+            for args in ((), (params,)):
+                with self.subTest(optimizer=optimizer.__name__, explicit=bool(args)):
+                    message = f"optimize_using does not support {optimizer.__name__}"
+                    with self.assertRaisesRegex(TypeError, message):
+                        optimize_using(optimizer, lambda *_: None, self.graph, self.initial, *args)
 
     @unittest.skip("Not a test we want run every time, as needs comet.ml account")
     def test_comet(self):
