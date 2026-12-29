@@ -239,13 +239,13 @@ The `Gal3` class implements Galilean relativity, adding time to $SE_2(3)$.  Its 
 
 ### $Sim(3)$ - The Similarity Group (GTSAM Convention)
 
-The `Similarity3` class in GTSAM models transformations involving rotation, translation, and uniform scaling. Its exponential map is defined by a specialized, scale-aware kernel, implemented in the `VFunctor`. This functor dynamically creates an kernel adapted to the specific rotation $\omega$ and log-scale $\lambda$.
+The `Similarity3` class in GTSAM models transformations involving rotation, translation, and uniform scaling. Its exponential map is defined by a specialized, scale-aware kernel, implemented in the `LocalV` functor in `Similarity3.cpp`. This functor dynamically creates a kernel adapted to the specific rotation $\omega$ and log-scale $\lambda$.
 
--   **The Scale-Aware Kernel:** The `VFunctor` calculates three coefficients, `P`, `Q`, and `R`, which are functions of both the rotation angle $\theta = \|\omega\|$ and the log-scale $\lambda$. These coefficients define a specialized "left-acting" kernel `V_l` that follows the standard polynomial structure:
+-   **The Scale-Aware Kernel:** The `LocalV` functor calculates three coefficients, `P`, `Q`, and `R`, which are functions of both the rotation angle $\theta = \|\omega\|$ and the log-scale $\lambda$. These coefficients define a specialized "left-acting" kernel `V_l` that follows the standard polynomial structure:
     $$
     V_l(\omega, \lambda) = P(\theta, \lambda)I + Q(\theta, \lambda)\Omega + R(\theta, \lambda)\Omega^2
     $$
-    This kernel is defined by the integral $V_l = \int_0^1 \exp(s\lambda) \exp(s\Omega) ds$. The `VFunctor` provides a closed-form evaluation of this integral.
+    This kernel is defined by the integral $V_l = \int_0^1 \exp(-(1-s)\lambda) \exp(s\Omega) ds$. The `LocalV` functor provides a closed-form evaluation of this integral.
 
 -   **Tangent Vector:** $\xi = (\omega, u, \lambda) \in \mathbb{R}^7$, where $\omega$ is angular velocity, $u$ is the tangent for translation, and $\lambda$ is the log-scale.
 
@@ -276,7 +276,7 @@ The `Similarity3` class in GTSAM models transformations involving rotation, tran
         (J_r)_{p,u} = R^T \cdot \frac{\partial p}{\partial u} = R^T V_l(\omega, \lambda)
         $$
 
-    -   **$(J_r)_{p,\omega}$ (Rotation Coupling):** This is the Fréchet derivative with respect to $\omega$. The `VFunctor::kernel()` method explicitly computes the necessary radial derivatives (`dQ`, `dR`) to construct a valid `so3::ABCKernel`. This allows us to directly apply the Fréchet machinery to our specialized kernel.
+    -   **$(J_r)_{p,\omega}$ (Rotation Coupling):** This is the Fréchet derivative with respect to $\omega$. The `LocalV::kernel()` method explicitly computes the necessary radial derivatives (`dQ`, `dR`) to construct a valid `so3::Kernel`. This allows us to directly apply the Fréchet machinery to our specialized kernel.
         $$
         (J_r)_{p,\omega} = R^T \cdot \frac{\partial p}{\partial \omega} = R^T \cdot \mathcal{L}_{V_l}(\omega, \lambda)[-[u]_\times]
         $$
@@ -285,11 +285,11 @@ The `Similarity3` class in GTSAM models transformations involving rotation, tran
         $$
         \frac{\partial V_l}{\partial \lambda} = \frac{\partial P}{\partial \lambda}I + \frac{\partial Q}{\partial \lambda}\Omega + \frac{\partial R}{\partial \lambda}\Omega^2
         $$
-        This defines a **new kernel**, let's call it $W_l(\omega, \lambda)$, whose coefficients are the partial derivatives of the `P, Q, R` coefficients with respect to $\lambda$. The final Jacobian block is this new kernel applied to `u` and rotated into the body frame.
+        This defines a **new kernel**, let's call it $W_l(\omega, \lambda)$, whose coefficients are the partial derivatives of the `P, Q, R` coefficients with respect to $\lambda$, returned by `LocalV::lambdaKernel()`. A change in scale also changes the $1/s$ entry of the matrix representation, so the translation component of $S^{-1} dS$ is $R^T(dp + p \, d\lambda)$. The final Jacobian block is the new kernel applied to `u`, plus the translation, rotated into the body frame.
         $$
-        (J_r)_{p,\lambda} = R^T \cdot \frac{\partial p}{\partial \lambda} = R^T \cdot W_l(\omega, \lambda) u
+        (J_r)_{p,\lambda} = R^T \left( \frac{\partial p}{\partial \lambda} + p \right) = R^T \left( W_l(\omega, \lambda) u + p \right)
         $$
-        This demonstrates how the derivatives for `Sim(3)` require two distinct derivative operations on the underlying `VFunctor` coefficients: radial derivatives for the $\omega$ Jacobian and partial derivatives with respect to $\lambda$ for the scale Jacobian.
+        This demonstrates how the derivatives for `Sim(3)` require two distinct derivative operations on the underlying `LocalV` coefficients: radial derivatives for the $\omega$ Jacobian and partial derivatives with respect to $\lambda$ for the scale Jacobian.
         
 ### API
 
