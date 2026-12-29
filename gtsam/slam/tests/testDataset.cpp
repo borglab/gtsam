@@ -26,6 +26,7 @@
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/base/TestableAssertions.h>
 #include <gtsam/sam/BearingRangeFactor.h>
+#include <gtsam/nonlinear/PriorFactor.h>
 
 #include <CppUnitLite/TestHarness.h>
 
@@ -647,6 +648,84 @@ string outputFile(const string& name) {
 }
 
 }  // namespace
+
+/* ************************************************************************* */
+// A dynamic 2D landmark is written once even if several factors observe it.
+TEST(dataSet, writeG2oDynamicPoint2) {
+  NonlinearFactorGraph graph;
+  Values values;
+  const Point2 point{2.0, 3.0};
+  const auto model = noiseModel::Unit::Create(2);
+  values.insert(0, Pose2());
+  values.insert(P(1), Vector(point));
+  values.insert(L(2), Point2{4.0, 5.0});
+  values.insert(L(3), Vector{{6.0, 7.0}});
+  values.insert(V(4), Vector{{8.0, 9.0, 10.0}});
+  graph.emplace_shared<BearingRangeFactor<Pose2, Point2>>(
+      0, P(1), Rot2::atan2(3.0, 2.0), point.norm(), model);
+  graph.push_back(graph.at(0));
+  graph.emplace_shared<PriorFactor<Vector>>(
+      L(3), values.at<Vector>(L(3)), model);
+
+  const string filename = outputFile(".dynamic2.g2o");
+  writeG2o(graph, values, filename);
+  const auto [actualGraph, actualValues] = readG2o(filename);
+  EXPECT_LONGS_EQUAL(3, actualValues->size());
+  CHECK(actualValues->exists(L(1)));
+  EXPECT(assert_equal(point, actualValues->at<Point2>(L(1))));
+  EXPECT(assert_equal(Point2(4.0, 5.0), actualValues->at<Point2>(L(2))));
+  EXPECT(!actualValues->exists(L(3)));
+  EXPECT(!actualValues->exists(L(4)));
+}
+
+// A dynamically stored 3D track vertex and its edges survive a round trip.
+TEST(dataSet, writeG2oDynamicPoint3) {
+  const auto [graph, fixed] =
+      readG2o(findExampleDataFile("edge_se3_trackxyz_example"), true);
+  const Point3 point = fixed->at<Point3>(L(9));
+  const string filename = outputFile(".dynamic3.g2o");
+  Values values(*fixed);
+  values.erase(L(9));
+  CHECK_EXCEPTION(writeG2o(*graph, values, filename), std::invalid_argument);
+  values.insert(L(9), Vector{{2.0, 3.0}});
+  CHECK_EXCEPTION(writeG2o(*graph, values, filename), NoMatchFoundForFixed);
+  values.erase(L(9));
+  values.insert(L(9), Vector(point));
+  values.insert(V(10), Vector{{1.0, 2.0, 3.0}});
+  values.insert(L(11), Vector{{4.0, 5.0, 6.0}});
+  graph->push_back(graph->at(0));
+  NonlinearFactorGraph withVelocity(*graph);
+  withVelocity.emplace_shared<PriorFactor<Vector>>(
+      V(10), values.at<Vector>(V(10)), noiseModel::Unit::Create(3));
+
+  writeG2o(withVelocity, values, filename);
+  const auto [actualGraph, actualValues] = readG2o(filename, true);
+  EXPECT(assert_equal(*fixed, *actualValues, 1e-4));
+  EXPECT(assert_equal(*graph, *actualGraph, 1e-4));
+}
+
+// Unusable 2D observations do not turn other values into landmarks.
+TEST(dataSet, writeG2oSkipsInvalidDynamicPoint2) {
+  using BearingRangeFactor2D = BearingRangeFactor<Pose2, Point2>;
+  const auto model = noiseModel::Unit::Create(2);
+  Values values;
+  values.insert(0, Pose2());
+  values.insert(L(1), Vector{{1.0, 2.0, 3.0}});
+  values.insert(L(2), Vector{{1.0}});
+  NonlinearFactorGraph graph;
+  // The third landmark is missing from the values.
+  for (const size_t j : {1, 2, 3}) {
+    graph.emplace_shared<BearingRangeFactor2D>(0, L(j), Rot2(), 1.0, model);
+  }
+  // A default-constructed factor has no keys.
+  graph.emplace_shared<BearingRangeFactor2D>();
+
+  const string filename = outputFile(".invalid2.g2o");
+  writeG2o(graph, values, filename);
+  EXPECT(tokensOfLine(filename, "VERTEX_XY").empty());
+  const auto [actualGraph, actualValues] = readG2o(filename);
+  EXPECT_LONGS_EQUAL(1, actualValues->size());
+}
 
 /* ************************************************************************* */
 // Both Pose3 edge formats give a whitened translation error of 10.
