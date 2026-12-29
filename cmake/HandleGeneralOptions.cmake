@@ -55,7 +55,7 @@ option(GTSAM_SUPPORT_NESTED_DISSECTION      "Support Metis-based nested dissecti
 option(GTSAM_TANGENT_PREINTEGRATION         "Use new ImuFactor with integration on tangent space" ON)
 option(GTSAM_LIEGROUP_PREINTEGRATION        "Use NavState SE_2(3) Lie-group IMU preintegration by default (takes precedence over tangent preintegration)" OFF)
 option(GTSAM_SLOW_BUT_CORRECT_BETWEENFACTOR
-       "Use Local Jacobians in BetweenFactor and PriorFactor when provided by traits" ON)
+       "Use Local Jacobians in BetweenFactor, PriorFactor and ExpressionFactor when provided by traits" ON)
 option(GTSAM_SLOW_BUT_CORRECT_EXPMAP        "Use slower but correct expmap for Pose2"  ON)
 
 if (NOT GTSAM_SLOW_BUT_CORRECT_EXPMAP)
