@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -88,6 +89,16 @@ class GTSAM_EXPORT BatchJacobianFactorBase : public GaussianFactor,
 
   /// Convert compact storage to a dense-block JacobianFactor.
   virtual JacobianFactor toJacobianFactor() const = 0;
+
+  /// Frobenius norm of the stored Jacobian before applying the noise model.
+  virtual double unweightedJacobianNorm() const {
+    return toJacobianFactor().getA().norm();
+  }
+
+  /// Euclidean norm of the stored RHS before applying the noise model.
+  virtual double unweightedRhsNorm() const {
+    return toJacobianFactor().getb().norm();
+  }
 
  private:
   friend class internal::BatchJacobianFactorElimination;
@@ -401,6 +412,23 @@ class BatchJacobianFactor : public BatchJacobianFactorBase {
   void addBlocks(const std::vector<Matrix>& blocks,
                  std::index_sequence<Indices...>) {
     (addBlock<Indices>(blocks[Indices]), ...);
+  }
+
+  // Dense conversion assigns blocks in slot order. When a row repeats a
+  // key, only the last block for that key contributes to the stored matrix.
+  template <size_t Slot>
+  double blockSquaredNorm(size_t row) const {
+    const auto& slots = rowSlots_[row];
+    if (std::find(slots.begin() + Slot + 1, slots.end(), slots[Slot]) !=
+        slots.end()) {
+      return 0.0;
+    }
+    return std::get<Slot>(blocks_)[row].squaredNorm();
+  }
+
+  template <size_t... Slots>
+  double rowSquaredNorm(size_t row, std::index_sequence<Slots...>) const {
+    return (0.0 + ... + blockSquaredNorm<Slots>(row));
   }
 
   /// Copy one compact row block into its dense JacobianFactor block.
@@ -994,6 +1022,22 @@ class BatchJacobianFactor : public BatchJacobianFactorBase {
   /// Return the dimension of the variable at the given key iterator.
   DenseIndex getDim(const_iterator variable) const override {
     return static_cast<DenseIndex>(keyDims_.at(variable - begin()));
+  }
+
+  /// Accumulate only stored row blocks, without allocating structural zeros.
+  double unweightedJacobianNorm() const override {
+    double sum = 0.0;
+    for (size_t row = 0; row < rowSlots_.size(); ++row) {
+      sum += rowSquaredNorm(row, std::make_index_sequence<NumSlots>{});
+    }
+    return std::sqrt(sum);
+  }
+
+  /// Accumulate directly from the compact right-hand sides.
+  double unweightedRhsNorm() const override {
+    double sum = 0.0;
+    for (const auto& rhs : rhs_) sum += rhs.squaredNorm();
+    return std::sqrt(sum);
   }
 
   /// Return the compact key slot used by each row group and factor slot.

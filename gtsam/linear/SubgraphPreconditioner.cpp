@@ -277,6 +277,10 @@ void SubgraphPreconditioner::build(const GaussianFactorGraph &gfg, const KeyInfo
   } catch (const IndeterminateSystemException&) {
     // A connected sample may leave some coordinates unconstrained.
     if (gfg_subgraph.size() == gfg.size()) throw;
+    if (parameters_.verbosity()) {
+      cout << "SubgraphPreconditioner: indeterminate sample, retrying full-graph QR"
+           << endl;
+    }
     Rc1_ = *gfg.eliminateSequential(std::nullopt, EliminateQR);
   }
 }

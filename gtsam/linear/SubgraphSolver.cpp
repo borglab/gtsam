@@ -47,6 +47,10 @@ SubgraphSolver::SubgraphSolver(const GaussianFactorGraph &Ab,
     // Connectivity does not imply full column rank. Retry with every row
     // exactly once, leaving no constraints for the iterative correction.
     if (Ab1.size() == Ab.size()) throw;
+    if (parameters_.verbosity()) {
+      cout << "SubgraphSolver: indeterminate sample, retrying full-graph QR"
+           << endl;
+    }
     net = Ab.eliminateSequential(ordering, EliminateQR);
     pc_ = std::make_shared<SubgraphPreconditioner>(
         GaussianFactorGraph{}, *net, net->optimize());

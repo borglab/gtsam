@@ -256,13 +256,16 @@ vector<size_t> SubgraphBuilder::unary(const GaussianFactorGraph &gfg) const {
 vector<size_t> SubgraphBuilder::natural_chain(
     const GaussianFactorGraph &gfg) const {
   vector<size_t> chainFactorIndices;
-  size_t index = 0;
-  for (const GaussianFactor::shared_ptr &gf : gfg) {
-    if (gf->size() == 2) {
-      const Key k0 = gf->keys()[0], k1 = gf->keys()[1];
-      if ((k1 - k0) == 1 || (k0 - k1) == 1) chainFactorIndices.push_back(index);
+  // Distinct consecutive pairs form a forest. Taking at most one edge per
+  // pair makes the n-1 edge check sufficient to establish connectivity.
+  std::set<Key> starts;
+  for (size_t index = 0; index < gfg.size(); ++index) {
+    const auto& factor = gfg[index];
+    if (factor->size() != 2) continue;
+    const auto [lower, upper] = std::minmax(factor->keys()[0], factor->keys()[1]);
+    if (upper - lower == 1 && starts.insert(lower).second) {
+      chainFactorIndices.push_back(index);
     }
-    index++;
   }
   return chainFactorIndices;
 }
@@ -341,6 +344,10 @@ Subgraph SubgraphBuilder::operator()(const GaussianFactorGraph &gfg) const {
   // Build spanning tree.
   const vector<size_t> tree = buildTree(gfg, weights);
   if (tree.size() != n - 1) {
+    if (p.skeletonType == SubgraphBuilderParameters::NATURALCHAIN) {
+      throw std::runtime_error(
+          "SubgraphBuilder requires a complete chain of consecutive keys");
+    }
     throw std::runtime_error(
         "SubgraphBuilder::operator() failure: tree.size() != n-1, might be caused by disconnected graph");
   }
@@ -394,7 +401,8 @@ SubgraphBuilder::Weights SubgraphBuilder::weights(
                                : hf->information().norm());
         } else if (const auto* batch =
                        dynamic_cast<const BatchJacobianFactorBase*>(gf.get())) {
-          weight.push_back(norm(batch->toJacobianFactor()));
+          weight.push_back(rhs ? batch->unweightedRhsNorm()
+                               : batch->unweightedJacobianNorm());
         } else {
           throw std::invalid_argument(
               "SubgraphBuilder cannot compute a norm for this factor type");

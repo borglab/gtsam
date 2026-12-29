@@ -104,7 +104,7 @@ struct GTSAM_EXPORT SubgraphBuilderParameters {
 
   enum Skeleton {
     /* augmented tree */
-    NATURALCHAIN = 0, /* natural ordering of the graph */
+    NATURALCHAIN = 0,  ///< First factor per consecutive key pair, no gaps.
     BFS,              /* breadth-first search tree */
     KRUSKAL,          /* maximum weighted spanning tree */
   } skeletonType;

@@ -18,6 +18,7 @@
 #include <gtsam/linear/SubgraphSolver.h>
 
 #include <tests/smallExample.h>
+#include <gtsam/base/utilities.h>
 #include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/iterative.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
@@ -31,6 +32,7 @@
 #include <CppUnitLite/TestHarness.h>
 
 #include <limits>
+#include <numeric>
 #include <set>
 
 using namespace std;
@@ -154,6 +156,61 @@ TEST(SubgraphSolver, CompactUnaryWeight) {
 }
 
 /* ************************************************************************* */
+// Norm weighting must not materialize all 10,000 columns for each row.
+TEST(SubgraphSolver, WideBatchWeights) {
+  struct CompactOnly : BatchJacobianFactor<1, 1, 1> {
+    using BatchJacobianFactor::BatchJacobianFactor;
+    JacobianFactor toJacobianFactor() const override {
+      throw logic_error("Unexpected dense batch conversion");
+    }
+  };
+  constexpr size_t count = 10000;
+  KeyVector keys(count);
+  iota(keys.begin(), keys.end(), Key{0});
+  auto batch = std::make_shared<CompactOnly>(keys, vector<size_t>(count, 1));
+  GaussianFactorGraph graph;
+  for (DenseIndex i = 1; i < static_cast<DenseIndex>(count); ++i) {
+    batch->addRow({i - 1, i}, {-I_1x1, I_1x1}, Vector1{1.0});
+    graph.add(i - 1, -I_1x1, i, I_1x1, Vector1{1.0});
+  }
+  graph.push_back(batch);
+  using Params = SubgraphBuilderParameters;
+  Params params;
+  params.skeletonType = Params::NATURALCHAIN;
+  params.augmentationFactor = 0.0;
+  for (auto scheme : {Params::RHS_2NORM, Params::LHS_FNORM}) {
+    params.skeletonWeight = scheme;
+    EXPECT_LONGS_EQUAL(count - 1, SubgraphBuilder(params)(graph).size());
+  }
+}
+
+/* ************************************************************************* */
+// Parallel measurements cannot supply a missing link. On a complete chain,
+// the second measurement must still contribute to the full objective.
+TEST(SubgraphSolver, NaturalChainCoverage) {
+  GaussianFactorGraph graph;
+  graph.add(0, I_1x1, Vector1{0.0});
+  graph.add(0, -I_1x1, 1, I_1x1, Vector1{1.0});
+  graph.add(1, I_1x1, 0, -I_1x1, Vector1{3.0});
+  graph.add(0, -I_1x1, 2, I_1x1, Vector1{3.0});
+  SubgraphBuilderParameters params;
+  params.skeletonType = SubgraphBuilderParameters::NATURALCHAIN;
+  params.skeletonWeight = SubgraphBuilderParameters::EQUAL;
+  params.augmentationFactor = 0.0;
+  const SubgraphBuilder builder(params);
+  CHECK_EXCEPTION(builder(graph), runtime_error);
+
+  graph.add(1, -I_1x1, 2, I_1x1, Vector1{1.0});
+  EXPECT(builder(graph).edgeIndices() == vector<size_t>({0, 1, 4}));
+  const auto solution =
+      SubgraphSolver(graph, SubgraphSolverParameters(params),
+                     Ordering::Natural(graph)).optimize();
+  EXPECT_DOUBLES_EQUAL(2.0, solution.at(1)(0), 1e-8);
+  EXPECT_DOUBLES_EQUAL(3.0, solution.at(2)(0), 1e-8);
+  EXPECT_DOUBLES_EQUAL(1.0, graph.error(solution), 1e-8);
+}
+
+/* ************************************************************************* */
 // Invalid norms must be rejected before sorting or masking even a prior.
 TEST(SubgraphSolver, NonfiniteNorm) {
   SubgraphBuilderParameters params;
@@ -212,6 +269,41 @@ TEST(SubgraphSolver, RankDeficientSample) {
       EXPECT_DOUBLES_EQUAL(1.0, graph.error(result.solution), 1e-8);
       // Full QR gives an exact split preconditioner for the normal matrix.
       if (budget == 0.0) EXPECT_LONGS_EQUAL(1, result.stats.iterations);
+    }
+  }
+}
+
+/* ************************************************************************* */
+// Each verbose consumer reports only its own full-graph retry. A successful
+// sample and the default silent mode should produce no retry messages.
+TEST(SubgraphSolver, RecoveryDiagnostics) {
+  SubgraphBuilderParameters params;
+  params.skeletonType = SubgraphBuilderParameters::BFS;
+  params.skeletonWeight = SubgraphBuilderParameters::EQUAL;
+  params.augmentationFactor = 0.0;
+  for (bool deficient : {false, true}) {
+    GaussianFactorGraph graph;
+    graph.add(0, I_1x1, Vector1{0.0});
+    graph.add(0, -I_1x1, 1, (deficient ? 0.0 : 1.0) * I_1x1, Vector1{0.0});
+    graph.add(0, -I_1x1, 1, I_1x1, Vector1{1.0});
+    for (bool verbose : {false, true}) {
+      SubgraphSolverParameters solverParams(params);
+      SubgraphPreconditionerParameters pcParams(params);
+      if (verbose) {
+        solverParams.setVerbosity("COMPLEXITY");
+        pcParams.verbosity_ = PreconditionerParameters::COMPLEXITY;
+      }
+      RedirectCout capture;
+      const SubgraphSolver solver(graph, solverParams, Ordering::Natural(graph));
+      SubgraphPreconditioner pc(pcParams);
+      pc.build(graph, KeyInfo(graph), {});
+      const string output = capture.str();
+      for (const string name : {"SubgraphSolver", "SubgraphPreconditioner"}) {
+        const string message = name + ": indeterminate sample, retrying full-graph QR";
+        const auto first = output.find(message);
+        EXPECT((first != string::npos) == (verbose && deficient));
+        EXPECT(first == output.rfind(message));
+      }
     }
   }
 }

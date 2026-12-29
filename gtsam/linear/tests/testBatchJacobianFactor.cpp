@@ -350,6 +350,20 @@ class TrackingFactor : public BatchJacobianFactor<2, 2, 3> {
   }
 };
 
+// The stored norms exclude noise scaling and match the final block written
+// to each key in a row, even when the first two slots coincide.
+TEST(BatchJacobianFactor, UnweightedNorms) {
+  using Batch = BatchJacobianFactor<1, 1, 1>;
+  const auto model = noiseModel::Diagonal::Sigmas(Vector2{2.0, 3.0});
+  Batch factor(KeyVector{0, 1}, {1, 1}, model);
+  factor.addRow({0, 1}, {3.0 * I_1x1, -4.0 * I_1x1}, Vector1{5.0});
+  factor.addRow({1, 1}, {99.0 * I_1x1, 12.0 * I_1x1}, Vector1{-2.0});
+  const JacobianFactor dense = factor.toJacobianFactor();
+  EXPECT_DOUBLES_EQUAL(dense.getA().norm(), factor.unweightedJacobianNorm(),
+                       1e-12);
+  EXPECT_DOUBLES_EQUAL(dense.getb().norm(), factor.unweightedRhsNorm(), 1e-12);
+}
+
 // Weighted diagonal accumulation preserves dense semantics and compact storage,
 // including repeated additions and constrained rows' whitening convention.
 TEST(BatchJacobianFactor, HessianDiagonalWithoutDenseConversion) {
