@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <iostream>
 #include <optional>
 #include <tuple>
@@ -365,6 +366,8 @@ class MeasurementFactor<Model, std::tuple<States...>,
           "its observations.");
     if (this->keys_.empty())
       throw std::logic_error("Use an epoch constructor to add observations");
+    if (!std::isfinite(measured))
+      throw std::invalid_argument("GNSS measurement must be finite");
     if (!epoch_.empty()) Policy::checkKeys(rowKeyArray(0), keys);
     const bool allowZero = Rows::allowZeroFirst && epoch_.empty();
     Epoch<Model>::checkedSigma(sigma, allowZero);
@@ -431,6 +434,8 @@ class MeasurementFactor<Model, std::tuple<States...>,
 
   /// During construction, append a measurement and its standard deviation.
   /// For reference differences the first observation supplies the reference.
+  /// @throws std::invalid_argument for a nonfinite measurement or an invalid
+  /// sigma.
   /// @throws std::logic_error on any clone, including a reweighted clone.
   template <size_t Count = rowKeyCount, std::enable_if_t<Count == 0, int> = 0>
   void add(const Model& model, double measured, double sigma = 1.0) {

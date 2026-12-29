@@ -60,6 +60,21 @@ TEST(TestPseudorangeFactor, Constructor) {
 }
 
 // *************************************************************************
+// A missing observation must not enter a batch as NaN, because optimizers can
+// then return their initial estimate without an error.
+TEST(TestPseudorangeFactor, NonfiniteMeasurement) {
+  PseudorangeFactor factor(0, 1);
+  const gnss::Pseudorange model(sample::kSatPos);
+  for (const double invalid : {std::numeric_limits<double>::quiet_NaN(),
+                               std::numeric_limits<double>::infinity()}) {
+    CHECK_EXCEPTION(factor.add(model, invalid, 1.0), std::invalid_argument);
+  }
+  EXPECT_LONGS_EQUAL(0, factor.dim());
+  factor.add(model, sample::kPseudorange, 1.0);
+  EXPECT_LONGS_EQUAL(1, factor.dim());
+}
+
+// *************************************************************************
 TEST(TestPseudorangeFactor, Jacobians1) {
   // Synthetic example with exact error/derivatives:
   PseudorangeFactor factor(0, 1);
