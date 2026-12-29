@@ -1370,8 +1370,12 @@ class Similarity3 {
   gtsam::Vector7 localCoordinates(const gtsam::Similarity3& t2) const;
 
   // Lie group
-  static gtsam::Similarity3 Expmap(const gtsam::Vector7& v);
-  static gtsam::Vector7 Logmap(const gtsam::Similarity3& s);
+  static gtsam::Similarity3 Expmap(
+      const gtsam::Vector7& v,
+      gtsam::OptionalJacobian<7, 7> Hv = nullptr);
+  static gtsam::Vector7 Logmap(
+      const gtsam::Similarity3& s,
+      gtsam::OptionalJacobian<7, 7> Hs = nullptr);
   gtsam::Similarity3 expmap(const gtsam::Vector7& v) const;
   gtsam::Vector7 logmap(const gtsam::Similarity3& g) const;
 

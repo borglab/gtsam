@@ -148,22 +148,22 @@ class GTSAM_EXPORT Similarity3 : public MatrixLieGroup<Similarity3, 7, 4> {
 
   using LieAlgebra = Matrix4;
 
-  /** Log map at the identity
+  /** Log map at the identity, with optional derivative
    * \f$ [R_x,R_y,R_z, t_x, t_y, t_z, \lambda] \f$
    */
-  static Vector7 Logmap(const Similarity3& s);
+  static Vector7 Logmap(const Similarity3& s, OptionalJacobian<7, 7> Hs = {});
 
-  /** Exponential map at the identity
+  /** Exponential map at the identity, with optional derivative
    */
-  static Similarity3 Expmap(const Vector7& v);
+  static Similarity3 Expmap(const Vector7& v, OptionalJacobian<7, 7> Hv = {});
 
   /// Chart at the origin
   struct ChartAtOrigin {
-    static Similarity3 Retract(const Vector7& v) {
-      return Similarity3::Expmap(v);
+    static Similarity3 Retract(const Vector7& v, ChartJacobian Hv = {}) {
+      return Similarity3::Expmap(v, Hv);
     }
-    static Vector7 Local(const Similarity3& other) {
-      return Similarity3::Logmap(other);
+    static Vector7 Local(const Similarity3& other, ChartJacobian Hother = {}) {
+      return Similarity3::Logmap(other, Hother);
     }
   };
 
@@ -228,9 +228,6 @@ class GTSAM_EXPORT Similarity3 : public MatrixLieGroup<Similarity3, 7, 4> {
       ar & BOOST_SERIALIZATION_NVP(s_);
     }
   #endif
-
-  /// Calculate expmap and logmap coefficients.
-  static Matrix3 GetV(Vector3 w, double lambda);
 
   /// @}
 };

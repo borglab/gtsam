@@ -606,6 +606,63 @@ TEST(Similarity3 , LieGroupDerivatives) {
 }
 
 //******************************************************************************
+// Checks the Jacobians of retract and localCoordinates.
+TEST(Similarity3, ChartDerivatives) {
+  CHECK_CHART_DERIVATIVES(id, id);
+  CHECK_CHART_DERIVATIVES(id, T2);
+  CHECK_CHART_DERIVATIVES(T2, id);
+  CHECK_CHART_DERIVATIVES(T2, T4);
+}
+
+//******************************************************************************
+namespace similarity3_derivatives {
+
+// Tangent vectors that combine zero, small, and large rotations and scales.
+std::vector<Vector7> tangentVectors() {
+  const Vector3 axis = Vector3(1, -2, 3).normalized(), u(0.4, -0.5, 0.6);
+  std::vector<Vector7> result;
+  for (const double theta : {0.0, 1e-7, 1e-4, 2e-3, 0.5, 3.1}) {
+    for (const double lambda : {0.0, 1e-7, -4e-5, 1e-3, -0.2, 1.5}) {
+      Vector7 xi;
+      xi << theta * axis, u, lambda;
+      result.push_back(xi);
+    }
+  }
+  return result;
+}
+
+// Compares the closed-form Expmap Jacobian with its series in the adjoint map,
+// which is accurate where numerical derivatives are not.
+TEST(Similarity3, ExpmapDerivative) {
+  for (const Vector7& xi : tangentVectors()) {
+    const int numTerms = 50;
+    const Matrix7 ad = Similarity3::adjointMap(xi);
+    Matrix7 term = I_7x7, expectedH = I_7x7;
+    for (int k = 2; k <= numTerms; ++k) {
+      term = -term * ad / k;
+      expectedH += term;
+    }
+
+    Matrix7 actualH;
+    const Similarity3 actual = Similarity3::Expmap(xi, actualH);
+    EXPECT(assert_equal(expm<Similarity3>(xi, numTerms), actual, 1e-12));
+    EXPECT(assert_equal(expectedH, actualH, 1e-12));
+  }
+}
+
+// Checks that the Logmap Jacobian is the inverse of the Expmap Jacobian.
+TEST(Similarity3, LogmapDerivative) {
+  for (const Vector7& xi : tangentVectors()) {
+    Matrix7 Hxi, HS;
+    const Similarity3 S = Similarity3::Expmap(xi, Hxi);
+    EXPECT(assert_equal(xi, Similarity3::Logmap(S, HS)));
+    EXPECT(assert_equal(Matrix(I_7x7), Matrix(HS * Hxi)));
+  }
+}
+
+}  // namespace similarity3_derivatives
+
+//******************************************************************************
 TEST(Similarity3, Vec) {
   const Rot3 R_test = Rot3::Rodrigues(0.1, 0.2, 0.3);
   const Point3 t_test(0.4, 0.5, 0.6);

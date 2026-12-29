@@ -64,15 +64,15 @@ constexpr bool hasNoJacobians =
 // Verifies that automatic Lie-group traits reflect derivative availability.
 TEST(LieGroupDerivatives, TraitIntrospection) {
   CHECK(hasAllJacobians<SO3>);
+  CHECK(hasAllJacobians<Similarity3>);
   CHECK(hasNoJacobians<SO4>);
   CHECK(hasNoJacobians<Similarity2>);
-  CHECK(hasNoJacobians<Similarity3>);
   CHECK(hasNoJacobians<SL4>);
 
   CHECK(internal::HasLocalJacobians<SO3>::value);
+  CHECK(internal::HasLocalJacobians<Similarity3>::value);
   CHECK(!internal::HasLocalJacobians<SO4>::value);
   CHECK(!internal::HasLocalJacobians<Similarity2>::value);
-  CHECK(!internal::HasLocalJacobians<Similarity3>::value);
   CHECK(!internal::HasLocalJacobians<SL4>::value);
 }
 
