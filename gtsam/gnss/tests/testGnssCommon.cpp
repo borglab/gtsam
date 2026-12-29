@@ -18,11 +18,14 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/numericalDerivative.h>
+#include <gtsam/base/utilities.h>
 #include <gtsam/gnss/CarrierPhaseFactor.h>
 #include <gtsam/gnss/DopplerFactor.h>
 #include <gtsam/gnss/GnssCommon.h>
 #include <gtsam/gnss/GnssEpoch.h>
 #include <gtsam/gnss/PseudorangeFactor.h>
+#include <gtsam/inference/Symbol.h>
+#include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
 #include <array>
 #include <cmath>
@@ -193,7 +196,7 @@ struct CountingFactor : PseudorangeFactor {
   }
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<CountingFactor>(*this);
+    return cloneBatch(*this);
   }
 
   Vector3 antennaState(const Point3& point,
@@ -233,6 +236,7 @@ TEST(GnssEpoch, ConstrainedLinearization) {
   const auto factor = std::dynamic_pointer_cast<CountingFactor>(
       CountingFactor().cloneWithNewNoiseModel(noise));
   CHECK(factor);
+  CHECK_EXCEPTION(factor->add({kSatelliteEcef, 0.0}, 2.0), std::logic_error);
   const Values values = receiverValues();
   const auto linear =
       std::dynamic_pointer_cast<JacobianFactor>(factor->linearize(values));
@@ -247,6 +251,101 @@ TEST(GnssEpoch, ConstrainedLinearization) {
   CHECK(model);
   EXPECT(assert_equal(Vector2(0, 1), model->sigmas()));
   EXPECT(assert_equal(noise->mu(), model->mu()));
+}
+
+// Cloning always completes the copy without changing the source or equality.
+TEST(GnssEpoch, CompletedClones) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.0);
+  const gnss::Pseudorange model(kSatelliteEcef, 0.0);
+  auto batch = std::make_shared<PseudorangeFactor>(0, 1, huber);
+  const auto checkClone = [&](const NonlinearFactor::shared_ptr& copy) {
+    const auto clone = std::dynamic_pointer_cast<PseudorangeFactor>(copy);
+    CHECK(clone);
+    EXPECT(clone->equals(*batch));
+    EXPECT(batch->equals(*clone));
+    EXPECT(clone->robust() == huber);
+    CHECK_EXCEPTION(clone->add(model, 2.3e7), std::logic_error);
+    EXPECT(batch->equals(*clone));
+  };
+  checkClone(batch->clone());
+  batch->add(model, 2.1e7, 2.0);
+  batch->add(model, 2.2e7, 2.0);
+  checkClone(batch->clone());
+  checkClone(batch->clone()->clone());
+  checkClone(batch->cloneWithNewNoiseModel(batch->noiseModel()));
+  NonlinearFactorGraph graph;
+  graph.add(batch);
+  checkClone(graph.clone().at(0));
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  const auto renamed = std::dynamic_pointer_cast<PseudorangeFactor>(
+      batch->rekey(KeyVector{3, 4}));
+  CHECK(renamed);
+  CHECK_EXCEPTION(renamed->add(model, 2.3e7), std::logic_error);
+#endif
+}
+
+// A base-pointer replacement must survive a rejected append and further clones.
+TEST(GnssEpoch, ReweightedBatch) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.0);
+  const gnss::Pseudorange model(kSatelliteEcef, 0.0);
+  PseudorangeFactor batch(0, 1, huber);
+  batch.add(model, 2.1e7, 2.0);
+  batch.add(model, 2.2e7, 2.0);
+  const NoiseModelFactor* base = &batch;
+  const auto unit = noiseModel::Unit::Create(2);
+  const auto factor = std::dynamic_pointer_cast<PseudorangeFactor>(
+      base->cloneWithNewNoiseModel(unit));
+  CHECK(factor);
+  EXPECT(!factor->robust());
+  EXPECT(factor->epoch().robust() == huber);
+  const Values values = receiverValues();
+  const auto residual = factor->whitenedError(values);
+  const auto cost = factor->error(values);
+  const auto linear = factor->linearize(values);
+  CHECK_EXCEPTION(factor->add(model, 2.3e7), std::logic_error);
+  EXPECT(factor->keys() == batch.keys());
+  EXPECT(factor->epoch().equals(batch.epoch()));
+  EXPECT(factor->noiseModel() == unit);
+  EXPECT_LONGS_EQUAL(2, factor->dim());
+  EXPECT(assert_equal(residual, factor->whitenedError(values)));
+  EXPECT_DOUBLES_EQUAL(cost, factor->error(values), 0.0);
+  EXPECT(linear->equals(*factor->linearize(values)));
+
+  const auto checkClosed = [&](const NonlinearFactor::shared_ptr& copy) {
+    const auto clone = std::dynamic_pointer_cast<PseudorangeFactor>(copy);
+    CHECK(clone);
+    CHECK_EXCEPTION(clone->add(model, 2.3e7), std::logic_error);
+  };
+  checkClosed(factor->clone());
+  checkClosed(factor->cloneWithNewNoiseModel(batch.noiseModel()));
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  checkClosed(factor->rekey(KeyVector{3, 4}));
+#endif
+  EXPECT(!factor->equals(batch));
+  EXPECT(batch.robust() == huber);
+  RedirectCout capture;
+  factor->print();
+  const auto output = capture.str();
+  EXPECT(output.find("active noise model: unit") != std::string::npos);
+  EXPECT(output.find("input estimator: huber") != std::string::npos);
+  EXPECT(output.find("completed batch (add disabled)") != std::string::npos);
+}
+
+// Replacing correlated noise closes the batch before validating new row keys.
+TEST(GnssEpoch, ReweightedReference) {
+  SatelliteDifferencePseudorangeFactor batch(0);
+  const gnss::Pseudorange model(kSatelliteEcef, 0.0);
+  batch.add(1, model, 0.0, 0.5);
+  batch.add(2, model, 1.0);
+  batch.add(3, model, 2.0);
+  const auto copy =
+      std::dynamic_pointer_cast<SatelliteDifferencePseudorangeFactor>(
+          batch.cloneWithNewNoiseModel(noiseModel::Unit::Create(2)));
+  CHECK(copy);
+  CHECK_EXCEPTION(copy->add(4, model, 3.0), std::logic_error);
+  EXPECT(copy->keys() == batch.keys());
+  EXPECT(copy->epoch().equals(batch.epoch()));
+  EXPECT_LONGS_EQUAL(2, copy->dim());
 }
 
 }  // namespace antenna_evaluation
@@ -681,6 +780,86 @@ TEST(GnssEpoch, SingleObservationDoubleDifferenceUnwhitenedError) {
       EXPECT_LONGS_EQUAL(H[i].cols(), linear->getDim(linear->begin() + i));
     }
   }
+}
+
+/* ************************************************************************* */
+// Row indices include the reference even when a batch has no residuals.
+TEST(GnssEpoch, ObservationIndices) {
+  PseudorangeFactor code(0, 1);
+  CHECK_EXCEPTION(code.observationKeys(0), std::out_of_range);
+  code.add({kSatelliteEcef, 0.0}, 1.0);
+  EXPECT(code.observationKeys(0).empty());
+  CHECK_EXCEPTION(code.observationKeys(1), std::out_of_range);
+  SingleDifferenceDopplerFactor rate(0);
+  rate.add({kSatelliteEcef, Vector3::Zero(), kReceiverEcef}, 1.0);
+  EXPECT(rate.observationKeys(0).empty());
+  EXPECT_LONGS_EQUAL(0, rate.dim());
+  CHECK_EXCEPTION(rate.observationKeys(1), std::out_of_range);
+}
+
+// Repeated ambiguities keep their observation order and follow key changes.
+TEST(GnssEpoch, ObservationKeys) {
+  const Key n1 = Symbol('n', 1), n2 = Symbol('n', 2);
+  const gnss::CarrierPhase phase(0.25, kSatelliteEcef, 0.0);
+  CarrierPhaseFactor batch(0, 1);
+  batch.add(n1, phase, 10.0);
+  const KeyVector saved = batch.observationKeys(0);
+  batch.add(n2, phase, 20.0);
+  batch.add(n1, phase, 30.0);
+  EXPECT(batch.keys() == KeyVector({0, 1, n1, n2}));
+  EXPECT(saved == KeyVector{n1});
+  EXPECT(batch.observationKeys(1) == KeyVector{n2});
+  EXPECT(batch.observationKeys(2) == saved);
+  CHECK_EXCEPTION(batch.observationKeys(3), std::out_of_range);
+  const auto copy =
+      std::dynamic_pointer_cast<CarrierPhaseFactor>(batch.clone());
+  EXPECT(copy->observationKeys(2) == saved);
+  CHECK_EXCEPTION(copy->add(Symbol('n', 3), phase, 40.0), std::logic_error);
+  EXPECT(copy->equals(batch));
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  const auto renamed = std::dynamic_pointer_cast<CarrierPhaseFactor>(
+      batch.rekey(KeyVector{0, 1, 2, 3}));
+  EXPECT(renamed->observationKeys(2) == KeyVector{2});
+#endif
+}
+
+// Adding a new first-role key shifts columns without changing earlier rows.
+TEST(GnssEpoch, ObservationKeyRoles) {
+  const gnss::Pseudorange code(kSatelliteEcef, 0.0);
+  const gnss::CarrierPhase phase(0.25, kSatelliteEcef, 0.0);
+  UndifferencedPseudorangeFactor pppCode(0, 1, 2);
+  pppCode.add(3, gnss::AtmosphericPseudorange(code), 10.0);
+  EXPECT(pppCode.observationKeys(0) == KeyVector{3});
+  UndifferencedCarrierPhaseFactor ppp(0, 1, 2);
+  ppp.add(3, 4, gnss::AtmosphericCarrierPhase(phase), 10.0);
+  EXPECT(ppp.observationKeys(0) == KeyVector({3, 4}));
+  DifferentialPseudorangeFactor corrected(0, 1);
+  corrected.add(3, code, 10.0);
+  EXPECT(corrected.observationKeys(0) == KeyVector{3});
+
+  SatelliteDifferenceCarrierPhaseFactor batch(0);
+  batch.add(3, 4, phase, 10.0, 0.25);
+  EXPECT_LONGS_EQUAL(0, batch.dim());
+  const auto ref = batch.observationKeys(0);
+  batch.add(5, 6, phase, 20.0);
+  batch.add(3, 6, phase, 30.0);
+  EXPECT(ref == KeyVector({3, 4}));
+  EXPECT(batch.observationKeys(0) == ref);
+  EXPECT(batch.observationKeys(1) == KeyVector({5, 6}));
+  EXPECT(batch.observationKeys(2) == KeyVector({3, 6}));
+  EXPECT(batch.keys() == KeyVector({0, 3, 5, 4, 6}));
+
+  const auto format = [](Key key) { return "K" + std::to_string(key); };
+  RedirectCout capture;
+  batch.print("", format);
+  ppp.print("", format);
+  const auto output = capture.str();
+  EXPECT(output.find("row 0 (reference)  correction=K3  ambiguity=K4  "
+                     "measured=10  input sigma=0.25") != std::string::npos);
+  EXPECT(output.find("row 2  correction=K3  ambiguity=K6") !=
+         std::string::npos);
+  EXPECT(output.find("row 0  ionosphere=K3  ambiguity=K4") !=
+         std::string::npos);
 }
 
 /* ************************************************************************* */

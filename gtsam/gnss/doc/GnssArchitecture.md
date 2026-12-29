@@ -439,6 +439,44 @@ With a fixed reference ($\sigma_j=0$), each whitened row already corresponds to 
 
 Keep the clock explicit with `ReceiverDifference*` or `Differential*` to share it between code and phase or to link it across epochs.
 
+### 4.3. Construction, cloning and noise models
+
+Construction starts with the shared receiver keys and includes one `add()` call per observation.
+During construction, each addition binds the observation keys and derives the active noise model from the input sigmas and estimator.
+Finish construction before sharing the factor, inserting it into a graph or using it for evaluation or linearization.
+After construction, use only const operations. The original factor follows this convention without a separate finalization call or a state change on first use.
+
+Every GNSS measurement factor implements `clone()` with `return cloneBatch(*this);`.
+The helper copies the concrete type and disables `add()` on the copy, leaving the source untouched.
+This also covers graph cloning, rekeying and `NoiseModelFactor::cloneWithNewNoiseModel()`, which calls `clone()` before replacing the weights.
+An ordinary C++ copy preserves the source’s construction state. A shared pointer aliases the same object.
+
+`equals()` compares the measurements, keys, receiver configuration and active noise model independently of construction state.
+An ordinary clone and a clone with equivalent weights compare equal to the original.
+The epoch retains the input sigmas and estimator even after reweighting. See the [worked example](../gnss.md#active-weights-and-original-observations) for rebuilding a batch.
+
+### 4.4. Observation keys and graph columns
+
+The factor stores the shared constructor keys first, then distinct keys for each observation role in first-seen order.
+For example, three phase observations with (correction, ambiguity) pairs `(3, 4)`, `(5, 6)` and `(3, 6)` contribute four columns in key order `3, 5, 4, 6`.
+`BatchKeySlots` stores each observation's offsets within those groups. `observationKeys(2)` looks up the current keys and returns `[3, 6]`.
+This lookup follows rekeying and stays valid when an earlier group grows. The returned vector owns its keys.
+
+Observation policies derived from `EpochPolicyBase` inherit a generic key label and allow reuse within a role.
+Implement `rowKeyName(role)` to label printed keys and `checkKeys(first, next)` to restrict reuse after the first observation.
+For example, `DoubleDifferencePhasePolicy` checks that every target ambiguity differs from the reference ambiguity. It allows two targets to use the same key.
+See the [role table and examples](../gnss.md#keys-for-each-observation) for the order expected by each factor.
+
+### Saved batches
+
+GNSS measurement factors support round trips with the current format only.
+The reader checks each factor’s Boost class version before loading its data and rejects any mismatch.
+To use observations saved with an older format, rebuild the factors from the original inputs.
+
+Boost archives and Python pickles preserve the observations, their key bindings, the active noise model and the receiver configuration.
+Doppler observations store velocity gradients in ECEF. Standalone Doppler factors also store the epoch interval.
+A restored clone still rejects `add()`. Treat factors restored as part of a graph as immutable.
+
 ## 5. Antenna coordinates and derivatives
 
 `MeasurementFactor` stores the optional navigation-to-ECEF transform once per epoch and exposes it through `ecefTnav()`.
@@ -474,10 +512,8 @@ using DifferencedBodyRate = PoseVelocityMeasurementFactor<
     ReferenceDifferences>;
 ```
 
-Rebuild downstream binaries after changing the inheritance hierarchy.
+Rebuild downstream binaries after changing the receiver hierarchy.
 The concrete factor constructors and key order stay the same.
-Doppler archives now store ECEF gradients for all frames. The reader converts the previous versions of `DopplerFactor` (2), `DopplerFactorArm` (1) and both single-difference variants (4) on load.
-Older readers cannot load the new Doppler archive versions.
 
 **Taking the address of `add()` in C++.** Ordinary calls to `factor.add(model, measured, sigma)` are unchanged.
 `SingleDifferenceDopplerFactor`, `DoubleDifferencePseudorangeFactor` and their `Arm` variants now inherit `add()` as a member template.

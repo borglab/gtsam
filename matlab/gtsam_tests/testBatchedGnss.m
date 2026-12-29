@@ -82,6 +82,30 @@ end
 rangeModel = gtsam.gnss.Pseudorange(satellite, 0);
 phaseModel = gtsam.gnss.CarrierPhase(0.25, satellite, 0);
 
+% Row keys are zero-based copies and preserve all bits of each symbol.
+rows = gtsam.SatelliteDifferenceCarrierPhaseFactor(0);
+rows.add(3, key, phaseModel, 10);
+first = rows.observationKeys(0);
+assert(rows.dim() == 0 && isa(first, 'gtsam.KeyVector'));
+rows.add(5, 6, phaseModel, 11);
+rows.add(3, key, phaseModel, 12);
+assert(first.size() == 2 && first.at(0) == 3 && first.at(1) == key);
+first.clear();
+assert(rows.observationKeys(0).at(1) == key);
+assert(rows.observationKeys(2).at(1) == key);
+assert(carrierArm.observationKeys(0).at(0) == 3);
+assert(carrierArm.observationKeys(0).at(1) == 4);
+plain = gtsam.PseudorangeFactor(0, 1);
+plain.add(rangeModel, 10);
+assert(plain.observationKeys(0).empty());
+rejected = false;
+try
+    invalid = plain.observationKeys(1); %#ok<NASGU>
+catch exception
+    rejected = contains(exception.message, 'GNSS observation index');
+end
+assert(rejected);
+
 % Keyed batches use independent robust weights in residuals and linearization.
 robustPhase = gtsam.CarrierPhaseFactor(0, 1, huber);
 robustPhase.add(2, phaseModel, 8.75, 1);
@@ -136,6 +160,21 @@ assert(isa(epoch.model(0), 'gtsam.gnss.Pseudorange'));
 assert(epoch.measured(1) == 12 && epoch.sigma(0) == 1);
 assert(isa(rangeFactor.robust(), 'gtsam.noiseModel.mEstimator.Huber'));
 assert(abs(epoch.robust().weight(2) - 1.345 / 2) < 1e-12);
+reweighted = rangeFactor.cloneWithNewNoiseModel(gtsam.noiseModel.Unit.Create(2));
+assert(isempty(reweighted.robust()));
+assert(isa(reweighted.epoch().robust(), 'gtsam.noiseModel.mEstimator.Huber'));
+plainClone = rangeFactor.clone();
+assert(plainClone.equals(rangeFactor, 1e-12));
+for item = {plainClone, reweighted}
+    clone = item{1};
+    rejected = false;
+    try
+        clone.add(rangeModel, 10);
+    catch exception
+        rejected = contains(exception.message, 'Rebuild the batch');
+    end
+    assert(rejected && clone.epoch().size() == 2);
+end
 threw = false;
 try
     epoch.model(2);

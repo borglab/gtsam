@@ -47,6 +47,13 @@ struct EpochPolicyBase {
   static constexpr size_t rowKeyCount = RowKeys;
   static constexpr bool rowDependentSharedJacobian = false;
 
+  /// Label for custom policies without named observation keys.
+  static constexpr const char* rowKeyName(size_t) { return "key"; }
+
+  /// Most models allow observations to reuse a key in the same role.
+  static void checkKeys(const std::array<Key, RowKeys>&,
+                        const std::array<Key, RowKeys>&) {}
+
   /// No shared scalars remain when the receiver clock is eliminated.
   static auto sharedValues() {
     return std::make_pair(0.0, std::array<double, 0>{});
@@ -179,7 +186,12 @@ template <class Model, class States, class SharedScalars, class Policy,
           class Rows = IndependentRows>
 class MeasurementFactor;
 
-/// Expand the state and shared-scalar signatures into one typed evaluation.
+/**
+ * Build a batch with the constructor and a sequence of add() calls. Finish
+ * construction before sharing, evaluating or inserting the factor in a graph.
+ * Use only const operations thereafter. Graph insertion does not enforce this
+ * convention. Clones always reject add(), including reweighted clones.
+ */
 template <class Model, class Policy, class Rows, class... States,
           class... SharedScalars>
 class MeasurementFactor<Model, std::tuple<States...>,
@@ -207,6 +219,15 @@ class MeasurementFactor<Model, std::tuple<States...>,
   Epoch<Model> epoch_;
   Policy policy_;
   inline static constexpr Rows rows_{};
+  bool addDisabled_ = false;
+
+  /// Return a completed copy for clone(), including rekeying and reweighting.
+  template <class Derived>
+  static NonlinearFactor::shared_ptr cloneBatch(const Derived& batch) {
+    auto copy = std::make_shared<Derived>(batch);
+    copy->addDisabled_ = true;
+    return copy;
+  }
 
   using SharedKeys = std::array<Key, widths.size()>;
   using ReceiverJacobians =
@@ -268,7 +289,7 @@ class MeasurementFactor<Model, std::tuple<States...>,
   virtual Vector3 antennaState(const States&... states,
                                ReceiverJacobians* H) const = 0;
 
-  RowKeys observationKeys(size_t row) const {
+  RowKeys rowKeyArray(size_t row) const {
     RowKeys result{};
     if constexpr (rowKeyCount != 0) {
       for (size_t j = 0; j < rowKeyCount; ++j)
@@ -278,16 +299,16 @@ class MeasurementFactor<Model, std::tuple<States...>,
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-  /// Store the original observation models and their graph keys.
+  /// Store the original observations, clone restriction and graph key bindings.
   template <class Archive>
-  void serializeObservations(Archive& ar, bool allowZeroFirst = false) {
-    epoch_.serialize(ar, allowZeroFirst);
+  void serializeObservations(Archive& ar) {
+    epoch_.serialize(ar, Rows::allowZeroFirst);
+    ar& BOOST_SERIALIZATION_NVP(addDisabled_);
     if constexpr (rowKeyCount != 0) {
       std::vector<RowKeys> bindings;
       if constexpr (Archive::is_saving::value) {
         bindings.resize(epoch_.size());
-        for (size_t i = 0; i < epoch_.size(); ++i)
-          bindings[i] = observationKeys(i);
+        for (size_t i = 0; i < epoch_.size(); ++i) bindings[i] = rowKeyArray(i);
       }
       ar& BOOST_SERIALIZATION_NVP(bindings);
       if constexpr (Archive::is_loading::value) {
@@ -305,22 +326,20 @@ class MeasurementFactor<Model, std::tuple<States...>,
     }
   }
 
-  /// Serialize the concrete factor's noise-model base.
+  /// Serialize the current layout shared by all GNSS measurement factors.
   template <class Archive, class Derived>
-  static void serializeBase(Archive& ar, Derived& factor) {
-    ar.template register_type<IndependentRobust>();
-    ar& boost::serialization::make_nvp(
-        "Base", boost::serialization::base_object<NoiseModelFactor>(factor));
-  }
-
-  template <class Archive, class Derived>
-  void serializeBatch(Archive& ar, Derived& factor, LeverArm* arm = nullptr) {
+  void serializeBatch(Archive& ar, Derived& factor, unsigned version,
+                      LeverArm* arm = nullptr) {
+    if (version != boost::serialization::version<Derived>::value)
+      throw std::invalid_argument("Unsupported GNSS archive version");
     if constexpr (Rows::allowZeroFirst) {
       ar.template register_type<SharedReferenceGaussian>();
       ar.template register_type<SharedClockRobust>();
     }
-    serializeBase(ar, factor);
-    serializeObservations(ar, Rows::allowZeroFirst);
+    ar.template register_type<IndependentRobust>();
+    ar& boost::serialization::make_nvp(
+        "Base", boost::serialization::base_object<NoiseModelFactor>(factor));
+    serializeObservations(ar);
     if (arm) ar& boost::serialization::make_nvp("arm_", *arm);
     ar& boost::serialization::make_nvp("ecef_T_nav_", this->ecef_T_nav_);
   }
@@ -340,8 +359,13 @@ class MeasurementFactor<Model, std::tuple<States...>,
   // Prepare the noise before publishing any new keys or observations.
   void addObservation(const RowKeys& keys, const Model& model, double measured,
                       double sigma = 1.0) {
+    if (addDisabled_)
+      throw std::logic_error(
+          "Cannot append to a completed GNSS factor. Rebuild the batch from "
+          "its observations.");
     if (this->keys_.empty())
       throw std::logic_error("Use an epoch constructor to add observations");
+    if (!epoch_.empty()) Policy::checkKeys(rowKeyArray(0), keys);
     const bool allowZero = Rows::allowZeroFirst && epoch_.empty();
     Epoch<Model>::checkedSigma(sigma, allowZero);
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -405,8 +429,9 @@ class MeasurementFactor<Model, std::tuple<States...>,
  public:
   using NoiseModelFactor::unwhitenedError;
 
-  /// Append one measurement and its standard deviation in the same units.
+  /// During construction, append a measurement and its standard deviation.
   /// For reference differences the first observation supplies the reference.
+  /// @throws std::logic_error on any clone, including a reweighted clone.
   template <size_t Count = rowKeyCount, std::enable_if_t<Count == 0, int> = 0>
   void add(const Model& model, double measured, double sigma = 1.0) {
     addObservation({}, model, measured, sigma);
@@ -421,26 +446,53 @@ class MeasurementFactor<Model, std::tuple<States...>,
   /// Original models, measurements and sigmas, reusable in any receiver frame.
   const Epoch<Model>& epoch() const { return epoch_; }
 
-  /// Return the optional robust estimator for this batch.
+  /**
+   * Return a copy of the keys supplied to add() for observation i, in order.
+   * Shared constructor keys are excluded. Doppler returns an empty vector.
+   *
+   * | Model | Code | Phase |
+   * | ----- | ---- | ----- |
+   * | Standalone or known base | empty | ambiguity |
+   * | PPP | ionosphere | ionosphere, ambiguity |
+   * | Explicit correction | correction | correction, ambiguity |
+   *
+   * @param i Zero-based epoch index, including the reference at index zero.
+   * @throws std::out_of_range if i is outside [0, epoch().size()).
+   */
+  KeyVector observationKeys(size_t i) const {
+    if (i >= epoch_.size())
+      throw std::out_of_range("GNSS observation index out of range");
+    const auto keys = rowKeyArray(i);
+    return KeyVector(keys.begin(), keys.end());
+  }
+
+  /// Active estimator, or the requested estimator before the first add().
+  /// The original input remains available through epoch().robust().
   const Robust& robust() const {
-    if (const auto& noise = this->noiseModel()) {
-      if (const auto* robust =
-              dynamic_cast<const noiseModel::Robust*>(noise.get()))
-        return robust->robust();
-      static const Robust none;
-      return none;
-    }
-    return epoch_.robust();
+    if (!noiseModel_ && epoch_.empty()) return epoch_.robust();
+    if (const auto* robust =
+            dynamic_cast<const noiseModel::Robust*>(noiseModel_.get()))
+      return robust->robust();
+    static const Robust none;
+    return none;
   }
 
   /// Print the keys, measurement data and receiver configuration.
   void print(
       const std::string& s = "",
       const KeyFormatter& formatter = DefaultKeyFormatter) const override {
-    Base::print(s, formatter);
+    NonlinearFactor::print(s, formatter);
+    if (noiseModel_) noiseModel_->print("  active noise model: ");
+    if (addDisabled_) std::cout << "  completed batch (add disabled)\n";
     if constexpr (!std::is_empty_v<Policy>) policy_.print();
     if (ecef_T_nav_) ecef_T_nav_->print("ecef_T_nav: ");
-    epoch_.print();
+    epoch_.printRows([&](size_t i) {
+      if (Rows::allowZeroFirst && i == 0) std::cout << " (reference)";
+      const auto keys = rowKeyArray(i);
+      for (size_t role = 0; role < keys.size(); ++role)
+        std::cout << "  " << Policy::rowKeyName(role) << '='
+                  << formatter(keys[role]);
+    });
   }
 
   /// Compare the keys, receiver frame, policy and observations.
@@ -606,6 +658,8 @@ class MeasurementFactor<Model, std::tuple<States...>,
 /// Policy for range and phase models with an explicit or eliminated clock.
 template <class Model, size_t KeyCount, bool ModelTakesClock>
 struct RangePolicy : EpochPolicyBase<Model, KeyCount> {
+  static constexpr const char* rowKeyName(size_t) { return "ambiguity"; }
+
   static double predict(const Model& model, const Point3& antenna, double clock,
                         const std::array<double, KeyCount>& scalars,
                         Matrix13* H,
@@ -636,6 +690,10 @@ template <class Model, size_t ExtraKeys =
                            std::is_same_v<Model, CarrierPhase> ? 1 : 0>
 struct CorrectionPolicy : EpochPolicyBase<Model, 1 + ExtraKeys> {
   static constexpr size_t rowKeyCount = 1 + ExtraKeys;
+
+  static constexpr const char* rowKeyName(size_t role) {
+    return role == 0 ? "correction" : "ambiguity";
+  }
 
   static double predict(const Model& model, const Point3& antenna, double clock,
                         const std::array<double, rowKeyCount>& scalars,
@@ -668,6 +726,10 @@ struct PppPolicy
   static constexpr bool phase = std::is_same_v<Model, AtmosphericCarrierPhase>;
   static constexpr size_t rowKeyCount = phase ? 2 : 1;
   static constexpr bool rowDependentSharedJacobian = true;
+
+  static constexpr const char* rowKeyName(size_t role) {
+    return role == 0 ? "ionosphere" : "ambiguity";
+  }
 
   static auto sharedValues(double bias, double wet) {
     return std::make_pair(std::array{bias, wet}, std::array{C_LIGHT, 0.0});
@@ -716,6 +778,14 @@ class PositionMeasurementFactor
     }
     if (H) std::get<0>(*H).setIdentity();
     return point;
+  }
+
+ public:
+  /// Distinguish position from velocity even though Point3 aliases Vector3.
+  bool equals(const NonlinearFactor& expected,
+              double tol = 1e-9) const override {
+    return dynamic_cast<const PositionMeasurementFactor*>(&expected) &&
+           Base::equals(expected, tol);
   }
 };
 
@@ -772,8 +842,8 @@ class PoseMeasurementFactor
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   template <class Archive, class Derived>
-  void serializeBatch(Archive& ar, Derived& factor) {
-    Base::serializeBatch(ar, factor, &arm_);
+  void serializeBatch(Archive& ar, Derived& factor, unsigned version) {
+    Base::serializeBatch(ar, factor, version, &arm_);
   }
 #endif
 
@@ -818,6 +888,14 @@ class VelocityMeasurementFactor
           velocity, {}, H ? &std::get<0>(*H) : nullptr);
     if (H) std::get<0>(*H).setIdentity();
     return velocity;
+  }
+
+ public:
+  /// Distinguish velocity from position even though Point3 aliases Vector3.
+  bool equals(const NonlinearFactor& expected,
+              double tol = 1e-9) const override {
+    return dynamic_cast<const VelocityMeasurementFactor*>(&expected) &&
+           Base::equals(expected, tol);
   }
 };
 
@@ -866,8 +944,8 @@ class PoseVelocityMeasurementFactor
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   template <class Archive, class Derived>
-  void serializeBatch(Archive& ar, Derived& factor) {
-    Base::serializeBatch(ar, factor, &arm_);
+  void serializeBatch(Archive& ar, Derived& factor, unsigned version) {
+    Base::serializeBatch(ar, factor, version, &arm_);
   }
 #endif
 

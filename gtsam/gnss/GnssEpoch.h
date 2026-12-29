@@ -265,6 +265,7 @@ class Epoch {
   const Model& model(size_t i) const { return models_.at(i); }
   double measured(size_t i) const { return measured_.at(i); }
   double sigma(size_t i) const { return sigmas_.at(i); }
+  /// Estimator supplied when building the batch, retained after reweighting.
   const Robust& robust() const { return robust_; }
 
   /// Reserve capacity for one additional row before mutating key slots.
@@ -335,12 +336,20 @@ class Epoch {
 
   /// Print the stored observation count, measurements, sigmas and loss.
   void print() const {
+    printRows([](size_t) {});
+  }
+
+  /// Let a factor label each input row with its reference status and keys.
+  template <class PrintKeys>
+  void printRows(PrintKeys printKeys) const {
     std::cout << "  observations: " << models_.size() << '\n';
     for (size_t i = 0; i < models_.size(); ++i) {
-      std::cout << "  measured " << measured_[i] << ", sigma " << sigmas_[i]
-                << '\n';
+      std::cout << "  row " << i;
+      printKeys(i);
+      std::cout << "  measured=" << measured_[i]
+                << "  input sigma=" << sigmas_[i] << '\n';
     }
-    if (robust_) robust_->print("  robust: ");
+    if (robust_) robust_->print("  input estimator: ");
   }
 
   /// Compare models, measurements, sigmas and optional M-estimator.

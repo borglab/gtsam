@@ -18,6 +18,10 @@ For raw observations, choose the observable and the variables you want to estima
 | Estimate velocity from range rates | [Doppler](#2-velocity-from-doppler) with two clock bias keys, or `SingleDifferenceDopplerFactor` to eliminate clock drift |
 | Combine receivers or estimate satellite corrections | [Differential positioning](#3-differential-positioning) using the choices below |
 
+**Build each batch before using it.** The constructor and all calls to `add()` form one construction step.
+Once the observations are in place, treat the factor as immutable. Finish construction before sharing it, adding it to a graph, evaluating it or linearizing it.
+Every [clone](#active-weights-and-original-observations) is already complete. To change the observations, construct a new factor.
+
 ### Differential factor selection
 
 First decide whether to provide raw observations with satellite correction keys or rover-minus-base measurements from a known base.
@@ -58,9 +62,10 @@ The same arm can serve [code and phase factors](doc/UndifferencedGnssFactors.ipy
 
 To migrate a local-frame call, replace `LeverArm(b, omega, ecef_T_nav)` with `LeverArm(b, omega)` and pass `ecef_T_nav` to the factor as shown above.
 Read the transform with `factor.ecefTnav()` and the antenna geometry with `factor.arm()`.
-Doppler factors load the preceding local-frame archive versions and convert stored gradients to ECEF.
-Upgrade readers before sharing newly written Doppler archives with other installations.
-For unsupported older archive versions, rebuild saved graphs from the original observations.
+GNSS measurement factors read only the [current archive format](doc/GnssArchitecture.md#saved-batches).
+Keep the original observations so you can rebuild a graph if a Boost archive or Python pickle uses an older format.
+
+See [Inspecting a batch](#inspecting-a-batch) for examples of reweighting and looking up the keys of an observation.
 
 (gnss-standalone)=
 ## 1. Standalone positioning
@@ -177,3 +182,110 @@ A single satellite gives zero residual rows (`dim() == 0`).
 Every carrier-phase family estimates one ambiguity in cycles per signal or tracking arc.
 For known-base factors, those ambiguities represent between-receiver differences, and `DoubleDifference` contributes $\lambda_{\mathrm{ref}} N_{\mathrm{ref}} - \lambda_{\mathrm{target}} N_{\mathrm{target}}$ per target row.
 For integer ambiguity resolution and complete multi-epoch graphs, see [AmbiguityGraph](doc/AmbiguityGraph.ipynb), the [RTK and PPP example](../../python/gtsam/examples/gnss/RtkAndPppExample.ipynb), the [multi-epoch ambiguity tracking example](../../python/gtsam/examples/gnss/GnssAmbiguityTrackingExample.ipynb) (comparing all four Table 3 families with temporal links and a cycle slip), and the [GNSS hybrid ambiguity example](../../python/gtsam/examples/gnss/GnssHybridAmbiguityExample.ipynb).
+
+## Inspecting a batch
+
+### Active weights and original observations
+
+The original factor follows the GTSAM convention of const access after construction. Graph insertion and evaluation do not enforce that convention.
+A graph can share the same object with your code. An additional `add()` through any alias can change its keys, residual dimension and noise model, invalidating an optimizer’s variable index or cached linearization.
+
+Clones enforce the rule. Both `clone()` and `cloneWithNewNoiseModel()` return completed factors, including when called on an empty batch.
+Calling `add()` on a clone raises `std::logic_error` in C++, `RuntimeError` in Python or an error in MATLAB. You can still evaluate, linearize, clone or reweight it.
+A plain clone compares equal to its source. Reweighting changes the active model on the new copy only.
+
+Use `factor.noiseModel()` and `factor.robust()` to inspect the active weights.
+The epoch retains each input standard deviation and the estimator selected at construction.
+
+This Python example replaces Huber weighting with unit noise. When another observation arrives, it builds a new batch using the original estimator and sigmas.
+
+```python
+import gtsam
+import numpy as np
+
+huber = gtsam.noiseModel.mEstimator.Huber.Create(1.345)
+phase = gtsam.CarrierPhaseFactor(0, 1, huber)
+sat = np.array([0., 0., 10.])
+model = gtsam.gnss.CarrierPhase(0.25, sat, 0.)
+phase.add(2, model, 10., 0.02)
+phase.add(3, gtsam.gnss.CarrierPhase(0.25, 2 * sat, 0.), 20., 0.03)
+graph = gtsam.NonlinearFactorGraph()
+graph.add(phase)
+
+snapshot = phase.clone()
+assert snapshot.equals(phase, 1e-12)
+unit = phase.cloneWithNewNoiseModel(gtsam.noiseModel.Unit.Create(2))
+epoch = unit.epoch()
+assert unit.robust() is None and epoch.robust() is huber
+
+# A new observation calls for a new factor. Both clones are complete.
+extended = gtsam.CarrierPhaseFactor(0, 1, epoch.robust())
+for i in range(epoch.size()):
+    extended.add(*unit.observationKeys(i), epoch.model(i),
+                 epoch.measured(i), epoch.sigma(i))
+extended.add(2, model, 10.1, 0.02)
+assert extended.dim() == 3 and phase.dim() == 2
+```
+
+Omit the estimator argument for Gaussian weighting. To keep unit weights, replace the model after building the extended batch using `Unit.Create(extended.dim())`.
+Reuse the same constructor keys, frame, lever arm and time interval whenever they apply.
+
+### Keys for each observation
+
+`factor.keys()` lists each graph variable once. `factor.observationKeys(i)` returns a copy of the keys passed to the corresponding `add()`, in argument order.
+C++ returns a `KeyVector`, Python a list and MATLAB a `gtsam.KeyVector`. All three exclude shared keys such as position, clock and wet delay.
+Use the same zero-based index as `epoch().model(i)` in all three languages.
+An index at or beyond `epoch().size()` raises `std::out_of_range` in C++ or `IndexError` in Python.
+
+| Observation | Code | Carrier phase |
+| --- | --- | --- |
+| Standalone or known base | `[]` | `[ambiguity]` |
+| Undifferenced (PPP) | `[ionosphere]` | `[ionosphere, ambiguity]` |
+| Explicit satellite correction | `[correction]` | `[correction, ambiguity]` |
+
+Doppler always returns an empty vector. When differencing satellites, observation zero is the reference even before any targets arrive.
+Double-difference carrier phase requires a distinct reference ambiguity. The examples use key 2 for the reference and repeat key 3 for two synthetic target observations. The factor has three observations, two residuals and three graph keys including the receiver.
+
+**C++**
+
+```cpp
+#include <gtsam/gnss/CarrierPhaseFactor.h>
+
+int main() {
+  gtsam::DoubleDifferenceCarrierPhaseFactor batch(0);
+  const gtsam::Point3 base(0, 0, 0), sat(0, 0, 10);
+  const gtsam::gnss::DifferencedCarrierPhase model(0.25, base, sat, sat);
+  for (gtsam::Key key : {2, 3, 3}) batch.add(key, model, 0.0, 0.02);
+  const gtsam::KeyVector reference = batch.observationKeys(0);  // {2}
+  const auto target = batch.observationKeys(1);                // {3}
+  return reference != target && target == batch.observationKeys(2) ? 0 : 1;
+}
+```
+
+**Python**
+
+```python
+import gtsam
+import numpy as np
+
+batch = gtsam.DoubleDifferenceCarrierPhaseFactor(0)
+sat = np.array([0., 0., 10.])
+model = gtsam.gnss.DifferencedCarrierPhase(0.25, np.zeros(3), sat, sat)
+for key in (2, 3, 3):
+    batch.add(key, model, 0., 0.02)
+assert [batch.observationKeys(i) for i in range(3)] == [[2], [3], [3]]
+```
+
+**MATLAB**
+
+```matlab
+batch = gtsam.DoubleDifferenceCarrierPhaseFactor(0);
+sat = [0; 0; 10];
+model = gtsam.gnss.DifferencedCarrierPhase(0.25, zeros(3, 1), sat, sat);
+for key = [2, 3, 3]
+    batch.add(key, model, 0, 0.02);
+end
+reference = batch.observationKeys(0);
+assert(reference.at(0) == 2);
+assert(batch.observationKeys(1).at(0) == 3 && batch.observationKeys(2).at(0) == 3);
+```

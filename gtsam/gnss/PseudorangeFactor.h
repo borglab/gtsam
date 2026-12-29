@@ -139,7 +139,7 @@ class GTSAM_EXPORT PseudorangeFactor
 #endif
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
  private:
@@ -148,9 +148,7 @@ class GTSAM_EXPORT PseudorangeFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 1)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    Base::serializeBatch(ar, *this);
+    Base::serializeBatch(ar, *this, version);
   }
 #endif
 };
@@ -220,7 +218,9 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
       : Base({receiverPositionKey, receiverClockBiasKey, tropoZenithWetKey},
              ecef_T_nav, robust) {}
 
-  /// Append one observation and its satellite-specific keys.
+  /// During construction, append an observation and its satellite-specific
+  /// keys.
+  /// @throws std::logic_error on any clone, including a reweighted clone.
   void add(Key slantIonoKey, const gnss::AtmosphericPseudorange& model,
            double measured, double sigma = 1.0) {
     this->addObservation({slantIonoKey}, model, measured, sigma);
@@ -246,7 +246,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
 #endif
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -265,9 +265,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 3)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this);
+    this->serializeBatch(ar, *this, version);
   }
 #endif
 };
@@ -322,7 +320,9 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
       : Base({poseKey, receiverClockBiasKey, tropoZenithWetKey}, ecef_T_nav,
              robust, arm) {}
 
-  /// Append one observation and its satellite-specific keys.
+  /// During construction, append an observation and its satellite-specific
+  /// keys.
+  /// @throws std::logic_error on any clone, including a reweighted clone.
   void add(Key slantIonoKey, const gnss::AtmosphericPseudorange& model,
            double measured, double sigma = 1.0) {
     this->addObservation({slantIonoKey}, model, measured, sigma);
@@ -364,7 +364,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
 #endif
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -385,9 +385,7 @@ class GTSAM_EXPORT UndifferencedPseudorangeFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 4)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this);
+    this->serializeBatch(ar, *this, version);
   }
 #endif
 };
@@ -476,7 +474,7 @@ class GTSAM_EXPORT PseudorangeFactorArm
 #endif
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -490,9 +488,7 @@ class GTSAM_EXPORT PseudorangeFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 1)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    Base::serializeBatch(ar, *this);
+    Base::serializeBatch(ar, *this, version);
   }
 #endif
 };
@@ -596,7 +592,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
 #endif
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
   void print(const std::string& s = "", const KeyFormatter& keyFormatter =
@@ -607,9 +603,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 6)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    Base::serializeBatch(ar, *this);
+    Base::serializeBatch(ar, *this, version);
   }
 #endif
 };
@@ -697,7 +691,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
 #endif
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
   void print(const std::string& s = "", const KeyFormatter& keyFormatter =
@@ -713,9 +707,7 @@ class GTSAM_EXPORT DoubleDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 6)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    Base::serializeBatch(ar, *this);
+    Base::serializeBatch(ar, *this, version);
   }
 #endif
 };
@@ -764,14 +756,15 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  /// Append a code observation with an explicit satellite correction key.
+  /// During construction, append a code observation and its correction key.
+  /// @throws std::logic_error on any clone, including a reweighted clone.
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
            double measured, double sigma = 1.0) {
     this->addObservation({differentialCorrectionKey}, model, measured, sigma);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
  private:
@@ -779,9 +772,7 @@ class GTSAM_EXPORT DifferentialPseudorangeFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 5)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this);
+    this->serializeBatch(ar, *this, version);
   }
 #endif
 };
@@ -846,14 +837,15 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
       const SharedNoiseModel& model = noiseModel::Unit::Create(1));
 #endif
 
-  /// Append a code observation with an explicit satellite correction key.
+  /// During construction, append a code observation and its correction key.
+  /// @throws std::logic_error on any clone, including a reweighted clone.
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
            double measured, double sigma = 1.0) {
     this->addObservation({differentialCorrectionKey}, model, measured, sigma);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
@@ -866,9 +858,7 @@ class GTSAM_EXPORT DifferentialPseudorangeFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 6)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this);
+    this->serializeBatch(ar, *this, version);
   }
 #endif
 };
@@ -910,7 +900,7 @@ class GTSAM_EXPORT ReceiverDifferencePseudorangeFactor
       : Base({receiverPositionKey, receiverClockBiasKey}, ecef_T_nav, robust) {}
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
  private:
@@ -918,9 +908,7 @@ class GTSAM_EXPORT ReceiverDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 1)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this);
+    this->serializeBatch(ar, *this, version);
   }
 #endif
 };
@@ -963,7 +951,7 @@ class GTSAM_EXPORT ReceiverDifferencePseudorangeFactorArm
       : Base({poseKey, receiverClockBiasKey}, ecef_T_nav, robust, arm) {}
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
  private:
@@ -971,9 +959,7 @@ class GTSAM_EXPORT ReceiverDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 1)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this);
+    this->serializeBatch(ar, *this, version);
   }
 #endif
 };
@@ -1019,14 +1005,15 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({receiverPositionKey}, ecef_T_nav, robust) {}
 
-  /// Append a code observation with an explicit satellite correction key.
+  /// During construction, append a code observation and its correction key.
+  /// @throws std::logic_error on any clone, including a reweighted clone.
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
            double measured, double sigma = 1.0) {
     this->addObservation({differentialCorrectionKey}, model, measured, sigma);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
  private:
@@ -1034,9 +1021,7 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactor
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 3)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this);
+    this->serializeBatch(ar, *this, version);
   }
 #endif
 };
@@ -1084,14 +1069,15 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
       const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
       : Base({poseKey}, ecef_T_nav, robust, arm) {}
 
-  /// Append a code observation with an explicit satellite correction key.
+  /// During construction, append a code observation and its correction key.
+  /// @throws std::logic_error on any clone, including a reweighted clone.
   void add(Key differentialCorrectionKey, const gnss::Pseudorange& model,
            double measured, double sigma = 1.0) {
     this->addObservation({differentialCorrectionKey}, model, measured, sigma);
   }
 
   NonlinearFactor::shared_ptr clone() const override {
-    return std::make_shared<This>(*this);
+    return cloneBatch(*this);
   }
 
  private:
@@ -1099,9 +1085,7 @@ class GTSAM_EXPORT SatelliteDifferencePseudorangeFactorArm
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int version) {
-    if (version != 3)
-      throw std::invalid_argument("Unsupported GNSS archive version");
-    this->serializeBatch(ar, *this);
+    this->serializeBatch(ar, *this, version);
   }
 #endif
 };
@@ -1113,16 +1097,16 @@ struct traits<SatelliteDifferencePseudorangeFactorArm>
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactor, 3)
-BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactorArm, 4)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 6)
-BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 6)
-BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactor, 5)
-BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactorArm, 6)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactor, 3)
-BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactorArm, 3)
-BOOST_CLASS_VERSION(gtsam::PseudorangeFactor, 1)
-BOOST_CLASS_VERSION(gtsam::PseudorangeFactorArm, 1)
-BOOST_CLASS_VERSION(gtsam::ReceiverDifferencePseudorangeFactor, 1)
-BOOST_CLASS_VERSION(gtsam::ReceiverDifferencePseudorangeFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactor, 5)
+BOOST_CLASS_VERSION(gtsam::UndifferencedPseudorangeFactorArm, 6)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactor, 8)
+BOOST_CLASS_VERSION(gtsam::DoubleDifferencePseudorangeFactorArm, 8)
+BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactor, 7)
+BOOST_CLASS_VERSION(gtsam::DifferentialPseudorangeFactorArm, 8)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactor, 5)
+BOOST_CLASS_VERSION(gtsam::SatelliteDifferencePseudorangeFactorArm, 5)
+BOOST_CLASS_VERSION(gtsam::PseudorangeFactor, 3)
+BOOST_CLASS_VERSION(gtsam::PseudorangeFactorArm, 3)
+BOOST_CLASS_VERSION(gtsam::ReceiverDifferencePseudorangeFactor, 3)
+BOOST_CLASS_VERSION(gtsam::ReceiverDifferencePseudorangeFactorArm, 3)
 #endif
