@@ -484,9 +484,9 @@ def solve_gnss_hybrid(
                         ),
                         rover.phase - base.phase, sig_phase_sd,
                     )
-                if code_factor.dim() >= 2:
+                if code_factor.epoch().size() >= 2:
                     graph.add(code_factor)
-                if phase_factor.dim() >= 2:
+                if phase_factor.epoch().size() >= 2:
                     graph.add(phase_factor)
 
     # Rover single-differenced ambiguity variables initialized to 0.0
