@@ -8,6 +8,7 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Vector.h>
 #include <gtsam/geometry/Pose2.h>
+#include <gtsam/geometry/Similarity2.h>
 #include <gtsam/geometry/Similarity3.h>
 #include <gtsam/navigation/ImuBias.h>
 #include <gtsam/nonlinear/PriorFactor.h>
@@ -76,19 +77,30 @@ TEST(PriorFactor, Pose2Jacobians) {
   values.insert(1, Pose2(1.2, 1.9, 0.5));
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-7, 1e-5);
 }
+
+// Verifies the Local Jacobian of a similarity prior at a nonzero residual.
+TEST(PriorFactor, Similarity3Jacobians) {
+  const Similarity3 prior(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1, 2, 3), 1.2);
+  PriorFactor<Similarity3> factor(
+      1, prior, noiseModel::Isotropic::Sigma(7, 0.1));
+
+  Values values;
+  values.insert(1, Similarity3(Rot3::RzRyRx(0.3, -0.1, 0.2),
+                               Point3(1.5, 1.8, 2.9), 0.9));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-7, 1e-5);
+}
 #endif
 
 // Verifies the identity fallback when Local Jacobians are unavailable.
-TEST(PriorFactor, Similarity3WithoutLocalJacobians) {
-  const Similarity3 prior;
-  PriorFactor<Similarity3> factor(
-      1, prior, noiseModel::Isotropic::Sigma(7, 0.1));
-  const Similarity3 value =
-      Similarity3::Expmap(Vector7{0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.1});
+TEST(PriorFactor, Similarity2WithoutLocalJacobians) {
+  const Similarity2 prior;
+  PriorFactor<Similarity2> factor(
+      1, prior, noiseModel::Isotropic::Sigma(4, 0.1));
+  const Similarity2 value = Similarity2::Expmap(Vector4{0.1, 0.2, 0.3, 0.1});
 
   Matrix actualH;
   factor.evaluateError(value, actualH);
-  EXPECT(assert_equal(Matrix7::Identity(), actualH));
+  EXPECT(assert_equal(Matrix4::Identity(), actualH));
 }
 
 /* ************************************************************************* */
