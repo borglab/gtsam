@@ -24,6 +24,7 @@
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/nonlinear/factorTesting.h>
+#include <gtsam/slam/BetweenFactor.h>
 
 using namespace gtsam;
 using Calib = Pose3Calibration;
@@ -101,6 +102,77 @@ TEST(NhcFactor, PitchAndLeverX) {
   EXPECT(assert_equal(truth, optimizer.values().at<Vector2>(M(0)), 1e-6));
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, optimizer.values(), 1e-5, 1e-6);
   CHECK_EXCEPTION(factor.leverArm(), std::logic_error);
+}
+
+// Reuse the same configuration with a random walk on angles and one
+// longitudinal correction shared by all four turning measurements.
+TEST(NhcFactor, SharedArmAndDriftingAngles) {
+  using symbol_shorthand::E;
+  using symbol_shorthand::L;
+  const Pose3 reference(kMountRotation, kLeverArm);
+  Calib calib(reference);
+  calib.add({Calib::Pitch, Calib::Yaw});
+  calib.add({Calib::Tx});
+  const double dx = -0.25;
+  const Vector3 arm = kLeverArm + dx * Vector3::UnitX();
+  const auto rw = noiseModel::Isotropic::Sigma(2, 0.05);
+  const auto noise = noiseModel::Isotropic::Sigma(2, 1e-4);
+  NonlinearFactorGraph graph;
+  Values initial;
+  initial.insert(L(0), 0.0);
+  const Vector2 angles[] = {{0.02, 0.03}, {0.025, 0.04},
+                            {0.03, 0.035}, {0.026, 0.029}};
+  graph.addPrior(E(0), angles[0], noiseModel::Isotropic::Sigma(2, 1e-5));
+  for (size_t i = 0; i < 4; ++i) {
+    const Vector3 omega{0, 0, i % 2 ? -0.4 : 0.4};
+    const Rot3 rotation = NhcFactor::MountRotation(angles[i], kMountRotation);
+    const Vector3 velocity = kPose.rotation().rotate(
+        rotation.rotate(Vector3{8, 0, 0}) - omega.cross(arm));
+    initial.insert(X(i), kPose);
+    initial.insert(V(i), velocity);
+    initial.insert(E(i), Vector2{0, 0});
+    graph.addPrior(X(i), kPose, noiseModel::Isotropic::Sigma(6, 1e-5));
+    graph.addPrior(V(i), velocity, noiseModel::Isotropic::Sigma(3, 1e-5));
+    if (i > 0) {
+      graph.add(BetweenFactor<Vector2>(E(i - 1), E(i), Vector2::Zero(), rw));
+    }
+    const NhcFactor factor(X(i), V(i), {E(i), L(0)}, omega, calib, noise);
+    EXPECT(factor.keys() == KeyVector({X(i), V(i), E(i), L(0)}));
+    graph.add(factor);
+  }
+  const Values result = LevenbergMarquardtOptimizer(graph, initial).optimize();
+  DOUBLES_EQUAL(dx, result.at<double>(L(0)), 1e-5);
+  for (size_t i = 0; i < 4; ++i) {
+    EXPECT(assert_equal(angles[i], result.at<Vector2>(E(i)), 1e-5));
+    const Pose3 frame = calib.resolve(result, {E(i), L(0)});
+    EXPECT(assert_equal(arm, frame.translation(), 1e-5));
+  }
+}
+
+// Check the order and derivatives of a scalar block followed by a vector.
+TEST(NhcFactor, MixedCalibrationJacobians) {
+  Calib calibration(Pose3(kMountRotation, kLeverArm));
+  calibration.add(M(1), {Calib::Tx});
+  calibration.add(M(0), {Calib::Yaw, Calib::Pitch});
+  const NhcFactor factor(X(0), V(0), kAngularVelocity, calibration, kModel);
+  Values values;
+  values.insert(X(0), kPose);
+  values.insert(V(0), kVelocity);
+  values.insert(M(0), Vector2{0.05, -0.12});
+  values.insert(M(1), -0.15);
+  EXPECT(factor.keys() == KeyVector({X(0), V(0), M(1), M(0)}));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-6);
+  Calib config(calibration.reference());
+  config.add({Calib::Tx});
+  config.add({Calib::Yaw, Calib::Pitch});
+  const NhcFactor other(X(0), V(0), {M(1), M(0)}, kAngularVelocity, config, kModel);
+  EXPECT(assert_equal(*factor.linearize(values), *other.linearize(values)));
+  CHECK_EXCEPTION(NhcFactor(X(0), V(0), kAngularVelocity, config, kModel),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(NhcFactor(X(0), V(0), {M(0), M(0)}, kAngularVelocity, config,
+                            kModel), std::invalid_argument);
+  CHECK_EXCEPTION(NhcFactor(X(0), V(0), {M(0), V(0)}, kAngularVelocity, config,
+                            kModel), std::invalid_argument);
 }
 
 // A nonidentity reference keeps its lever arm and zero correction roll

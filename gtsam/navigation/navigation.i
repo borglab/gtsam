@@ -970,10 +970,15 @@ class ScenarioRunner {
 class Pose3Calibration {
   enum Axis { Roll, Pitch, Yaw, Tx, Ty, Tz };
 
+  Pose3Calibration(const gtsam::Pose3& reference);
   Pose3Calibration(gtsam::Key key, const gtsam::Pose3& reference,
                    const std::vector<gtsam::Pose3Calibration::Axis>& axes);
+  void add(const std::vector<gtsam::Pose3Calibration::Axis>& axes);
+  void add(gtsam::Key key, const std::vector<gtsam::Pose3Calibration::Axis>& axes);
   size_t dim() const;
   gtsam::Pose3 resolve(const gtsam::Values& values) const;
+  gtsam::Pose3 resolve(const gtsam::Values& values,
+                       const gtsam::KeyVector& keys) const;
 };
 
 #include <gtsam/navigation/NhcFactor.h>
@@ -993,6 +998,12 @@ virtual class NhcFactor : gtsam::NoiseModelFactor {
             const gtsam::Pose3& body_P_vehicle,
             const gtsam::noiseModel::Base* model);
   NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
+            const gtsam::Vector3& angularVelocity,
+            const gtsam::Pose3Calibration& calibration,
+            const gtsam::noiseModel::Base* model);
+
+  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
+            const gtsam::KeyVector& calibrationKeys,
             const gtsam::Vector3& angularVelocity,
             const gtsam::Pose3Calibration& calibration,
             const gtsam::noiseModel::Base* model);

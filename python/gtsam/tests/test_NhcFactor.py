@@ -82,6 +82,27 @@ class TestNhcFactor(GtsamTestCase):
                                self.lever_arm + np.array([-0.2, 0, 0]))
         self.gtsamAssertEquals(frame.resolve(values), expected)
 
+    def test_shared_translation(self):
+        """Reuse one angle/offset configuration for two distinct epochs."""
+        reference = gtsam.Pose3(self.mount_rotation, self.lever_arm)
+        calib = Calib(reference)
+        calib.add([Calib.Pitch, Calib.Yaw])
+        calib.add([Calib.Tx])
+        values = gtsam.Values()
+        values.insert(M(2), 0.25)
+        for i in range(2):
+            angles = (i + 1) * self.mount_angles
+            values.insert(M(i), angles)
+            keys = [M(i), M(2)]
+            frame = calib.resolve(values, keys)
+            np.testing.assert_allclose(frame.translation(),
+                                       self.lever_arm + [0.25, 0, 0])
+            rotation = gtsam.NhcFactor.MountRotation(angles, self.mount_rotation)
+            self.gtsamAssertEquals(frame.rotation(), rotation)
+            factor = gtsam.NhcFactor(X(i), V(i), keys, self.angular_velocity,
+                                     calib, self.model)
+            self.assertEqual(list(factor.keys()), [X(i), V(i)] + keys)
+
     def test_calib_forward_backward_ambiguity(self):
         """Flipping [-pitch, yaw + pi] negates the forward axis and keeps error."""
         mount_angles = np.array([-0.05, 0.08])

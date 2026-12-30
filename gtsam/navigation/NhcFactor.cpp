@@ -19,6 +19,7 @@
 #include <gtsam/navigation/NhcFactor.h>
 #include <gtsam/navigation/VelocityAtFrame.h>
 
+#include <algorithm>
 #include <iostream>
 
 namespace gtsam {
@@ -45,12 +46,22 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
                      const Vector3& angularVelocity,
                      const Pose3Calibration& calibration,
                      const SharedNoiseModel& model)
+    : NhcFactor(poseKey, velocityKey, calibration.keys(), angularVelocity,
+                calibration, model) {}
+
+NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
+                     const KeyVector& calibrationKeys,
+                     const Vector3& angularVelocity,
+                     const Pose3Calibration& calibration,
+                     const SharedNoiseModel& model)
     : Base(model, KeyVector{poseKey, velocityKey}),
       angularVelocity_(angularVelocity),
       calibration_(calibration) {
-  if (calibration.dim()) {
-    const Key key = calibration.key();
-    if (key == poseKey || key == velocityKey)
+  if (calibrationKeys.size() != calibration.widths().size() ||
+      (!calibration.keys().empty() && calibrationKeys != calibration.keys()))
+    throw std::invalid_argument("Calibration keys do not match configuration");
+  for (Key key : calibrationKeys) {
+    if (std::find(keys_.begin(), keys_.end(), key) != keys_.end())
       throw std::invalid_argument("Duplicate factor input");
     keys_.push_back(key);
   }
@@ -84,12 +95,20 @@ Vector NhcFactor::unwhitenedError(const Values& values,
   auto* H_velocity = H ? &(*H)[kVelocity] : nullptr;
   if (size() == 2) return evaluateError(pose, velocity, H_pose, H_velocity);
   Pose3Calibration::Jacobian D_calibration;
-  const Pose3 frame = calibration_.resolve(values, H ? &D_calibration : nullptr);
+  const Pose3 frame =
+      calibration_.resolve(values, keys_, 2, H ? &D_calibration : nullptr);
   Matrix26 D_frame;
   const Vector2 error = lateralVerticalVelocity(
       pose, velocity, angularVelocity_, frame, H_pose, H_velocity,
       H ? &D_frame : nullptr);
-  if (H) (*H)[2].noalias() = D_frame * D_calibration;
+  if (H) {
+    size_t column = 0, slot = 2;
+    for (size_t width : calibration_.widths()) {
+      (*H)[slot].noalias() = D_frame * D_calibration.middleCols(column, width);
+      column += width;
+      ++slot;
+    }
+  }
   return error;
 }
 

@@ -24,9 +24,9 @@
 namespace gtsam {
 
 /**
- * A rigid frame with an ordered subset of its coordinates estimated at one key.
+ * A rigid frame with one state key per ordered group of free coordinates.
  * R = R_ref * Rz(yaw) * Ry(pitch) * Rx(roll), t = t_ref + [Tx, Ty, Tz].
- * Omitted corrections stay exactly zero. The state is a double for one axis
+ * Omitted corrections stay exactly zero. Each group uses a double for one axis
  * or a vector in the specified order for two to six axes.
  * @ingroup navigation
  */
@@ -54,10 +54,24 @@ class GTSAM_EXPORT Pose3Calibration {
   Pose3Calibration(Key key, const Pose3& reference,
                    const std::vector<Axis>& axes);
 
+  /// Append a group whose state key will be supplied by the factor.
+  /// Axes must be nonempty and unique across all groups.
+  void add(const std::vector<Axis>& axes);
+
+  /// Append a group with a distinct state key. Supply keys for all groups
+  /// or leave all keys to the factor.
+  void add(Key key, const std::vector<Axis>& axes);
+
+  /// State keys in group order, empty for a reusable unbound configuration.
+  const KeyVector& keys() const { return keys_; }
+
+  /// Number of Jacobian columns for each group in insertion order.
+  const std::vector<size_t>& widths() const { return widths_; }
+
   /// Number of estimated coordinates.
   size_t dim() const { return axes_.size(); }
 
-  /// State key. Throws if the entire frame is fixed.
+  /// State key. Throws unless exactly one key is bound.
   Key key() const;
 
   /// Reference frame before applying any corrections.
@@ -72,27 +86,41 @@ class GTSAM_EXPORT Pose3Calibration {
   /// Optionally differentiate the frame in right-local coordinates.
   Pose3 resolve(const Values& values, Jacobian* H) const;
 
-  /// Compare the ordered coordinates, state key and reference frame.
+  /// Resolve a reusable configuration with one key per group.
+  Pose3 resolve(const Values& values, const KeyVector& keys) const {
+    return resolve(values, keys, 0, nullptr);
+  }
+
+  /// Read group keys starting at offset in the factor key vector. Jacobian
+  /// columns follow group order, then the order of axes within each group.
+  Pose3 resolve(const Values& values, const KeyVector& keys, size_t offset,
+                Jacobian* H) const;
+
+  /// Compare the ordered groups, keys and reference frame.
   bool equals(const Pose3Calibration& other, double tol = 1e-9) const {
-    return axes_ == other.axes_ && key_ == other.key_ &&
+    return axes_ == other.axes_ && widths_ == other.widths_ &&
+           keys_ == other.keys_ &&
            reference_.equals(other.reference_, tol);
   }
 
  private:
-  Key key_ = 0;
+  KeyVector keys_;
+  std::vector<size_t> widths_;
   Pose3 reference_;
   std::vector<Axis> axes_;
 
-  void validateAxes() const;
+  void appendGroup(const std::vector<Axis>& axes);
+  void validate() const;
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int) {
-    ar& BOOST_SERIALIZATION_NVP(key_);
+    ar& BOOST_SERIALIZATION_NVP(keys_);
+    ar& BOOST_SERIALIZATION_NVP(widths_);
     ar& BOOST_SERIALIZATION_NVP(reference_);
     ar& BOOST_SERIALIZATION_NVP(axes_);
-    if constexpr (ARCHIVE::is_loading::value) validateAxes();
+    if constexpr (ARCHIVE::is_loading::value) validate();
   }
 #endif
 };

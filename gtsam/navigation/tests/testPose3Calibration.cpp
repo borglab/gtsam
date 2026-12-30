@@ -16,7 +16,6 @@
 #include <gtsam/linear/VectorValues.h>
 #include <gtsam/navigation/Pose3Calibration.h>
 
-
 using namespace gtsam;
 
 namespace calibration {
@@ -95,6 +94,38 @@ TEST(Pose3Calibration, FixedFrame) {
   EXPECT(assert_equal(reference, calibration.resolve(Values(), &H)));
   EXPECT(H.cols() == 0);
   CHECK_EXCEPTION(calibration.key(), std::logic_error);
+}
+
+// Differentiate noncontiguous coordinates across three independent keys.
+TEST(Pose3Calibration, MultipleKeys) {
+  Calib calib(Pose3(Rot3::Rx(0.6), Point3{1, 2, 3}));
+  calib.add(7, {Calib::Yaw, Calib::Tx});
+  calib.add(3, {Calib::Roll});
+  calib.add(1, {Calib::Tz, Calib::Pitch, Calib::Ty});
+  Values values;
+  values.insert(7, Vector2{0.4, -0.1});
+  values.insert(3, -0.2);
+  values.insert(1, Vector3{0.02, 0.17, -0.4});
+  Calib::Jacobian H;
+  calib.resolve(values, &H);
+  CHECK(H.cols() == 6);
+  EXPECT(assert_equal(numericalBlock(calib, values, 7), Matrix(H.leftCols(2)), 1e-8));
+  EXPECT(assert_equal(numericalBlock(calib, values, 3), Matrix(H.middleCols(2, 1)), 1e-8));
+  EXPECT(assert_equal(numericalBlock(calib, values, 1), Matrix(H.rightCols(3)), 1e-8));
+}
+
+// Reject invalid additions without corrupting the existing groups.
+TEST(Pose3Calibration, InvalidGroups) {
+  Calib calib(0, Pose3(), {Calib::Yaw});
+  CHECK_EXCEPTION(calib.add(0, {Calib::Pitch}), std::invalid_argument);
+  CHECK_EXCEPTION(calib.add(1, {Calib::Yaw}), std::invalid_argument);
+  CHECK_EXCEPTION(calib.add({Calib::Tx}), std::invalid_argument);
+  EXPECT(calib.dim() == 1);
+  EXPECT(calib.key() == 0);
+  Calib config{Pose3()};
+  config.add({Calib::Pitch});
+  CHECK_EXCEPTION(config.add(1, {Calib::Tx}), std::invalid_argument);
+  CHECK_EXCEPTION(config.resolve(Values()), std::invalid_argument);
 }
 
 // Reject ambiguous axes and a state whose dimension disagrees with the axes.

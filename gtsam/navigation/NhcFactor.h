@@ -96,6 +96,20 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
             const Pose3Calibration& calibration, const SharedNoiseModel& model);
 
   /**
+   * Use a common frame configuration with different keys at each epoch.
+   * @param poseKey Body pose in world coordinates.
+   * @param velocityKey World-frame velocity of the body origin [m/s].
+   * @param calibrationKeys One distinct key per group in insertion order.
+   * @param angularVelocity Body-frame angular velocity [rad/s].
+   * @param calibration Vehicle frame and ordered axis groups.
+   * @param model Lateral and vertical velocity noise [m/s].
+   * @throws std::invalid_argument for mismatched or repeated keys.
+   */
+  NhcFactor(Key poseKey, Key velocityKey, const KeyVector& calibrationKeys,
+            const Vector3& angularVelocity, const Pose3Calibration& calibration,
+            const SharedNoiseModel& model);
+
+  /**
    * Construct a constraint with a fixed vehicle frame.
    * @param poseKey Body pose in world coordinates.
    * @param velocityKey World-frame velocity of the body origin [m/s].
@@ -192,7 +206,7 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 3)
+    if (version != 4)
       throw std::invalid_argument("Unsupported NHC archive version");
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
     ar& BOOST_SERIALIZATION_NVP(angularVelocity_);
@@ -208,5 +222,5 @@ struct traits<NhcFactor> : public Testable<NhcFactor> {};
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::NhcFactor, 3)
+BOOST_CLASS_VERSION(gtsam::NhcFactor, 4)
 #endif

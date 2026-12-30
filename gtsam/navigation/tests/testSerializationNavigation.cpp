@@ -516,8 +516,11 @@ TEST(NhcFactor, CalibrationSerialization) {
   const auto model = noiseModel::Isotropic::Sigma(2, 0.25);
   const Vector3 omega{0.01, -0.02, 0.05};
   const Pose3 reference(Rot3::Rx(M_PI / 2.0), Point3{-1.3, 0.1, 0.2});
+  Calib mixed(reference);
+  mixed.add(2, {Calib::Pitch, Calib::Yaw});
+  mixed.add(3, {Calib::Tx});
   for (const auto& calibration : {
-           Pose3Calibration(2, reference, {Calib::Tx, Calib::Pitch}),
+           mixed, Pose3Calibration(2, reference, {Calib::Tx, Calib::Pitch}),
            Pose3Calibration(2, reference, {Calib::Yaw}),
            Pose3Calibration(2, reference, {Calib::Tz, Calib::Ty, Calib::Tx})}) {
     const NhcFactor factor(0, 1, omega, calibration, model);

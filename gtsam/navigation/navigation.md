@@ -121,8 +121,8 @@ For a reference arm of 1.2 m along x,
 The y and z lever arms stay fixed. Reuse the key across epochs for one
 shared calibration. Turning helps constrain the longitudinal offset.
 
-Use a `double` for one axis and a vector of the selected length for two
-through six axes. Omitted corrections stay zero. The physical composition
+Within each group, use a `double` for one axis and a vector of the selected
+length for two through six axes. Omitted corrections stay zero. The physical composition
 order stays the same for every ordering of the state.
 
 ```text
@@ -137,13 +137,52 @@ Use a nearby reference orientation to avoid the Euler singularity at a pitch
 correction of 90 degrees in either direction. NHC alone cannot determine
 roll about the forward axis during ideal forward motion.
 
+### Sharing a lever arm while angles drift
+
+Build the frame configuration once. Give each group one key when adding a
+factor. Here `E(i)` holds two angle corrections for epoch i, and `L(0)` holds
+one longitudinal offset shared by every epoch. The remaining corrections
+stay zero. Initialize `L(0)` once and add a random walk only between the
+angle variables.
+
+```cpp
+using namespace gtsam::symbol_shorthand;
+using Calib = gtsam::Pose3Calibration;
+Calib calib(body_P_vehicle);
+calib.add({Calib::Pitch, Calib::Yaw});
+calib.add({Calib::Tx});
+initial.insert(L(0), 0.0);
+
+for (size_t i = 0; i < samples.size(); ++i) {
+  initial.insert(E(i), gtsam::Vector2{0.0, 0.0});
+  graph.add(gtsam::NhcFactor(X(i), V(i), {E(i), L(0)},
+                             samples[i].omega, calib, noise));
+  if (i > 0) {
+    graph.add(gtsam::BetweenFactor<gtsam::Vector2>(
+        E(i - 1), E(i), gtsam::Vector2::Zero(), rwNoise));
+  }
+}
+```
+
+The example assumes body states and their measurements are in the graph.
+Choose `rwNoise` for the time between samples. Add an initial angle prior
+or independent observations if the motion leaves the calibration ambiguous.
+Recover a frame with `calib.resolve(result, {E(i), L(0)})`.
+
+If all keys are known when constructing the calibration, use
+`calib.add(key, axes)` for every group and omit the key list from the
+factor. Each axis and key can occur at most once per configuration. Each
+factor copies its configuration, so editing the original later leaves
+previously added measurements unchanged.
+
 For a custom factor, `calibration.resolve(values, &J)` returns the pose and fills
 a right-local 6-by-N derivative in a `Pose3Calibration::Jacobian`. Multiply
 the observation's pose Jacobian by `J` to obtain the N calibration columns.
+Split them in insertion order using `calibration.widths()`.
 
 The previous keyed NHC constructors and calibration presets have been
-removed. Rebuild older NHC archives from the measurements and reference
-poses. When migrating absolute lever-arm states, subtract the reference
+removed. Grouped calibrations use NHC archive version 4. Rebuild earlier
+archives from the measurements and reference poses. When migrating absolute lever-arm states, subtract the reference
 translation to obtain the new offsets.
 
 ### Magnetic Field Integration
