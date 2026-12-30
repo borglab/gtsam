@@ -100,20 +100,25 @@ longitudinal lever arm with a two-dimensional state.
 
 ```cpp
 using Axis = gtsam::CalibrationAxis;
-const gtsam::Pose3 reference(mountRotation, leverArm);
-const gtsam::Pose3Calibration frame(key, reference, {Axis::Pitch, Axis::X});
+const gtsam::Pose3 body_P_vehicle(mountRotation, leverArm);
+const gtsam::Pose3Calibration calibration(
+    key, body_P_vehicle, {Axis::Pitch, Axis::X});
 initial.insert(key, gtsam::Vector2{0.0, 0.0});
-graph.emplace_shared<gtsam::NhcFactor>(x, v, omega, frame, noise);
+graph.emplace_shared<gtsam::NhcFactor>(x, v, omega, calibration, noise);
 ```
 
 ```python
 axis = gtsam.CalibrationAxis
-frame = gtsam.Pose3Calibration(key, reference, [axis.Pitch, axis.X])
+body_P_vehicle = gtsam.Pose3(mount_rotation, lever_arm)
+calibration = gtsam.Pose3Calibration(
+    key, body_P_vehicle, [axis.Pitch, axis.X])
 initial.insert(key, np.zeros(2))
-graph.add(gtsam.NhcFactor(x, v, omega, frame, noise))
+graph.add(gtsam.NhcFactor(x, v, omega, calibration, noise))
 ```
 
-The state holds corrections. For a reference arm of 1.2 m along x,
+`body_P_vehicle` describes the vehicle constraint frame in body coordinates.
+It is the reference pose at zero correction. The state holds corrections.
+For a reference arm of 1.2 m along x,
 `[0.05, -0.1]` applies 0.05 rad of pitch and gives a 1.1 m arm along x.
 The y and z lever arms stay fixed. Reuse the key across epochs for one
 shared calibration. Turning helps constrain the longitudinal offset.
@@ -130,11 +135,11 @@ t = t_reference + [X, Y, Z]
 Angular corrections are in radians. Translation corrections are in metres
 along body axes. Fixed roll means zero roll correction relative to the
 reference. Absolute Euler roll can change for a tilted reference.
-Use a nearby nominal orientation to avoid the Euler singularity at a pitch
+Use a nearby reference orientation to avoid the Euler singularity at a pitch
 correction of 90 degrees in either direction. NHC alone cannot determine
 roll about the forward axis during ideal forward motion.
 
-For a custom factor, `frame.resolve(values, &J)` returns the pose and fills
+For a custom factor, `calibration.resolve(values, &J)` returns the pose and fills
 a right-local 6-by-N derivative in a `Pose3Calibration::Jacobian`. Multiply
 the observation's pose Jacobian by `J` to obtain the N calibration columns.
 

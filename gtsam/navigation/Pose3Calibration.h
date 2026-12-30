@@ -60,7 +60,7 @@ class GTSAM_EXPORT Pose3Calibration {
   /// State key. Throws if the entire frame is fixed.
   Key key() const;
 
-  /// Nominal frame before applying any corrections.
+  /// Reference frame before applying any corrections.
   const Pose3& reference() const { return reference_; }
 
   /// Coordinates in the same order as the state and Jacobian columns.
@@ -72,7 +72,7 @@ class GTSAM_EXPORT Pose3Calibration {
   /// Optionally differentiate the frame in right-local coordinates.
   Pose3 resolve(const Values& values, Jacobian* H) const;
 
-  /// Compare the ordered coordinates, state key and nominal frame.
+  /// Compare the ordered coordinates, state key and reference frame.
   bool equals(const Pose3Calibration& other, double tol = 1e-9) const {
     return axes_ == other.axes_ && key_ == other.key_ &&
            reference_.equals(other.reference_, tol);

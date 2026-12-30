@@ -182,7 +182,7 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   const Vector3& angularVelocity() const { return angularVelocity_; }
   /// Body-frame lever arm when all translation axes are fixed.
   const Vector3& leverArm() const;
-  /// Nominal constraint-frame orientation.
+  /// Reference orientation of the vehicle constraint frame.
   const Rot3& mountRotation() const {
     return calibration_.reference().rotation();
   }
