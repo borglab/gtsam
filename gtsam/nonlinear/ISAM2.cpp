@@ -204,8 +204,9 @@ void ISAM2::recalculate(const ISAM2UpdateParams& updateParams,
     }
 
     if (batch) {
-      // Do a batch step - reorder and relinearize all variables
-      recalculateBatch(updateParams, &affectedKeysSet, result);
+      // Reorder and re-eliminate the whole graph. The nonlinear
+      // linearization points of unmarked variables have not changed.
+      recalculateBatch(updateParams, relinKeys, &affectedKeysSet, result);
       result->batchReorderTriggered = true;
     } else {
       recalculateIncremental(updateParams, relinKeys, affectedKeys,
@@ -226,7 +227,8 @@ void ISAM2::recalculate(const ISAM2UpdateParams& updateParams,
 
 /* ************************************************************************* */
 void ISAM2::recalculateBatch(const ISAM2UpdateParams& updateParams,
-                             KeySet* affectedKeysSet, ISAM2Result* result) {
+                             const KeySet& relinKeys, KeySet* affectedKeysSet,
+                             ISAM2Result* result) {
   gttic(recalculateBatch);
 
   gttic(add_keys);
@@ -285,7 +287,7 @@ void ISAM2::recalculateBatch(const ISAM2UpdateParams& updateParams,
   gttoc(ordering);
 
   gttic(linearize);
-  linearizeAll();
+  linearizeBatch(updateParams, relinKeys, result->newFactorsIndices);
   gttoc(linearize);
 
   gttic(eliminate);
@@ -499,6 +501,59 @@ const KeySet& ISAM2::reweightedVariables() const {
 void ISAM2::linearizeAll() {
   linearFactors_ = *internal::linearize(nonlinearFactors_, theta_, delta_,
                                         reweightedVariables());
+}
+
+/* ************************************************************************* */
+void ISAM2::linearizeBatch(const ISAM2UpdateParams& updateParams,
+                           const KeySet& relinKeys,
+                           const FactorIndices& newFactorsIndices) {
+  if (!params_.cacheLinearizedFactors) {
+    linearizeAll();
+    return;
+  }
+
+  // New factors were already linearized at the updated theta by
+  // linearizeNewFactors(), even if they touch a relinearized key. Removed
+  // indices are cleared by pushBackFactors(), and reused slots hold the new
+  // factor's linearization, not that of their previous occupant.
+  assert(linearFactors_.size() == nonlinearFactors_.size());
+  std::vector<bool> isNew(nonlinearFactors_.size(), false);
+  for (const auto index : newFactorsIndices) isNew.at(index) = true;
+
+  NonlinearFactorGraph dirty;
+  FactorIndices dirtyIndices;
+  const KeySet& fixed = reweightedVariables();
+  for (size_t i = 0; i < nonlinearFactors_.size(); ++i) {
+    const auto& factor = nonlinearFactors_[i];
+    if (!factor) {
+      linearFactors_[i].reset();
+      continue;
+    }
+
+    // Smart factors may have been augmented in place, explicitly signaled
+    // by newAffectedKeys. Robust factors on fixed variables use the current
+    // estimate's delta for their weights, even when theta did not change.
+    const bool changed =
+        updateParams.newAffectedKeys &&
+        updateParams.newAffectedKeys->find(i) != updateParams.newAffectedKeys->end();
+    const bool reweighted = !fixed.empty() && internal::asRobustOn(fixed, factor);
+    const bool stale = !isNew[i] &&
+        std::any_of(factor->begin(), factor->end(),
+                    [&](Key key) { return relinKeys.exists(key); });
+    if (!linearFactors_[i] || changed || reweighted || stale) {
+      dirty.push_back(factor);
+      dirtyIndices.push_back(i);
+    }
+  }
+
+  // Keep the ordinary graph linearization (including its parallel path and
+  // fixed-variable robust reweighting). Scatter back into the original factor
+  // slots so VariableIndex and GaussianEliminationTree see the same graph.
+  if (dirty.empty()) return;
+  const auto linearized = internal::linearize(dirty, theta_, delta_, fixed);
+  for (size_t j = 0; j < dirtyIndices.size(); ++j) {
+    linearFactors_[dirtyIndices[j]] = (*linearized)[j];
+  }
 }
 
 /* ************************************************************************* */
