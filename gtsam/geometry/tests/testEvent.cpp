@@ -22,6 +22,8 @@
 #include <gtsam/geometry/Event.h>
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/nonlinear/Expression.h>
+#include <gtsam/nonlinear/GaussNewtonOptimizer.h>
+#include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
 using namespace std::placeholders;
 using namespace std;
@@ -92,6 +94,33 @@ TEST(Event, Retract) {
   Event event, expected(1, 2, 3, 4);
   Vector4 v{1, 2, 3, 4};
   EXPECT(assert_equal(expected, event.retract(v)));
+}
+
+//*****************************************************************************
+// Checks that localCoordinates is the inverse of retract.
+TEST(Event, LocalCoordinates) {
+  const Event event(1, 2, 3, 4), other(1.5, 1, 5, 4.25);
+  const Vector4 expected{0.5, -1, 2, 0.25};
+  EXPECT(assert_equal(expected, event.localCoordinates(other)));
+  EXPECT(assert_equal(other, event.retract(event.localCoordinates(other))));
+  EXPECT(assert_equal(expected, traits<Event>::Local(event, other)));
+}
+
+//*****************************************************************************
+// Checks that a prior on an event pulls the estimate towards the prior mean.
+TEST(Event, Prior) {
+  const Key key = 12;
+  NonlinearFactorGraph graph;
+  graph.addPrior(key, exampleEvent, noiseModel::Isotropic::Sigma(4, 0.1));
+
+  Values initial;
+  initial.insert(key, Event(timeOfEvent + 1, 2, -1, 0.5));
+  // Squared distance in time and space, divided by 2 * sigma^2.
+  EXPECT_DOUBLES_EQUAL((1 + 1 + 1 + 0.25) / (2 * 0.01), graph.error(initial),
+                       1e-9);
+
+  const Values result = GaussNewtonOptimizer(graph, initial).optimize();
+  EXPECT(assert_equal(exampleEvent, result.at<Event>(key), 1e-9));
 }
 
 //*****************************************************************************
