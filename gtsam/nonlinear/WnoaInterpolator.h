@@ -511,11 +511,26 @@ class Interpolator {
                                    MatrixN* dTtau_dxitau = nullptr) const;
 
   /**
+   * @brief Derivative of \f$J_r(x) w\f$ with respect to \f$x\f$, with
+   * \f$w\f$ held fixed.
+   *
+   * \f$J_r\f$ is the right Jacobian of `Expmap`. The result is exact, not a
+   * small-angle approximation, and zero for vector spaces.
+   *
+   * @param x Local position vector.
+   * @param w Local velocity vector.
+   * @return MatrixN Derivative of the product.
+   */
+  static MatrixN RightJacobianProductDerivative(const VectorN& x,
+                                                const VectorN& w);
+
+  /**
    * @brief Step 4 of interpolatePoseAndVelocity: compose full Jacobians with
    * chain rule.
    *
    * @param Lambda Interpolation matrix \f$\Lambda\f$.
    * @param Psi Interpolation matrix \f$\Psi\f$.
+   * @param xi_tau Interpolated local position vector.
    * @param xidot_tau Interpolated local velocity vector.
    * @param right_jac_tau Right Jacobian of `Expmap(xi_tau)`.
    * @param dTtau_dTk Jacobian of \f$T_\tau\f$ wrt \f$T_k\f$ from composition.
@@ -525,6 +540,7 @@ class Interpolator {
    * @return void
    */
   void computeCompleteJacobians_(const Matrix2N& Lambda, const Matrix2N& Psi,
+                                 const VectorN& xi_tau,
                                  const VectorN& xidot_tau,
                                  const MatrixN& right_jac_tau,
                                  const MatrixN& dTtau_dTk,

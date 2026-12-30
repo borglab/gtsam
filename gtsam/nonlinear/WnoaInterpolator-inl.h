@@ -199,31 +199,34 @@ Interpolator<PoseType>::extrapolatePoseAndVelocity(
   gamma_k.bottomRows(dim) = varpi_ex;
   // Extrapolate pose and velocity to time tau, using WNOA extrapolation
   // equations
-  auto Psi = transitionFunction_(t_diff);
+  const Matrix2N Psi = transitionFunction_(t_diff);
   auto gamma_ex = Psi * gamma_k;
   // Map back to manifold
-  auto T_tau = traits<PoseType>::Compose(
-      T_ex, traits<PoseType>::Expmap(gamma_ex.topRows(dim), nullptr));
+  const bool computeCovariance = mainSolveMarginalMatrix && covarianceOut;
+  MatrixN right_jac, dTtau_dTex;
+  const VectorN xi = gamma_ex.topRows(dim);
+  const PoseType T_tau = traits<PoseType>::Compose(
+      T_ex,
+      traits<PoseType>::Expmap(xi, computeCovariance ? &right_jac : nullptr),
+      computeCovariance ? &dTtau_dTex : nullptr);
   auto varpi_tau = gamma_ex.bottomRows(dim);
   const PoseVel poseVel_tau{T_tau, varpi_tau};
 
   // compute covariance of the extrapolated pose and velocity
   // assume that mainSolveMarginalMatrix corresponds to the covariance of
   // Tvarpi_extrapolate_point
-  if (mainSolveMarginalMatrix && covarianceOut) {
+  if (computeCovariance) {
     assert(mainSolveMarginalMatrix->rows() == 2 * dim &&
            mainSolveMarginalMatrix->cols() == 2 * dim);
     // Transport the border covariance with the Jacobian of the extrapolation
     // above. For vector spaces this is Psi, as in (11.5) in (Barfoot 2024).
-    MatrixN right_jac, dTtau_dTex;
-    const VectorN xi = gamma_ex.topRows(dim);
-    (void)traits<PoseType>::Compose(
-        T_ex, traits<PoseType>::Expmap(xi, &right_jac), &dTtau_dTex);
     Matrix2N J;
     J.template topLeftCorner<dim, dim>() = dTtau_dTex;
-    J.template topRightCorner<dim, dim>() = t_diff * right_jac;
+    J.template topRightCorner<dim, dim>() =
+        right_jac * Psi.template topRightCorner<dim, dim>();
     J.template bottomLeftCorner<dim, dim>().setZero();
-    J.template bottomRightCorner<dim, dim>().setIdentity();
+    J.template bottomRightCorner<dim, dim>() =
+        Psi.template bottomRightCorner<dim, dim>();
 
     // Process noise of the motion prior over |t_diff|, mapped from the prior
     // residual to the extrapolated state. The prior runs forward in time, so
@@ -306,8 +309,8 @@ Interpolator<PoseType>::interpolatePoseAndVelocity_(
 
   // 4. Compute complete Jacobians
   if (H) {
-    computeCompleteJacobians_(Lambda, Psi, xidot_tau, right_jac_tau, dTtau_dTk,
-                              dTtau_dxitau, localJacs, H);
+    computeCompleteJacobians_(Lambda, Psi, xi_tau, xidot_tau, right_jac_tau,
+                              dTtau_dTk, dTtau_dxitau, localJacs, H);
   }
 
   // 5. Compute covariance of the interpolated pose and velocity
@@ -399,20 +402,40 @@ Interpolator<PoseType>::mapLocalStateToManifold_(
 }
 
 template <typename PoseType>
-void Interpolator<PoseType>::computeCompleteJacobians_(
-    const Matrix2N& Lambda, const Matrix2N& Psi, const VectorN& xidot_tau,
-    const MatrixN& right_jac_tau, const MatrixN& dTtau_dTk,
-    const MatrixN& dTtau_dxitau, const StateJacobians& jacs,
-    OptionalMatrixVecType H) const {
-  // Zero for vector spaces, use an approximation for Lie groups
-  MatrixN dvarpitau_dxitau;
-  if constexpr (std::is_same_v<typename traits<PoseType>::structure_category,
-                               vector_space_tag>) {
-    dvarpitau_dxitau.setZero();
-  } else {
-    // For Lie groups
-    dvarpitau_dxitau = PoseType::adjointMap(xidot_tau) / 2.0;
+typename Interpolator<PoseType>::MatrixN
+Interpolator<PoseType>::RightJacobianProductDerivative(const VectorN& x,
+                                                       const VectorN& w) {
+  MatrixN D = MatrixN::Zero();
+  if constexpr (!std::is_same_v<typename traits<PoseType>::structure_category,
+                                vector_space_tag>) {
+    // Jr(x) * w is the sum of the terms u_k = -ad_x * u_{k-1} / (k + 1), with
+    // u_0 = w. As ad_x * u = -ad_u * x, the derivative of u_k with respect to x
+    // is (ad_{u_{k-1}} - ad_x * D_{k-1}) / (k + 1). The factorial in the
+    // denominator makes the series converge for every x.
+    const MatrixN ad_x = PoseType::adjointMap(x);
+    VectorN u = w;
+    MatrixN D_k = MatrixN::Zero();
+    constexpr int kMaxTerms = 100;
+    for (int k = 1; k <= kMaxTerms; ++k) {
+      D_k = ((PoseType::adjointMap(u) - ad_x * D_k) / (k + 1)).eval();
+      u = (ad_x * u / -(k + 1)).eval();
+      D += D_k;
+      if (D_k.norm() <= std::numeric_limits<double>::epsilon() * D.norm())
+        break;
+    }
   }
+  return D;
+}
+
+template <typename PoseType>
+void Interpolator<PoseType>::computeCompleteJacobians_(
+    const Matrix2N& Lambda, const Matrix2N& Psi, const VectorN& xi_tau,
+    const VectorN& xidot_tau, const MatrixN& right_jac_tau,
+    const MatrixN& dTtau_dTk, const MatrixN& dTtau_dxitau,
+    const StateJacobians& jacs, OptionalMatrixVecType H) const {
+  // varpi_tau = Jr(xi_tau) * xidot_tau
+  const MatrixN dvarpitau_dxitau =
+      RightJacobianProductDerivative(xi_tau, xidot_tau);
 
   // derivatives of local state position at time tau with respect to bordering
   // states and velocities
@@ -686,15 +709,9 @@ Interpolator<PoseType>::computeLocalStateVecs(
   local_state.second = xi_dot_kp1;
 
   if (jacs) {
-    // Zero for vector spaces, use an approximation for Lie groups
-    MatrixN dxidot_dxi;
-    if constexpr (std::is_same_v<typename traits<PoseType>::structure_category,
-                                 vector_space_tag>) {
-      dxidot_dxi.setZero();
-    } else {
-      // For Lie groups
-      dxidot_dxi = -PoseType::adjointMap(varpi_kp1) / 2.0;
-    }
+    // Differentiate Jr(xi_kp1) * xi_dot_kp1 = varpi_kp1 with varpi_kp1 fixed.
+    const MatrixN dxidot_dxi =
+        -invJr * RightJacobianProductDerivative(xi_kp1, xi_dot_kp1);
     jacs->dxidot_dTk = dxidot_dxi * jacs->dxi_dTk;
     jacs->dxidot_dTkp1 = dxidot_dxi * jacs->dxi_dTkp1;
     jacs->dxidotkp1_dvarpikp1 = invJr;
