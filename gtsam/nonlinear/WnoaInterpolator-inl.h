@@ -10,6 +10,7 @@
 
 #include "WnoaInterpolator.h"
 
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 
@@ -204,6 +205,7 @@ Interpolator<PoseType>::extrapolatePoseAndVelocity(
   auto T_tau = traits<PoseType>::Compose(
       T_ex, traits<PoseType>::Expmap(gamma_ex.topRows(dim), nullptr));
   auto varpi_tau = gamma_ex.bottomRows(dim);
+  const PoseVel poseVel_tau{T_tau, varpi_tau};
 
   // compute covariance of the extrapolated pose and velocity
   // assume that mainSolveMarginalMatrix corresponds to the covariance of
@@ -211,11 +213,33 @@ Interpolator<PoseType>::extrapolatePoseAndVelocity(
   if (mainSolveMarginalMatrix && covarianceOut) {
     assert(mainSolveMarginalMatrix->rows() == 2 * dim &&
            mainSolveMarginalMatrix->cols() == 2 * dim);
-    Matrix2N Sigma = covarianceFunction_(t_diff, q_psd_diag_);
-    // (11.5) in (Barfoot 2024)
-    *covarianceOut = Sigma + Psi * *mainSolveMarginalMatrix * Psi.transpose();
+    // Transport the border covariance with the Jacobian of the extrapolation
+    // above. For vector spaces this is Psi, as in (11.5) in (Barfoot 2024).
+    MatrixN right_jac, dTtau_dTex;
+    const VectorN xi = gamma_ex.topRows(dim);
+    (void)traits<PoseType>::Compose(
+        T_ex, traits<PoseType>::Expmap(xi, &right_jac), &dTtau_dTex);
+    Matrix2N J;
+    J.template topLeftCorner<dim, dim>() = dTtau_dTex;
+    J.template topRightCorner<dim, dim>() = t_diff * right_jac;
+    J.template bottomLeftCorner<dim, dim>().setZero();
+    J.template bottomRightCorner<dim, dim>().setIdentity();
+
+    // Process noise of the motion prior over |t_diff|, mapped from the prior
+    // residual to the extrapolated state. The prior runs forward in time, so
+    // the extrapolated state comes first when extrapolating backward.
+    const double dt = std::abs(t_diff);
+    const Matrix2N E = t_diff < 0
+                           ? computeJacobianPrev_(poseVel_tau.asPair(),
+                                                  poseVel_ex.asPair(), dt)
+                           : computeJacobianNext_(poseVel_ex.asPair(),
+                                                  poseVel_tau.asPair(), dt);
+    const Matrix2N E_inv = E.inverse();
+    const Matrix2N Q = covarianceFunction_(dt, q_psd_diag_);
+    *covarianceOut = E_inv * Q * E_inv.transpose() +
+                     J * *mainSolveMarginalMatrix * J.transpose();
   }
-  return PoseVel{T_tau, varpi_tau};
+  return poseVel_tau;
 }
 
 template <typename PoseType>
@@ -229,6 +253,13 @@ Interpolator<PoseType>::interpolatePoseAndVelocity_(
     const std::shared_ptr<const LambdaPsiMats>& LambdaPsiPreComp,
     const std::shared_ptr<const LocalStateVecs>& localStateVecsPreComp,
     const std::shared_ptr<const StateJacobians>& stateJacobiansPreComp) const {
+  // The covariance needs the Jacobians, even if the caller does not.
+  std::vector<Matrix> covarianceJacobians;
+  if (!H && mainSolveMarginalMatrix && covarianceOut) {
+    covarianceJacobians.resize(8);
+    H = &covarianceJacobians;
+  }
+
   // unpack poses and velocities
   const auto& [poseVel_k, t_k] = tPoseVel_k;
   const auto& [T_k, varpi_k] = poseVel_k;
@@ -281,11 +312,12 @@ Interpolator<PoseType>::interpolatePoseAndVelocity_(
 
   // 5. Compute covariance of the interpolated pose and velocity
   // compute covariance of the interpolated pose (and velocity, if required)
-  // using Lambda and Psi computed from (11.41) in (Barfoot 2024).
-  // This should be equivalent to using (4.23) in the FnT paper.
+  // using the Jacobians with respect to the bordering states. For vector spaces
+  // these are Lambda and Psi from (11.41) in (Barfoot 2024). On a Lie group,
+  // Lambda and Psi do not account for the different tangent spaces of the
+  // bordering poses.
   computeInterpolationCovariance_(tPoseVel_k, tPoseVel_kp1, poseVel_tau, t_tau,
-                                  Lambda, Psi, mainSolveMarginalMatrix,
-                                  covarianceOut);
+                                  H, mainSolveMarginalMatrix, covarianceOut);
   return poseVel_tau;
 }
 
@@ -434,16 +466,18 @@ template <typename PoseType>
 void Interpolator<PoseType>::computeInterpolationCovariance_(
     const TimestampedPoseVel& tPoseVel_k,
     const TimestampedPoseVel& tPoseVel_kp1, const PoseVel& poseVel_tau,
-    double t_tau, const Matrix2N& Lambda, const Matrix2N& Psi,
+    double t_tau, OptionalMatrixVecType H,
     const std::shared_ptr<Matrix>& mainSolveMarginalMatrix,
     Matrix* covarianceOut) const {
   if (mainSolveMarginalMatrix && covarianceOut) {
-    Eigen::Matrix<double, 2 * dim, 4 * dim> LambdaPsi;
+    // Rows are (pose, velocity) at t_tau, columns are (pose_k, vel_k, pose_kp1,
+    // vel_kp1), the same order as mainSolveMarginalMatrix.
+    Eigen::Matrix<double, 2 * dim, 4 * dim> J;
+    J << (*H)[0], (*H)[1], (*H)[2], (*H)[3],  //
+        (*H)[4], (*H)[5], (*H)[6], (*H)[7];
     Matrix2N Sigma = computeConditionalCov(
         tPoseVel_k, tPoseVel_kp1, TimestampedPoseVel{poseVel_tau, t_tau});
-    LambdaPsi << Lambda, Psi;
-    *covarianceOut =
-        Sigma + LambdaPsi * *mainSolveMarginalMatrix * LambdaPsi.transpose();
+    *covarianceOut = Sigma + J * *mainSolveMarginalMatrix * J.transpose();
   }
 }
 

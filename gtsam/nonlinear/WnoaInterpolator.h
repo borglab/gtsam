@@ -278,9 +278,9 @@ class Interpolator {
   /**
    * @brief Compute interpolation matrices Lambda and Psi (WNOA-optimized).
    *
-   * Lambda and Psi relate the bordering states to the interpolated state and
-   * are used for both calculating interpolated values and propagating
-   * covariance. This implementation is optimized for the WNOA motion prior.
+   * Lambda and Psi relate the bordering states to the interpolated state, both
+   * expressed in the tangent space of the left bordering pose. This
+   * implementation is optimized for the WNOA motion prior.
    *
    * @param t_k Time of the left border state.
    * @param t_kp1 Time of the right border state.
@@ -540,8 +540,7 @@ class Interpolator {
    * @param tPoseVel_kp1 Timestamped right border state.
    * @param poseVel_tau Interpolated pose/velocity at query time.
    * @param t_tau Query timestamp.
-   * @param Lambda Interpolation matrix \f$\Lambda\f$.
-   * @param Psi Interpolation matrix \f$\Psi\f$.
+   * @param H Jacobian blocks of the interpolated state wrt bordering states.
    * @param mainSolveMarginalMatrix Optional covariance of bordering states.
    * @param covarianceOut Optional output covariance for interpolated state.
    * @return void
@@ -549,7 +548,7 @@ class Interpolator {
   void computeInterpolationCovariance_(
       const TimestampedPoseVel& tPoseVel_k,
       const TimestampedPoseVel& tPoseVel_kp1, const PoseVel& poseVel_tau,
-      double t_tau, const Matrix2N& Lambda, const Matrix2N& Psi,
+      double t_tau, OptionalMatrixVecType H,
       const std::shared_ptr<Matrix>& mainSolveMarginalMatrix,
       Matrix* covarianceOut) const;
 

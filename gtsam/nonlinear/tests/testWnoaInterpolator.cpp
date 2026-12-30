@@ -28,8 +28,13 @@
 #include <gtsam/geometry/Rot2.h>
 #include <gtsam/geometry/Rot3.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/nonlinear/Marginals.h>
+#include <gtsam/nonlinear/PriorFactor.h>
+#include <gtsam/nonlinear/WnoaFactor.h>
+#include <gtsam/nonlinear/WnoaFactorGraph.h>
 #include <gtsam/nonlinear/WnoaInterpolator.h>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -196,6 +201,76 @@ TEST(Interpolator, CovarianceSE3) {
       TimestampedPoseVelocity<Pose3>(data.p1_se3, data.v1_se3, data.timestep),
       0.05, nullptr, mainSolveMarginalPtr, &covariance);
   CHECK(covariance.rows() == 12 && covariance.cols() == 12);
+}
+
+/* ************************************************************************* */
+/* COVARIANCE CONSISTENCY TESTS
+ * Interpolating or extrapolating after the solve should report the same
+ * uncertainty as solving with the query state in the graph. The motion turns by
+ * 90 degrees or more between the states, so their tangent spaces differ.
+ */
+namespace {
+
+template <typename Pose>
+bool covarianceMatchesFullSolve(const typename traits<Pose>::TangentVector& v,
+                                const Vector& priorSigmas, double t_tau) {
+  constexpr int dim = traits<Pose>::dimension;
+  using Velocity = typename traits<Pose>::TangentVector;
+  using Motion = WnoaMotionFactor<Pose>;
+  const Velocity q = Velocity::Constant(1e-6);
+  const double t1 = 2.0;
+  const StateData s0(P(0), V(0), 0.0), s1(P(1), V(1), t1), s(P(2), V(2), t_tau);
+  auto poseAt = [&](double t) { return traits<Pose>::Expmap(t * v); };
+
+  NonlinearFactorGraph priors;
+  priors.addPrior(P(0), poseAt(0.0), noiseModel::Diagonal::Sigmas(priorSigmas));
+  priors.addPrior(V(0), v, noiseModel::Isotropic::Sigma(dim, 1e-3));
+  Values values;
+  values.insert(P(0), poseAt(0.0));
+  values.insert(V(0), v);
+  values.insert(P(1), poseAt(t1));
+  values.insert(V(1), v);
+
+  NonlinearFactorGraph graph = priors;
+  graph.emplace_shared<Motion>(s0, s1, q);
+  auto covariances = std::make_shared<InterpCovarianceMap>();
+  (void)Interpolator<Pose>(q).interpolatePosesAndVelocities(
+      graph, values, {s0, s1}, {s}, covariances);
+
+  // The same query, but as a state in the graph.
+  NonlinearFactorGraph fullGraph = priors;
+  std::vector<StateData> states{s0, s1, s};
+  std::sort(states.begin(), states.end(),
+            [](const auto& a, const auto& b) { return a.time < b.time; });
+  for (size_t i = 1; i < states.size(); ++i)
+    fullGraph.emplace_shared<Motion>(states[i - 1], states[i], q);
+  values.insert(P(2), poseAt(t_tau));
+  values.insert(V(2), v);
+  const Matrix expected = Marginals(fullGraph, values).marginalCovariance(P(2));
+  return assert_equal(expected, covariances->at(P(2)), 1e-3);
+}
+
+}  // namespace
+
+// Reported pose covariance equals that of a full solve in a planar turn.
+TEST(Interpolator, CovarianceMatchesFullSolveSE2) {
+  const Vector3 v(1.0, 0.0, M_PI / 4), sigmas(1.0, 0.5, 0.02);
+  for (double t : {0.5, 1.0, 1.5}) {  // between the states
+    EXPECT(covarianceMatchesFullSolve<Pose2>(v, sigmas, t));
+  }
+  EXPECT(covarianceMatchesFullSolve<Pose2>(v, sigmas, 5.0));   // forward
+  EXPECT(covarianceMatchesFullSolve<Pose2>(v, sigmas, -3.0));  // backward
+}
+
+// Reported pose covariance equals that of a full solve in a spatial turn.
+TEST(Interpolator, CovarianceMatchesFullSolveSE3) {
+  const Vector6 v(0.1, -0.2, M_PI / 4, 1.0, 0.0, 0.1);
+  const Vector6 sigmas(0.02, 0.01, 0.02, 1.0, 0.5, 0.8);
+  for (double t : {0.5, 1.0, 1.5}) {  // between the states
+    EXPECT(covarianceMatchesFullSolve<Pose3>(v, sigmas, t));
+  }
+  EXPECT(covarianceMatchesFullSolve<Pose3>(v, sigmas, 5.0));   // forward
+  EXPECT(covarianceMatchesFullSolve<Pose3>(v, sigmas, -3.0));  // backward
 }
 
 /* ************************************************************************* */
