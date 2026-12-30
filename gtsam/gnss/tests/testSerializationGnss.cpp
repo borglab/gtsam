@@ -67,6 +67,10 @@ TEST(GnssMeasurementBatch, RequiresCurrentVersion) {
   check(DopplerFactorArm());
   check(SingleDifferenceDopplerFactor());
   check(SingleDifferenceDopplerFactorArm());
+  check(DopplerPositionFactor());
+  check(DopplerPositionFactorArm());
+  check(SingleDifferenceDopplerPositionFactor());
+  check(SingleDifferenceDopplerPositionFactorArm());
 }
 
 /* ************************************************************************* */
@@ -799,6 +803,26 @@ TEST(DifferentialPseudorangeFactor, DeserializeEmptyIntoNonEmpty) {
   loaded.add(2, model, 2.5e7, 0.5);
   EXPECT_LONGS_EQUAL(1, loaded.epoch().size());
   EXPECT_LONGS_EQUAL(3, loaded.size());
+}
+
+/* ************************************************************************* */
+// Keep the state of every transmitter and the receiver frame.
+TEST(DopplerPositionFactor, Serialization) {
+  const auto check = [&](auto factor) {
+    factor.add(gnss::TransmitterRangeRate(kBase, Vector3::Zero(), -1e-9), 10.0,
+               0.5);
+    factor.add(gnss::TransmitterRangeRate(Point3(7e6, 0.0, 0.0),
+                                          Vector3(0.0, 0.0, 7500.0), 2e-9),
+               12.0, 0.7);
+    EXPECT(equalsObj(factor));
+    EXPECT(equalsXML(factor));
+    EXPECT(equalsBinary(factor));
+  };
+  const Pose3 nav(Rot3::RzRyRx(0.1, -0.2, 0.3), kBase);
+  check(DopplerPositionFactor(0, 1, 2, nav));
+  check(DopplerPositionFactorArm(0, 1, 2, kArm));
+  check(SingleDifferenceDopplerPositionFactor(0, 1));
+  check(SingleDifferenceDopplerPositionFactorArm(0, 1, kArm, nav));
 }
 
 /* ************************************************************************* */

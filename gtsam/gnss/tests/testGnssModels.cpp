@@ -18,6 +18,7 @@
 #include <gtsam/gnss/GnssEpoch.h>
 #include <gtsam/gnss/GnssModels.h>
 
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -356,6 +357,110 @@ TEST(GnssModels, SignalConstructors) {
 }
 
 }  // namespace gnss_models
+/* ************************************************************************* */
+namespace transmitter_range_rate {
+
+using gnss_models::kLightSpeed;
+using gnss_models::kReceiver;
+
+// A satellite at a height of 550 km, and a receiver that moves fast enough for
+// the small terms from the rotation of the Earth to matter.
+const Point3 kSatellite(-4334000.0, 2807000.0, 4609000.0);
+const Vector3 kSatelliteVelocity(300.0, -6100.0, 4000.0);
+const Vector3 kVelocity(3000.0, -5000.0, 2000.0);
+constexpr double kDrift = 2e-8, kSatelliteDrift = -3e-9;
+
+// Differentiating a range that solves for the time of transmission gives the
+// rate, which includes the motion of the satellite while the signal travels.
+TEST(TransmitterRangeRate, IncludesTravelTime) {
+  const auto range = [](double time) {
+    double result = 0.0;
+    for (int i = 0; i < 6; ++i) {
+      const double sent = time - result / kLightSpeed;
+      result = gnss::geometricRange(kSatellite + kSatelliteVelocity * sent,
+                                    kReceiver + kVelocity * time);
+    }
+    return result;
+  };
+  const double step = 0.01;
+  const double rate = (range(step) - range(-step)) / (2.0 * step);
+  const double expected = rate + kLightSpeed * (kDrift - kSatelliteDrift);
+
+  const double sent = -range(0.0) / kLightSpeed;
+  const Point3 position = kSatellite + kSatelliteVelocity * sent;
+  const gnss::TransmitterRangeRate model(position, kSatelliteVelocity,
+                                         kSatelliteDrift);
+  EXPECT_DOUBLES_EQUAL(expected, model(kReceiver, kVelocity, kDrift), 1e-5);
+
+  // The rate without the travel time is off by centimeters per second.
+  const gnss::RangeRate instantaneous(position, kSatelliteVelocity, kReceiver,
+                                      kSatelliteDrift);
+  EXPECT(std::abs(expected - instantaneous(kVelocity, kDrift)) > 0.05);
+}
+
+// Compare the derivatives with numerical ones for a satellite and a tower.
+TEST(TransmitterRangeRate, Jacobians) {
+  const Point3 tower = kReceiver + Vector3(5e4, 7e4, -900.0);
+  for (const auto& model :
+       {gnss::TransmitterRangeRate(kSatellite, kSatelliteVelocity),
+        gnss::TransmitterRangeRate(tower)}) {
+    Matrix13 Hposition, Hvelocity;
+    Matrix1 Hdrift;
+    model(kReceiver, kVelocity, kDrift, Hposition, Hvelocity, Hdrift);
+    EXPECT(assert_equal(
+        numericalDerivative31(model, kReceiver, kVelocity, kDrift, 1.0),
+        Hposition, 1e-10));
+    EXPECT(assert_equal(
+        numericalDerivative32(model, kReceiver, kVelocity, kDrift, 1.0),
+        Hvelocity, 1e-10));
+    EXPECT_DOUBLES_EQUAL(kLightSpeed, Hdrift(0, 0), 1e-6);
+  }
+}
+
+// A transmitter on the ground doesn't move while its signal travels, so both
+// range rate models agree.
+TEST(TransmitterRangeRate, MatchesRangeRateOnTheGround) {
+  const Point3 tower = kReceiver + Vector3(5e3, 7e3, -900.0);
+  const gnss::RangeRate expected(tower, Vector3::Zero(), kReceiver, 5e-9);
+  const gnss::TransmitterRangeRate actual(tower, Vector3::Zero(), 5e-9);
+  EXPECT_DOUBLES_EQUAL(expected(kVelocity, kDrift),
+                       actual(kReceiver, kVelocity, kDrift), 1e-9);
+}
+
+// Coincident positions follow the zero convention of geometricRange.
+TEST(TransmitterRangeRate, CoincidentPositions) {
+  Matrix13 Hposition, Hvelocity;
+  EXPECT_DOUBLES_EQUAL(
+      0.0,
+      gnss::geometricRangeRate(kReceiver, kSatelliteVelocity, kReceiver,
+                               kVelocity, Hposition, Hvelocity),
+      1e-12);
+  EXPECT(Hposition.isZero() && Hvelocity.isZero());
+}
+
+// Every part of the state counts in a comparison.
+TEST(TransmitterRangeRate, Equals) {
+  using Model = gnss::TransmitterRangeRate;
+  const Model model(kSatellite, kSatelliteVelocity, kSatelliteDrift);
+  EXPECT(model.equals(Model(kSatellite, kSatelliteVelocity, kSatelliteDrift)));
+  EXPECT(!model.equals(Model(kReceiver, kSatelliteVelocity, kSatelliteDrift)));
+  EXPECT(!model.equals(Model(kSatellite, kVelocity, kSatelliteDrift)));
+  EXPECT(!model.equals(Model(kSatellite, kSatelliteVelocity, kDrift)));
+}
+
+// A satellite whose orbit could not be computed has no finite state.
+TEST(TransmitterRangeRate, RejectsNonfiniteStates) {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  CHECK_EXCEPTION(gnss::TransmitterRangeRate(Point3(nan, 0.0, 0.0)),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(gnss::TransmitterRangeRate(kSatellite, Vector3(0, nan, 0)),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(
+      gnss::TransmitterRangeRate(kSatellite, kSatelliteVelocity, nan),
+      std::invalid_argument);
+}
+
+}  // namespace transmitter_range_rate
 /* ************************************************************************* */
 
 int main() {
