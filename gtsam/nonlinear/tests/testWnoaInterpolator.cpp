@@ -295,7 +295,7 @@ template <typename Motion>
 bool jacobiansMatchNumerical(const Motion& m, double t_tau) {
   using Pose = typename Motion::Pose;
   using Velocity = typename traits<Pose>::TangentVector;
-  const Interpolator<Pose> interpolator(Velocity::Ones());
+  const Interpolator<Pose> interpolator(Velocity::Ones(), true);
   auto interpolate = [&](const Pose& T0, const Velocity& v0, const Pose& T1,
                          const Velocity& v1, OptionalMatrixVecType H) {
     return interpolator.interpolatePoseAndVelocity(
@@ -332,7 +332,7 @@ bool jacobiansMatchNumerical(const Motion& m, double t_tau) {
 
 }  // namespace
 
-// Pose and velocity Jacobians stay exact when the borders are far apart.
+// With exactJacobians, all Jacobians are exact even for distant borders.
 TEST(Interpolator, JacobiansLargeMotion) {
   for (double t : {0.1, 1.0, 1.9, 1.9998}) {
     EXPECT(jacobiansMatchNumerical(LargeMotionSE2(), t));
@@ -368,6 +368,28 @@ TEST(Interpolator, CovarianceContinuousAtRightBorder) {
     EXPECT_DOUBLES_EQUAL(0.0, after(3, 3) - before(3, 3), 10 * gap * gap);
     EXPECT(assert_equal(marginal, before, 10 * gap));
   }
+}
+
+/* ************************************************************************* */
+// The covariance is the same with and without exactJacobians, also when
+// approximate state Jacobians are passed in.
+TEST(Interpolator, CovarianceAlwaysUsesExactJacobians) {
+  using I = Interpolator<Pose3>;
+  const LargeMotionSE3 m;
+  const I fast(Vector6::Ones()), exact(Vector6::Ones(), true);
+  const I::TimestampedPoseVel a(m.T0, m.v0, 0.0), b(m.T1, m.v1, 2.0);
+  const auto P = std::make_shared<Matrix>(Matrix::Identity(24, 24));
+  const auto approximate = std::make_shared<I::StateJacobians>();
+  (void)fast.computeLocalStateVecs(a, b, approximate.get());
+
+  Matrix expected, actual, actualPrecomputed;
+  (void)exact.interpolatePoseAndVelocity(a, b, 1.5, nullptr, P, &expected);
+  (void)fast.interpolatePoseAndVelocity(a, b, 1.5, nullptr, P, &actual);
+  (void)fast.interpolatePoseAndVelocity(a, b, 1.5, nullptr, P,
+                                        &actualPrecomputed, nullptr, nullptr,
+                                        approximate);
+  EXPECT(assert_equal(expected, actual, 1e-12));
+  EXPECT(assert_equal(expected, actualPrecomputed, 1e-12));
 }
 
 /* ************************************************************************* */

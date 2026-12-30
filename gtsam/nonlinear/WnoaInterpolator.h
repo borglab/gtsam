@@ -114,6 +114,7 @@ class Interpolator {
   using MatrixNx2N = Eigen::Matrix<double, dim, 2 * dim>;
 
   VectorN q_psd_diag_;  // Diagonal power Spectral Density for WNOA
+  bool exactJacobians_;  // Return exact instead of first-order Jacobians
   std::function<Matrix(double dt)> transitionFunction_;
   std::function<Matrix(double dt, const VectorN& q_psd_diag)>
       covarianceFunction_;
@@ -160,6 +161,10 @@ class Interpolator {
    * interpolated state with respect to the previous bordering state.
    * @param computeJacobianNext Function that computes the Jacobian of the
    * interpolated state with respect to the next bordering state.
+   * @param exactJacobians If true, the returned Jacobians are exact on Lie
+   * groups. The default is a faster first-order approximation, which is good
+   * when the relative motion between the borders is small. Covariances always
+   * use the exact Jacobians.
    */
   Interpolator(
       const VectorN& q_psd_diag,
@@ -173,15 +178,17 @@ class Interpolator {
           computeJacobianPrev,
       std::function<Matrix(const std::pair<PoseType, VelocityType>&,
                            const std::pair<PoseType, VelocityType>&, double)>
-          computeJacobianNext);
+          computeJacobianNext,
+      bool exactJacobians = false);
 
   /**
    * @brief Default constructor using the WNOA motion model.
    *
    * @param q_psd_diag Diagonal power spectral density vector for the motion
    * prior.
+   * @param exactJacobians See the constructor above.
    */
-  Interpolator(const VectorN& q_psd_diag);
+  Interpolator(const VectorN& q_psd_diag, bool exactJacobians = false);
 
   /**
    * @brief Interpolate the pose and velocity at time `t_tau`.
@@ -316,11 +323,14 @@ class Interpolator {
    * @param pvk Timestamped pose/velocity at left border state.
    * @param pvkp1 Timestamped pose/velocity at right border state.
    * @param jacs Optional output pointer to receive local-to-global Jacobians.
+   * @param exact If true, compute exact Jacobians even if this interpolator
+   * uses the first-order approximation.
    * @return LocalStateVecs Pair of local state vectors (xi, xi_dot).
    */
   LocalStateVecs computeLocalStateVecs(const TimestampedPoseVel& pvk,
                                        const TimestampedPoseVel& pvkp1,
-                                       StateJacobians* jacs = nullptr) const;
+                                       StateJacobians* jacs = nullptr,
+                                       bool exact = false) const;
 
  protected:
   /**
@@ -451,6 +461,7 @@ class Interpolator {
    * @param xi_kp1 Output local position vector at the right border.
    * @param xi_dot_kp1 Output local velocity vector at the right border.
    * @param jacs Optional output Jacobians for local state wrt bordering states.
+   * @param exact Whether to compute exact Jacobians.
    * @return void
    */
   void formLocalStateAndJacobians_(
@@ -459,7 +470,7 @@ class Interpolator {
       const std::shared_ptr<const LocalStateVecs>& localStateVecsPreComp,
       const std::shared_ptr<const StateJacobians>& stateJacobiansPreComp,
       VectorN* xi_dot_k, VectorN* xi_kp1, VectorN* xi_dot_kp1,
-      StateJacobians* jacs = nullptr) const;
+      StateJacobians* jacs = nullptr, bool exact = false) const;
 
   /**
    * @brief Step 2 of interpolatePoseAndVelocity: interpolate local state using
@@ -536,6 +547,7 @@ class Interpolator {
    * @param dTtau_dTk Jacobian of \f$T_\tau\f$ wrt \f$T_k\f$ from composition.
    * @param dTtau_dxitau Jacobian of \f$T_\tau\f$ wrt \f$\xi_\tau\f$.
    * @param jacs Jacobians for local state wrt bordering states.
+   * @param exact Whether to compute exact Jacobians.
    * @param H Output vector of Jacobian blocks to populate.
    * @return void
    */
@@ -545,7 +557,7 @@ class Interpolator {
                                  const MatrixN& right_jac_tau,
                                  const MatrixN& dTtau_dTk,
                                  const MatrixN& dTtau_dxitau,
-                                 const StateJacobians& jacs,
+                                 const StateJacobians& jacs, bool exact,
                                  OptionalMatrixVecType H) const;
 
   /**
