@@ -966,6 +966,16 @@ class ScenarioRunner {
   gtsam::Matrix6 estimateNoiseCovariance(size_t N = 1000) const;
 };
 
+#include <gtsam/navigation/Pose3Calibration.h>
+enum class CalibrationAxis { Roll, Pitch, Yaw, X, Y, Z };
+
+class Pose3Calibration {
+  Pose3Calibration(gtsam::Key key, const gtsam::Pose3& reference,
+                   const std::vector<gtsam::CalibrationAxis>& axes);
+  size_t dim() const;
+  gtsam::Pose3 resolve(const gtsam::Values& values) const;
+};
+
 #include <gtsam/navigation/NhcFactor.h>
 virtual class NhcFactor : gtsam::NoiseModelFactor {
   NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
@@ -980,31 +990,11 @@ virtual class NhcFactor : gtsam::NoiseModelFactor {
 
   NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
             const gtsam::Vector3& angularVelocity,
-            const gtsam::Vector3& leverArm, const gtsam::Rot3& rotation,
+            const gtsam::Pose3& body_P_vehicle,
             const gtsam::noiseModel::Base* model);
   NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
             const gtsam::Vector3& angularVelocity,
-            const gtsam::Vector3& leverArm, gtsam::Key pitchYawKey,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            const gtsam::Vector3& leverArm, gtsam::Key pitchYawKey, const gtsam::Rot3& reference,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            gtsam::Key leverArmKey,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            gtsam::Key leverArmKey, const gtsam::Rot3& rotation,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            gtsam::Key leverArmKey, gtsam::Key pitchYawKey,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            gtsam::Key leverArmKey, gtsam::Key pitchYawKey, const gtsam::Rot3& reference,
+            const gtsam::Pose3Calibration& calibration,
             const gtsam::noiseModel::Base* model);
 
   static gtsam::Rot3 MountRotation(

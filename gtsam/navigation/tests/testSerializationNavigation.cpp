@@ -510,30 +510,17 @@ TEST(NhcFactor, Serialization) {
 }
 
 /* ************************************************************************* */
-// Both calibration slots and the reference rotation survive serialization.
+// Ordered axes, calibration key and reference pose survive all archives.
 TEST(NhcFactor, CalibrationSerialization) {
-  SharedNoiseModel model = noiseModel::Isotropic::Sigma(2, 0.25);
-  NhcFactor f(0, 1, Vector3(0.01, -0.02, 0.05), 2, 3,
-              Rot3::Rx(M_PI / 2.0), model);
-  EXPECT(equalsObj(f));
-  EXPECT(equalsXML(f));
-  EXPECT(equalsBinary(f));
-}
-
-/* ************************************************************************* */
-// Each optional calibration slot also survives serialization on its own.
-TEST(NhcFactor, SingleCalibrationSerialization) {
-  SharedNoiseModel model = noiseModel::Isotropic::Sigma(2, 0.25);
-  const Vector3 omega(0.01, -0.02, 0.05), arm(-1.3, 0.1, 0.2);
-  const Rot3 mount = Rot3::Rx(M_PI / 2.0);
-  for (const auto& factor : {NhcFactor(0, 1, omega, 2, mount, model),
-                             NhcFactor(0, 1, omega, arm, 2, mount, model),
-                             NhcFactor(0, 1, omega, Pose3Calibration::Full(2),
-                                       model),
-                             NhcFactor(0, 1, omega, Pose3Calibration::Yaw(
-                                 2, Pose3(mount, arm)), model),
-                             NhcFactor(0, 1, omega, Pose3Calibration::Rotation(
-                                 2, arm), model)}) {
+  using Axis = CalibrationAxis;
+  const auto model = noiseModel::Isotropic::Sigma(2, 0.25);
+  const Vector3 omega{0.01, -0.02, 0.05};
+  const Pose3 reference(Rot3::Rx(M_PI / 2.0), Point3{-1.3, 0.1, 0.2});
+  for (const auto& calibration : {
+           Pose3Calibration(2, reference, {Axis::X, Axis::Pitch}),
+           Pose3Calibration(2, reference, {Axis::Yaw}),
+           Pose3Calibration(2, reference, {Axis::Z, Axis::Y, Axis::X})}) {
+    const NhcFactor factor(0, 1, omega, calibration, model);
     EXPECT(equalsObj(factor));
     EXPECT(equalsXML(factor));
     EXPECT(equalsBinary(factor));

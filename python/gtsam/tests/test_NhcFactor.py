@@ -16,7 +16,7 @@ import unittest
 import numpy as np
 
 import gtsam
-from gtsam.symbol_shorthand import L, M, V, X
+from gtsam.symbol_shorthand import M, V, X
 from gtsam.utils.test_case import GtsamTestCase
 
 
@@ -59,8 +59,10 @@ class TestNhcFactor(GtsamTestCase):
                 gtsam.Rot3.Ypr(self.mount_angles[1], self.mount_angles[0], 0.0)))
         fixed = gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
                                 self.lever_arm, self.model, mount_rot)
-        calib = gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
-                                self.lever_arm, M(0), base_mount, self.model)
+        axis = gtsam.CalibrationAxis
+        frame = gtsam.Pose3Calibration(
+            M(0), gtsam.Pose3(base_mount, self.lever_arm), [axis.Pitch, axis.Yaw])
+        calib = gtsam.NhcFactor(X(0), V(0), self.angular_velocity, frame, self.model)
         self.gtsamAssertEquals(calib.mountRotation(), base_mount)
         values = gtsam.Values()
         values.insert(X(0), self.pose)
@@ -68,10 +70,18 @@ class TestNhcFactor(GtsamTestCase):
         values.insert(M(0), self.mount_angles)
         np.testing.assert_allclose(fixed.evaluateError(self.pose, velocity),
                                    calib.unwhitenedError(values), atol=1e-12)
-        values.insert(L(0), self.lever_arm)
-        joint = gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
-                                L(0), M(0), base_mount, self.model)
-        self.assertAlmostEqual(fixed.error(values), joint.error(values))
+
+    def test_pitch_and_x(self):
+        """Corrections follow the specified axis order."""
+        axis = gtsam.CalibrationAxis
+        reference = gtsam.Pose3(self.mount_rotation, self.lever_arm)
+        frame = gtsam.Pose3Calibration(M(0), reference, [axis.Pitch, axis.X])
+        values = gtsam.Values()
+        values.insert(M(0), np.array([0.1, -0.2]))
+        self.assertEqual(frame.dim(), 2)
+        expected = gtsam.Pose3(self.mount_rotation.compose(gtsam.Rot3.Ry(0.1)),
+                               self.lever_arm + np.array([-0.2, 0, 0]))
+        self.gtsamAssertEquals(frame.resolve(values), expected)
 
     def test_calib_forward_backward_ambiguity(self):
         """Flipping [-pitch, yaw + pi] negates the forward axis and keeps error."""
@@ -83,8 +93,10 @@ class TestNhcFactor(GtsamTestCase):
             flipped_rotation.rotate(np.array([1.0, 0.0, 0.0])),
             -mount_rotation.rotate(np.array([1.0, 0.0, 0.0])), atol=1e-12)
 
-        calib = gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
-                                self.lever_arm, M(0), self.model)
+        axis = gtsam.CalibrationAxis
+        frame = gtsam.Pose3Calibration(
+            M(0), gtsam.Pose3(gtsam.Rot3(), self.lever_arm), [axis.Pitch, axis.Yaw])
+        calib = gtsam.NhcFactor(X(0), V(0), self.angular_velocity, frame, self.model)
         velocity = np.array([2.0, 0.3, -0.1])
         values = gtsam.Values()
         values.insert(X(0), self.pose)
@@ -98,15 +110,12 @@ class TestNhcFactor(GtsamTestCase):
                          "Serialization not enabled")
     def test_serialization(self):
         """Fixed and keyed variants round-trip through serialize() and pickle."""
+        axis = gtsam.CalibrationAxis
+        reference = gtsam.Pose3(self.mount_rotation, self.lever_arm)
+        frame = gtsam.Pose3Calibration(M(0), reference, [axis.Pitch, axis.X])
         factors = [
-            gtsam.NhcFactor(X(0), V(0), self.angular_velocity, self.lever_arm,
-                            self.model, self.mount_rotation),
-            gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
-                            self.lever_arm, M(0), self.model),
-            gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
-                            L(0), self.model),
-            gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
-                            L(0), M(0), self.model),
+            gtsam.NhcFactor(X(0), V(0), self.angular_velocity, reference, self.model),
+            gtsam.NhcFactor(X(0), V(0), self.angular_velocity, frame, self.model),
         ]
         for factor in factors:
             self.assertIsInstance(factor.serialize(), str)

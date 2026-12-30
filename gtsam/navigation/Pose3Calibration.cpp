@@ -14,111 +14,71 @@
 
 #include <gtsam/navigation/Pose3Calibration.h>
 
+#include <stdexcept>
+
 namespace gtsam {
 
-size_t Pose3Calibration::dim() const {
-  switch (mode_) {
-    case Mode::Fixed: return 0;
-    case Mode::Yaw: return 1;
-    case Mode::PitchYaw: return 2;
-    case Mode::Translation:
-    case Mode::Rotation: return 3;
-    case Mode::TranslationPitchYaw: return 5;
-    case Mode::Full: return 6;
+Pose3Calibration::Pose3Calibration(Key key, const Pose3& reference,
+                                   const std::vector<CalibrationAxis>& axes)
+    : key_(key), reference_(reference), axes_(axes) {
+  if (axes_.empty()) throw std::invalid_argument("Expected at least one axis");
+  validateAxes();
+}
+
+void Pose3Calibration::validateAxes() const {
+  bool seen[6] = {};
+  for (const auto axis : axes_) {
+    const int i = static_cast<int>(axis);
+    if (i < 0 || i >= 6 || seen[i])
+      throw std::invalid_argument("Invalid or repeated calibration axis");
+    seen[i] = true;
   }
-  throw std::logic_error("Unknown calibration mode");
 }
 
-const Point3& Pose3Calibration::translation() const {
-  if (mode_ == Mode::Full || mode_ == Mode::Translation ||
-      mode_ == Mode::TranslationPitchYaw)
-    throw std::logic_error("Translation is estimated");
-  return reference_.translation();
+Key Pose3Calibration::key() const {
+  if (axes_.empty()) throw std::logic_error("Fixed frame has no key");
+  return key_;
 }
 
-const Rot3& Pose3Calibration::referenceRotation() const {
-  if (mode_ == Mode::Full || mode_ == Mode::Rotation)
-    throw std::logic_error("Rotation is estimated");
-  return reference_.rotation();
-}
+Pose3 Pose3Calibration::resolve(const Values& values, Jacobian* H) const {
+  if (H) H->resize(6, dim());
+  Vector6 state;
+  switch (dim()) {
+    case 0: return reference_;
+    case 1: state[0] = values.at<double>(key_); break;
+    case 2: state.head<2>() = values.at<Vector2>(key_); break;
+    case 3: state.head<3>() = values.at<Vector3>(key_); break;
+    case 4: state.head<4>() = values.at<Vector4>(key_); break;
+    case 5: state.head<5>() = values.at<Vector5>(key_); break;
+    case 6: state = values.at<Vector6>(key_); break;
+    default: throw std::logic_error("Invalid calibration dimension");
+  }
 
-Pose3 Pose3Calibration::resolve(const Values& values,
-                               std::vector<Matrix>* H) const {
-  const Pose3 frame = resolvePose(values);
+  Vector6 delta = Vector6::Zero();
+  for (size_t i = 0; i < dim(); ++i)
+    delta[static_cast<int>(axes_[i])] = state[i];
+
+  Vector3 roll, pitch, yaw;
+  const Rot3 correction = Rot3::RzRyRx(
+      delta[0], delta[1], delta[2], H ? &roll : nullptr,
+      H ? &pitch : nullptr, H ? &yaw : nullptr);
+  const Rot3 rotation = reference_.rotation() * correction;
   if (H) {
-    H->resize(keys_.size());
-    applyJacobian(frame, Matrix6::Identity(), *H);
-  }
-  return frame;
-}
-
-Pose3 Pose3Calibration::resolvePose(const Values& values) const {
-  switch (mode_) {
-    case Mode::Fixed:
-      return reference_;
-    case Mode::Full:
-      return values.at<Pose3>(keys_[0]);
-    case Mode::Translation:
-      return Pose3(reference_.rotation(), values.at<Vector3>(keys_[0]));
-    case Mode::Rotation:
-      return Pose3(values.at<Rot3>(keys_[0]), reference_.translation());
-    case Mode::Yaw:
-      return Pose3(reference_.rotation() * Rot3::Rz(values.at<double>(keys_[0])),
-                   reference_.translation());
-    case Mode::PitchYaw:
-    case Mode::TranslationPitchYaw: {
-      const Vector2 angles = values.at<Vector2>(keys_.back());
-      const Rot3 rotation =
-          reference_.rotation() * Rot3::Ypr(angles.y(), angles.x(), 0.0);
-      const Point3 arm = mode_ == Mode::PitchYaw
-                             ? reference_.translation()
-                             : values.at<Vector3>(keys_[0]);
-      return Pose3(rotation, arm);
+    // A fixed left composition preserves right-local rotation derivatives.
+    // Body-frame translation increments must be expressed in frame axes.
+    Matrix3 angular;
+    angular << roll, pitch, yaw;
+    const Matrix3 linear = rotation.transpose();
+    H->setZero();
+    for (size_t i = 0; i < dim(); ++i) {
+      const int axis = static_cast<int>(axes_[i]);
+      if (axis < 3)
+        H->col(i).head<3>() = angular.col(axis);
+      else
+        H->col(i).tail<3>() = linear.col(axis - 3);
     }
   }
-  throw std::logic_error("Unknown calibration mode");
-}
-
-void Pose3Calibration::applyJacobian(
-    const Pose3& frame, const Eigen::Ref<const Matrix>& D_frame,
-    std::vector<Matrix>& H, size_t offset) const {
-  if (D_frame.cols() != 6 || offset > H.size() ||
-      keys_.size() > H.size() - offset)
-    throw std::invalid_argument("Invalid calibration Jacobian dimensions");
-
-  switch (mode_) {
-    case Mode::Fixed:
-      return;
-    case Mode::Full:
-      H[offset] = D_frame;
-      return;
-    case Mode::Rotation:
-      H[offset] = D_frame.leftCols<3>();
-      return;
-    case Mode::Yaw:
-      H[offset] = D_frame.col(2);
-      return;
-    case Mode::Translation:
-    case Mode::TranslationPitchYaw:
-      // Translation variables use body axes, pose increments use frame axes.
-      H[offset].noalias() =
-          D_frame.rightCols<3>() * frame.rotation().transpose();
-      if (mode_ == Mode::Translation) return;
-      ++offset;
-      [[fallthrough]];
-    case Mode::PitchYaw: {
-      // Pitch acts about local y. Yaw acts about the reference z-axis,
-      // expressed in the resolved frame. No Euler angle extraction is needed.
-      const Vector3 yawAxis = frame.rotation().unrotate(
-          reference_.rotation().rotate(Vector3::UnitZ()));
-      Matrix& angles = H[offset];
-      angles.resize(D_frame.rows(), 2);
-      angles.col(0) = D_frame.col(1);
-      angles.col(1).noalias() = D_frame.leftCols<3>() * yawAxis;
-      return;
-    }
-  }
-  throw std::logic_error("Unknown calibration mode");
+  return Pose3(rotation, reference_.translation() + delta.tail<3>());
 }
 
 }  // namespace gtsam

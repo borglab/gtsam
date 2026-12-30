@@ -90,72 +90,58 @@ They differ in what they measure and which inputs they estimate:
 | [`BodyVelocityFactorCalib`](doc/BodyVelocityFactor.ipynb) | the same | sensor pose and scale |
 | `NhcFactor` | zero lateral and vertical velocity | fixed or estimated vehicle frame, including reduced calibration modes |
 
-Pass a body-frame `Vector3` or its key for the lever arm. For the mounting,
-pass a fixed `Rot3` or a key for a `Vector2` correction in radians, ordered
-as pitch and yaw. An optional reference rotation follows the correction key.
-The effective rotation is `reference * Rz(yaw) * Ry(pitch)`.
+### Selecting calibration coordinates
+
+Pass a fixed `Pose3` to `NhcFactor` to keep the whole vehicle frame fixed.
+To estimate part of the transform, pass a `Pose3Calibration` with one key,
+a reference pose, and a list of distinct axes. The list sets the variable
+order and the Jacobian column order. For example, estimate pitch and the
+longitudinal lever arm with a two-dimensional state.
+
+```cpp
+using Axis = gtsam::CalibrationAxis;
+const gtsam::Pose3 reference(mountRotation, leverArm);
+const gtsam::Pose3Calibration frame(key, reference, {Axis::Pitch, Axis::X});
+initial.insert(key, gtsam::Vector2{0.0, 0.0});
+graph.emplace_shared<gtsam::NhcFactor>(x, v, omega, frame, noise);
+```
 
 ```python
-graph.add(gtsam.NhcFactor(x, v, omega, arm_key, pitch_yaw_key, reference, noise))
+axis = gtsam.CalibrationAxis
+frame = gtsam.Pose3Calibration(key, reference, [axis.Pitch, axis.X])
+initial.insert(key, np.zeros(2))
+graph.add(gtsam.NhcFactor(x, v, omega, frame, noise))
 ```
 
-In C++, choose the degrees of freedom with `Pose3Calibration`. For example,
-to estimate a shared pitch/yaw correction with a known lever arm, initialize
-a single two-dimensional variable and reuse the calibration across poses.
+The state holds corrections. For a reference arm of 1.2 m along x,
+`[0.05, -0.1]` applies 0.05 rad of pitch and gives a 1.1 m arm along x.
+The y and z lever arms stay fixed. Reuse the key across epochs for one
+shared calibration. Turning helps constrain the longitudinal offset.
 
-```cpp
-const Pose3 nominal(reference, leverArm);
-const auto frame = Pose3Calibration::PitchYaw(mountKey, nominal);
-initial.insert(mountKey, Vector2{0.0, 0.0});
-graph.emplace_shared<NhcFactor>(x, v, omega, frame, noise);
+Use a `double` for one axis and a vector of the selected length for two
+through six axes. Omitted corrections stay zero. The physical composition
+order stays the same for every ordering of the state.
+
+```text
+R = R_reference * Rz(Yaw) * Ry(Pitch) * Rx(Roll)
+t = t_reference + [X, Y, Z]
 ```
 
-`frame.resolve(values)` rebuilds the vehicle pose from the reference and
-the current angles. Translation stays fixed in body coordinates. Zero roll
-applies to the correction relative to the reference. The absolute Euler
-roll may change for a tilted reference.
+Angular corrections are in radians. Translation corrections are in metres
+along body axes. Fixed roll means zero roll correction relative to the
+reference. Absolute Euler roll can change for a tilted reference.
+Use a nearby nominal orientation to avoid the Euler singularity at a pitch
+correction of 90 degrees in either direction. NHC alone cannot determine
+roll about the forward axis during ideal forward motion.
 
-| Factory | State in Values | Dimension |
-| --- | --- | --- |
-| `Fixed(frame)` | none | 0 |
-| `Yaw(key, frame)` | double in radians | 1 |
-| `PitchYaw(key, frame)` | Vector2 in radians | 2 |
-| `Translation(key, rotation)` | Vector3 in body coordinates [m] | 3 |
-| `Rotation(key, translation)` | Rot3 | 3 |
-| `TranslationPitchYaw(armKey, anglesKey, rotation)` | Vector3 and Vector2 | 5 |
-| `Full(key)` | Pose3 | 6 |
+For a custom factor, `frame.resolve(values, &J)` returns the pose and fills
+a right-local 6-by-N derivative in a `Pose3Calibration::Jacobian`. Multiply
+the observation's pose Jacobian by `J` to obtain the N calibration columns.
 
-For full calibration, use `Pose3Calibration::Full(key)` explicitly. Passing
-a raw key continues to select a Vector3 lever arm. NHC alone cannot identify
-roll about the forward axis. Supply independent observations or priors for
-unobservable components when using a free rotation.
-
-To reuse the calibration in a C++ factor, append `frame.keys()` in order.
-Evaluate the observation at the resolved pose. When the optimizer requests
-Jacobians, pass its derivative with respect to that pose to `applyJacobian`.
-For example, with pose and velocity in slots 0 and 1, the calibration
-blocks start at slot 2.
-
-```cpp
-const Pose3 sensor = frame.resolve(values);
-Matrix36 D_sensor;
-const Vector3 predicted = VelocityAtFrame(
-    pose, velocity, omega, sensor, {}, {}, D_sensor);
-frame.applyJacobian(sensor, D_sensor, H, 2);
-```
-
-Here `H` has one matrix per factor key. The projection only writes the
-calibration slots. It uses the right-local derivative at the same pose,
-so no intermediate vector of 6-row Jacobians is needed. To inspect those
-Jacobians directly, use `frame.resolve(values, &blocks)`.
-
-The NHC archive format changed. Factors saved by earlier
-`develop` builds may need to be rebuilt from the original measurements and
-calibration parameters.
-
-Reuse the same `arm_key` across epochs to estimate one fixed lever arm.
-For aligned body and vehicle frames, yaw alone constrains only the longitudinal
-offset. Roll motion also constrains the lateral and vertical offsets.
+The previous keyed NHC constructors and calibration presets have been
+removed. Rebuild older NHC archives from the measurements and reference
+poses. When migrating absolute lever-arm states, subtract the reference
+translation to obtain the new offsets.
 
 ### Magnetic Field Integration
 

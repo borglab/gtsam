@@ -48,7 +48,8 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
     : Base(model, KeyVector{poseKey, velocityKey}),
       angularVelocity_(angularVelocity),
       calibration_(calibration) {
-  for (Key key : calibration.keys()) {
+  if (calibration.dim()) {
+    const Key key = calibration.key();
     if (key == poseKey || key == velocityKey)
       throw std::invalid_argument("Duplicate factor input");
     keys_.push_back(key);
@@ -62,11 +63,13 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
     : NhcFactor(poseKey, velocityKey, angularVelocity,
                 Pose3(mountRotation, leverArm), model) {}
 
-NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
-                     const Vector3& angularVelocity, Key leverArmKey,
-                     const Rot3& rotation, const SharedNoiseModel& model)
-    : NhcFactor(poseKey, velocityKey, angularVelocity,
-                Pose3Calibration::Translation(leverArmKey, rotation), model) {}
+const Vector3& NhcFactor::leverArm() const {
+  for (const auto axis : calibration_.axes()) {
+    if (axis >= CalibrationAxis::X)
+      throw std::logic_error("Translation is estimated");
+  }
+  return calibration_.reference().translation();
+}
 
 Vector NhcFactor::unwhitenedError(const Values& values,
                                   OptionalMatrixVecType H) const {
@@ -80,12 +83,13 @@ Vector NhcFactor::unwhitenedError(const Values& values,
   auto* H_pose = H ? &(*H)[kPose] : nullptr;
   auto* H_velocity = H ? &(*H)[kVelocity] : nullptr;
   if (size() == 2) return evaluateError(pose, velocity, H_pose, H_velocity);
-  const Pose3 frame = calibration_.resolve(values);
+  Pose3Calibration::Jacobian D_calibration;
+  const Pose3 frame = calibration_.resolve(values, H ? &D_calibration : nullptr);
   Matrix26 D_frame;
   const Vector2 error = lateralVerticalVelocity(
       pose, velocity, angularVelocity_, frame, H_pose, H_velocity,
       H ? &D_frame : nullptr);
-  if (H) calibration_.applyJacobian(frame, D_frame, *H, 2);
+  if (H) (*H)[2].noalias() = D_frame * D_calibration;
   return error;
 }
 

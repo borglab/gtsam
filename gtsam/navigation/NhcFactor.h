@@ -58,32 +58,11 @@ namespace gtsam {
  * observe it. The 2-D noise model is expressed in the vehicle constraint frame
  * (lateral, vertical).
  *
- * Pose3Calibration selects the estimated degrees of freedom. For Full(key),
- * supply additional constraints on unobservable components such as roll.
- * The single raw key overload retains its Vector3 lever-arm semantics.
- *
- * Pass a Vector3 key for the lever arm and/or a Vector2 [pitch, yaw] key
- * for the correction to a fixed reference orientation. The effective rotation
- * is mountRotation * Rz(yaw) * Ry(pitch). Use unwhitenedError(values)
- * to evaluate factors with calibration keys.
- *
- * Roll about the vehicle's forward axis is unobservable from NHC alone. Keeping
- * any coarse reference orientation (e.g. 90/180 degrees) in mountRotation and
- * estimating only a local [pitch, yaw] correction initialized
- * near [0, 0] removes that gauge freedom while preserving lateral/vertical axes
- * (supporting anisotropic noise) and standard PriorFactor<Vector2> /
- * BetweenFactor<Vector2>. At a solution with nonzero forward speed, yaw
- * sensitivity is proportional to cos(pitch) and vanishes at a +/-90-deg
- * correction pitch. Pitch and yaw of the constraint frame remain correlated
- * with errors in the body attitude, so other measurements must still constrain
- * the body attitude.
- *
- * Under the forward/backward flip [-pitch, yaw + pi], the forward axis
- * reverses and the lateral residual changes sign while the vertical residual is
- * unchanged: both orientations give zero residual for ideal forward motion and
- * identical squared cost for diagonal lateral/vertical noise (including unequal
- * sigmas), though not in general for correlated (non-diagonal) noise.
- * Initialize within 90 degrees of the true forward axis.
+ * Pose3Calibration selects the estimated coordinates. Roll around the
+ * forward axis is unobservable from ideal non-holonomic motion alone.
+ * Select only observable coordinates or provide independent measurements.
+ * Keep corrections near zero to avoid the forward/backward ambiguity and
+ * the Euler singularity at a pitch correction of +/-90 degrees.
  *
  * @ingroup navigation
  */
@@ -92,7 +71,7 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   typedef NoiseModelFactor Base;
 
   Vector3 angularVelocity_;  ///< body-frame angular velocity [rad/s]
-  Pose3Calibration calibration_ = Pose3Calibration::Fixed(Pose3());
+  Pose3Calibration calibration_{Pose3()};
 
  public:
   typedef std::shared_ptr<NhcFactor> shared_ptr;
@@ -127,7 +106,7 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
             const Pose3& body_P_vehicle, const SharedNoiseModel& model)
       : NhcFactor(poseKey, velocityKey, angularVelocity,
-                  Pose3Calibration::Fixed(body_P_vehicle), model) {}
+                  Pose3Calibration(body_P_vehicle), model) {}
 
   /**
    * Construct an NhcFactor with a fixed constraint-frame orientation.
@@ -144,46 +123,6 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
             const Vector3& leverArm, const SharedNoiseModel& model,
             const Rot3& mountRotation = Rot3());
-
-  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            const Vector3& leverArm, const Rot3& rotation,
-            const SharedNoiseModel& model)
-      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, model,
-                  rotation) {}
-  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            Key leverArmKey, const SharedNoiseModel& model)
-      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArmKey, Rot3(),
-                  model) {}
-  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            Key leverArmKey, const Rot3& rotation,
-            const SharedNoiseModel& model);
-
-  /// Estimate a pitch/yaw correction with a fixed body-frame lever arm.
-  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            const Vector3& leverArm, Key pitchYawKey,
-            const SharedNoiseModel& model)
-      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArm, pitchYawKey,
-                  Rot3(), model) {}
-  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            const Vector3& leverArm, Key pitchYawKey, const Rot3& reference,
-            const SharedNoiseModel& model)
-      : NhcFactor(poseKey, velocityKey, angularVelocity,
-                  Pose3Calibration::PitchYaw(pitchYawKey,
-                                             Pose3(reference, leverArm)),
-                  model) {}
-
-  /// Estimate both the body-frame lever arm and the pitch/yaw correction.
-  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            Key leverArmKey, Key pitchYawKey, const SharedNoiseModel& model)
-      : NhcFactor(poseKey, velocityKey, angularVelocity, leverArmKey,
-                  pitchYawKey, Rot3(), model) {}
-  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            Key leverArmKey, Key pitchYawKey, const Rot3& reference,
-            const SharedNoiseModel& model)
-      : NhcFactor(poseKey, velocityKey, angularVelocity,
-                  Pose3Calibration::TranslationPitchYaw(
-                      leverArmKey, pitchYawKey, reference),
-                  model) {}
 
   using NoiseModelFactor::unwhitenedError;
   Vector unwhitenedError(const Values& values,
@@ -241,52 +180,23 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
 
   /// Body-frame angular velocity [rad/s].
   const Vector3& angularVelocity() const { return angularVelocity_; }
-  /// Fixed body-frame lever arm [m]. Throws if estimated.
-  const Vector3& leverArm() const { return calibration_.translation(); }
-  /// Reference orientation. Throws for a free rotation.
-  const Rot3& mountRotation() const { return calibration_.referenceRotation(); }
+  /// Body-frame lever arm when all translation axes are fixed.
+  const Vector3& leverArm() const;
+  /// Nominal constraint-frame orientation.
+  const Rot3& mountRotation() const {
+    return calibration_.reference().rotation();
+  }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 1 && version != 2)
+    if (version != 3)
       throw std::invalid_argument("Unsupported NHC archive version");
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
     ar& BOOST_SERIALIZATION_NVP(angularVelocity_);
-    if (version == 2) {
-      ar& BOOST_SERIALIZATION_NVP(calibration_);
-      return;
-    }
-    if constexpr (ARCHIVE::is_loading::value) {
-      loadVersionOne(ar);
-    } else {
-      throw std::invalid_argument("Cannot write NHC version 1 archives");
-    }
-  }
-
-  // Version 1 stored separate arm and angle fields.
-  template <class ARCHIVE>
-  void loadVersionOne(ARCHIVE& ar) {
-    Vector3 leverArm_;
-    Rot3 mountRotation_;
-    bool estimateArm_ = false, estimateAngles_ = false;
-    ar& BOOST_SERIALIZATION_NVP(leverArm_);
-    ar& BOOST_SERIALIZATION_NVP(mountRotation_);
-    ar& BOOST_SERIALIZATION_NVP(estimateArm_);
-    ar& BOOST_SERIALIZATION_NVP(estimateAngles_);
-    if (estimateArm_ && estimateAngles_) {
-      calibration_ = Pose3Calibration::TranslationPitchYaw(
-          keys_.at(2), keys_.at(3), mountRotation_);
-    } else if (estimateArm_) {
-      calibration_ = Pose3Calibration::Translation(keys_.at(2), mountRotation_);
-    } else {
-      const Pose3 frame(mountRotation_, leverArm_);
-      calibration_ = estimateAngles_
-                         ? Pose3Calibration::PitchYaw(keys_.at(2), frame)
-                         : Pose3Calibration::Fixed(frame);
-    }
+    ar& BOOST_SERIALIZATION_NVP(calibration_);
   }
 #endif
 };
@@ -298,5 +208,5 @@ struct traits<NhcFactor> : public Testable<NhcFactor> {};
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::NhcFactor, 2)
+BOOST_CLASS_VERSION(gtsam::NhcFactor, 3)
 #endif

@@ -19,116 +19,80 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/nonlinear/Values.h>
 
-#include <stdexcept>
-#include <utility>
 #include <vector>
 
 namespace gtsam {
 
+/// Independent angular corrections [rad] and body-frame offsets [m].
+enum class CalibrationAxis { Roll, Pitch, Yaw, X, Y, Z };
+
 /**
- * Maps calibration variables to a body_P_frame transform. Reduced modes
- * reconstruct the pose from the same reference at every evaluation. Known
- * components have no optimizer columns and require no priors.
+ * A rigid frame with an ordered subset of its coordinates estimated at one key.
+ * R = R_ref * Rz(yaw) * Ry(pitch) * Rx(roll), t = t_ref + [x, y, z].
+ * Omitted corrections stay exactly zero. The state is a double for one axis
+ * or a vector in the specified order for two to six axes.
  * @ingroup navigation
  */
 class GTSAM_EXPORT Pose3Calibration {
  public:
-  /// Keep the entire transform fixed.
-  static Pose3Calibration Fixed(const Pose3& frame) {
-    return {Mode::Fixed, frame, {}};
-  }
-
-  /// Estimate a Pose3 directly. Constrain unobservable directions separately.
-  static Pose3Calibration Full(Key key) {
-    return {Mode::Full, Pose3(), {key}};
-  }
-
-  /// Estimate a body-frame Vector3 [m] with fixed orientation.
-  static Pose3Calibration Translation(Key key, const Rot3& rotation) {
-    return {Mode::Translation, Pose3(rotation, Point3::Zero()), {key}};
-  }
-
-  /// Estimate a Rot3 with a fixed body-frame translation [m].
-  static Pose3Calibration Rotation(Key key, const Point3& translation) {
-    return {Mode::Rotation, Pose3(Rot3(), translation), {key}};
-  }
-
-  /// Estimate a scalar yaw [rad] about the reference frame's z-axis.
-  static Pose3Calibration Yaw(Key key, const Pose3& reference) {
-    return {Mode::Yaw, reference, {key}};
-  }
-
-  /// Estimate Vector2 [pitch, yaw] in radians as R_ref * Rz(yaw) * Ry(pitch).
-  /// The body-frame translation and the correction's zero roll stay fixed.
-  static Pose3Calibration PitchYaw(Key key, const Pose3& reference) {
-    return {Mode::PitchYaw, reference, {key}};
-  }
-
-  /// Use independent translation and pitch/yaw keys, in that order.
-  static Pose3Calibration TranslationPitchYaw(Key translationKey, Key anglesKey,
-                                              const Rot3& reference) {
-    return {Mode::TranslationPitchYaw, Pose3(reference, Point3::Zero()),
-            {translationKey, anglesKey}};
-  }
-
-  /// Keys in Jacobian block order.
-  const KeyVector& keys() const { return keys_; }
-
-  /// Number of independent scalar parameters.
-  size_t dim() const;
-
-  /// Resolve the frame and optionally return one right-local 6 x d Jacobian
-  /// per key. The output vector is resized to match keys().
-  Pose3 resolve(const Values& values, std::vector<Matrix>* H = nullptr) const;
+  /// A right-local pose derivative with one column per axis, stored inline.
+  using Jacobian = Eigen::Matrix<double, 6, Eigen::Dynamic, 0, 6, 6>;
 
   /**
-   * Project a residual's right-local pose Jacobian onto the free variables.
-   * Writes directly into the factor's output blocks in keys() order.
-   *
-   * @param frame Transform returned by resolve() at the linearization point.
-   * @param D_frame Residual derivative with respect to frame [rotation, translation].
-   * @param H Pre-sized factor Jacobians. Input and output must not alias.
-   * @param offset Index of the first calibration block in H.
-   * @throws std::invalid_argument if D_frame has fewer or more than six
-   * columns or the output has insufficient slots.
+   * Keep the whole transform fixed.
+   * @param reference Frame in body coordinates [m].
    */
-  void applyJacobian(const Pose3& frame, const Eigen::Ref<const Matrix>& D_frame,
-                     std::vector<Matrix>& H, size_t offset = 0) const;
+  explicit Pose3Calibration(const Pose3& reference) : reference_(reference) {}
 
-  /// Fixed body-frame translation [m]. Throws if translation is estimated.
-  const Point3& translation() const;
+  /**
+   * Estimate exactly the selected corrections, starting at zero for reference.
+   * @param key State key for the ordered corrections.
+   * @param reference Frame in body coordinates [m].
+   * @param axes Distinct axes in state order.
+   * @throws std::invalid_argument for empty, repeated or invalid axes.
+   */
+  Pose3Calibration(Key key, const Pose3& reference,
+                   const std::vector<CalibrationAxis>& axes);
 
-  /// Fixed or reference rotation. Throws for a free rotation.
-  const Rot3& referenceRotation() const;
+  /// Number of estimated coordinates.
+  size_t dim() const { return axes_.size(); }
 
-  /// Compare parameterization, keys and reference frame.
+  /// State key. Throws if the entire frame is fixed.
+  Key key() const;
+
+  /// Nominal frame before applying any corrections.
+  const Pose3& reference() const { return reference_; }
+
+  /// Coordinates in the same order as the state and Jacobian columns.
+  const std::vector<CalibrationAxis>& axes() const { return axes_; }
+
+  /// Reconstruct the frame from the selected corrections.
+  Pose3 resolve(const Values& values) const { return resolve(values, nullptr); }
+
+  /// Optionally differentiate the frame in right-local coordinates.
+  Pose3 resolve(const Values& values, Jacobian* H) const;
+
+  /// Compare the ordered coordinates, state key and nominal frame.
   bool equals(const Pose3Calibration& other, double tol = 1e-9) const {
-    return mode_ == other.mode_ && keys_ == other.keys_ &&
+    return axes_ == other.axes_ && key_ == other.key_ &&
            reference_.equals(other.reference_, tol);
   }
 
  private:
-  enum class Mode { Fixed, Full, Translation, Rotation, Yaw, PitchYaw,
-                    TranslationPitchYaw };
-  Pose3 resolvePose(const Values& values) const;
-
-  Mode mode_;
+  Key key_ = 0;
   Pose3 reference_;
-  KeyVector keys_;
+  std::vector<CalibrationAxis> axes_;
 
-  Pose3Calibration(Mode mode, const Pose3& reference, KeyVector keys)
-      : mode_(mode), reference_(reference), keys_(std::move(keys)) {
-    if (keys_.size() == 2 && keys_[0] == keys_[1])
-      throw std::invalid_argument("Duplicate calibration key");
-  }
+  void validateAxes() const;
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int) {
-    ar& BOOST_SERIALIZATION_NVP(mode_);
+    ar& BOOST_SERIALIZATION_NVP(key_);
     ar& BOOST_SERIALIZATION_NVP(reference_);
-    ar& BOOST_SERIALIZATION_NVP(keys_);
+    ar& BOOST_SERIALIZATION_NVP(axes_);
+    if constexpr (ARCHIVE::is_loading::value) validateAxes();
   }
 #endif
 };

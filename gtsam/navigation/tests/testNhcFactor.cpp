@@ -26,6 +26,7 @@
 #include <gtsam/nonlinear/factorTesting.h>
 
 using namespace gtsam;
+using Axis = CalibrationAxis;
 using symbol_shorthand::M;
 using symbol_shorthand::V;
 using symbol_shorthand::X;
@@ -66,70 +67,47 @@ TEST(NhcFactor, Jacobians) {
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
 }
 
-// Keyed calibration must reproduce the fixed residual and its derivatives.
-TEST(NhcFactor, CalibrationKeys) {
-  const Key arm = symbol_shorthand::L(0);
-  const Vector2 angles(-0.13, 0.24);
-  const Rot3 mount = NhcFactor::MountRotation(angles, kMountRotation);
-  const NhcFactor fixed(X(0), V(0), kAngularVelocity, kLeverArm, kModel, mount);
-  Values values;
-  values.insert(X(0), kPose);
-  values.insert(V(0), kVelocity);
-  values.insert(arm, kLeverArm);
-  values.insert(M(0), angles);
-  for (const auto& factor : {
-           NhcFactor(X(0), V(0), kAngularVelocity, arm, mount, kModel),
-           NhcFactor(X(0), V(0), kAngularVelocity, kLeverArm, M(0),
-                     kMountRotation, kModel),
-           NhcFactor(X(0), V(0), kAngularVelocity, arm, M(0), kMountRotation,
-                     kModel)}) {
-    EXPECT(assert_equal(fixed.unwhitenedError(values),
-                        factor.unwhitenedError(values), 1e-12));
-    EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
-  }
-}
-
-// All parameterizations describe the same nontrivial frame.
-TEST(NhcFactor, Pose3CalibrationModes) {
-  const Key arm = M(1), angles = M(2), yaw = M(3), rot = M(4), full = M(5);
-  const Vector2 correction{-0.2, 0.3};
+// A turn makes lever x observable while forward motion constrains pitch.
+// The other four corrections must remain zero after every optimizer step.
+TEST(NhcFactor, PitchAndLeverX) {
   const Pose3 reference(kMountRotation, kLeverArm);
-  const Rot3 rotation = kMountRotation * Rot3::Rz(correction.y()) *
-                        Rot3::Ry(correction.x());
-  const Pose3 frame(rotation, kLeverArm);
-  const Pose3 yawReference(rotation * Rot3::Rz(-correction.y()), kLeverArm);
-  Values values;
-  values.insert(X(0), kPose);
-  values.insert(V(0), kVelocity);
-  values.insert(arm, kLeverArm);
-  values.insert(angles, correction);
-  values.insert(yaw, correction.y());
-  values.insert(rot, rotation);
-  values.insert(full, frame);
-  const NhcFactor fixed(X(0), V(0), kAngularVelocity, frame, kModel);
-  for (const auto& calibration : {
-           Pose3Calibration::Fixed(frame), Pose3Calibration::Full(full),
-           Pose3Calibration::Yaw(yaw, yawReference),
-           Pose3Calibration::PitchYaw(angles, reference),
-           Pose3Calibration::Rotation(rot, kLeverArm),
-           Pose3Calibration::Translation(arm, rotation),
-           Pose3Calibration::TranslationPitchYaw(arm, angles, kMountRotation)}) {
-    const NhcFactor factor(X(0), V(0), kAngularVelocity, calibration, kModel);
-    EXPECT(assert_equal(frame, calibration.resolve(values), 1e-12));
-    EXPECT(assert_equal(fixed.unwhitenedError(values),
-                        factor.unwhitenedError(values), 1e-12));
-    size_t dimension = 0;
-    for (Key key : calibration.keys()) dimension += values.at(key).dim();
-    EXPECT(dimension == calibration.dim());
-    EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-6);
+  const Pose3Calibration calibration(M(0), reference, {Axis::Pitch, Axis::X});
+  const Vector2 truth{0.12, -0.35};
+  const Rot3 rotation = kMountRotation * Rot3::Ry(truth[0]);
+  const Vector3 arm = kLeverArm + truth[1] * Vector3::UnitX();
+  const Vector3 omega{0, 0, 0.4};
+  const Vector3 velocity = kPose.rotation().rotate(
+      rotation.rotate(Vector3{8, 0, 0}) - omega.cross(arm));
+  NonlinearFactorGraph graph;
+  graph.addPrior(X(0), kPose, noiseModel::Isotropic::Sigma(6, 0.001));
+  graph.addPrior(V(0), velocity, noiseModel::Isotropic::Sigma(3, 0.001));
+  const NhcFactor factor(X(0), V(0), omega, calibration, kModel);
+  graph.add(factor);
+  Values initial;
+  initial.insert(X(0), kPose);
+  initial.insert(V(0), velocity);
+  initial.insert(M(0), Vector2{0, 0});
+  EXPECT(assert_equal(reference, calibration.resolve(initial)));
+  LevenbergMarquardtOptimizer optimizer(graph, initial);
+  for (int i = 0; i < 8; ++i) {
+    optimizer.iterate();
+    const Pose3 frame = calibration.resolve(optimizer.values());
+    EXPECT(frame.translation().y() == kLeverArm.y());
+    EXPECT(frame.translation().z() == kLeverArm.z());
+    const Rot3 delta = kMountRotation.between(frame.rotation());
+    DOUBLES_EQUAL(0.0, delta.roll(), 1e-12);
+    DOUBLES_EQUAL(0.0, delta.yaw(), 1e-12);
   }
+  EXPECT(assert_equal(truth, optimizer.values().at<Vector2>(M(0)), 1e-6));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, optimizer.values(), 1e-5, 1e-6);
+  CHECK_EXCEPTION(factor.leverArm(), std::logic_error);
 }
 
 // A nonidentity reference keeps its lever arm and zero correction roll
 // throughout optimization, without a calibration prior.
 TEST(NhcFactor, ExactMountConstraints) {
   const Pose3 reference(Rot3::Rx(0.7), kLeverArm);
-  const auto calibration = Pose3Calibration::PitchYaw(M(0), reference);
+  const Pose3Calibration calibration(M(0), reference, {Axis::Pitch, Axis::Yaw});
   const Vector2 truth{0.24, -0.35};
   const Rot3 rotation = reference.rotation() * Rot3::Ypr(truth.y(), truth.x(), 0);
   const Vector3 velocity = kPose.rotation().rotate(
@@ -154,54 +132,38 @@ TEST(NhcFactor, ExactMountConstraints) {
   EXPECT(assert_equal(truth, optimizer.values().at<Vector2>(M(0)), 1e-6));
 }
 
-// Velocity and arm are both Vector3 but must occupy distinct key slots.
+// Calibration keys must be independent of both body state keys.
 TEST(NhcFactor, DuplicateCalibrationKey) {
-  CHECK_EXCEPTION(NhcFactor(X(0), V(0), kAngularVelocity, V(0), kModel),
-                  std::invalid_argument);
-  CHECK_EXCEPTION(NhcFactor(X(0), V(0), kAngularVelocity, M(0), M(0), kModel),
-                  std::invalid_argument);
+  for (const Key key : {X(0), V(0)}) {
+    const Pose3Calibration calibration(key, Pose3(), {Axis::X});
+    CHECK_EXCEPTION(NhcFactor(X(0), V(0), kAngularVelocity, calibration, kModel),
+                    std::invalid_argument);
+  }
 }
 
-// Cloning preserves calibration keys and the shared analytic model.
+// A clone keeps the axis order, which distinguishes otherwise identical factors.
 TEST(NhcFactor, CloneCalibration) {
-  const Key arm = symbol_shorthand::L(0);
-  const NhcFactor factor(X(0), V(0), kAngularVelocity, arm, M(0),
-                         kMountRotation, kModel);
+  const Pose3 reference(kMountRotation, kLeverArm);
+  const Pose3Calibration a(M(0), reference, {Axis::X, Axis::Pitch});
+  const Pose3Calibration b(M(0), reference, {Axis::Pitch, Axis::X});
+  const NhcFactor factor(X(0), V(0), kAngularVelocity, a, kModel);
+  EXPECT(!factor.equals(NhcFactor(X(0), V(0), kAngularVelocity, b, kModel)));
+  EXPECT(factor.keys() == KeyVector({X(0), V(0), M(0)}));
   Values values;
   values.insert(X(0), kPose);
   values.insert(V(0), kVelocity);
-  values.insert(arm, kLeverArm);
   values.insert(M(0), Vector2(-0.13, 0.24));
   const auto copy = factor.clone();
-  EXPECT(dynamic_cast<const NhcFactor*>(copy.get()) != nullptr);
   EXPECT(factor.equals(*copy));
   EXPECT(assert_equal(*factor.linearize(values), *copy->linearize(values)));
-}
-
-// The single calibration slot distinguishes arm-only and angle-only factors,
-// even if they use the same key and the same fixed member values.
-TEST(NhcFactor, CalibrationModes) {
-  const Key c = M(0), arm = symbol_shorthand::L(0);
-  const NhcFactor armOnly(X(0), V(0), kAngularVelocity, c,
-                          kMountRotation, kModel);
-  const NhcFactor anglesOnly(X(0), V(0), kAngularVelocity, Vector3::Zero(),
-                             c, kMountRotation, kModel);
-  EXPECT(!armOnly.equals(anglesOnly));
-  EXPECT(armOnly.keys() == KeyVector({X(0), V(0), c}));
-  EXPECT(anglesOnly.keys() == KeyVector({X(0), V(0), c}));
-  const NhcFactor both(X(0), V(0), kAngularVelocity, arm, c,
-                       kMountRotation, kModel);
-  EXPECT(both.keys() == KeyVector({X(0), V(0), arm, c}));
-  EXPECT(assert_equal(Vector(kLeverArm), Vector(
-      NhcFactor(X(0), V(0), kAngularVelocity, kLeverArm, c, kModel).leverArm())));
-  CHECK_EXCEPTION(armOnly.leverArm(), std::logic_error);
 }
 
 // A rolled reference mount must preserve the pitch/yaw chain rule.
 TEST(NhcFactor, RolledMountJacobian) {
   const Rot3 base = Rot3::Rx(M_PI / 2.0) * Rot3::RzRyRx(0.05, -0.04, 0.03);
-  const NhcFactor factor(X(0), V(0), kAngularVelocity, kLeverArm, M(0), base,
-                         kModel);
+  const Pose3Calibration calibration(M(0), Pose3(base, kLeverArm),
+                                     {Axis::Pitch, Axis::Yaw});
+  const NhcFactor factor(X(0), V(0), kAngularVelocity, calibration, kModel);
   Values values;
   values.insert(X(0), kPose);
   values.insert(V(0), kVelocity);
@@ -211,8 +173,8 @@ TEST(NhcFactor, RolledMountJacobian) {
 
 // Forward motion makes both mounting angles observable.
 TEST(NhcFactor, MountJacobianFullRank) {
-  const NhcFactor factor(X(0), V(0), Vector3::Zero(), Vector3::Zero(), M(0),
-                         kModel);
+  const Pose3Calibration calibration(M(0), Pose3(), {Axis::Pitch, Axis::Yaw});
+  const NhcFactor factor(X(0), V(0), Vector3::Zero(), calibration, kModel);
   Values values;
   values.insert(X(0), kPose);
   values.insert(V(0), kPose.rotation().rotate(Vector3(7.0, 0, 0)));
@@ -325,7 +287,8 @@ TEST(NhcFactor, RecoverSharedLeverArm) {
     initial.insert(V(i), velocity);
     graph.addPrior(X(i), pose, noiseModel::Isotropic::Sigma(6, 1e-6));
     graph.addPrior(V(i), velocity, noiseModel::Isotropic::Sigma(3, 1e-6));
-    graph.emplace_shared<NhcFactor>(X(i), V(i), rates[i], arm,
+    const Pose3Calibration calibration(arm, Pose3(), {Axis::X, Axis::Y, Axis::Z});
+    graph.emplace_shared<NhcFactor>(X(i), V(i), rates[i], calibration,
                                     noiseModel::Isotropic::Sigma(2, 0.01));
   }
   const Values result = LevenbergMarquardtOptimizer(graph, initial).optimize();
@@ -352,7 +315,8 @@ TEST(NhcFactor, RecoverMountAngles) {
     graph.addPrior(X(i), pose, noiseModel::Isotropic::Sigma(6, 1e-6));
     graph.addPrior(V(i), worldVelocity, noiseModel::Isotropic::Sigma(3, 1e-6));
     graph.emplace_shared<NhcFactor>(
-        X(i), V(i), Vector3::Zero(), Vector3::Zero(), M(0),
+        X(i), V(i), Vector3::Zero(),
+        Pose3Calibration(M(0), Pose3(), {Axis::Pitch, Axis::Yaw}),
         noiseModel::Diagonal::Sigmas(Vector2(0.03, 0.02)));
     initial.insert(X(i), pose);
     initial.insert(V(i), worldVelocity);
