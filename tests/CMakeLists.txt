@@ -48,7 +48,7 @@ if(GTSAM_BUILD_TESTS AND GTSAM_SHARED_LIB)
                         CXX_VISIBILITY_PRESET hidden
                         VISIBILITY_INLINES_HIDDEN YES
                         EXCLUDE_FROM_ALL ON)
-  gtsam_apply_build_flags(testValuesCrossLibraryHelper)
+  gtsam_apply_test_flags(testValuesCrossLibraryHelper)
 
   add_executable(testValuesCrossLibrary
                  values_cross_library/testValuesCrossLibrary.cpp)
@@ -58,7 +58,7 @@ if(GTSAM_BUILD_TESTS AND GTSAM_SHARED_LIB)
                         CXX_VISIBILITY_PRESET hidden
                         VISIBILITY_INLINES_HIDDEN YES
                         EXCLUDE_FROM_ALL ON)
-  gtsam_apply_build_flags(testValuesCrossLibrary)
+  gtsam_apply_test_flags(testValuesCrossLibrary)
 
   add_test(NAME testValuesCrossLibrary COMMAND testValuesCrossLibrary)
   add_dependencies(check.tests testValuesCrossLibrary)
