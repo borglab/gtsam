@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /*
  * SingleValue.h
  * @brief domain constraint
@@ -17,11 +28,10 @@ namespace gtsam {
  * This could of course also be implemented by changing its `Domain`.
  */
 class GTSAM_EXPORT SingleValue : public Constraint {
-  size_t cardinality_;  /// < Number of values
   size_t value_;        ///<  allowed value
 
   DiscreteKey discreteKey() const {
-    return DiscreteKey(keys_[0], cardinality_);
+    return {keys_[0], cardinality(keys_[0])};
   }
 
  public:
@@ -29,11 +39,11 @@ class GTSAM_EXPORT SingleValue : public Constraint {
 
   /// Construct from key, cardinality, and given value.
   SingleValue(Key key, size_t n, size_t value)
-      : Constraint(key), cardinality_(n), value_(value) {}
+      : SingleValue(DiscreteKey(key, n), value) {}
 
   /// Construct from DiscreteKey and given value.
   SingleValue(const DiscreteKey& dkey, size_t value)
-      : Constraint(dkey.first), cardinality_(dkey.second), value_(value) {}
+      : Constraint(DiscreteKeys{dkey}), value_(value) {}
 
   /// Print the constraint.
   void print(const std::string& s = "", const KeyFormatter& formatter =
@@ -45,7 +55,8 @@ class GTSAM_EXPORT SingleValue : public Constraint {
       return false;
     else {
       const SingleValue& f(static_cast<const SingleValue&>(other));
-      return (cardinality_ == f.cardinality_) && (value_ == f.value_);
+      return discreteKey().second == f.discreteKey().second &&
+             value_ == f.value_;
     }
   }
 

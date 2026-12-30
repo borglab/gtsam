@@ -38,6 +38,10 @@ class GTSAM_EXPORT Constraint : public DiscreteFactor {
   typedef std::shared_ptr<Constraint> shared_ptr;
 
  protected:
+  /// Initialize both the ordered keys and their full state counts.
+  explicit Constraint(const DiscreteKeys& keys)
+      : DiscreteFactor(keys.indices(), keys.cardinalities()) {}
+
   /// Construct unary constraint factor.
   Constraint(Key j) : DiscreteFactor(KeyVector{j}) {}
 

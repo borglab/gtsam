@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /*
  * Domain.h
  * @brief Domain restriction constraint
@@ -19,7 +30,6 @@ namespace gtsam {
  * particular variable, with given key, can take on.
  */
 class GTSAM_EXPORT Domain : public Constraint {
-  size_t cardinality_;       /// Cardinality
   std::set<size_t> values_;  /// allowed values
 
  public:
@@ -27,13 +37,13 @@ class GTSAM_EXPORT Domain : public Constraint {
 
   /// Construct an all-allowed domain on a discrete key.
   Domain(const DiscreteKey& dkey)
-      : Constraint(dkey.first), cardinality_(dkey.second) {
-    for (size_t v = 0; v < cardinality_; v++) values_.insert(v);
+      : Constraint(DiscreteKeys{dkey}) {
+    for (size_t v = 0; v < dkey.second; v++) values_.insert(v);
   }
 
   /// Construct a domain with one allowed value.
   Domain(const DiscreteKey& dkey, size_t v)
-      : Constraint(dkey.first), cardinality_(dkey.second) {
+      : Constraint(DiscreteKeys{dkey}) {
     values_.insert(v);
   }
 
@@ -41,7 +51,7 @@ class GTSAM_EXPORT Domain : public Constraint {
   Key key() const { return keys_[0]; }
 
   /// The associated discrete key.
-  DiscreteKey discreteKey() const { return DiscreteKey(key(), cardinality_); }
+  DiscreteKey discreteKey() const { return {key(), cardinality(key())}; }
 
   /// Insert a value, non const :-(
   void insert(size_t value) { values_.insert(value); }
@@ -68,7 +78,8 @@ class GTSAM_EXPORT Domain : public Constraint {
       return false;
     else {
       const Domain& f(static_cast<const Domain&>(other));
-      return (cardinality_ == f.cardinality_) && (values_ == f.values_);
+      return discreteKey().second == f.discreteKey().second &&
+             values_ == f.values_;
     }
   }
 

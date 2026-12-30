@@ -324,6 +324,10 @@ class belongs in the same file as its derived classes or in an earlier file.
 
 ## C++ test organization
 
+* For C++ tests of a class, use `test<ClassName>.cpp` and
+  `TEST(ClassName, Behavior)` with the actual class name. Add cases to the
+  existing file when one exists. For example, put
+  `TEST(Constraint, Cardinalities)` in `testConstraint.cpp`.
 * Avoid one large anonymous namespace collecting every helper at the top of a
   test file. Prefer small, named fixture-style namespaces containing both the
   helpers and tests that use them.
