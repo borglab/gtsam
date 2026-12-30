@@ -16,6 +16,7 @@ For raw observations, choose the observable and the variables you want to estima
 | Code or phase observations from one receiver | [Standalone positioning](#1-standalone-positioning) with `PseudorangeFactor` or `CarrierPhaseFactor` |
 | Also estimate atmospheric delays for precise point positioning (PPP) | [Undifferenced factors](doc/UndifferencedGnssFactors.ipynb) with a shared wet delay and a slant ionosphere key per satellite |
 | Estimate velocity from range rates | [Doppler](#2-velocity-from-doppler) with two clock bias keys, or `SingleDifferenceDopplerFactor` to eliminate clock drift |
+| Estimate position from range rates | [Doppler position factors](#4-position-from-doppler) for satellites in low Earth orbit and transmitters on the ground |
 | Combine receivers or estimate satellite corrections | [Differential positioning](#3-differential-positioning) using the choices below |
 
 **Build each batch before using it.** The constructor and all calls to `add()` form one construction step.
@@ -54,6 +55,7 @@ Satellite positions and velocities, fixed base positions, and the nominal receiv
 | Body pose | `PseudorangeFactorArm(x, c, arm)` | `PseudorangeFactorArm(x, c, arm, ecef_T_nav)` |
 | Antenna velocity | `DopplerFactor(v, c0, c1, dt)` | `DopplerFactor(v, c0, c1, dt, ecef_T_nav)` |
 | Body pose and velocity | `DopplerFactorArm(x, v, c0, c1, arm, dt)` | `DopplerFactorArm(x, v, c0, c1, arm, dt, ecef_T_nav)` |
+| Antenna position and velocity | `DopplerPositionFactor(p, v, d)` | `DopplerPositionFactor(p, v, d, ecef_T_nav)` |
 
 An `Arm` factor uses a body pose (`Pose3`) to compute the antenna position $p = t + Rb$ in the receiver state frame.
 Construct `gnss::LeverArm(b)` in C++ or `gtsam.gnss.LeverArm(b)` in Python and MATLAB with the body-frame offset $b$ in meters.
@@ -182,6 +184,29 @@ A single satellite gives zero residual rows (`dim() == 0`).
 Every carrier-phase family estimates one ambiguity in cycles per signal or tracking arc.
 For known-base factors, those ambiguities represent between-receiver differences, and `DoubleDifference` contributes $\lambda_{\mathrm{ref}} N_{\mathrm{ref}} - \lambda_{\mathrm{target}} N_{\mathrm{target}}$ per target row.
 For integer ambiguity resolution and complete multi-epoch graphs, see [AmbiguityGraph](doc/AmbiguityGraph.ipynb), the [RTK and PPP example](../../python/gtsam/examples/gnss/RtkAndPppExample.ipynb), the [multi-epoch ambiguity tracking example](../../python/gtsam/examples/gnss/GnssAmbiguityTrackingExample.ipynb) (comparing all four Table 3 families with temporal links and a cycle slip), and the [GNSS hybrid ambiguity example](../../python/gtsam/examples/gnss/GnssHybridAmbiguityExample.ipynb).
+
+(gnss-doppler-position)=
+## 4. Position from Doppler
+
+Doppler shifts of satellites in low Earth orbit or of transmitters on the ground can locate a receiver, because they depend on its position.
+The Doppler position factors take transmitters with a known position, velocity and clock drift, and connect to both the receiver position and its velocity.
+
+![Factor graphs for standalone and single-difference Doppler with an unknown position.](doc/fgz/table-4-position-from-doppler.svg)
+
+| Model | Doppler | Clock treatment |
+| --- | --- | --- |
+| Standalone | `DopplerPositionFactor` | Supply a key for the receiver clock drift in s/s, as in `TwoStateClockFactorScalar`. |
+| Single difference (FDOA) | `SingleDifferenceDopplerPositionFactor` | Eliminate receiver clock drift by differencing transmitters. |
+
+```python
+satellite = gtsam.gnss.TransmitterRangeRate(position, velocity, clock_drift)
+factor = gtsam.DopplerPositionFactor(position_key, velocity_key, drift_key)
+factor.add(satellite, -wavelength * doppler, sigma)
+```
+
+For GNSS satellites, `DopplerFactor` remains the better choice. At their distance, a meter of receiver position changes the range rate by only 0.15 mm/s, compared with up to 13 mm/s for a satellite in low Earth orbit.
+
+See the [guide](doc/DopplerPositionFactors.ipynb) and the [Iridium example](../../python/gtsam/examples/gnss/IridiumDopplerExample.ipynb), which locates a receiver from recorded Doppler shifts.
 
 ## Inspecting a batch
 
@@ -312,6 +337,7 @@ thresholds = gtsam.ISAM2ThresholdMap()
 for symbol, threshold in {
     "x": [1e-3, 1e-3, 1e-3],     # position (m)
     "b": [1e-3 / gnss.C_LIGHT],  # clock bias (s), equal to 1 mm
+    "d": [1e-3 / gnss.C_LIGHT],  # clock drift (s/s), equal to 1 mm/s
     "n": [5e-3],                 # ambiguity (cycles), about 1 mm for GPS L1
 }.items():
     thresholds.insert((symbol, np.array(threshold)))
