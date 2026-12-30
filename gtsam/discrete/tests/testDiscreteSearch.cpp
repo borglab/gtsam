@@ -20,6 +20,11 @@
 #include <gtsam/base/Testable.h>
 #include <gtsam/discrete/DiscreteSearch.h>
 
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <vector>
+
 #include "AsiaExample.h"
 
 using namespace gtsam;
@@ -103,6 +108,71 @@ TEST(DiscreteBayesNet, AsiaKBest) {
     EXPECT_DOUBLES_EQUAL(1.236627, std::fabs(solutions[0].error), 1e-5);
     EXPECT_DOUBLES_EQUAL(2.201708, std::fabs(solutions[3].error), 1e-5);
   }
+}
+
+/* ************************************************************************* */
+// Compare the K best solutions, for every K, with a full enumeration.
+static bool matchesEnumeration(const DiscreteFactorGraph& graph,
+                               const DiscreteKeys& keys,
+                               const Ordering& ordering,
+                               bool buildJunctionTree) {
+  std::vector<double> expected;
+  for (const auto& values : DiscreteValues::CartesianProduct(keys)) {
+    expected.push_back(-std::log(graph(values)));
+  }
+  std::sort(expected.begin(), expected.end());
+
+  const auto search =
+      DiscreteSearch::FromFactorGraph(graph, ordering, buildJunctionTree);
+  for (size_t K = 1; K <= expected.size(); ++K) {
+    const auto solutions = search.run(K);
+    if (solutions.size() != K) return false;
+    std::set<DiscreteValues> distinct;
+    for (size_t i = 0; i < K; ++i) {
+      const auto& [error, assignment] = solutions[i];
+      distinct.insert(assignment);
+      const double actual = -std::log(graph(assignment));
+      if (!(std::fabs(error - expected[i]) <= 1e-9)) return false;
+      if (!(std::fabs(actual - expected[i]) <= 1e-9)) return false;
+    }
+    if (distinct.size() != K) return false;
+  }
+  return true;
+}
+
+/* ************************************************************************* */
+// In a chain with only pairwise factors the last variable has no factor left
+// when its node in the elimination tree is reached.
+TEST(DiscreteSearch, PairwiseChain) {
+  const DiscreteKey A(0, 2), B(1, 3), C(2, 2);
+  DiscreteFactorGraph graph;
+  graph.add(A & B, "1 2 3 4 5 6");
+  graph.add(B & C, "7 1 2 5 3 4");
+
+  const DiscreteKeys keys = A & B & C;
+  const Ordering ordering{0, 1, 2};
+  EXPECT(matchesEnumeration(graph, keys, ordering, false));
+  EXPECT(matchesEnumeration(graph, keys, ordering, true));
+}
+
+/* ************************************************************************* */
+// All factors on the root clique A, B, C belong to its three children, so the
+// root of the junction tree has no factor, or one that only mentions A.
+TEST(DiscreteSearch, RootCliqueWithoutFactors) {
+  const DiscreteKey X(0, 2), Y(1, 2), Z(2, 2), A(3, 2), B(4, 3), C(5, 2);
+  DiscreteFactorGraph graph;
+  graph.add(X & A & B, "1 2 3 4 5 6 7 8 9 1 2 3");
+  graph.add(Y & B & C, "3 1 4 1 5 9 2 6 5 3 5 8");
+  graph.add(Z & A & C, "2 7 1 8 2 8 1 9");
+
+  const DiscreteKeys keys = X & Y & Z & A & B & C;
+  const Ordering ordering{0, 1, 2, 3, 4, 5};
+  EXPECT(matchesEnumeration(graph, keys, ordering, false));
+  EXPECT(matchesEnumeration(graph, keys, ordering, true));
+
+  graph.add(A, "1 3");
+  EXPECT(matchesEnumeration(graph, keys, ordering, false));
+  EXPECT(matchesEnumeration(graph, keys, ordering, true));
 }
 
 /* ************************************************************************* */

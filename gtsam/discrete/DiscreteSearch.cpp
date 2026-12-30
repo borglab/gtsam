@@ -133,22 +133,53 @@ class Solutions {
   }
 };
 
-// Get the factor associated with a node, possibly product of factors.
-template <typename NodeType>
-static DiscreteFactor::shared_ptr getFactor(const NodeType& node) {
-  const auto& factors = node->factors;
-  return factors.size() == 1 ? factors.back()
-                             : DiscreteFactorGraph(factors).product();
+// Collect the cardinality of every variable in an elimination or junction tree.
+template <typename Forest>
+static std::map<Key, size_t> getCardinalities(const Forest& forest) {
+  std::map<Key, size_t> cardinalities;
+  auto visitor = [&cardinalities](
+                     const std::shared_ptr<typename Forest::Node>& node,
+                     int data) {
+    for (const auto& factor : node->factors) {
+      const auto factorCardinalities = factor->cardinalities();
+      cardinalities.insert(factorCardinalities.begin(),
+                           factorCardinalities.end());
+    }
+    return data;
+  };
+
+  int data = 0;  // unused
+  treeTraversal::DepthFirstForest(forest, data, visitor);
+  return cardinalities;
+}
+
+// Create the slot that assigns frontalKeys, scored by the product of factors.
+// All factors on a frontal key can belong to descendants of this node, so the
+// factors here might not mention that key, and there might be none at all.
+static Slot createSlot(const DiscreteFactorGraph& factors,
+                       const KeyVector& frontalKeys,
+                       const std::map<Key, size_t>& cardinalities) {
+  DiscreteKeys keys;
+  for (Key key : frontalKeys) keys.emplace_back(key, cardinalities.at(key));
+
+  DiscreteFactor::shared_ptr factor;
+  if (factors.empty()) {
+    factor = std::make_shared<DecisionTreeFactor>(
+        keys, DecisionTreeFactor::ADT(1.0));
+  } else if (factors.size() == 1) {
+    factor = factors.back();
+  } else {
+    factor = factors.product();
+  }
+  return {factor, DiscreteValues::CartesianProduct(keys), 0.0};
 }
 
 DiscreteSearch::DiscreteSearch(const DiscreteEliminationTree& etree) {
+  const auto cardinalities = getCardinalities(etree);
   using NodePtr = std::shared_ptr<DiscreteEliminationTree::Node>;
-  auto visitor = [this](const NodePtr& node, int data) {
-    const DiscreteFactor::shared_ptr factor = getFactor(node);
-    const size_t cardinality = factor->cardinality(node->key);
-    std::vector<std::pair<Key, size_t>> pairs{{node->key, cardinality}};
-    const Slot slot{factor, DiscreteValues::CartesianProduct(pairs), 0.0};
-    slots_.emplace_back(std::move(slot));
+  auto visitor = [&](const NodePtr& node, int data) {
+    slots_.push_back(createSlot(DiscreteFactorGraph(node->factors), {node->key},
+                                cardinalities));
     return data + 1;
   };
 
@@ -158,15 +189,11 @@ DiscreteSearch::DiscreteSearch(const DiscreteEliminationTree& etree) {
 }
 
 DiscreteSearch::DiscreteSearch(const DiscreteJunctionTree& junctionTree) {
+  const auto cardinalities = getCardinalities(junctionTree);
   using NodePtr = std::shared_ptr<DiscreteJunctionTree::Cluster>;
-  auto visitor = [this](const NodePtr& cluster, int data) {
-    const auto factor = getFactor(cluster);
-    std::vector<std::pair<Key, size_t>> pairs;
-    for (Key key : cluster->orderedFrontalKeys) {
-      pairs.emplace_back(key, factor->cardinality(key));
-    }
-    const Slot slot{factor, DiscreteValues::CartesianProduct(pairs), 0.0};
-    slots_.emplace_back(std::move(slot));
+  auto visitor = [&](const NodePtr& cluster, int data) {
+    slots_.push_back(createSlot(cluster->factors, cluster->orderedFrontalKeys,
+                                cardinalities));
     return data + 1;
   };
 
