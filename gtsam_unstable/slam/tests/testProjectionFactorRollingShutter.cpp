@@ -19,6 +19,7 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/TestableAssertions.h>
 #include <gtsam/base/numericalDerivative.h>
+#include <gtsam/base/utilities.h>
 #include <gtsam/geometry/Cal3DS2.h>
 #include <gtsam/geometry/Cal3_S2.h>
 #include <gtsam/geometry/Point2.h>
@@ -368,6 +369,37 @@ TEST(ProjectionFactorRollingShutter, cheirality) {
   }
 #endif
 }
+
+#ifdef GTSAM_THROW_CHEIRALITY_EXCEPTION
+/* ************************************************************************* */
+// Verifies that both the exception and the printed message name the landmark,
+// not the second pose, when the point is behind the camera.
+TEST(ProjectionFactorRollingShutter, CheiralityNamesLandmark) {
+  const Pose3 pose1, pose2(Rot3(), Point3(0, 0, 1));
+  const Point3 point(0.0, 0.0, -5.0);  // 5 meters behind the first camera
+  const bool throwCheirality = true, verboseCheirality = true;
+  const ProjectionFactorRollingShutter factor(
+      measurement, interp_params, model, poseKey1, poseKey2, pointKey, K,
+      throwCheirality, verboseCheirality);
+
+  // Start from a pose key, so the check fails if nothing is thrown
+  Key nearbyKey = poseKey1;
+  std::string message;
+  {
+    const RedirectCout redirect;  // captures the verbose message
+    try {
+      factor.evaluateError(pose1, pose2, point);
+    } catch (const CheiralityException& e) {
+      nearbyKey = e.nearbyVariable();
+    }
+    message = redirect.str();
+  }
+
+  EXPECT(assert_equal(pointKey, nearbyKey));
+  EXPECT(message.find("Landmark l1 moved behind camera x1") !=
+         std::string::npos);
+}
+#endif
 
 /* ************************************************************************* */
 int main() {
