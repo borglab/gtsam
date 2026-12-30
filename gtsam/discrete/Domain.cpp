@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /*
  * Domain.cpp
  * @brief Domain restriction constraint
@@ -36,11 +47,10 @@ double Domain::evaluate(const Assignment<Key>& values) const {
 
 /* ************************************************************************* */
 DecisionTreeFactor Domain::toDecisionTreeFactor() const {
-  const DiscreteKeys keys{DiscreteKey(key(), cardinality_)};
+  const DiscreteKey key = discreteKey();
   vector<double> table;
-  for (size_t i1 = 0; i1 < cardinality_; ++i1) table.push_back(contains(i1));
-  DecisionTreeFactor converted(keys, table);
-  return converted;
+  for (size_t i1 = 0; i1 < key.second; ++i1) table.push_back(contains(i1));
+  return DecisionTreeFactor(key, table);
 }
 
 /* ************************************************************************* */
