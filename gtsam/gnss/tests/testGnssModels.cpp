@@ -15,10 +15,12 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/numericalDerivative.h>
+#include <gtsam/geometry/Rot3.h>
 #include <gtsam/gnss/GnssEpoch.h>
 #include <gtsam/gnss/GnssModels.h>
 
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -360,6 +362,7 @@ TEST(GnssModels, SignalConstructors) {
 /* ************************************************************************* */
 namespace transmitter_range_rate {
 
+using gnss_models::kEarthRate;
 using gnss_models::kLightSpeed;
 using gnss_models::kReceiver;
 
@@ -368,6 +371,7 @@ using gnss_models::kReceiver;
 const Point3 kSatellite(-4334000.0, 2807000.0, 4609000.0);
 const Vector3 kSatelliteVelocity(300.0, -6100.0, 4000.0);
 const Vector3 kVelocity(3000.0, -5000.0, 2000.0);
+const Vector6 kOrbitError{900.0, -20.0, 60.0, -70.0, 80.0, 110.0};
 constexpr double kDrift = 2e-8, kSatelliteDrift = -3e-9;
 
 // Differentiating a range that solves for the time of transmission gives the
@@ -398,6 +402,24 @@ TEST(TransmitterRangeRate, IncludesTravelTime) {
   EXPECT(std::abs(expected - instantaneous(kVelocity, kDrift)) > 0.05);
 }
 
+// Compare the derivatives by the transmitter state with numerical ones.
+TEST(TransmitterRangeRate, SatelliteJacobians) {
+  const std::function<double(const Point3&, const Vector3&)> rate =
+      [](const Point3& position, const Vector3& velocity) {
+        return gnss::geometricRangeRate(position, velocity, kReceiver,
+                                        kVelocity);
+      };
+  Matrix13 Hposition, Hvelocity;
+  gnss::geometricRangeRate(kSatellite, kSatelliteVelocity, kReceiver, kVelocity,
+                           {}, {}, Hposition, Hvelocity);
+  EXPECT(assert_equal(
+      numericalDerivative21(rate, kSatellite, kSatelliteVelocity, 1.0),
+      Hposition, 1e-10));
+  EXPECT(assert_equal(
+      numericalDerivative22(rate, kSatellite, kSatelliteVelocity, 1.0),
+      Hvelocity, 1e-10));
+}
+
 // Compare the derivatives with numerical ones for a satellite and a tower.
 TEST(TransmitterRangeRate, Jacobians) {
   const Point3 tower = kReceiver + Vector3(5e4, 7e4, -900.0);
@@ -415,6 +437,89 @@ TEST(TransmitterRangeRate, Jacobians) {
         Hvelocity, 1e-10));
     EXPECT_DOUBLES_EQUAL(kLightSpeed, Hdrift(0, 0), 1e-6);
   }
+}
+
+// Compare the derivatives for a rough orbit and an unknown clock with
+// numerical ones.
+TEST(TransmitterRangeRate, CorrectionJacobians) {
+  const auto model = gnss::TransmitterRangeRate(kSatellite, kSatelliteVelocity)
+                         .withOrbitCorrections(200.0);
+  const std::function<double(const Point3&, const Vector3&, double,
+                             const Vector6&)>
+      rate = [&](const Point3& receiver, const Vector3& velocity, double drift,
+                 const Vector6& corrections) {
+        return model(receiver, velocity, kDrift, drift, corrections);
+      };
+  const double drift = 3e-7;
+  const Vector6 corrections = kOrbitError;
+  Matrix13 Hreceiver, Hvelocity;
+  Matrix1 HreceiverDrift, Hdrift;
+  Matrix16 Hcorrections;
+  model(kReceiver, kVelocity, kDrift, drift, corrections, Hreceiver, Hvelocity,
+        HreceiverDrift, Hdrift, Hcorrections);
+  EXPECT(assert_equal(numericalDerivative41(rate, kReceiver, kVelocity, drift,
+                                            corrections, 1.0),
+                      Hreceiver, 1e-10));
+  EXPECT(assert_equal(numericalDerivative42(rate, kReceiver, kVelocity, drift,
+                                            corrections, 1.0),
+                      Hvelocity, 1e-10));
+  EXPECT_DOUBLES_EQUAL(kLightSpeed, HreceiverDrift(0, 0), 1e-6);
+  EXPECT_DOUBLES_EQUAL(-kLightSpeed, Hdrift(0, 0), 1e-6);
+  EXPECT(assert_equal(numericalDerivative44(rate, kReceiver, kVelocity, drift,
+                                            corrections, 1.0),
+                      Hcorrections, 1e-10));
+}
+
+// Change a circular orbit at one time and integrate both motions for five
+// minutes. The constant corrections must still describe the difference.
+TEST(TransmitterRangeRate, OrbitCorrections) {
+  constexpr double gravity = 3.986004418e14;  // m^3/s^2
+  const Vector3 earth(0.0, 0.0, kEarthRate);
+  const auto derivative = [&](const Vector6& state) {
+    const Vector3 r = state.head<3>();
+    Vector6 result;
+    result << state.tail<3>(), -gravity / std::pow(r.norm(), 3) * r;
+    return result;
+  };
+  // The inertial axes coincide with the ECEF axes at the start.
+  const double duration = 300.0, step = 0.5;
+  const auto propagate = [&](Vector6 state) {
+    state.tail<3>() += earth.cross(Vector3(state.head<3>()));
+    for (int i = 0; i < duration / step; ++i) {
+      const Vector6 k1 = derivative(state);
+      const Vector6 k2 = derivative(state + 0.5 * step * k1);
+      const Vector6 k3 = derivative(state + 0.5 * step * k2);
+      const Vector6 k4 = derivative(state + step * k3);
+      state += step / 6.0 * (k1 + 2.0 * k2 + 2.0 * k3 + k4);
+    }
+    const Rot3 turn = Rot3::Rz(-kEarthRate * duration);
+    const Vector3 position = turn * Point3(state.head<3>());
+    Vector6 result;
+    result << position, turn * Point3(state.tail<3>()) - earth.cross(position);
+    return result;
+  };
+
+  const Vector3 up = kSatellite.normalized();
+  const Vector3 track = (kSatelliteVelocity + earth.cross(kSatellite))
+                            .cross(up)
+                            .cross(-up)
+                            .normalized();
+  const double speed = std::sqrt(gravity / kSatellite.norm());
+  Vector6 start;
+  start << kSatellite, speed * track - earth.cross(kSatellite);
+  const auto model = [](const Vector6& state, double elapsed) {
+    return gnss::TransmitterRangeRate(state.head<3>(), state.tail<3>())
+        .withOrbitCorrections(elapsed);
+  };
+  const Vector6 end = propagate(start);
+  const Vector6 expected =
+      propagate(start + model(start, 0.0).partials * kOrbitError) - end;
+  const Vector6 actual = model(end, duration).partials * kOrbitError;
+  EXPECT(assert_equal(Vector3(expected.head<3>()), Vector3(actual.head<3>()),
+                      0.2));
+  EXPECT(assert_equal(Vector3(expected.tail<3>()), Vector3(actual.tail<3>()),
+                      1e-3));
+  EXPECT(actual.head<3>().norm() > 500.0);
 }
 
 // A transmitter on the ground doesn't move while its signal travels, so both
@@ -436,6 +541,9 @@ TEST(TransmitterRangeRate, CoincidentPositions) {
                                kVelocity, Hposition, Hvelocity),
       1e-12);
   EXPECT(Hposition.isZero() && Hvelocity.isZero());
+  gnss::geometricRangeRate(kReceiver, kSatelliteVelocity, kReceiver, kVelocity,
+                           {}, {}, Hposition, Hvelocity);
+  EXPECT(Hposition.isZero() && Hvelocity.isZero());
 }
 
 // Every part of the state counts in a comparison.
@@ -446,6 +554,7 @@ TEST(TransmitterRangeRate, Equals) {
   EXPECT(!model.equals(Model(kReceiver, kSatelliteVelocity, kSatelliteDrift)));
   EXPECT(!model.equals(Model(kSatellite, kVelocity, kSatelliteDrift)));
   EXPECT(!model.equals(Model(kSatellite, kSatelliteVelocity, kDrift)));
+  EXPECT(!model.equals(model.withOrbitCorrections(0.0)));
 }
 
 // A satellite whose orbit could not be computed has no finite state.
@@ -458,6 +567,21 @@ TEST(TransmitterRangeRate, RejectsNonfiniteStates) {
   CHECK_EXCEPTION(
       gnss::TransmitterRangeRate(kSatellite, kSatelliteVelocity, nan),
       std::invalid_argument);
+}
+
+// Orbit corrections need a finite time and an orbit with its state in meters.
+TEST(TransmitterRangeRate, RejectsOrbitCorrections) {
+  const gnss::TransmitterRangeRate satellite(kSatellite, kSatelliteVelocity);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  CHECK_EXCEPTION(satellite.withOrbitCorrections(nan), std::invalid_argument);
+  CHECK_EXCEPTION(gnss::TransmitterRangeRate().withOrbitCorrections(0.0),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(
+      gnss::TransmitterRangeRate(kReceiver).withOrbitCorrections(0.0),
+      std::invalid_argument);
+  const gnss::TransmitterRangeRate kilometers(1e-3 * kSatellite,
+                                              1e-3 * kSatelliteVelocity);
+  CHECK_EXCEPTION(kilometers.withOrbitCorrections(0.0), std::invalid_argument);
 }
 
 }  // namespace transmitter_range_rate

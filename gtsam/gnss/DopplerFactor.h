@@ -84,21 +84,76 @@ struct EpochPolicy<RangeRate> : EpochPolicyBase<RangeRate> {
 };
 
 /// Share the receiver clock drift itself and evaluate each range rate with
-/// respect to the antenna position and velocity.
+/// respect to the antenna position and velocity. Each observation may have two
+/// variables of its own, a transmitter clock drift and orbit corrections.
 template <>
 struct EpochPolicy<TransmitterRangeRate>
-    : EpochPolicyBase<TransmitterRangeRate> {
+    : EpochPolicyBase<TransmitterRangeRate, 2> {
   using SharedScalars = std::tuple<double>;
   static constexpr int antennaDimension = 6;
+  static constexpr size_t optionalKeyCount = 2;
+  using RowValues = std::tuple<double, Vector6>;
+  using RowDerivatives = std::tuple<Matrix1, Matrix16>;
+
+  static constexpr const char* rowKeyName(size_t role) {
+    return role == 0 ? "transmitter drift" : "orbit corrections";
+  }
 
   /// Evaluate a range rate and its derivatives by position, then velocity.
   static double predict(const TransmitterRangeRate& model,
                         const Vector6& antenna, double drift,
-                        const std::array<double, 0>&, Matrix16* H,
-                        std::array<Matrix1, 0>*) {
+                        const RowValues& row, Matrix16* H,
+                        RowDerivatives* derivatives) {
     OptionalJacobian<1, 6> D(H);
-    return model(antenna.head<3>(), antenna.tail<3>(), drift, D.cols<3>(0),
-                 D.cols<3>(3));
+    const auto& [transmitterDrift, orbitCorrections] = row;
+    return model(antenna.head<3>(), antenna.tail<3>(), drift, transmitterDrift,
+                 orbitCorrections, D.cols<3>(0), D.cols<3>(3), {},
+                 derivatives ? &std::get<0>(*derivatives) : nullptr,
+                 derivatives ? &std::get<1>(*derivatives) : nullptr);
+  }
+};
+
+/// Let add() name the unknowns of a transmitter. Batch is the receiver base of
+/// a factor for TransmitterRangeRate models.
+template <class Batch>
+class TransmitterBatch : public Batch {
+ protected:
+  using Batch::Batch;
+
+ public:
+  using Batch::add;
+
+  /**
+   * Append a range rate from a transmitter with an unknown clock.
+   * @param transmitterDriftKey Unknown part of the transmitter clock drift
+   *     (double, s/s). It adds to the clockDrift of the model.
+   * @param model Known or predicted state of the transmitter.
+   * @param measured Measured range rate in m/s, -wavelength * Doppler.
+   * @param sigma Standard deviation in m/s.
+   * @throws std::logic_error on a clone.
+   */
+  void add(Key transmitterDriftKey, const TransmitterRangeRate& model,
+           double measured, double sigma = 1.0) {
+    this->addObservation({transmitterDriftKey, omittedKey}, model, measured,
+                         sigma);
+  }
+
+  /**
+   * Append a range rate from a satellite with an unknown clock and a rough
+   * orbit.
+   * @param transmitterDriftKey Transmitter clock drift (double, s/s), as above.
+   * @param orbitCorrectionsKey Six corrections in meters (Vector6). Use a new
+   *     key for every pass.
+   * @throws std::invalid_argument unless the model comes from
+   *     withOrbitCorrections().
+   */
+  void add(Key transmitterDriftKey, Key orbitCorrectionsKey,
+           const TransmitterRangeRate& model, double measured,
+           double sigma = 1.0) {
+    if (model.partials.isZero(0.0))
+      throw std::invalid_argument("Call withOrbitCorrections() on the model");
+    this->addObservation({transmitterDriftKey, orbitCorrectionsKey}, model,
+                         measured, sigma);
   }
 };
 
@@ -474,12 +529,13 @@ struct traits<SingleDifferenceDopplerFactorArm>
  * DopplerFactor fixes a nominal receiver position and estimates the velocity,
  * which suits GNSS. This factor also depends on the position, so the Doppler
  * shifts of satellites in low Earth orbit or of transmitters on the ground can
- * locate the receiver. The state of each transmitter is known. The receiver
- * clock drift is a variable of its own, which matches the drift key of
- * TwoStateClockFactorScalar.
+ * locate the receiver. The receiver clock drift is a variable of its own, which
+ * matches the drift key of TwoStateClockFactorScalar.
  *
  * Construct an empty batch and call add(model, measured, sigma) for each
- * transmitter, with measured range rates of -wavelength * Doppler in m/s.
+ * transmitter, with measured range rates of -wavelength * Doppler in m/s. Put
+ * keys before the model if the clock of a transmitter is unknown, or if the
+ * orbit of a satellite is only known roughly.
  *
  * Keys: [position (Point3, m), velocity (Vector3, m/s),
  *        receiver clock drift (double, s/s)].
@@ -487,9 +543,9 @@ struct traits<SingleDifferenceDopplerFactorArm>
  * @ingroup gnss
  */
 class GTSAM_EXPORT DopplerPositionFactor
-    : public gnss::PositionVelocityMeasurementFactor<
-          gnss::TransmitterRangeRate> {
-  using Base = PositionVelocityMeasurementFactor;
+    : public gnss::TransmitterBatch<
+          gnss::PositionVelocityMeasurementFactor<gnss::TransmitterRangeRate>> {
+  using Base = TransmitterBatch;
 
  public:
   typedef std::shared_ptr<DopplerPositionFactor> shared_ptr;
@@ -554,8 +610,9 @@ struct traits<DopplerPositionFactor> : public Testable<DopplerPositionFactor> {
  * @ingroup gnss
  */
 class GTSAM_EXPORT DopplerPositionFactorArm
-    : public gnss::PoseVelocityMeasurementFactor<gnss::TransmitterRangeRate> {
-  using Base = PoseVelocityMeasurementFactor;
+    : public gnss::TransmitterBatch<
+          gnss::PoseVelocityMeasurementFactor<gnss::TransmitterRangeRate>> {
+  using Base = TransmitterBatch;
 
  public:
   typedef std::shared_ptr<DopplerPositionFactorArm> shared_ptr;
@@ -623,11 +680,11 @@ struct traits<DopplerPositionFactorArm>
  * @ingroup gnss
  */
 class GTSAM_EXPORT SingleDifferenceDopplerPositionFactor
-    : public gnss::PositionVelocityMeasurementFactor<
+    : public gnss::TransmitterBatch<gnss::PositionVelocityMeasurementFactor<
           gnss::TransmitterRangeRate, std::tuple<>,
           gnss::EpochPolicy<gnss::TransmitterRangeRate>,
-          gnss::ReferenceDifferences> {
-  using Base = PositionVelocityMeasurementFactor;
+          gnss::ReferenceDifferences>> {
+  using Base = TransmitterBatch;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerPositionFactor> shared_ptr;
@@ -688,11 +745,11 @@ struct traits<SingleDifferenceDopplerPositionFactor>
  * @ingroup gnss
  */
 class GTSAM_EXPORT SingleDifferenceDopplerPositionFactorArm
-    : public gnss::PoseVelocityMeasurementFactor<
+    : public gnss::TransmitterBatch<gnss::PoseVelocityMeasurementFactor<
           gnss::TransmitterRangeRate, std::tuple<>,
           gnss::EpochPolicy<gnss::TransmitterRangeRate>,
-          gnss::ReferenceDifferences> {
-  using Base = PoseVelocityMeasurementFactor;
+          gnss::ReferenceDifferences>> {
+  using Base = TransmitterBatch;
 
  public:
   typedef std::shared_ptr<SingleDifferenceDopplerPositionFactorArm> shared_ptr;
@@ -753,8 +810,8 @@ BOOST_CLASS_VERSION(gtsam::DopplerFactor, 5)
 BOOST_CLASS_VERSION(gtsam::DopplerFactorArm, 4)
 BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactor, 7)
 BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerFactorArm, 7)
-BOOST_CLASS_VERSION(gtsam::DopplerPositionFactor, 1)
-BOOST_CLASS_VERSION(gtsam::DopplerPositionFactorArm, 1)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerPositionFactor, 1)
-BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerPositionFactorArm, 1)
+BOOST_CLASS_VERSION(gtsam::DopplerPositionFactor, 2)
+BOOST_CLASS_VERSION(gtsam::DopplerPositionFactorArm, 2)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerPositionFactor, 2)
+BOOST_CLASS_VERSION(gtsam::SingleDifferenceDopplerPositionFactorArm, 2)
 #endif
