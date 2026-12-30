@@ -65,7 +65,7 @@ NhcFactor::NhcFactor(Key poseKey, Key velocityKey,
 
 const Vector3& NhcFactor::leverArm() const {
   for (const auto axis : calibration_.axes()) {
-    if (axis >= CalibrationAxis::X)
+    if (axis >= Pose3Calibration::Tx)
       throw std::logic_error("Translation is estimated");
   }
   return calibration_.reference().translation();

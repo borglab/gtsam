@@ -26,7 +26,7 @@
 #include <gtsam/nonlinear/factorTesting.h>
 
 using namespace gtsam;
-using Axis = CalibrationAxis;
+using Calib = Pose3Calibration;
 using symbol_shorthand::M;
 using symbol_shorthand::V;
 using symbol_shorthand::X;
@@ -71,7 +71,7 @@ TEST(NhcFactor, Jacobians) {
 // The other four corrections must remain zero after every optimizer step.
 TEST(NhcFactor, PitchAndLeverX) {
   const Pose3 reference(kMountRotation, kLeverArm);
-  const Pose3Calibration calibration(M(0), reference, {Axis::Pitch, Axis::X});
+  const Calib calibration(M(0), reference, {Calib::Pitch, Calib::Tx});
   const Vector2 truth{0.12, -0.35};
   const Rot3 rotation = kMountRotation * Rot3::Ry(truth[0]);
   const Vector3 arm = kLeverArm + truth[1] * Vector3::UnitX();
@@ -107,7 +107,7 @@ TEST(NhcFactor, PitchAndLeverX) {
 // throughout optimization, without a calibration prior.
 TEST(NhcFactor, ExactMountConstraints) {
   const Pose3 reference(Rot3::Rx(0.7), kLeverArm);
-  const Pose3Calibration calibration(M(0), reference, {Axis::Pitch, Axis::Yaw});
+  const Calib calibration(M(0), reference, {Calib::Pitch, Calib::Yaw});
   const Vector2 truth{0.24, -0.35};
   const Rot3 rotation = reference.rotation() * Rot3::Ypr(truth.y(), truth.x(), 0);
   const Vector3 velocity = kPose.rotation().rotate(
@@ -135,7 +135,7 @@ TEST(NhcFactor, ExactMountConstraints) {
 // Calibration keys must be independent of both body state keys.
 TEST(NhcFactor, DuplicateCalibrationKey) {
   for (const Key key : {X(0), V(0)}) {
-    const Pose3Calibration calibration(key, Pose3(), {Axis::X});
+    const Calib calibration(key, Pose3(), {Calib::Tx});
     CHECK_EXCEPTION(NhcFactor(X(0), V(0), kAngularVelocity, calibration, kModel),
                     std::invalid_argument);
   }
@@ -144,8 +144,8 @@ TEST(NhcFactor, DuplicateCalibrationKey) {
 // A clone keeps the axis order, which distinguishes otherwise identical factors.
 TEST(NhcFactor, CloneCalibration) {
   const Pose3 reference(kMountRotation, kLeverArm);
-  const Pose3Calibration a(M(0), reference, {Axis::X, Axis::Pitch});
-  const Pose3Calibration b(M(0), reference, {Axis::Pitch, Axis::X});
+  const Calib a(M(0), reference, {Calib::Tx, Calib::Pitch});
+  const Calib b(M(0), reference, {Calib::Pitch, Calib::Tx});
   const NhcFactor factor(X(0), V(0), kAngularVelocity, a, kModel);
   EXPECT(!factor.equals(NhcFactor(X(0), V(0), kAngularVelocity, b, kModel)));
   EXPECT(factor.keys() == KeyVector({X(0), V(0), M(0)}));
@@ -161,8 +161,8 @@ TEST(NhcFactor, CloneCalibration) {
 // A rolled reference mount must preserve the pitch/yaw chain rule.
 TEST(NhcFactor, RolledMountJacobian) {
   const Rot3 base = Rot3::Rx(M_PI / 2.0) * Rot3::RzRyRx(0.05, -0.04, 0.03);
-  const Pose3Calibration calibration(M(0), Pose3(base, kLeverArm),
-                                     {Axis::Pitch, Axis::Yaw});
+  const Calib calibration(M(0), Pose3(base, kLeverArm),
+                          {Calib::Pitch, Calib::Yaw});
   const NhcFactor factor(X(0), V(0), kAngularVelocity, calibration, kModel);
   Values values;
   values.insert(X(0), kPose);
@@ -173,7 +173,7 @@ TEST(NhcFactor, RolledMountJacobian) {
 
 // Forward motion makes both mounting angles observable.
 TEST(NhcFactor, MountJacobianFullRank) {
-  const Pose3Calibration calibration(M(0), Pose3(), {Axis::Pitch, Axis::Yaw});
+  const Calib calibration(M(0), Pose3(), {Calib::Pitch, Calib::Yaw});
   const NhcFactor factor(X(0), V(0), Vector3::Zero(), calibration, kModel);
   Values values;
   values.insert(X(0), kPose);
@@ -287,7 +287,7 @@ TEST(NhcFactor, RecoverSharedLeverArm) {
     initial.insert(V(i), velocity);
     graph.addPrior(X(i), pose, noiseModel::Isotropic::Sigma(6, 1e-6));
     graph.addPrior(V(i), velocity, noiseModel::Isotropic::Sigma(3, 1e-6));
-    const Pose3Calibration calibration(arm, Pose3(), {Axis::X, Axis::Y, Axis::Z});
+    const Calib calibration(arm, Pose3(), {Calib::Tx, Calib::Ty, Calib::Tz});
     graph.emplace_shared<NhcFactor>(X(i), V(i), rates[i], calibration,
                                     noiseModel::Isotropic::Sigma(2, 0.01));
   }
@@ -316,7 +316,7 @@ TEST(NhcFactor, RecoverMountAngles) {
     graph.addPrior(V(i), worldVelocity, noiseModel::Isotropic::Sigma(3, 1e-6));
     graph.emplace_shared<NhcFactor>(
         X(i), V(i), Vector3::Zero(),
-        Pose3Calibration(M(0), Pose3(), {Axis::Pitch, Axis::Yaw}),
+        Pose3Calibration(M(0), Pose3(), {Calib::Pitch, Calib::Yaw}),
         noiseModel::Diagonal::Sigmas(Vector2(0.03, 0.02)));
     initial.insert(X(i), pose);
     initial.insert(V(i), worldVelocity);

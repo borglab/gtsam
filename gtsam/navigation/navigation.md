@@ -99,19 +99,17 @@ order and the Jacobian column order. For example, estimate pitch and the
 longitudinal lever arm with a two-dimensional state.
 
 ```cpp
-using Axis = gtsam::CalibrationAxis;
+using Calib = gtsam::Pose3Calibration;
 const gtsam::Pose3 body_P_vehicle(mountRotation, leverArm);
-const gtsam::Pose3Calibration calibration(
-    key, body_P_vehicle, {Axis::Pitch, Axis::X});
+const Calib calibration(key, body_P_vehicle, {Calib::Pitch, Calib::Tx});
 initial.insert(key, gtsam::Vector2{0.0, 0.0});
-graph.emplace_shared<gtsam::NhcFactor>(x, v, omega, calibration, noise);
+graph.add(gtsam::NhcFactor(x, v, omega, calibration, noise));
 ```
 
 ```python
-axis = gtsam.CalibrationAxis
+Calib = gtsam.Pose3Calibration
 body_P_vehicle = gtsam.Pose3(mount_rotation, lever_arm)
-calibration = gtsam.Pose3Calibration(
-    key, body_P_vehicle, [axis.Pitch, axis.X])
+calibration = Calib(key, body_P_vehicle, [Calib.Pitch, Calib.Tx])
 initial.insert(key, np.zeros(2))
 graph.add(gtsam.NhcFactor(x, v, omega, calibration, noise))
 ```
@@ -129,7 +127,7 @@ order stays the same for every ordering of the state.
 
 ```text
 R = R_reference * Rz(Yaw) * Ry(Pitch) * Rx(Roll)
-t = t_reference + [X, Y, Z]
+t = t_reference + [Tx, Ty, Tz]
 ```
 
 Angular corrections are in radians. Translation corrections are in metres

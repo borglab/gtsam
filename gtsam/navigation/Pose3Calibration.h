@@ -23,18 +23,18 @@
 
 namespace gtsam {
 
-/// Independent angular corrections [rad] and body-frame offsets [m].
-enum class CalibrationAxis { Roll, Pitch, Yaw, X, Y, Z };
-
 /**
  * A rigid frame with an ordered subset of its coordinates estimated at one key.
- * R = R_ref * Rz(yaw) * Ry(pitch) * Rx(roll), t = t_ref + [x, y, z].
+ * R = R_ref * Rz(yaw) * Ry(pitch) * Rx(roll), t = t_ref + [Tx, Ty, Tz].
  * Omitted corrections stay exactly zero. The state is a double for one axis
  * or a vector in the specified order for two to six axes.
  * @ingroup navigation
  */
 class GTSAM_EXPORT Pose3Calibration {
  public:
+  /// Angular corrections [rad] and offsets along the body axes [m].
+  enum Axis : int { Roll, Pitch, Yaw, Tx, Ty, Tz };
+
   /// A right-local pose derivative with one column per axis, stored inline.
   using Jacobian = Eigen::Matrix<double, 6, Eigen::Dynamic, 0, 6, 6>;
 
@@ -52,7 +52,7 @@ class GTSAM_EXPORT Pose3Calibration {
    * @throws std::invalid_argument for empty, repeated or invalid axes.
    */
   Pose3Calibration(Key key, const Pose3& reference,
-                   const std::vector<CalibrationAxis>& axes);
+                   const std::vector<Axis>& axes);
 
   /// Number of estimated coordinates.
   size_t dim() const { return axes_.size(); }
@@ -64,7 +64,7 @@ class GTSAM_EXPORT Pose3Calibration {
   const Pose3& reference() const { return reference_; }
 
   /// Coordinates in the same order as the state and Jacobian columns.
-  const std::vector<CalibrationAxis>& axes() const { return axes_; }
+  const std::vector<Axis>& axes() const { return axes_; }
 
   /// Reconstruct the frame from the selected corrections.
   Pose3 resolve(const Values& values) const { return resolve(values, nullptr); }
@@ -81,7 +81,7 @@ class GTSAM_EXPORT Pose3Calibration {
  private:
   Key key_ = 0;
   Pose3 reference_;
-  std::vector<CalibrationAxis> axes_;
+  std::vector<Axis> axes_;
 
   void validateAxes() const;
 

@@ -967,11 +967,11 @@ class ScenarioRunner {
 };
 
 #include <gtsam/navigation/Pose3Calibration.h>
-enum class CalibrationAxis { Roll, Pitch, Yaw, X, Y, Z };
-
 class Pose3Calibration {
+  enum Axis { Roll, Pitch, Yaw, Tx, Ty, Tz };
+
   Pose3Calibration(gtsam::Key key, const gtsam::Pose3& reference,
-                   const std::vector<gtsam::CalibrationAxis>& axes);
+                   const std::vector<gtsam::Pose3Calibration::Axis>& axes);
   size_t dim() const;
   gtsam::Pose3 resolve(const gtsam::Values& values) const;
 };

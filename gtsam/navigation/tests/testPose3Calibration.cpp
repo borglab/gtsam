@@ -40,29 +40,30 @@ Matrix numericalBlock(const Pose3Calibration& calibration, const Values& values,
   return result;
 }
 
-using Axis = CalibrationAxis;
+using Calib = Pose3Calibration;
 
 // Check all 63 nonempty subsets in reverse order, including coupled rotations.
 TEST(Pose3Calibration, OrderedSubsets) {
   const Pose3 reference(Rot3::Ypr(0.8, -0.4, 1.2), Point3{1, 2, -3});
   const Vector6 correction{0.3, -0.4, 0.2, -0.15, 0.9, 0.5};
   for (unsigned mask = 1; mask < 64; ++mask) {
-    std::vector<Axis> axes;
+    std::vector<Calib::Axis> axes;
     Vector6 expected = Vector6::Zero();
     Vector state(6);
     for (int i = 5; i >= 0; --i) {
       if (mask & (1u << i)) {
         state[axes.size()] = correction[i];
-        axes.push_back(static_cast<Axis>(i));
+        axes.push_back(static_cast<Calib::Axis>(i));
         expected[i] = correction[i];
       }
     }
-    const Pose3Calibration calibration(0, reference, axes);
+    const Calib calibration(0, reference, axes);
     Values values;
-    if (axes.size() == 1)
+    if (axes.size() == 1) {
       values.insert(0, state[0]);
-    else
+    } else {
       values.insert(0, Vector(state.head(axes.size())));
+    }
     Pose3Calibration::Jacobian H;
     const Pose3 frame = calibration.resolve(values, &H);
     const Rot3 rotation = reference.rotation() * Rot3::Rz(expected[2]) *
@@ -77,7 +78,7 @@ TEST(Pose3Calibration, OrderedSubsets) {
 // The yaw derivative remains defined at a vertical forward axis.
 TEST(Pose3Calibration, VerticalForwardAxis) {
   const Pose3 reference(Rot3::Ypr(0.1, 0.4, 0.7), Point3{1, 2, 3});
-  const Pose3Calibration calibration(0, reference, {Axis::Pitch, Axis::Yaw});
+  const Calib calibration(0, reference, {Calib::Pitch, Calib::Yaw});
   Values values;
   values.insert(0, Vector2{M_PI / 2, -0.4});
   Pose3Calibration::Jacobian H;
@@ -89,7 +90,7 @@ TEST(Pose3Calibration, VerticalForwardAxis) {
 // A fixed frame requires no variable and has no derivative columns.
 TEST(Pose3Calibration, FixedFrame) {
   const Pose3 reference(Rot3::Rx(0.7), Point3{1, 2, 3});
-  const Pose3Calibration calibration(reference);
+  const Calib calibration(reference);
   Pose3Calibration::Jacobian H;
   EXPECT(assert_equal(reference, calibration.resolve(Values(), &H)));
   EXPECT(H.cols() == 0);
@@ -100,11 +101,11 @@ TEST(Pose3Calibration, FixedFrame) {
 TEST(Pose3Calibration, InvalidAxes) {
   const Pose3 ref;
   CHECK_EXCEPTION(Pose3Calibration(0, ref, {}), std::invalid_argument);
-  CHECK_EXCEPTION(Pose3Calibration(0, ref, {Axis::X, Axis::X}),
+  CHECK_EXCEPTION(Pose3Calibration(0, ref, {Calib::Tx, Calib::Tx}),
                   std::invalid_argument);
-  CHECK_EXCEPTION(Pose3Calibration(0, ref, {static_cast<Axis>(6)}),
+  CHECK_EXCEPTION(Pose3Calibration(0, ref, {static_cast<Calib::Axis>(6)}),
                   std::invalid_argument);
-  const Pose3Calibration calibration(0, ref, {Axis::Pitch, Axis::X});
+  const Calib calibration(0, ref, {Calib::Pitch, Calib::Tx});
   Values values;
   values.insert(0, Vector3{1, 2, 3});
   CHECK_EXCEPTION(calibration.resolve(values), ValuesIncorrectType);

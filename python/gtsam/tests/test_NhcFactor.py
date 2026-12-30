@@ -16,6 +16,7 @@ import unittest
 import numpy as np
 
 import gtsam
+from gtsam import Pose3Calibration as Calib
 from gtsam.symbol_shorthand import M, V, X
 from gtsam.utils.test_case import GtsamTestCase
 
@@ -59,9 +60,8 @@ class TestNhcFactor(GtsamTestCase):
                 gtsam.Rot3.Ypr(self.mount_angles[1], self.mount_angles[0], 0.0)))
         fixed = gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
                                 self.lever_arm, self.model, mount_rot)
-        axis = gtsam.CalibrationAxis
-        frame = gtsam.Pose3Calibration(
-            M(0), gtsam.Pose3(base_mount, self.lever_arm), [axis.Pitch, axis.Yaw])
+        frame = Calib(
+            M(0), gtsam.Pose3(base_mount, self.lever_arm), [Calib.Pitch, Calib.Yaw])
         calib = gtsam.NhcFactor(X(0), V(0), self.angular_velocity, frame, self.model)
         self.gtsamAssertEquals(calib.mountRotation(), base_mount)
         values = gtsam.Values()
@@ -73,9 +73,8 @@ class TestNhcFactor(GtsamTestCase):
 
     def test_pitch_and_x(self):
         """Corrections follow the specified axis order."""
-        axis = gtsam.CalibrationAxis
         reference = gtsam.Pose3(self.mount_rotation, self.lever_arm)
-        frame = gtsam.Pose3Calibration(M(0), reference, [axis.Pitch, axis.X])
+        frame = Calib(M(0), reference, [Calib.Pitch, Calib.Tx])
         values = gtsam.Values()
         values.insert(M(0), np.array([0.1, -0.2]))
         self.assertEqual(frame.dim(), 2)
@@ -93,9 +92,8 @@ class TestNhcFactor(GtsamTestCase):
             flipped_rotation.rotate(np.array([1.0, 0.0, 0.0])),
             -mount_rotation.rotate(np.array([1.0, 0.0, 0.0])), atol=1e-12)
 
-        axis = gtsam.CalibrationAxis
-        frame = gtsam.Pose3Calibration(
-            M(0), gtsam.Pose3(gtsam.Rot3(), self.lever_arm), [axis.Pitch, axis.Yaw])
+        frame = Calib(
+            M(0), gtsam.Pose3(gtsam.Rot3(), self.lever_arm), [Calib.Pitch, Calib.Yaw])
         calib = gtsam.NhcFactor(X(0), V(0), self.angular_velocity, frame, self.model)
         velocity = np.array([2.0, 0.3, -0.1])
         values = gtsam.Values()
@@ -110,9 +108,8 @@ class TestNhcFactor(GtsamTestCase):
                          "Serialization not enabled")
     def test_serialization(self):
         """Fixed and keyed variants round-trip through serialize() and pickle."""
-        axis = gtsam.CalibrationAxis
         reference = gtsam.Pose3(self.mount_rotation, self.lever_arm)
-        frame = gtsam.Pose3Calibration(M(0), reference, [axis.Pitch, axis.X])
+        frame = Calib(M(0), reference, [Calib.Pitch, Calib.Tx])
         factors = [
             gtsam.NhcFactor(X(0), V(0), self.angular_velocity, reference, self.model),
             gtsam.NhcFactor(X(0), V(0), self.angular_velocity, frame, self.model),

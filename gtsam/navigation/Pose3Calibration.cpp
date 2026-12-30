@@ -19,7 +19,7 @@
 namespace gtsam {
 
 Pose3Calibration::Pose3Calibration(Key key, const Pose3& reference,
-                                   const std::vector<CalibrationAxis>& axes)
+                                   const std::vector<Axis>& axes)
     : key_(key), reference_(reference), axes_(axes) {
   if (axes_.empty()) throw std::invalid_argument("Expected at least one axis");
   validateAxes();
@@ -72,10 +72,11 @@ Pose3 Pose3Calibration::resolve(const Values& values, Jacobian* H) const {
     H->setZero();
     for (size_t i = 0; i < dim(); ++i) {
       const int axis = static_cast<int>(axes_[i]);
-      if (axis < 3)
+      if (axis < 3) {
         H->col(i).head<3>() = angular.col(axis);
-      else
+      } else {
         H->col(i).tail<3>() = linear.col(axis - 3);
+      }
     }
   }
   return Pose3(rotation, reference_.translation() + delta.tail<3>());
