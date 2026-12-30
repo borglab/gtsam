@@ -80,8 +80,8 @@ std::vector<size_t> kruskal(const FactorGraph<FACTOR> &fg,
   for (const size_t index : sortedIndices) {
     const auto factor = fg[index];
 
-    // Ignore non-binary edges.
-    if (factor->size() != 2) continue;
+    // Ignore null factors and non-binary edges.
+    if (!factor || factor->size() != 2) continue;
 
     // Find the representatives of the sets for both the Keys in the binary
     // factor.
