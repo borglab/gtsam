@@ -142,6 +142,7 @@ project:
         - file: ./python/gtsam/examples/gnss/DifferentialPseudorangeExample.ipynb
         - file: ./python/gtsam/examples/gnss/GnssBiasExample.ipynb
         - file: ./python/gtsam/examples/gnss/IridiumDopplerExample.ipynb
+        - file: ./python/gtsam/examples/gnss/SignalsOfOpportunityExample.ipynb
         - file: ./python/gtsam/examples/gnss/GnssHybridAmbiguityExample.ipynb
         - file: ./python/gtsam/examples/gnss/GnssAmbiguityTrackingExample.ipynb
         - file: ./python/gtsam/examples/gnss/DualAntennaGnssExample.ipynb
