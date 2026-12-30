@@ -80,16 +80,12 @@ Vector NhcFactor::unwhitenedError(const Values& values,
   auto* H_pose = H ? &(*H)[kPose] : nullptr;
   auto* H_velocity = H ? &(*H)[kVelocity] : nullptr;
   if (size() == 2) return evaluateError(pose, velocity, H_pose, H_velocity);
-  std::vector<Matrix> blocks;
-  const Pose3 frame = calibration_.resolve(values, H ? &blocks : nullptr);
+  const Pose3 frame = calibration_.resolve(values);
   Matrix26 D_frame;
   const Vector2 error = lateralVerticalVelocity(
       pose, velocity, angularVelocity_, frame, H_pose, H_velocity,
       H ? &D_frame : nullptr);
-  if (H) {
-    for (size_t i = 0; i < blocks.size(); ++i)
-      (*H)[i + 2].noalias() = D_frame * blocks[i];
-  }
+  if (H) calibration_.applyJacobian(frame, D_frame, *H, 2);
   return error;
 }
 

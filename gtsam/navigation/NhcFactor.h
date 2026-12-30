@@ -259,10 +259,19 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
       ar& BOOST_SERIALIZATION_NVP(calibration_);
       return;
     }
-    // Read the separate arm and angle fields from version 1 archives.
+    if constexpr (ARCHIVE::is_loading::value) {
+      loadVersionOne(ar);
+    } else {
+      throw std::invalid_argument("Cannot write NHC version 1 archives");
+    }
+  }
+
+  // Version 1 stored separate arm and angle fields.
+  template <class ARCHIVE>
+  void loadVersionOne(ARCHIVE& ar) {
     Vector3 leverArm_;
     Rot3 mountRotation_;
-    bool estimateArm_, estimateAngles_;
+    bool estimateArm_ = false, estimateAngles_ = false;
     ar& BOOST_SERIALIZATION_NVP(leverArm_);
     ar& BOOST_SERIALIZATION_NVP(mountRotation_);
     ar& BOOST_SERIALIZATION_NVP(estimateArm_);

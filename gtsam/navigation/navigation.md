@@ -130,6 +130,25 @@ a raw key continues to select a Vector3 lever arm. NHC alone cannot identify
 roll about the forward axis. Supply independent observations or priors for
 unobservable components when using a free rotation.
 
+To reuse the calibration in a C++ factor, append `frame.keys()` in order.
+Evaluate the observation at the resolved pose. When the optimizer requests
+Jacobians, pass its derivative with respect to that pose to `applyJacobian`.
+For example, with pose and velocity in slots 0 and 1, the calibration
+blocks start at slot 2.
+
+```cpp
+const Pose3 sensor = frame.resolve(values);
+Matrix36 D_sensor;
+const Vector3 predicted = VelocityAtFrame(
+    pose, velocity, omega, sensor, {}, {}, D_sensor);
+frame.applyJacobian(sensor, D_sensor, H, 2);
+```
+
+Here `H` has one matrix per factor key. The projection only writes the
+calibration slots. It uses the right-local derivative at the same pose,
+so no intermediate vector of 6-row Jacobians is needed. To inspect those
+Jacobians directly, use `frame.resolve(values, &blocks)`.
+
 The NHC archive format changed. Factors saved by earlier
 `develop` builds may need to be rebuilt from the original measurements and
 calibration parameters.

@@ -19,6 +19,10 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/nonlinear/Values.h>
 
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
 namespace gtsam {
 
 /**
@@ -77,6 +81,20 @@ class GTSAM_EXPORT Pose3Calibration {
   /// per key. The output vector is resized to match keys().
   Pose3 resolve(const Values& values, std::vector<Matrix>* H = nullptr) const;
 
+  /**
+   * Project a residual's right-local pose Jacobian onto the free variables.
+   * Writes directly into the factor's output blocks in keys() order.
+   *
+   * @param frame Transform returned by resolve() at the linearization point.
+   * @param D_frame Residual derivative with respect to frame [rotation, translation].
+   * @param H Pre-sized factor Jacobians. Input and output must not alias.
+   * @param offset Index of the first calibration block in H.
+   * @throws std::invalid_argument if D_frame has fewer or more than six
+   * columns or the output has insufficient slots.
+   */
+  void applyJacobian(const Pose3& frame, const Eigen::Ref<const Matrix>& D_frame,
+                     std::vector<Matrix>& H, size_t offset = 0) const;
+
   /// Fixed body-frame translation [m]. Throws if translation is estimated.
   const Point3& translation() const;
 
@@ -92,6 +110,8 @@ class GTSAM_EXPORT Pose3Calibration {
  private:
   enum class Mode { Fixed, Full, Translation, Rotation, Yaw, PitchYaw,
                     TranslationPitchYaw };
+  Pose3 resolvePose(const Values& values) const;
+
   Mode mode_;
   Pose3 reference_;
   KeyVector keys_;
