@@ -9,7 +9,7 @@
 
  * -------------------------------------------------------------------------- */
 
-// testDiscreteConstraint.cpp
+// testConstraint.cpp
 // Verify cardinalities and search for discrete constraints.
 // Authors: GTSAM contributors.
 
@@ -25,7 +25,7 @@
 using namespace gtsam;
 
 // Each constraint exposes the same state counts as its decision tree.
-TEST(DiscreteConstraint, Cardinalities) {
+TEST(Constraint, Cardinalities) {
   const DiscreteKey a(7, 3), b(2, 2);
   const Domain domain(a, 1);
   const SingleValue fixed(a.first, a.second, 1);
@@ -42,7 +42,7 @@ TEST(DiscreteConstraint, Cardinalities) {
 }
 
 // Removing allowed values preserves the variable's original state space.
-TEST(DiscreteConstraint, RestrictedDomain) {
+TEST(Constraint, RestrictedDomain) {
   const DiscreteKey key(7, 3);
   Domain domain(key);
   domain.erase(0);
@@ -58,7 +58,7 @@ TEST(DiscreteConstraint, RestrictedDomain) {
 }
 
 // Both search modes can assign a fixed key alone or with a domain factor.
-TEST(DiscreteConstraint, Search) {
+TEST(Constraint, Search) {
   const DiscreteKey key(1, 2);
   for (bool includeDomain : {false, true}) {
     DiscreteFactorGraph graph;
