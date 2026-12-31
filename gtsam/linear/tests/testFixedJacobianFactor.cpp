@@ -17,6 +17,7 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/linear/FixedJacobianFactor.h>
+#include <gtsam/linear/linearExceptions.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 
 #include <algorithm>
@@ -79,6 +80,10 @@ TEST(FixedJacobianFactor, DirectAssembly) {
   EXPECT(assert_equal(fixedFactor().augmentedJacobian(),
                       factor.augmentedJacobian()));
   CHECK_EXCEPTION(Factor(KeyVector{kKey1}), std::invalid_argument);
+  const auto model = noiseModel::Constrained::MixedSigmas(Vector2{0.0, 2.0});
+  const Factor constrained(kKeys, model);
+  EXPECT(constrained.get_model() == model);
+  CHECK_EXCEPTION(Factor(kKeys, noiseModel::Unit::Create(1)), InvalidNoiseModel);
 }
 
 // Verifies arbitrary-arity residual and diagonal kernels match the generic
