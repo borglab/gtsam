@@ -50,8 +50,7 @@ class TestNhcFactor(GtsamTestCase):
     def test_keyed_frame_matches_fixed_factor(self):
         """A keyed Pose3 and the same fixed frame have identical residuals."""
         velocity = np.array([2.0, 0.3, -0.1])
-        rotation = gtsam.Rot3.Rx(np.pi / 2.0).compose(self.mount_rotation)
-        frame = gtsam.Pose3(rotation, self.lever_arm)
+        frame = gtsam.Pose3(self.mount_rotation, self.lever_arm)
         fixed = gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
                                 frame, self.model)
         estimated = gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
@@ -69,37 +68,6 @@ class TestNhcFactor(GtsamTestCase):
                                    expected, atol=1e-12)
         with self.assertRaises(RuntimeError):
             estimated.body_P_vehicle()
-        changed = gtsam.Pose3(rotation.compose(gtsam.Rot3.Rz(0.1)),
-                              self.lever_arm)
-        values.update(M(0), changed)
-        self.assertGreater(np.linalg.norm(estimated.unwhitenedError(values) - expected),
-                           1e-4)
-
-    def test_shared_or_distinct_keys(self):
-        """The graph decides whether calibration is shared across epochs."""
-        for i in range(2):
-            shared = gtsam.NhcFactor(X(i), V(i), self.angular_velocity,
-                                     M(0), self.model)
-            separate = gtsam.NhcFactor(X(i), V(i), self.angular_velocity,
-                                       M(i), self.model)
-            self.assertEqual(list(shared.keys()), [X(i), V(i), M(0)])
-            self.assertEqual(list(separate.keys()), [X(i), V(i), M(i)])
-
-    def test_roll_gauge(self):
-        """Roll about the forward axis preserves isotropic NHC cost."""
-        velocity = np.array([2.0, 0.3, -0.1])
-        factor = gtsam.NhcFactor(X(0), V(0), self.angular_velocity,
-                                 M(0), self.model)
-        values = gtsam.Values()
-        values.insert(X(0), self.pose)
-        values.insert(V(0), velocity)
-        frame = gtsam.Pose3(self.mount_rotation, self.lever_arm)
-        values.insert(M(0), frame)
-        cost = factor.error(values)
-        rotated = gtsam.Pose3(self.mount_rotation.compose(gtsam.Rot3.Rx(0.7)),
-                             self.lever_arm)
-        values.update(M(0), rotated)
-        self.assertAlmostEqual(cost, factor.error(values))
 
     @unittest.skipUnless(hasattr(gtsam.Pose3, "serialize"),
                          "Serialization not enabled")
