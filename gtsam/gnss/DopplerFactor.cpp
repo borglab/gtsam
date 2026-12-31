@@ -144,4 +144,41 @@ const Point3& DopplerFactorArm::lineOfSight() const {
 }
 #endif
 
+Vector6 DopplerPositionFactorArmBias::antennaState(
+    const Pose3& pose, const Vector3& velocity,
+    const imuBias::ConstantBias& bias, ReceiverJacobians* H) const {
+  const Pose3 ecef_T_nav = ecef_T_nav_.value_or(Pose3());
+  const Matrix3 ecef_R_nav = ecef_T_nav.rotation().matrix();
+  const Matrix3 ecef_R_body = ecef_R_nav * pose.rotation().matrix();
+  const Vector3 earthRate{0.0, 0.0, gnss::OMGE};
+  const Vector3 offset = ecef_R_body * arm_.b;
+  const Vector3 leverVelocity =
+      arm_.leverVelocity - bias.gyroscope().cross(arm_.b);
+
+  if (H) {
+    auto& [Dpose, Dvelocity, Dbias] = *H;
+    const Matrix3 offsetDerivative = -ecef_R_body * skewSymmetric(arm_.b);
+    const Matrix3 velocityDerivative =
+        -ecef_R_body * skewSymmetric(leverVelocity) -
+        skewSymmetric(earthRate) * offsetDerivative;
+    Dpose << offsetDerivative, ecef_R_body, velocityDerivative, Z_3x3;
+    Dvelocity << Z_3x3, ecef_R_nav;
+    Dbias.setZero();
+    Dbias.bottomRightCorner<3, 3>() = -offsetDerivative;
+  }
+
+  Vector6 antenna;
+  antenna << ecef_T_nav.transformFrom(pose.translation()) + offset,
+      ecef_R_nav * velocity + ecef_R_body * leverVelocity -
+          earthRate.cross(offset);
+  return antenna;
+}
+
+bool DopplerPositionFactorArmBias::equals(const NonlinearFactor& expected,
+                                          double tol) const {
+  const auto* other =
+      dynamic_cast<const DopplerPositionFactorArmBias*>(&expected);
+  return other && arm_.equals(other->arm_, tol) && Base::equals(expected, tol);
+}
+
 }  // namespace gtsam

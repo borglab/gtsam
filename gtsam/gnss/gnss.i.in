@@ -712,6 +712,30 @@ virtual class DopplerPositionFactorArm : gtsam::NoiseModelFactor {
   void serialize() const;
 };
 
+virtual class DopplerPositionFactorArmBias : gtsam::NoiseModelFactor {
+  DopplerPositionFactorArmBias(
+      gtsam::Key poseKey, gtsam::Key velocityKey, gtsam::Key biasKey,
+      gtsam::Key clockDriftKey,
+      const gtsam::gnss::LeverArm& arm,
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  DopplerPositionFactorArmBias(
+      gtsam::Key poseKey, gtsam::Key velocityKey, gtsam::Key biasKey,
+      gtsam::Key clockDriftKey,
+      const gtsam::gnss::LeverArm& arm,
+      const gtsam::Pose3& ecef_T_nav,
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  const std::optional<gtsam::Pose3>& ecefTnav() const;
+
+  void add(const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::TransmitterRangeRate>& epoch() const;
+  gtsam::KeyVector observationKeys(size_t i) const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
+
+  const gtsam::gnss::LeverArm& arm() const;
+  void serialize() const;
+};
+
 virtual class SingleDifferenceDopplerPositionFactor : gtsam::NoiseModelFactor {
   SingleDifferenceDopplerPositionFactor(
       gtsam::Key positionKey, gtsam::Key velocityKey,

@@ -20,6 +20,7 @@
 #include <gtsam/gnss/GnssCommon.h>
 #include <gtsam/gnss/GnssMeasurementFactor.h>
 #include <gtsam/linear/LossFunctions.h>
+#include <gtsam/navigation/ImuBias.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <array>
@@ -611,6 +612,95 @@ class GTSAM_EXPORT DopplerPositionFactorArm
 template <>
 struct traits<DopplerPositionFactorArm>
     : public Testable<DopplerPositionFactorArm> {};
+
+/**
+ * Range rates at a displaced antenna using the current IMU gyroscope bias.
+ *
+ * Construct the lever arm with the raw inertial gyro measurement at the
+ * observation epoch. The factor subtracts gyro bias and Earth rotation before
+ * predicting antenna velocity. The accelerometer bias has no direct effect.
+ * Include gyro measurement uncertainty in the observation noise as needed.
+ *
+ * @ingroup gnss
+ */
+class GTSAM_EXPORT DopplerPositionFactorArmBias
+    : public gnss::MeasurementFactor<
+          gnss::TransmitterRangeRate,
+          std::tuple<Pose3, Vector3, imuBias::ConstantBias>, std::tuple<double>,
+          gnss::EpochPolicy<gnss::TransmitterRangeRate>> {
+  using Base = MeasurementFactor;
+  gnss::LeverArm arm_;
+
+  Vector6 antennaState(const Pose3& pose, const Vector3& velocity,
+                       const imuBias::ConstantBias& bias,
+                       ReceiverJacobians* H) const override;
+
+ public:
+  /// Default constructor for serialization only.
+  DopplerPositionFactorArmBias() = default;
+
+  /**
+   * Construct an empty batch for body states in ECEF.
+   * @param poseKey Body pose in ECEF [m].
+   * @param velocityKey Body origin velocity in ECEF [m/s].
+   * @param biasKey IMU bias in body axes [m/s^2, rad/s].
+   * @param clockDriftKey Receiver clock drift [s/s].
+   * @param arm Body offset [m] with raw body angular rate [rad/s].
+   * @param robust Optional robust estimator.
+   * @throws std::invalid_argument if any keys coincide.
+   */
+  DopplerPositionFactorArmBias(
+      Key poseKey, Key velocityKey, Key biasKey, Key clockDriftKey,
+      const gnss::LeverArm& arm,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey, velocityKey, biasKey, clockDriftKey}, robust),
+        arm_(arm) {}
+
+  /**
+   * Construct an empty batch for body states in a fixed navigation frame.
+   * @param poseKey Body pose in the navigation frame [m].
+   * @param velocityKey Body origin velocity in the navigation frame [m/s].
+   * @param biasKey IMU bias in body axes [m/s^2, rad/s].
+   * @param clockDriftKey Receiver clock drift [s/s].
+   * @param arm Body offset [m] with raw body angular rate [rad/s].
+   * @param ecef_T_nav Fixed navigation-to-ECEF transform.
+   * @param robust Optional robust estimator.
+   * @throws std::invalid_argument if any keys coincide.
+   */
+  DopplerPositionFactorArmBias(
+      Key poseKey, Key velocityKey, Key biasKey, Key clockDriftKey,
+      const gnss::LeverArm& arm, const Pose3& ecef_T_nav,
+      const noiseModel::mEstimator::Base::shared_ptr& robust = nullptr)
+      : Base({poseKey, velocityKey, biasKey, clockDriftKey}, ecef_T_nav,
+             robust),
+        arm_(arm) {}
+
+  /// Return the input arm before bias and Earth-rate correction.
+  const gnss::LeverArm& arm() const { return arm_; }
+
+  /// Return a completed copy of the batch.
+  NonlinearFactor::shared_ptr clone() const override {
+    return cloneBatch(*this);
+  }
+
+  /// Compare the receiver, observations and raw lever-arm data.
+  bool equals(const NonlinearFactor& expected,
+              double tol = 1e-9) const override;
+
+ private:
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  friend class boost::serialization::access;
+  template <class ARCHIVE>
+  void serialize(ARCHIVE& ar, const unsigned int version) {
+    serializeBatch(ar, *this, version, &arm_);
+  }
+#endif
+};
+
+/// Testable traits for bias-aware Doppler batches.
+template <>
+struct traits<DopplerPositionFactorArmBias>
+    : public Testable<DopplerPositionFactorArmBias> {};
 
 /**
  * DopplerPositionFactor without the receiver clock drift (FDOA).

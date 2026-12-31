@@ -646,6 +646,10 @@ Start with the receiver keys in the selected variant’s column and append the a
 | [`DifferentialPseudorange`](../PseudorangeFactor.h) | Estimate bias | `Pseudorange` | $b_r,\delta_s$ | `Point3` | `Pose3` |
 | [`DifferentialCarrierPhase`](../CarrierPhaseFactor.h) | Estimate bias | `CarrierPhase` | $b_r,\delta_s,N_s$ | `Point3` | `Pose3` |
 
+The `DopplerPosition` family also supports [sharing a bias with an IMU factor](../gnss.md#sharing-the-gyroscope-bias-with-an-imu-factor).
+`DopplerPositionFactorArmBias` takes the body pose, body velocity, IMU bias and scalar clock drift keys in that order.
+Its antenna calculation removes gyroscope bias and Earth rotation once per batch, then reuses the same `TransmitterRangeRate` predictions as `DopplerPositionFactorArm`.
+
 The [GNSS factor tables](../gnss.md) link to runnable Python guides for constructing and adding observations to each factor family.
 
 ## 7. Simulate measurements along a trajectory

@@ -69,6 +69,7 @@ TEST(GnssMeasurementBatch, RequiresCurrentVersion) {
   check(SingleDifferenceDopplerFactorArm());
   check(DopplerPositionFactor());
   check(DopplerPositionFactorArm());
+  check(DopplerPositionFactorArmBias());
   check(SingleDifferenceDopplerPositionFactor());
   check(SingleDifferenceDopplerPositionFactorArm());
 }
@@ -821,6 +822,7 @@ TEST(DopplerPositionFactor, Serialization) {
   const Pose3 nav(Rot3::RzRyRx(0.1, -0.2, 0.3), kBase);
   check(DopplerPositionFactor(0, 1, 2, nav));
   check(DopplerPositionFactorArm(0, 1, 2, kArm));
+  check(DopplerPositionFactorArmBias(0, 1, 2, 3, kArm, nav));
   check(SingleDifferenceDopplerPositionFactor(0, 1));
   check(SingleDifferenceDopplerPositionFactorArm(0, 1, kArm, nav));
 }

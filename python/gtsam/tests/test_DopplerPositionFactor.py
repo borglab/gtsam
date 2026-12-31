@@ -12,7 +12,7 @@ import pickle
 import unittest
 
 import numpy as np
-from gtsam.symbol_shorthand import D, P, V, X
+from gtsam.symbol_shorthand import B, D, P, V, X
 from gtsam.utils.test_case import GtsamTestCase
 
 import gtsam
@@ -46,7 +46,9 @@ def make_factors(robust=None):
         gtsam.DopplerPositionFactorArm(P(0), V(0), D(0), arm, FRAME, robust),
         gtsam.SingleDifferenceDopplerPositionFactor(X(0), V(0), FRAME, robust),
         gtsam.SingleDifferenceDopplerPositionFactorArm(P(0), V(0), arm, FRAME,
-                                                       robust)
+                                                       robust),
+        gtsam.DopplerPositionFactorArmBias(P(0), V(0), B(0), D(0), arm, FRAME,
+                                           robust)
     ]
     for factor in factors:
         for i in range(len(POSITIONS)):
@@ -63,6 +65,8 @@ def make_values():
     values.insert(X(0), pose.translation())
     values.insert(V(0), np.array([21., -13., 2.]))
     values.insert(D(0), -4e-9)
+    gyro_bias = np.array([.02, .01, -.03])
+    values.insert(B(0), gtsam.imuBias.ConstantBias(np.zeros(3), gyro_bias))
     return values
 
 
@@ -81,7 +85,7 @@ class TestDopplerPositionFactor(GtsamTestCase):
                                            position, velocity)
             drift = values.atDouble(D(0)) - model.clockDrift
             expected.append(rate + gnss.C_LIGHT * drift - 10. * i)
-        standalone, _, difference, _ = make_factors()
+        standalone, _, difference, _, _ = make_factors()
         np.testing.assert_allclose(standalone.unwhitenedError(values), expected,
                                    atol=1e-6)
         # The first transmitter is the reference of the differences.
@@ -89,11 +93,29 @@ class TestDopplerPositionFactor(GtsamTestCase):
                                    expected[0] - np.array(expected[1:]),
                                    atol=1e-6)
 
+    def test_bias_correction(self):
+        """The current bias and attitude reproduce a corrected gyro sample."""
+        values = make_values()
+        offset = np.array([.6, -.2, .4])
+        gyro = np.array([.1, -.3, .2])
+        raw = gnss.LeverArm(offset, gyro)
+        factor = gtsam.DopplerPositionFactorArmBias(P(0), V(0), B(0), D(0), raw)
+        rotation = values.atPose3(P(0)).rotation()
+        earth = rotation.unrotate(np.array([0., 0., 7.2921151467e-5]))
+        corrected = gyro - earth - values.atConstantBias(B(0)).gyroscope()
+        fixed = gtsam.DopplerPositionFactorArm(P(0), V(0), D(0),
+                                              gnss.LeverArm(offset, corrected))
+        for i in range(len(POSITIONS)):
+            factor.add(transmitter(i), 0., .1)
+            fixed.add(transmitter(i), 0., .1)
+        np.testing.assert_allclose(factor.unwhitenedError(values),
+                                   fixed.unwhitenedError(values), atol=1e-9, rtol=0)
+
     def test_jacobians(self):
         """Compare every linearization with a central difference."""
         values = make_values()
         steps = {"d": 1e-9}  # The receiver clock drift is in s/s.
-        sizes = {"p": 6, "x": 3, "v": 3, "d": 1}
+        sizes = {"p": 6, "x": 3, "v": 3, "d": 1, "b": 6}
         rng = np.random.default_rng(1)
         for factor in make_factors():
             with self.subTest(type(factor).__name__):

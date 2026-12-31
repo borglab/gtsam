@@ -27,6 +27,7 @@
 
 using namespace gtsam;
 using namespace gtsam::gnss_test;
+using symbol_shorthand::B;  // IMU bias
 using symbol_shorthand::D;  // receiver clock drift [s/s]
 using symbol_shorthand::P;  // body pose
 using symbol_shorthand::V;  // velocity [m/s]
@@ -59,6 +60,8 @@ Values states() {
   values.insert(X(0), pose.translation());
   values.insert(V(0), Vector3(21.0, -13.0, 2.0));
   values.insert(D(0), -4e-9);
+  values.insert(B(0), imuBias::ConstantBias(Vector3{0.5, 0.2, 0.3},
+                                            Vector3{0.01, -0.02, 0.03}));
   return values;
 }
 
@@ -90,6 +93,49 @@ TEST(DopplerPositionFactor, Jacobians) {
   DopplerPositionFactorArm arm(P(0), V(0), D(0), kArm, kNav);
   addAll(arm);
   EXPECT(checkDerivatives(name_, arm));
+}
+
+// Check attitude, position, velocity, IMU bias and drift in the same batch.
+TEST(DopplerPositionFactorArmBias, Jacobians) {
+  DopplerPositionFactorArmBias factor(P(0), V(0), B(0), D(0), kArm, kNav);
+  addAll(factor);
+  EXPECT(checkDerivatives(name_, factor));
+}
+
+// A stationary gyro measures Earth rotation and bias even in a local frame.
+TEST(DopplerPositionFactorArmBias, StationaryAntenna) {
+  Values local = states();
+  local.update(V(0), Vector3{0, 0, 0});
+  const Pose3 pose = kNav * local.at<Pose3>(P(0));
+  const Vector3 earthRate{0, 0, gnss::OMGE};
+  const auto& bias = local.at<imuBias::ConstantBias>(B(0));
+  const gnss::LeverArm raw(
+      kArm.b, pose.rotation().unrotate(earthRate) + bias.gyroscope());
+  DopplerPositionFactorArmBias factor(P(0), V(0), B(0), D(0), raw, kNav);
+  DopplerPositionFactorArmBias ecef(P(0), V(0), B(0), D(0), raw);
+  for (const auto& model : transmitters()) {
+    const double rate =
+        model(raw(pose), Vector3::Zero(), local.at<double>(D(0)));
+    factor.add(model, rate, 0.1);
+    ecef.add(model, rate, 0.1);
+  }
+  EXPECT(factor.unwhitenedError(local).norm() < 1e-8);
+  Values global = local;
+  global.update(P(0), pose);
+  EXPECT(ecef.unwhitenedError(global).norm() < 1e-8);
+  global.update(B(0), imuBias::ConstantBias());
+  EXPECT(ecef.unwhitenedError(global).norm() > 1e-3);
+}
+
+// With coincident sensors the gyro bias cannot change the range rate.
+TEST(DopplerPositionFactorArmBias, ZeroOffset) {
+  DopplerPositionFactorArmBias factor(P(0), V(0), B(0), D(0), {}, kNav);
+  DopplerPositionFactorArm fixed(P(0), V(0), D(0), {}, kNav);
+  addAll(factor);
+  addAll(fixed);
+  const Values values = states();
+  EXPECT(assert_equal(fixed.unwhitenedError(values),
+                      factor.unwhitenedError(values), 1e-9));
 }
 
 // The first transmitter is the reference for all rows and derivatives.

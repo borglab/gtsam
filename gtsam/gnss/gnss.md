@@ -228,9 +228,31 @@ factor = gtsam.DopplerPositionFactor(position_key, velocity_key, drift_key)
 factor.add(satellite, -wavelength * doppler, sigma)
 ```
 
-For GNSS satellites, `DopplerFactor` remains the better choice. At their distance, a meter of receiver position changes the range rate by only 0.15 mm/s, compared with up to 13 mm/s for a satellite in low Earth orbit.
+For GNSS velocity estimation with a known nominal position and two clock biases, use `DopplerFactor`. At GNSS distances, a meter of receiver position changes the range rate by only 0.15 mm/s, compared with up to 13 mm/s for a satellite in low Earth orbit.
 
 See the [guide](doc/DopplerPositionFactors.ipynb) and the [Iridium example](../../python/gtsam/examples/gnss/IridiumDopplerExample.ipynb), which locates a receiver from recorded Doppler shifts.
+
+### Sharing the gyroscope bias with an IMU factor
+
+Use `DopplerPositionFactorArmBias` when the IMU and antenna are separated and the graph estimates IMU bias.
+Share the pose, body-origin velocity and `imuBias.ConstantBias` keys with the IMU factor at the observation epoch.
+The clock drift key can also appear in `TwoStateClockFactorScalar`.
+
+```python
+# The offset (m) and raw inertial gyro sample (rad/s) are in body axes.
+arm = gtsam.gnss.LeverArm(offset, raw_gyro)
+factor = gtsam.DopplerPositionFactorArmBias(
+    pose_key, velocity_key, bias_key, drift_key, arm)
+for transmitter, wavelength, doppler_hz, sigma_mps in observations:
+    factor.add(transmitter, -wavelength * doppler_hz, sigma_mps)
+graph.add(factor)
+```
+
+For ECEF body rotation $R$, body-frame offset $b$ and gyroscope bias $b_g$, the predicted antenna velocity is
+$v_a = v_o + R((\omega_m-b_g)\times b) - \Omega_E\times (Rb)$.
+For local states pass `ecef_T_nav` after `arm`. The factor transforms the states to ECEF before applying the Earth-rate correction.
+Supply the raw gyro sample only once per batch. If you already removed bias and Earth rotation, use `DopplerPositionFactorArm` with that corrected rate.
+Only bias perpendicular to the offset affects Doppler directly. With coincident sensors the entire bias Jacobian is zero.
 
 ## Inspecting a batch
 

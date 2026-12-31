@@ -29,6 +29,19 @@ assert(phase.unwhitenedError(state) == 0.75);
 assert(phaseArm.unwhitenedError(poseState) == 0.75);
 assert(phaseLocal.unwhitenedError(poseState) == 0.75);
 
+% A stationary body measures the sum of Earth rate and gyroscope bias.
+gyroBias = [0.01; 0; 0];
+rawArm = gtsam.gnss.LeverArm([0; 1; 0], gyroBias + [0; 0; 7.2921151467e-5]);
+rates = gtsam.DopplerPositionFactorArmBias(0, 1, key, 3, rawArm, pose);
+rates.add(gtsam.gnss.TransmitterRangeRate(satellite), 0, 0.1);
+stationary = gtsam.Values;
+stationary.insert(0, pose);
+stationary.insertPoint3(1, origin);
+stationary.insert(key, gtsam.imuBias.ConstantBias(origin, gyroBias));
+stationary.insertDouble(3, 0);
+assert(abs(rates.unwhitenedError(stationary)) < 1e-10);
+assert(~isempty(rates.linearize(stationary)));
+
 % One antenna configuration can be reused across code and phase models.
 codeArm = gtsam.UndifferencedPseudorangeFactorArm(0, 1, 2, ecefArm, pose);
 codeArm.add(3, ...
