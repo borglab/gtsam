@@ -20,6 +20,7 @@
 #include <GeographicLib/Config.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/VectorConstants.h>
+#include <gtsam/base/utilities.h>
 #include <gtsam/gnss/GPSFactor.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/factorTesting.h>
@@ -85,6 +86,20 @@ TEST(GPSFactor, AntennaPosition) {
     EXPECT(
         assert_equal(expected, keyed.evaluateError(state, leverArm, Hstate)));
     EXPECT(assert_equal(H1, Hstate));
+    Matrix Hpointer, HarmOnly;
+    EXPECT(assert_equal(expected, fixed.evaluateError(state, &Hpointer)));
+    EXPECT(assert_equal(H, Hpointer));
+    EXPECT(assert_equal(expected,
+                        keyed.evaluateError(state, leverArm, nullptr, HarmOnly)));
+    EXPECT(assert_equal(H2, HarmOnly));
+    typename std::decay_t<decltype(fixed)>::StateJacobian::Jacobian Hfixed;
+    Matrix3 HfixedArm;
+    EXPECT(assert_equal(expected, fixed.evaluateError(state, Hfixed)));
+    EXPECT(assert_equal(H, Matrix(Hfixed)));
+    EXPECT(assert_equal(expected,
+                        keyed.evaluateError(state, leverArm, Hfixed, HfixedArm)));
+    EXPECT(assert_equal(H1, Matrix(Hfixed)));
+    EXPECT(assert_equal(H2, Matrix(HfixedArm)));
     EXPECT(assert_equal(pose.rotation().matrix(), H2));
     EXPECT(assert_equal(expected, keyed.unwhitenedError(values)));
     EXPECT_CORRECT_FACTOR_JACOBIANS(zero, values, 1e-5, 1e-6);
@@ -101,6 +116,40 @@ TEST(GPSFactor, AntennaPosition) {
         GPSFactor2(1, measured, 2, model));
   CHECK_EXCEPTION(GPSFactor(1, measured, 1, model), std::invalid_argument);
   CHECK_EXCEPTION(GPSFactor2(1, measured, 1, model), std::invalid_argument);
+}
+
+/* ************************************************************************* */
+// The custom formatter must print both keys, including the estimated arm.
+TEST(GPSFactor, PrintKeys) {
+  const auto model = noiseModel::Isotropic::Sigma(3, 0.1);
+  const Point3 gps(1, 2, 3);
+  const KeyFormatter formatter = [](Key key) {
+    return "K" + std::to_string(key);
+  };
+  const auto check = [&](const NonlinearFactor& factor, Key armKey) {
+    RedirectCout capture;
+    factor.print("", formatter);
+    const std::string output = capture.str();
+    EXPECT(output.find(" K7") != std::string::npos);
+    EXPECT((output.find(" K42") != std::string::npos) == (armKey == 42));
+    EXPECT((output.find(" K63") != std::string::npos) == (armKey == 63));
+    if (armKey != 0)
+      EXPECT(output.find(" K7 K" + std::to_string(armKey)) != std::string::npos);
+  };
+  check(GPSFactor(7, gps, model), 0);
+  check(GPSFactor(7, gps, example::leverArm, model), 0);
+  check(GPSFactor(7, gps, 42, model), 42);
+  check(GPSFactor(7, gps, 63, model), 63);
+  check(GPSFactor2(7, gps, model), 0);
+  check(GPSFactor2(7, gps, example::leverArm, model), 0);
+  check(GPSFactor2(7, gps, 42, model), 42);
+  check(GPSFactor2(7, gps, 63, model), 63);
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  check(GPSFactorArm(7, gps, example::leverArm, model), 0);
+  check(GPSFactor2Arm(7, gps, example::leverArm, model), 0);
+  check(GPSFactorArmCalib(7, 42, gps, model), 42);
+  check(GPSFactor2ArmCalib(7, 63, gps, model), 63);
+#endif  // GTSAM_ALLOW_DEPRECATED_SINCE_V43
 }
 
 /* ************************************************************************* */

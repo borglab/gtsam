@@ -36,6 +36,7 @@ class GPSFactorBase : public NoiseModelFactor {
   Point3 bL_ = Point3::Zero();
 
  public:
+  /// Default constructor for serialization only.
   GPSFactorBase() = default;
 
   /**
@@ -91,44 +92,33 @@ class GPSFactorBase : public NoiseModelFactor {
     return bL_;
   }
 
+  using StateJacobian = OptionalJacobian<3, traits<State>::dimension>;
+
   /// Evaluate a fixed offset, including the zero-offset case.
-  Vector evaluateError(const State& nTb) const {
-    return evaluateError(nTb, nullptr);
-  }
-  Vector evaluateError(const State& nTb, OptionalMatrixType H) const {
+  Vector evaluateError(const State& nTb, StateJacobian H = nullptr) const {
     return evaluateError(nTb, leverArm(), H);
-  }
-  Vector evaluateError(const State& nTb, Matrix& H) const {
-    return evaluateError(nTb, &H);
   }
 
   /// Evaluate the antenna position and derivatives for a supplied offset.
-  Vector3 evaluateError(const State& nTb, const Point3& leverArm) const {
-    return evaluateError(nTb, leverArm, nullptr);
-  }
   Vector3 evaluateError(const State& nTb, const Point3& leverArm,
-                        OptionalMatrixType H1,
-                        OptionalMatrixType H2 = nullptr) const {
+                        StateJacobian H1 = nullptr,
+                        OptionalJacobian<3, 3> H2 = nullptr) const {
     if constexpr (std::is_same_v<State, Pose3>) {
       return nTb.transformFrom(leverArm, H1, H2) - nT_;
     } else {
-      Matrix36 Hpose;
-      const Point3 antenna =
-          nTb.pose().transformFrom(leverArm, H1 ? &Hpose : nullptr, H2);
-      if (H1) {
-        H1->resize(3, 9);
-        *H1 << Hpose, Matrix3::Zero();
-      }
-      return antenna - nT_;
+      if (H1) H1->template rightCols<3>().setZero();
+      return nTb.pose().transformFrom(leverArm, H1.template cols<6>(0), H2) -
+             nT_;
     }
   }
-  Vector3 evaluateError(const State& nTb, const Point3& leverArm,
-                        Matrix& H1) const {
-    return evaluateError(nTb, leverArm, &H1);
+
+  // Disambiguate Jacobian matrices from the Point3 lever arm.
+  Vector evaluateError(const State& nTb, Matrix& H) const {
+    return evaluateError(nTb, StateJacobian(H));
   }
-  Vector3 evaluateError(const State& nTb, const Point3& leverArm, Matrix& H1,
-                        Matrix& H2) const {
-    return evaluateError(nTb, leverArm, &H1, &H2);
+  Vector evaluateError(const State& nTb,
+                       typename StateJacobian::Jacobian& H) const {
+    return evaluateError(nTb, StateJacobian(H));
   }
 
   using NoiseModelFactor::unwhitenedError;
@@ -163,31 +153,41 @@ class GPSFactorBase : public NoiseModelFactor {
   }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
- protected:
-  // Preserve the original nesting of NoiseModelFactor under the typed base.
-  template <class Archive, class Derived>
-  void serializeGPS(Archive& ar, Derived& factor, const char* tag,
-                    bool hasArm) {
-    ar& boost::serialization::make_nvp(
-        tag, boost::serialization::base_object<GPSFactorBase>(factor));
-    ar& BOOST_SERIALIZATION_NVP(nT_);
-    if (hasArm) ar& BOOST_SERIALIZATION_NVP(bL_);
-  }
-
  private:
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int) {
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(NoiseModelFactor);
+    ar& BOOST_SERIALIZATION_NVP(nT_);
+    ar& BOOST_SERIALIZATION_NVP(bL_);
   }
 #endif
 };
 }  // namespace internal
 
-/// Cartesian antenna position fix on a Pose3 with a fixed or keyed lever arm.
+/**
+ * Prior on antenna position in a Cartesian navigation frame, for a Pose3.
+ * The measurement and its noise are in meters in the same frame:
+ * - ENU: East-North-Up at a local origin.
+ * - NED: North-East-Down at a local origin.
+ * - ECEF: Earth-centered Earth-fixed, origin at Earth's center.
+ *
+ * Use GeographicLib to convert geographic latitude, longitude and height to
+ * Cartesian coordinates before constructing the factor.
+ *
+ * The lever arm is the position of the GPS antenna in the body frame.
+ * Omit it to observe the body origin, supply a known Point3 offset, or
+ * supply a key to estimate the offset. A nonzero lever arm makes the
+ * predicted antenna position depend on both position and attitude, accounting
+ * for the displacement while turning. A single position fix does not
+ * independently constrain all attitude components.
+ * @ingroup gnss
+ */
 class GTSAM_EXPORT GPSFactor : public internal::GPSFactorBase<Pose3> {
+  using Base = internal::GPSFactorBase<Pose3>;
+
  public:
-  using GPSFactorBase::GPSFactorBase;
+  using Base::Base;
   using This = GPSFactor;
   using shared_ptr = std::shared_ptr<This>;
 
@@ -208,8 +208,8 @@ class GTSAM_EXPORT GPSFactor : public internal::GPSFactorBase<Pose3> {
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class Archive>
-  void serialize(Archive& ar, unsigned int version) {
-    serializeGPS(ar, *this, "NoiseModelFactor1", version > 0);
+  void serialize(Archive& ar, unsigned int) {
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
   }
 #endif
 };
@@ -217,11 +217,18 @@ class GTSAM_EXPORT GPSFactor : public internal::GPSFactorBase<Pose3> {
 template <>
 struct traits<GPSFactor> : public Testable<GPSFactor> {};
 
-/// Cartesian antenna position fix on a NavState with a fixed or keyed lever
-/// arm.
+/**
+ * NavState version of GPSFactor, with a zero, known or estimated lever arm.
+ * The Cartesian measurement, noise and body-frame antenna offset follow
+ * the same conventions as GPSFactor. The position fix depends on the pose
+ * part of the NavState, not its velocity.
+ * @ingroup gnss
+ */
 class GTSAM_EXPORT GPSFactor2 : public internal::GPSFactorBase<NavState> {
+  using Base = internal::GPSFactorBase<NavState>;
+
  public:
-  using GPSFactorBase::GPSFactorBase;
+  using Base::Base;
   using This = GPSFactor2;
   using shared_ptr = std::shared_ptr<This>;
 
@@ -233,8 +240,8 @@ class GTSAM_EXPORT GPSFactor2 : public internal::GPSFactorBase<NavState> {
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class Archive>
-  void serialize(Archive& ar, unsigned int version) {
-    serializeGPS(ar, *this, "NoiseModelFactor1", version > 0);
+  void serialize(Archive& ar, unsigned int) {
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
   }
 #endif
 };
@@ -242,6 +249,7 @@ class GTSAM_EXPORT GPSFactor2 : public internal::GPSFactorBase<NavState> {
 template <>
 struct traits<GPSFactor2> : public Testable<GPSFactor2> {};
 
+// Legacy C++ constructors, retained only when 4.3 deprecations are enabled.
 #ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
 /// @deprecated Use GPSFactor(key, gpsIn, leverArm, model).
 class GTSAM_EXPORT GPSFactorArm : public GPSFactor {
@@ -262,7 +270,7 @@ class GTSAM_EXPORT GPSFactorArm : public GPSFactor {
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int) {
-    serializeGPS(ar, *this, "NoiseModelFactor1", true);
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(GPSFactor);
   }
 #endif
 };
@@ -289,7 +297,7 @@ class GTSAM_EXPORT GPSFactorArmCalib : public GPSFactor {
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int) {
-    serializeGPS(ar, *this, "NoiseModelFactor2", false);
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(GPSFactor);
   }
 #endif
 };
@@ -316,7 +324,7 @@ class GTSAM_EXPORT GPSFactor2Arm : public GPSFactor2 {
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int) {
-    serializeGPS(ar, *this, "NoiseModelFactor1", true);
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(GPSFactor2);
   }
 #endif
 };
@@ -343,7 +351,7 @@ class GTSAM_EXPORT GPSFactor2ArmCalib : public GPSFactor2 {
   friend class boost::serialization::access;
   template <class Archive>
   void serialize(Archive& ar, unsigned int) {
-    serializeGPS(ar, *this, "NoiseModelFactor2", false);
+    ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(GPSFactor2);
   }
 #endif
 };
@@ -351,11 +359,6 @@ class GTSAM_EXPORT GPSFactor2ArmCalib : public GPSFactor2 {
 template <>
 struct traits<GPSFactor2ArmCalib> : public Testable<GPSFactor2ArmCalib> {};
 
-#endif
+#endif  // GTSAM_ALLOW_DEPRECATED_SINCE_V43
 
 }  // namespace gtsam
-
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::GPSFactor, 1)
-BOOST_CLASS_VERSION(gtsam::GPSFactor2, 1)
-#endif
