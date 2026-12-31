@@ -15,6 +15,7 @@ For raw observations, choose the observable and the variables you want to estima
 | --- | --- |
 | Code or phase observations from one receiver | [Standalone positioning](#1-standalone-positioning) with `PseudorangeFactor` or `CarrierPhaseFactor` |
 | Also estimate atmospheric delays for precise point positioning (PPP) | [Undifferenced factors](doc/UndifferencedGnssFactors.ipynb) with a shared wet delay and a slant ionosphere key per satellite |
+| Combine code and phase across bands, estimate shared signal biases or supply a joint covariance | [Joint satellite observations](#joint-satellite-observations) with `GnssObservationFactor` |
 | Estimate velocity from range rates | [Doppler](#2-velocity-from-doppler) with two clock bias keys, or `SingleDifferenceDopplerFactor` to eliminate clock drift |
 | Estimate position from range rates | [Doppler position factors](#4-position-from-doppler) for satellites in low Earth orbit and transmitters on the ground |
 | Combine receivers or estimate satellite corrections | [Differential positioning](#3-differential-positioning) using the choices below |
@@ -75,17 +76,17 @@ See [Inspecting a batch](#inspecting-a-batch) for examples of reweighting and lo
 ### Corrections to apply first
 
 The factors model the geometric range on a rotating Earth, clocks and ambiguities.
-Only the PPP factors also model the ionosphere and the wet troposphere.
+The PPP factors model the ionosphere and wet troposphere. The joint observation factor can estimate either delay or both.
 No factor models the other effects in this table, so correct the input first if your application needs it.
 
 | Effect | Size | What to correct |
 | --- | --- | --- |
-| [Ionosphere](https://gssc.esa.int/navipedia/index.php/Ionospheric_Delay), unless you use the PPP factors | Up to tens of meters | Code and phase, with opposite signs |
+| [Ionosphere](https://gssc.esa.int/navipedia/index.php/Ionospheric_Delay), unless estimated in the graph | Up to tens of meters | Code and phase, with opposite signs |
 | [Relativity in eccentric orbits](https://gssc.esa.int/navipedia/index.php/Relativistic_Clock_Correction) | 14 m at an eccentricity of 0.02 (GPS), 65 m at 0.075 (QZSS) | Satellite clock bias, except for GLONASS, whose navigation message includes it |
 | [Hydrostatic troposphere](https://gssc.esa.int/navipedia/index.php/Tropospheric_Delay) | 2.3 m at the zenith, 13 m at an elevation of 10° | Code and phase |
 | [Instrumental delay](https://gssc.esa.int/navipedia/index.php/Instrumental_Delay) of the satellite | Up to several meters | Satellite clock bias, for code on a single frequency |
 | [Satellite antenna offset](https://gssc.esa.int/navipedia/index.php/Satellite_Antenna_Phase_Centre) | About 1 to 3 m | Precise orbits, which refer to the center of mass |
-| [Wet troposphere](https://gssc.esa.int/navipedia/index.php/Tropospheric_Delay), unless you use the PPP factors | Up to 40 cm at the zenith | Code and phase |
+| [Wet troposphere](https://gssc.esa.int/navipedia/index.php/Tropospheric_Delay), unless estimated in the graph | Up to 40 cm at the zenith | Code and phase |
 | [Solid Earth tides](https://gssc.esa.int/navipedia/index.php/Solid_Tides) | Up to 30 cm | Code and phase, or the position estimated at each epoch |
 | [Phase wind-up](https://gssc.esa.int/navipedia/index.php/Carrier_Phase_Wind-up_Effect) | One cycle per turn of an antenna | Phase |
 | [Receiver antenna](https://gssc.esa.int/navipedia/index.php/Receiver_Antenna_Phase_Centre) | Centimeters | Lever arm, or code and phase |
@@ -114,6 +115,43 @@ Both phase factors take measurements in meters and carry ambiguity derivative $\
 Migrating from the deprecated meter-valued standalone constructor therefore requires passing $\lambda$ after the satellite clock bias and dividing the old ambiguity estimate and standard deviation by $\lambda$.
 The model `gnss.CarrierPhase` has named constructors that supply $\lambda$ for each signal, such as `gnss.CarrierPhase.WithGpsL1(satellite)` and `gnss.CarrierPhase.WithGlonassG1(channel, satellite)`.
 For a real-data comparison of five single-receiver trajectory estimators on GPS measurements, see the [GNSS carrier-phase odometry example](../../python/gtsam/examples/gnss/GnssOdometryExample.ipynb).
+
+### Joint satellite observations
+
+Use [`GnssObservationFactor`](GnssObservationFactor.h) for one satellite at one epoch.
+Add the available rows in any order and skip missing observations.
+The following example uses L1 as the receiver code reference and estimates an L2 code bias in meters.
+Reuse the bias key across satellites and epochs while the receiver calibration is stable.
+
+```python
+import gtsam
+import numpy as np
+
+l1, l2 = 1575.42e6, 1227.60e6  # Hz
+satellite = np.array([15600000., 7540000., 20140000.])
+position, clock, ionosphere, l2_bias, ambiguity = range(5)
+factor = gtsam.GnssObservationFactor(position, clock, satellite, 1.2e-5)
+factor.setIonosphere(ionosphere, l1)
+factor.addPseudorange(l1, 22000004., 1.0)
+factor.addPseudorange(l2, 22000000.1, 1.5, l2_bias)
+factor.addCarrierPhase(l2, ambiguity, 22000024., 0.02)
+assert factor.dim() == 3
+assert list(factor.observationKeys(1)) == [l2_bias]
+```
+
+Measurements and standard deviations are in meters. Multiply raw carrier cycles by the wavelength before adding them.
+The ambiguity variable is in cycles. Give each satellite and signal a distinct ambiguity key and replace only the affected key after a cycle slip.
+To use a body pose, construct `GnssObservationFactorArm(pose, clock, satellite, satellite_clock, arm)` with a `gnss.LeverArm`.
+
+Configure shared states before adding measurements. The slant ionosphere scales by $(f_\mathrm{ref}/f)^2$ with positive sign for code and negative sign for phase.
+`setTroposphere(key, wetMapping)` adds the mapped wet delay in meters and `setInterSystemBias(key)` adds a clock offset in seconds.
+`setSatelliteCorrection(key)` subtracts a range correction in meters, following `DifferentialPseudorangeFactor`.
+Apply each correction once. Supply priors or temporal constraints when observations alone cannot distinguish the clock, delays and biases.
+
+Use `addBias(row, key, coefficient)` to add another scalar term to a zero-based row.
+To model correlations, replace independent row weighting on the finished factor with
+`factor.cloneWithNewNoiseModel(gtsam.noiseModel.Gaussian.Covariance(R))`, where `R` is in row order and square meters.
+Add the returned copy to the graph.
 
 ### Receiver clock dynamics
 
@@ -282,6 +320,7 @@ Reuse the same constructor keys, frame, lever arm and time interval whenever the
 ### Keys for each observation
 
 `factor.keys()` lists each graph variable once. `factor.observationKeys(i)` returns a copy of the keys passed to the corresponding `add()`, in argument order.
+For joint satellite observations, it returns the row’s ambiguity and bias keys in graph key order. Shared states such as ionosphere are available through `keys()`.
 C++ returns a `KeyVector`, Python a list and MATLAB a `gtsam.KeyVector`. All three exclude shared keys such as position, clock and wet delay.
 Use the same zero-based index as `epoch().model(i)` in all three languages.
 An index at or beyond `epoch().size()` raises `std::out_of_range` in C++ or `IndexError` in Python.
@@ -402,7 +441,8 @@ Add one factor per observation to judge each satellite separately.
 
 ### Batches for several frequency bands
 
-Use one carrier-phase factor per epoch and frequency band.
+For single-observable batches, use one carrier-phase factor per epoch and frequency band.
+For joint observations, group the bands of each satellite in its own factor.
 A batch connects all of its ambiguities during elimination, so a single batch over many signals makes the linear system denser.
 With 60 signals in three bands, separate factors reduced the time to optimize a 200-epoch graph by about a third.
 Codes and range rates have no ambiguities and fit in one batch.

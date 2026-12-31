@@ -26,6 +26,7 @@
 #include <gtsam/gnss/CarrierPhaseFactor.h>
 #include <gtsam/gnss/DopplerFactor.h>
 #include <gtsam/gnss/GPSFactor.h>
+#include <gtsam/gnss/GnssObservationFactor.h>
 #include <gtsam/gnss/PseudorangeFactor.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
@@ -803,6 +804,20 @@ TEST(DifferentialPseudorangeFactor, DeserializeEmptyIntoNonEmpty) {
   loaded.add(2, model, 2.5e7, 0.5);
   EXPECT_LONGS_EQUAL(1, loaded.epoch().size());
   EXPECT_LONGS_EQUAL(3, loaded.size());
+}
+
+/* ************************************************************************* */
+// Preserve shared states, mixed signal rows and their key assignments.
+TEST(GnssObservationFactor, Serialization) {
+  GnssObservationFactorArm factor(0, 1, kBase, 1e-6, kArm, Pose3());
+  factor.setIonosphere(2);
+  factor.setSatelliteCorrection(3);
+  factor.addPseudorange(1575.42e6, 2.2e7, 1.0);
+  factor.addCarrierPhase(1227.60e6, 4, 2.2e7, 0.02);
+  factor.addBias(0, 5);
+  EXPECT(equalsObj(factor));
+  EXPECT(equalsXML(factor));
+  EXPECT(equalsBinary(factor));
 }
 
 /* ************************************************************************* */

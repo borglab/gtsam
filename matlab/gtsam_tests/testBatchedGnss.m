@@ -29,6 +29,22 @@ assert(phase.unwhitenedError(state) == 0.75);
 assert(phaseArm.unwhitenedError(poseState) == 0.75);
 assert(phaseLocal.unwhitenedError(poseState) == 0.75);
 
+% Joint rows share one satellite, with a 64-bit bias key on code alone.
+joint = gtsam.GnssObservationFactor(0, 1, satellite);
+joint.addPseudorange(1575.42e6, 10);
+joint.addCarrierPhase(1227.60e6, 2, 10, 0.02);
+expected = [0; 3 * 299792458 / 1227.60e6];
+assert(norm(joint.unwhitenedError(state) - expected) < 1e-12);
+jointArm = gtsam.GnssObservationFactorArm(0, 1, satellite, 0, ecefArm, pose);
+jointArm.addPseudorange(1575.42e6, 3.5, 1, key);
+jointArm.addCarrierPhase(1227.60e6, 2, 10, 0.02);
+poseState.insertDouble(key, -6.5);
+assert(norm(jointArm.unwhitenedError(poseState) - expected) < 1e-12);
+assert(jointArm.observationKeys(0).at(0) == key);
+assert(jointArm.observationKeys(1).at(0) == 2);
+assert(jointArm.epoch().model(1).phase);
+assert(jointArm.epoch().model(0).frequency == 1575.42e6);
+
 % One antenna configuration can be reused across code and phase models.
 codeArm = gtsam.UndifferencedPseudorangeFactorArm(0, 1, 2, ecefArm, pose);
 codeArm.add(3, ...

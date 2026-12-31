@@ -4,7 +4,7 @@ Use [`GPSFactor`](GPSFactor.ipynb) when a receiver provides a position fix direc
 With raw [Global Navigation Satellite System (GNSS)](https://gssc.esa.int/navipedia/index.php/GNSS) observations, the factor graph can estimate receiver clocks and atmospheric delays alongside robot motion; the [GNSS tables](../gnss.md) map each data configuration to the matching factor family.
 This guide assumes familiarity with GNSS observables and factor-graph Jacobians, while the [pseudorange notebook](GnssFactors.ipynb) and [Doppler notebook](DopplerFactors.ipynb) serve as runnable introductions.
 The C++ excerpts belong to `gtsam::gnss` (public factors belong to `gtsam`), and eight concrete models distinguish pseudorange, carrier-phase, and range-rate observables by type.
-Section 6 summarizes how those models compose into the 16 public factor families.
+Section 6 summarizes how those models compose into 16 single-observable families and one joint code and phase family.
 
 ## 1. Single-receiver models
 
@@ -633,6 +633,7 @@ Start with the receiver keys in the selected variant’s column and append the a
 | [`CarrierPhase`](../CarrierPhaseFactor.h) | Estimate bias | `CarrierPhase` | $b_r,N$ | `Point3` | `Pose3` |
 | [`UndifferencedPseudorange`](../PseudorangeFactor.h) | Estimate bias | `AtmosphericPseudorange` | $b_r,Z,I$ | `Point3` | `Pose3` |
 | [`UndifferencedCarrierPhase`](../CarrierPhaseFactor.h) | Estimate bias | `AtmosphericCarrierPhase` | $b_r,Z,I,N$ | `Point3` | `Pose3` |
+| [`GnssObservation`](../GnssObservationFactor.h) | Estimate bias | `Pseudorange` and signal coefficients | $b_r$, optional scalar states in first-use order | `Point3` | `Pose3` |
 | [`Doppler`](../DopplerFactor.h) | Estimate two biases | `RangeRate` | $b_{k-1},b_k$ | `Vector3` | `Pose3`, `Vector3` |
 | [`SingleDifferenceDoppler`](../DopplerFactor.h) | Eliminate drift | `RangeRate` | None | `Vector3` | `Pose3`, `Vector3` |
 | [`DopplerPosition`](../DopplerFactor.h) | Estimate drift | `TransmitterRangeRate` | $\dot b_r$ | `Point3`, `Vector3` | `Pose3`, `Vector3` |
@@ -645,6 +646,12 @@ Start with the receiver keys in the selected variant’s column and append the a
 | [`SatelliteDifferenceCarrierPhase`](../CarrierPhaseFactor.h) | Eliminate bias | `CarrierPhase` | $\delta_s,N_s$ | `Point3` | `Pose3` |
 | [`DifferentialPseudorange`](../PseudorangeFactor.h) | Estimate bias | `Pseudorange` | $b_r,\delta_s$ | `Point3` | `Pose3` |
 | [`DifferentialCarrierPhase`](../CarrierPhaseFactor.h) | Estimate bias | `CarrierPhase` | $b_r,\delta_s,N_s$ | `Point3` | `Pose3` |
+
+[`GnssObservationFactor`](../gnss.md#joint-satellite-observations) groups code and phase rows for a single satellite.
+It evaluates the common range and its receiver Jacobian once. A coefficient matrix stores one column per scalar key and one row per measurement.
+The clock derivative is the speed of light, and the range prediction already includes the clock value.
+Each remaining column contributes its coefficient times the corresponding state. Reusing a key across rows shares its column.
+This layout keeps the original row order when a full covariance couples different observables.
 
 The [GNSS factor tables](../gnss.md) link to runnable Python guides for constructing and adding observations to each factor family.
 
