@@ -27,6 +27,7 @@
 #include <gtsam/geometry/Rot3.h>
 #include <gtsam/geometry/SO3.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/nonlinear/LinearContainerFactor.h>
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/slam/FrobeniusFactor.h>
@@ -36,6 +37,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace gtsam;
@@ -49,6 +51,8 @@ using namespace gtsam;
 //    D>=N Stiefel track, right-O(D) gauge, and supported factor boundary.
 // 4. QcqpConstraintInsertionFixture and QcqpExtractionFixture document the
 //    conversion and best-effort recovery contracts.
+// 5. QcqpCertificateFixture certifies local solutions of ring problems, for
+//    which it states the D=1 Pose3 constraints with independent gradients.
 
 /* ************************************************************************* */
 namespace RowSpaceQpCostFixture {
@@ -1967,6 +1971,267 @@ TEST(QcqpProblem, FromQcqpValueRequiresExactDimensions) {
 }
 
 }  // namespace QcqpExtractionFixture
+
+/* ************************************************************************* */
+namespace QcqpCertificateFixture {
+
+using Status = QcqpCertificate::Status;
+
+// State that x = [c0; c1; c2; t] has a rotation with columns c0, c1 and c2, in
+// six independent equations: c0 and c1 are orthonormal and c0 x c1 = c2.
+void AddPose3Constraints(Key key, double sigma, QcqpProblem* problem) {
+  const auto addConstraint = [&](const Matrix& A, const Vector& a, double b) {
+    problem->addConstraint(QuadraticConstraint::Equal(key, A, a, b, sigma));
+  };
+  for (const auto& [row, column] :
+       {std::pair{0, 0}, std::pair{3, 3}, std::pair{0, 3}}) {
+    Matrix A = Matrix::Zero(12, 12);
+    A.block<3, 3>(row, column).setIdentity();
+    addConstraint(A, Vector::Zero(12), row == column ? 1.0 : 0.0);
+  }
+  for (int k = 0; k < 3; ++k) {
+    const int i = (k + 1) % 3, j = (k + 2) % 3;
+    Matrix A = Matrix::Zero(12, 12);
+    A(i, 3 + j) = 1.0;
+    A(j, 3 + i) = -1.0;
+    Vector a = Vector::Zero(12);
+    a(6 + k) = -0.5;
+    addConstraint(A, a, 0.0);
+  }
+}
+
+// Substitute a value for one of the two variables in a quadratic cost.
+QpCost SubstituteFixed(const QpCost& cost, Key key, const Vector& value) {
+  const HessianFactor& hessian = cost.hessianFactor();
+  const SymmetricBlockMatrix& info = hessian.info();
+  const DenseIndex fixed = hessian.find(key) - hessian.begin();
+  const DenseIndex free = 1 - fixed;
+  return QpCost(HessianFactor(hessian.keys()[free], info.block(free, free),
+                              -info.block(free, fixed) * value,
+                              value.dot(info.block(fixed, fixed) * value)));
+}
+
+// A perturbation of size at most `scale` per coordinate. Unlike a seeded
+// normal distribution, it is the same with every standard library.
+Vector6 Perturbation(size_t index, double scale) {
+  Vector6 result;
+  for (size_t k = 0; k < 6; ++k) {
+    result(k) = scale * std::sin(static_cast<double>(index * index + 3 * k));
+  }
+  return result;
+}
+
+// A closed Pose3 ring whose first pose is fixed at the identity, and a QCQP
+// over the other poses with the same cost and independent constraints.
+struct Pose3Ring {
+  std::vector<Pose3> groundTruth;
+  NonlinearFactorGraph graph;
+  QcqpProblem problem;
+
+  explicit Pose3Ring(size_t numPoses, double noise = 0.0,
+                     double constraintSigma = 1.0)
+      : groundTruth(numPoses) {
+    const Pose3 step(Rot3::Rz(2.0 * M_PI / static_cast<double>(numPoses)),
+                     Point3(2.0, 0.0, 0.0));
+    for (size_t i = 1; i < numPoses; ++i) {
+      groundTruth[i] = groundTruth[i - 1].compose(step);
+    }
+
+    const Key firstKey = Symbol('x', 0);
+    graph.emplace_shared<FrobeniusPrior<Pose3>>(
+        firstKey, groundTruth[0].matrix(), noiseModel::Constrained::All(16));
+    for (size_t i = 0; i < numPoses; ++i) {
+      graph.emplace_shared<FrobeniusBetweenFactor<Pose3>>(
+          Symbol('x', i), Symbol('x', (i + 1) % numPoses),
+          step.retract(Perturbation(i, noise)),
+          noiseModel::Isotropic::Sigma(6, 0.1));
+    }
+
+    const QcqpProblem libraryLift(graph);
+    const Vector firstValue = qcqpValue(groundTruth[0]);
+    for (const auto& factor : libraryLift.costs()) {
+      const auto& cost = dynamic_cast<const QpCost&>(*factor);
+      const auto& keys = cost.keys();
+      const bool fixed = std::count(keys.begin(), keys.end(), firstKey) > 0;
+      problem.addCost(fixed ? SubstituteFixed(cost, firstKey, firstValue)
+                            : cost);
+    }
+    for (size_t i = 1; i < numPoses; ++i) {
+      AddPose3Constraints(Symbol('x', i), constraintSigma, &problem);
+    }
+  }
+
+  // Ground truth with every pose but the first moved by up to `scale`.
+  Values perturbed(double scale) const {
+    Values poses;
+    for (size_t i = 0; i < groundTruth.size(); ++i) {
+      const Vector6 xi = Perturbation(100 + i, i == 0 ? 0.0 : scale);
+      poses.insert(Symbol('x', i), groundTruth[i].retract(xi));
+    }
+    return poses;
+  }
+
+  // Local solution on the manifold from a start near the ground truth.
+  Values optimize() const {
+    LevenbergMarquardtParams params;
+    params.relativeErrorTol = 1e-9;
+    params.absoluteErrorTol = 1e-9;
+    return LevenbergMarquardtOptimizer(graph, perturbed(0.05), params)
+        .optimize();
+  }
+};
+
+// Lift poses to the D=1 vectors of their QCQP.
+Values Lift(const Values& poses) {
+  Values lifted;
+  for (const auto& [key, pose] : poses.extract<Pose3>()) {
+    insertQcqpValue(key, pose, lifted);
+  }
+  return lifted;
+}
+
+// A local solution of a noise-free ring is certified without an SDP solver.
+TEST(QcqpProblem, CertifiesNoiseFreePose3Ring) {
+  const Pose3Ring ring(5);
+  const Values start = ring.perturbed(0.05);
+  EXPECT(ring.graph.error(start) > 1.0);
+  EXPECT_DOUBLES_EQUAL(ring.graph.error(start),
+                       ring.problem.costs().error(Lift(start)), 1e-9);
+
+  const Values solution = ring.optimize();
+  const auto result = ring.problem.certify(Lift(solution));
+  EXPECT_DOUBLES_EQUAL(0.0, ring.graph.error(solution), 1e-9);
+  EXPECT_DOUBLES_EQUAL(0.0, ring.problem.costs().error(Lift(solution)), 1e-9);
+  EXPECT(result.certified());
+  EXPECT(result.positiveSemidefinite);
+  EXPECT_DOUBLES_EQUAL(0.0, result.primalResidual, 1e-9);
+  EXPECT_DOUBLES_EQUAL(0.0, result.stationarityResidual, 1e-6);
+  LONGS_EQUAL(ring.problem.eConstraints().size(), result.multipliers.size());
+}
+
+// Noise gives nonzero multipliers. They pair with whitened residuals, so the
+// constraint sigma scales them and changes nothing else.
+TEST(QcqpProblem, CertifiesNoisyPose3Ring) {
+  const Pose3Ring ring(7, 0.05), whitened(7, 0.05, 100.0);
+  const Values solution = ring.optimize();
+  EXPECT(ring.graph.error(solution) > 0.1);
+
+  const auto expected = ring.problem.certify(Lift(solution));
+  const auto actual = whitened.problem.certify(Lift(solution));
+  EXPECT(expected.certified());
+  EXPECT(actual.certified());
+  EXPECT_DOUBLES_EQUAL(expected.stationarityResidual,
+                       actual.stationarityResidual, 1e-9);
+  double largest = 0.0;
+  for (size_t m = 0; m < expected.multipliers.size(); ++m) {
+    largest = std::max(largest, std::abs(expected.multipliers[m](0)));
+    EXPECT(assert_equal(Vector(100.0 * expected.multipliers[m]),
+                        actual.multipliers[m], 1e-6));
+  }
+  EXPECT(largest > 0.1);
+}
+
+// The library's lift has nine equations of rank six per rotation, so even the
+// ground truth of a noise-free ring has multipliers that are not unique.
+TEST(QcqpProblem, CertifyReportsDependentConstraints) {
+  const Pose3Ring ring(5);
+  const Values candidate = Lift(ring.perturbed(0.0));
+  const NonlinearFactorGraph edges(ring.graph.begin() + 1, ring.graph.end());
+  for (const auto& graph : {ring.graph, edges}) {
+    const auto result = QcqpProblem(graph).certify(candidate);
+    EXPECT(result.status == Status::RankDeficient);
+    EXPECT(!result.certified());
+    EXPECT_DOUBLES_EQUAL(0.0, result.primalResidual, 1e-9);
+  }
+}
+
+// A scaled pose violates its unit-length equations, and NaN satisfies nothing.
+TEST(QcqpProblem, CertifyReportsInfeasibleCandidate) {
+  const Pose3Ring ring(5);
+  const Key key = Symbol('x', 2);
+  Values candidate = Lift(ring.perturbed(0.0));
+  candidate.update(key, Matrix(1.01 * candidate.at<Matrix>(key)));
+  const auto scaled = ring.problem.certify(candidate);
+  EXPECT(scaled.status == Status::Infeasible);
+  EXPECT_DOUBLES_EQUAL(1.01 * 1.01 - 1.0, scaled.primalResidual, 1e-9);
+
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  candidate.update(key, Matrix(Matrix::Constant(12, 1, nan)));
+  const auto invalid = ring.problem.certify(candidate);
+  EXPECT(invalid.status == Status::Infeasible);
+  EXPECT(!invalid.positiveSemidefinite);
+}
+
+// Moving a translation keeps a pose feasible, but no multiplier acts on it. The
+// two edges of the pose pull it back with 0.1 / sigma^2 = 10 each.
+TEST(QcqpProblem, CertifyReportsNonstationaryCandidate) {
+  const Pose3Ring ring(5);
+  const Key key = Symbol('x', 2);
+  Values poses = ring.perturbed(0.0);
+  const Pose3 pose = poses.at<Pose3>(key);
+  const Point3 moved = pose.translation() + Point3(0.0, 0.0, 0.1);
+  poses.update(key, Pose3(pose.rotation(), moved));
+
+  const auto result = ring.problem.certify(Lift(poses));
+  EXPECT(result.status == Status::NotStationary);
+  EXPECT_DOUBLES_EQUAL(0.0, result.primalResidual, 1e-9);
+  EXPECT_DOUBLES_EQUAL(20.0, result.stationarityResidual, 1e-9);
+}
+
+// Spreading an extra turn evenly around a Rot2 ring gives a stationary point
+// that is not optimal. By symmetry every multiplier is 2 cos(delta) - 2. The
+// smallest eigenvalue of the Lagrangian's Hessian is twice that, because the
+// costs contribute zero for the optimal ring.
+TEST(QcqpProblem, CertifyReportsNegativeCurvature) {
+  constexpr size_t N = 5;
+  constexpr double delta = 2.0 * M_PI / static_cast<double>(N);
+  const QcqpProblem problem(QcqpRingFixture::RingGraph(N, delta));
+  const Values optimum = QcqpRingFixture::RingQcqpValues(N, delta, 0.0);
+  EXPECT(problem.certify(optimum).certified());
+
+  const Values extraTurn = QcqpRingFixture::RingQcqpValues(N, delta, delta);
+  const auto result = problem.certify(extraTurn);
+  EXPECT(result.status == Status::NotPositiveSemidefinite);
+  EXPECT_DOUBLES_EQUAL(0.0, result.stationarityResidual, 1e-9);
+  const double expected = 2.0 * std::cos(delta) - 2.0;
+  for (const Vector& multiplier : result.multipliers) {
+    EXPECT_DOUBLES_EQUAL(expected, multiplier(0), 1e-9);
+  }
+
+  QcqpCertificateTolerances tolerances;
+  tolerances.dualFeasibility = -2.0 * expected - 1e-6;
+  EXPECT(!problem.certify(extraTurn, tolerances).positiveSemidefinite);
+  tolerances.dualFeasibility = -2.0 * expected + 1e-6;
+  EXPECT(problem.certify(extraTurn, tolerances).positiveSemidefinite);
+}
+
+// The certificate covers equality-constrained vector QCQPs whose constraints
+// involve one variable each.
+TEST(QcqpProblem, CertifyRejectsUnsupportedProblems) {
+  const Pose3Ring ring(3);
+  const Key key1 = Symbol('x', 1), key2 = Symbol('x', 2);
+  const Values candidate = Lift(ring.perturbed(0.0));
+  const Matrix I = Matrix::Identity(12, 12);
+
+  QcqpProblem inequality = ring.problem;
+  inequality.addConstraint(QuadraticConstraint::LessEqual(key1, I, 100.0));
+  CHECK_EXCEPTION(inequality.certify(candidate), std::invalid_argument);
+
+  QcqpProblem coupled = ring.problem;
+  coupled.addConstraint(LinearConstraint::Equal(
+      JacobianFactor(key1, I, key2, -I, Vector::Zero(12))));
+  CHECK_EXCEPTION(coupled.certify(candidate), std::invalid_argument);
+
+  Values matrices;
+  insertQcqpValue<Rot2, 2>(key1, Rot2(), &matrices);
+  insertQcqpValue<Rot2, 2>(key2, Rot2(), &matrices);
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<FrobeniusBetweenFactor<Rot2>>(key1, key2, Rot2());
+  CHECK_EXCEPTION(QcqpProblem(graph, 2).certify(matrices),
+                  std::invalid_argument);
+}
+
+}  // namespace QcqpCertificateFixture
 
 /* ************************************************************************* */
 int main() {

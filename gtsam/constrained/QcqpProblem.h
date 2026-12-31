@@ -241,6 +241,52 @@ Values extractQcqpValues(const Values& qcqpValues) {
   return typedValues;
 }
 
+/// Tolerances of the checks in QcqpProblem::certify, all absolute except rank.
+struct QcqpCertificateTolerances {
+  /// Largest equality residual accepted as feasible.
+  double primalFeasibility = 1e-5;
+  /// QR pivots of the constraint gradients at most this fraction of the largest
+  /// one count as zero. Keep it above primalFeasibility: the gradients of
+  /// redundant constraints are exactly dependent only at feasible points.
+  double rank = 1e-4;
+  /// Largest entry of the Lagrangian's gradient accepted as stationary.
+  /// Levenberg-Marquardt stops on the decrease of the cost, and can leave a
+  /// larger gradient unless its error tolerances are tightened, say to 1e-9.
+  double stationarity = 1e-4;
+  /// Shift epsilon in the Cholesky test of the Lagrangian's Hessian H. Passing
+  /// it shows that f(x) >= f(candidate) - 0.5 epsilon ||x - candidate||^2 for
+  /// every feasible x, given exact feasibility and stationarity.
+  double dualFeasibility = 1e-6;
+};
+
+/// Result of QcqpProblem::certify.
+struct QcqpCertificate {
+  /// The first check that failed, if any. A failed check is inconclusive: the
+  /// candidate may still be a global minimum.
+  enum class Status {
+    Certified,               ///< The candidate is a global minimum.
+    Infeasible,              ///< It violates an equality constraint.
+    RankDeficient,           ///< Constraint gradients are dependent there.
+    NotStationary,           ///< No multipliers cancel the cost gradient.
+    NotPositiveSemidefinite  ///< The Lagrangian has negative curvature.
+  };
+
+  Status status = Status::Infeasible;
+  /// Multipliers of the whitened equality residuals h / sigma, in the order of
+  /// eConstraints(), as in AugmentedLagrangianState::lambdaEq. Dependent
+  /// constraint gradients admit others, and these have the least norm.
+  std::vector<Vector> multipliers;
+  /// Largest absolute equality residual h, without whitening.
+  double primalResidual = 0.0;
+  /// Largest absolute entry of the Lagrangian's gradient.
+  double stationarityResidual = 0.0;
+  /// Whether the Lagrangian's Hessian passed the Cholesky test.
+  bool positiveSemidefinite = false;
+
+  /// True if every check passed.
+  bool certified() const { return status == Status::Certified; }
+};
+
 /**
  * Thin constrained optimization problem for QCQPs over Vector or Matrix values.
  */
@@ -300,6 +346,34 @@ class GTSAM_EXPORT QcqpProblem : public ConstrainedOptProblem {
 
   /** Add a quadratic constraint. */
   void addConstraint(const QuadraticConstraint& constraint);
+
+  /**
+   * Check whether a candidate, such as the lift of a local solution, is a
+   * global minimum. This solves no SDP: it needs one small QR per variable and
+   * one sparse Cholesky factorization.
+   *
+   * With costs f(x) = 0.5 x' Q x - g' x + c and equality constraints
+   * h_m(x) = x' A_m x + 2 a_m' x - b_m, a feasible candidate is a global
+   * minimum if some multipliers lambda make the gradient of the Lagrangian
+   * f + sum_m lambda_m h_m zero at the candidate and its Hessian
+   * H = Q + 2 sum_m lambda_m A_m positive semidefinite. See "Safe and Smooth:
+   * Certified Continuous-Time Range-Only Localization," Eqs. 10-12,
+   * https://arxiv.org/abs/2209.04266.
+   *
+   * The multipliers are unique only if the constraint gradients at the
+   * candidate are independent, and the result is RankDeficient otherwise. The
+   * constraints that QcqpProblem(graph) creates for Pose2, Rot3 and Pose3 are
+   * dependent. To certify these types, state an equivalent independent set.
+   *
+   * @param candidate Vector or one-column Matrix value for every variable.
+   * @param tolerances One tolerance per check.
+   * @throws std::invalid_argument if the problem has inequality constraints,
+   * equality constraints that are not quadratic or linear or that involve
+   * several variables, matrix variables, or costs other than QpCost.
+   */
+  QcqpCertificate certify(
+      const Values& candidate,
+      const QcqpCertificateTolerances& tolerances = {}) const;
 
  private:
   /// Only an unmodified, opted-in matrix lowering supports larger ranks.
