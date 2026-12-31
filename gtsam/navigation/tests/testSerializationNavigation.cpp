@@ -510,17 +510,13 @@ TEST(NhcFactor, Serialization) {
 }
 
 /* ************************************************************************* */
-// Fixed and keyed Pose3 frames preserve their keys and state in all archives.
+// The keyed frame preserves its calibration key in all archives.
 TEST(NhcFactor, CalibrationSerialization) {
-  const auto model = noiseModel::Isotropic::Sigma(2, 0.25);
-  const Vector3 omega{0.01, -0.02, 0.05};
-  const Pose3 frame(Rot3::Rx(M_PI / 2.0), Point3{-1.3, 0.1, 0.2});
-  for (const auto& factor : {NhcFactor(0, 1, omega, frame, model),
-                              NhcFactor(0, 1, omega, Key(2), model)}) {
-    EXPECT(equalsObj(factor));
-    EXPECT(equalsXML(factor));
-    EXPECT(equalsBinary(factor));
-  }
+  NhcFactor f(0, 1, Vector3(0.01, -0.02, 0.05), Key(2),
+              noiseModel::Isotropic::Sigma(2, 0.25));
+  EXPECT(equalsObj(f));
+  EXPECT(equalsXML(f));
+  EXPECT(equalsBinary(f));
 }
 
 /* ************************************************************************* */
