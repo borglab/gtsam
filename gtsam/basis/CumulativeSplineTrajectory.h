@@ -39,12 +39,15 @@ namespace gtsam {
  * @f$\xi_i=\operatorname{Log}(T_{i-1}^{-1}T_i)@f$. The sampled curve is
  *
  * @f[
- * T(t)=T_0\operatorname{Exp}\left(\sum_{i=1}^{N-1}c_i(t)\xi_i\right),
+ * T(t)=T_0\prod_{i=1}^{N-1}\operatorname{Exp}\left(c_i(t)\xi_i\right),
  * @f]
  *
- * where each @f$c_i@f$ is a shifted cumulative kernel. This is the cumulative
- * Lie-group spline formulation of Sommer et al., "Efficient Derivative
- * Computation for Cumulative B-Splines on Lie Groups" (CVPR 2020).
+ * where each @f$c_i@f$ is a shifted cumulative kernel and the factors are
+ * composed in order of increasing @f$i@f$. This is the cumulative Lie-group
+ * spline formulation of Sommer et al., "Efficient Derivative Computation for
+ * Cumulative B-Splines on Lie Groups" (CVPR 2020). Completed increments
+ * compose to a control point exactly, so each sample depends only on the
+ * control points near it, even when the increments do not commute.
  * Time-reversed Irwin-Hall CDF kernels produce uniform cardinal splines.
  * Control points and the sample coordinate are expressions, so both may be
  * optimized in a factor graph. The optional sample window keeps the resulting
@@ -141,10 +144,16 @@ class CumulativeSplineTrajectory {
   }
 
   /**
-   * Create an expression for a trajectory derivative in the tangent space.
+   * Create an expression for the weighted sum of tangent increments
+   * @f$\sum_i c_i^{(k)}(t)\xi_i@f$, where @f$k@f$ is the derivative order.
+   *
+   * When the active increments commute, as for scalars, planar rotations, or
+   * motion along a straight line, order 1 is the body-frame velocity and
+   * higher orders are its time derivatives. Otherwise the sum only
+   * approximates them. At order 1, the error shrinks with the increments.
    *
    * @param derivative Derivative order: 1 for velocity, 2 for acceleration,
-   * and so on. Zero returns the cumulative tangent displacement.
+   * and so on. Zero returns the weighted sum of the increments themselves.
    */
   TangentExpression sampleTrajectoryDerivative(const Double_& timestamp,
                                                double windowStart = 0.0,
@@ -160,8 +169,8 @@ class CumulativeSplineTrajectory {
   /**
    * Evaluate a tangent derivative for constant controls and numeric time.
    *
-   * The result is the derivative of the accumulated tangent coordinate. It is
-   * not a body-frame velocity without the appropriate Lie-group Jacobian.
+   * The result is a weighted sum of tangent increments. It is not an exact
+   * body-frame velocity unless the active increments commute.
    */
   TangentVector sampleTrajectoryDerivative(double timestamp,
                                            double windowStart = 0.0,
@@ -205,7 +214,7 @@ class CumulativeSplineTrajectory {
                                                 points.begin() + end);
     const std::vector<Double_> weights =
         sampleKernel(kernel, timestamp, start, end, 0);
-    return cumulativePathSum(pointRange, weights);
+    return cumulativePathProduct(pointRange, weights);
   }
 
   /// Interpolate a tangent derivative from a bounded control-point range.
@@ -241,12 +250,16 @@ class CumulativeSplineTrajectory {
     return samples;
   }
 
-  /// Accumulate weighted increments and retract them from the first point.
-  static Expression<T> cumulativePathSum(
+  /// Compose one weighted exponential per increment onto the first point.
+  static Expression<T> cumulativePathProduct(
       const std::vector<Expression<T>>& points,
       const std::vector<Double_>& cumulativeWeights) {
-    return expmap(points.front(),
-                  cumulativePathSumDerivative(points, cumulativeWeights));
+    Expression<T> sample = points.front();
+    for (size_t index = 1; index < points.size(); ++index) {
+      sample = expmap(sample, cumulativeWeights[index] *
+                                  logmap(points[index - 1], points[index]));
+    }
+    return sample;
   }
 
   /// Form the weighted sum of consecutive Logmap increments.

@@ -30,6 +30,20 @@ class TestCumulativeSplineTrajectory(unittest.TestCase):
         tangent_rate = trajectory.sampleTrajectoryDerivative(3.5)
         np.testing.assert_allclose(tangent_rate, [0.0, 1.5, 0.0], atol=1e-9)
 
+    def test_pose2_turn_in_place(self):
+        """Drive 1 m, turn left 90 degrees in place, drive 1 m: end at (1, 1)."""
+        trajectory = gtsam.CumulativeSplineTrajectoryPose2()
+        for x, y, theta in ((0, 0, 0), (1, 0, 0), (1, 0, np.pi / 2), (1, 1, np.pi / 2)):
+            trajectory.addControlPoint(gtsam.Pose2(x, y, theta))
+
+        # Every increment is complete at time 6, so a sample window that skips
+        # the first control points must not change the result.
+        expected = gtsam.Pose2(1, 1, np.pi / 2)
+        full = trajectory.sampleTrajectory(6.0)
+        windowed = trajectory.sampleTrajectory(6.0, 5.0, 6.0)
+        self.assertTrue(full.equals(expected, 1e-9), f"full: {full}")
+        self.assertTrue(windowed.equals(expected, 1e-9), f"windowed: {windowed}")
+
     def test_wrapper_configuration(self):
         """The generated wrapper exposes density and front padding."""
         trajectory = gtsam.CumulativeSplineTrajectoryPose3(10.0, True)
