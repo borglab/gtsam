@@ -104,7 +104,8 @@ Vector GPSFactorArm::evaluateError(const Pose3& nTb,
 
 //***************************************************************************
 void GPSFactorArmCalib::print(const string& s, const KeyFormatter& keyFormatter) const {
-  cout << s << "GPSFactorArmCalib on " << keyFormatter(key()) << "\n";
+  cout << s << "GPSFactorArmCalib on " << keyFormatter(key1()) << "\n";
+  cout << "  Lever arm key: " << keyFormatter(key2()) << "\n";
   cout << "  GPS measurement: " << nT_.transpose() << "\n";
   noiseModel_->print("  noise model: ");
 }
@@ -189,7 +190,8 @@ Vector GPSFactor2Arm::evaluateError(const NavState& nTb,
 
 //***************************************************************************
 void GPSFactor2ArmCalib::print(const string& s, const KeyFormatter& keyFormatter) const {
-  cout << s << "GPSFactor2ArmCalib on " << keyFormatter(key()) << "\n";
+  cout << s << "GPSFactor2ArmCalib on " << keyFormatter(key1()) << "\n";
+  cout << "  Lever arm key: " << keyFormatter(key2()) << "\n";
   cout << "  GPS measurement: " << nT_.transpose() << "\n";
   noiseModel_->print("  noise model: ");
 }

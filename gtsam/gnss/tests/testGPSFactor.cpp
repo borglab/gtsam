@@ -21,7 +21,10 @@
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/VectorConstants.h>
 #include <gtsam/base/numericalDerivative.h>
+#include <gtsam/base/utilities.h>
 #include <gtsam/gnss/GPSFactor.h>
+
+#include <string>
 
 #include <GeographicLib/LocalCartesian.hpp>
 
@@ -49,6 +52,28 @@ static constexpr double lat = 33.87071, lon = -84.30482, h = 274;
 // Random lever arm
 static const Point3 leverArm(0.1, 0.2, 0.3);
 }  // namespace example
+
+// Both the state and lever arm keys use the caller's formatter.
+TEST(GPSFactorArmCalib, PrintKeys) {
+  const auto model = noiseModel::Unit::Create(3);
+  const GPSFactorArmCalib factor(7, 42, Point3::Zero(), model);
+  RedirectCout capture;
+  factor.print("", [](Key key) { return "K" + std::to_string(key); });
+  const auto output = capture.str();
+  EXPECT(output.find("GPSFactorArmCalib on K7\n") != std::string::npos);
+  EXPECT(output.find("Lever arm key: K42\n") != std::string::npos);
+}
+
+// Both the state and lever arm keys use the caller's formatter.
+TEST(GPSFactor2ArmCalib, PrintKeys) {
+  const auto model = noiseModel::Unit::Create(3);
+  const GPSFactor2ArmCalib factor(7, 63, Point3::Zero(), model);
+  RedirectCout capture;
+  factor.print("", [](Key key) { return "K" + std::to_string(key); });
+  const auto output = capture.str();
+  EXPECT(output.find("GPSFactor2ArmCalib on K7\n") != std::string::npos);
+  EXPECT(output.find("Lever arm key: K63\n") != std::string::npos);
+}
 
  // *************************************************************************
  TEST( GPSFactor, Constructor ) {
