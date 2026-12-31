@@ -104,6 +104,8 @@ struct GTSAM_EXPORT SfmData {
    * @param model a noise model for projection errors
    * @param fixedCamera which camera to fix, if any (use std::nullopt if none)
    * @param fixedPoint which point to fix, if any (use std::nullopt if none)
+   * @throws std::out_of_range if a selected camera or point does not exist,
+   *         including index zero in an empty collection.
    * @return NonlinearFactorGraph
    */
   NonlinearFactorGraph sfmFactorGraph(
