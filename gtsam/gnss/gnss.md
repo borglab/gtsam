@@ -59,11 +59,13 @@ Satellite positions and velocities, fixed base positions, and the nominal receiv
 
 An `Arm` factor uses a body pose (`Pose3`) to compute the antenna position $p = t + Rb$ in the receiver state frame.
 Construct `gnss::LeverArm(b)` in C++ or `gtsam.gnss.LeverArm(b)` in Python and MATLAB with the body-frame offset $b$ in meters.
+In Python, you can also pass the offset itself, such as `[0.5, 0.0, 1.2]`. Doppler factors then assume that the body doesn't rotate.
 For a rotating body, use `LeverArm(b, omega)` with body-frame angular velocity in rad/s.
 The same arm can serve [code and phase factors](doc/UndifferencedGnssFactors.ipynb) and [Doppler observations](doc/DopplerFactors.ipynb) in different frames at an epoch. Construct a new arm whenever the angular velocity changes.
 
 To migrate a local-frame call, replace `LeverArm(b, omega, ecef_T_nav)` with `LeverArm(b, omega)` and pass `ecef_T_nav` to the factor as shown above.
 Read the transform with `factor.ecefTnav()` and the antenna geometry with `factor.arm()`.
+The raw GNSS factors no longer have the `evaluateError` method of GTSAM 4.3.0. Collect the variables in a `Values` object and call `unwhitenedError(values)` instead.
 GNSS measurement factors read only the [current archive format](doc/GnssArchitecture.md#saved-batches).
 Keep the original observations so you can rebuild a graph if a Boost archive or Python pickle uses an older format.
 

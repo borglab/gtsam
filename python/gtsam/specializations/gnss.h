@@ -10,3 +10,7 @@
  * with `PYBIND11_MAKE_OPAQUE` this allows the types to be modified with Python,
  * and saves one copy operation.
  */
+
+// Accept a plain offset, such as an array or a list, wherever a factor takes a
+// LeverArm.
+py::implicitly_convertible<py::sequence, gtsam::gnss::LeverArm>();
