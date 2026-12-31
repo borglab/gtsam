@@ -2077,6 +2077,12 @@ class TestRot3(GtsamTestCase):
         self.assertFalse(Rot3.IsValid(R, 1e-9))
         self.assertTrue(Rot3.IsValid(R, 1e-3))
 
+    def test_rzryrx_wrong_size(self) -> None:
+        """RzRyRx must reject vectors that do not have three elements."""
+        for size in (1, 2, 4):
+            with self.assertRaises(ValueError):
+                Rot3.RzRyRx(np.zeros(size))
+
     def test_type_identity(self) -> None:
         """gtsam.Rot3 must be the extension type itself, not a subclass.
 

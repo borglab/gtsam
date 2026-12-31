@@ -857,6 +857,15 @@ TEST(Rot3, axisAngle) {
 }
 
 /* ************************************************************************* */
+// The vector overload must reject vectors that do not have three elements.
+TEST(Rot3, RzRyRxWrongSize) {
+  EXPECT(assert_equal(Rot3::RzRyRx(0.1, 0.2, 0.3),
+                      Rot3::RzRyRx(Vector3(0.1, 0.2, 0.3))));
+  CHECK_EXCEPTION(Rot3::RzRyRx(Vector::Zero(1)), std::invalid_argument);
+  CHECK_EXCEPTION(Rot3::RzRyRx(Vector::Zero(4)), std::invalid_argument);
+}
+
+/* ************************************************************************* */
 Rot3 RzRyRx_proxy(double const& a, double const& b, double const& c) {
   return Rot3::RzRyRx(a, b, c);
 }
