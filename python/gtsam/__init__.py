@@ -13,10 +13,6 @@ from gtsam.utils import findExampleDataFile
 from gtsam import gtsam, utils
 from gtsam.gtsam import *
 
-# Expose the unscoped calibration enum on its class, as in C++.
-for _name, _axis in Pose3Calibration.Axis.__members__.items():
-    setattr(Pose3Calibration, _name, _axis)
-
 #### Typedefs to allow for backwards compatibility
 #TODO(Varun) deprecate in future release
 # gtsam

@@ -19,13 +19,13 @@
 #pragma once
 
 #include <gtsam/geometry/Pose3.h>
-#include <gtsam/navigation/Pose3Calibration.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
 #include <boost/serialization/version.hpp>
 #endif
 
+#include <stdexcept>
 #include <string>
 
 namespace gtsam {
@@ -40,16 +40,16 @@ namespace gtsam {
  * of how the body velocity and angular velocity were obtained:
  *
  *   v_point   = wRb^T * v_world + omega x leverArm     (body frame)
- *   v_vehicle = bRv^T * v_point                         (vehicle constraint frame)
- *   error     = [v_vehicle.y, v_vehicle.z]              (2-vector)
+ *   v_vehicle = bRv^T * v_point                         (vehicle constraint
+ * frame) error     = [v_vehicle.y, v_vehicle.z]              (2-vector)
  *
  * Frames and inputs:
  *   - The pose is the body frame in the world, wTb; only its
  *     rotation wRb enters the error.
  *   - The velocity is the world-frame velocity of the body-frame origin.
  *   - omega is the body-frame angular velocity.
- *   - leverArm is the vector from the body-frame origin to the vehicle constraint
- *     frame origin, expressed in the body frame.
+ *   - leverArm is the vector from the body-frame origin to the vehicle
+ * constraint frame origin, expressed in the body frame.
  *   - bRv is the orientation of the vehicle constraint frame
  *     (x forward, y lateral, z vertical) relative to the body frame.
  *
@@ -58,11 +58,12 @@ namespace gtsam {
  * observe it. The 2-D noise model is expressed in the vehicle constraint frame
  * (lateral, vertical).
  *
- * Pose3Calibration selects the estimated coordinates. Roll around the
- * forward axis is unobservable from ideal non-holonomic motion alone.
- * Select only observable coordinates or provide independent measurements.
- * Keep corrections near zero to avoid the forward/backward ambiguity and
- * the Euler singularity at a pitch correction of +/-90 degrees.
+ * Pass the vehicle constraint frame as a fixed Pose3 or as the key of a
+ * Pose3 variable. Roll about the forward axis is unobservable from ideal
+ * non-holonomic motion alone. Use priors or independent measurements for
+ * unobservable components. With unequal lateral and vertical noise, a free
+ * roll can also rotate the residual into the less penalized direction.
+ * Initialize the frame with its forward axis near the expected direction.
  *
  * @ingroup navigation
  */
@@ -71,43 +72,16 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   typedef NoiseModelFactor Base;
 
   Vector3 angularVelocity_;  ///< body-frame angular velocity [rad/s]
-  Pose3Calibration calibration_{Pose3()};
+  Pose3 body_P_vehicle_;     ///< Fixed vehicle frame in body coordinates.
 
  public:
   typedef std::shared_ptr<NhcFactor> shared_ptr;
   typedef NhcFactor This;
 
   /// Default constructor, for serialization only.
-  NhcFactor()
-      : angularVelocity_(Vector3::Zero()) {}
+  NhcFactor() : angularVelocity_(Vector3::Zero()) {}
 
   ~NhcFactor() override = default;
-
-  /**
-   * Construct a constraint with fixed or estimated frame components.
-   * @param poseKey Body pose in world coordinates.
-   * @param velocityKey World-frame velocity of the body origin [m/s].
-   * @param angularVelocity Body-frame angular velocity [rad/s].
-   * @param calibration Vehicle constraint frame relative to the body.
-   * @param model Lateral and vertical velocity noise [m/s].
-   * @throws std::invalid_argument if a calibration key repeats a state key.
-   */
-  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            const Pose3Calibration& calibration, const SharedNoiseModel& model);
-
-  /**
-   * Use a common frame configuration with different keys at each epoch.
-   * @param poseKey Body pose in world coordinates.
-   * @param velocityKey World-frame velocity of the body origin [m/s].
-   * @param calibrationKeys One distinct key per group in insertion order.
-   * @param angularVelocity Body-frame angular velocity [rad/s].
-   * @param calibration Vehicle frame and ordered axis groups.
-   * @param model Lateral and vertical velocity noise [m/s].
-   * @throws std::invalid_argument for mismatched or repeated keys.
-   */
-  NhcFactor(Key poseKey, Key velocityKey, const KeyVector& calibrationKeys,
-            const Vector3& angularVelocity, const Pose3Calibration& calibration,
-            const SharedNoiseModel& model);
 
   /**
    * Construct a constraint with a fixed vehicle frame.
@@ -116,11 +90,22 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
    * @param angularVelocity Body-frame angular velocity [rad/s].
    * @param body_P_vehicle Fixed vehicle frame in body coordinates [m].
    * @param model Lateral and vertical velocity noise [m/s].
+   * @throws std::invalid_argument if the state keys coincide.
    */
   NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
-            const Pose3& body_P_vehicle, const SharedNoiseModel& model)
-      : NhcFactor(poseKey, velocityKey, angularVelocity,
-                  Pose3Calibration(body_P_vehicle), model) {}
+            const Pose3& body_P_vehicle, const SharedNoiseModel& model);
+
+  /**
+   * Construct a constraint with an estimated vehicle frame.
+   * @param poseKey Body pose in world coordinates.
+   * @param velocityKey World-frame velocity of the body origin [m/s].
+   * @param angularVelocity Body-frame angular velocity [rad/s].
+   * @param vehicleFrameKey Key of the vehicle frame Pose3 in body coordinates.
+   * @param model Lateral and vertical velocity noise [m/s].
+   * @throws std::invalid_argument if any input keys coincide.
+   */
+  NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
+            Key vehicleFrameKey, const SharedNoiseModel& model);
 
   /**
    * Construct an NhcFactor with a fixed constraint-frame orientation.
@@ -133,6 +118,7 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
    * @param model           2-D noise model (lateral, vertical) in the vehicle
    *                        constraint frame.
    * @param mountRotation   fixed constraint-frame orientation bRv.
+   * @throws std::invalid_argument if the state keys coincide.
    */
   NhcFactor(Key poseKey, Key velocityKey, const Vector3& angularVelocity,
             const Vector3& leverArm, const SharedNoiseModel& model,
@@ -141,17 +127,6 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
   using NoiseModelFactor::unwhitenedError;
   Vector unwhitenedError(const Values& values,
                          OptionalMatrixVecType H = nullptr) const override;
-
-  /// Compose mountRotation with [pitch, yaw] [rad] correction:
-  ///   mountRotation * Rz(yaw) * Ry(pitch).
-  static Rot3 MountRotation(const Vector2& mountPitchYawCorrection,
-                            const Rot3& mountRotation) {
-    return mountRotation.compose(MountRotation(mountPitchYawCorrection));
-  }
-  static Rot3 MountRotation(const Vector2& mountPitchYawCorrection) {
-    return Rot3::Ypr(mountPitchYawCorrection.y(), mountPitchYawCorrection.x(),
-                     0.0);
-  }
 
   /// @return a deep copy of this factor
   gtsam::NonlinearFactor::shared_ptr clone() const override {
@@ -167,7 +142,7 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
               double tol = 1e-9) const override;
 
   /// Return lateral and vertical velocity in the vehicle constraint frame.
-  /// For keyed calibration, use unwhitenedError(Values) instead.
+  /// For a keyed frame, use the overload taking a Pose3 or unwhitenedError.
   Vector evaluateError(const Pose3& pose, const Vector3& velocity,
                        OptionalMatrixType H_pose,
                        OptionalMatrixType H_velocity = nullptr) const;
@@ -183,6 +158,16 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
     return evaluateError(pose, velocity, &H_pose);
   }
 
+  /// Evaluate the keyed constraint-frame model and its right-local Jacobians.
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       const Pose3& body_P_vehicle, OptionalMatrixType H_pose,
+                       OptionalMatrixType H_velocity = nullptr,
+                       OptionalMatrixType H_frame = nullptr) const;
+  Vector evaluateError(const Pose3& pose, const Vector3& velocity,
+                       const Pose3& body_P_vehicle) const {
+    return evaluateError(pose, velocity, body_P_vehicle, nullptr);
+  }
+
   /// One-based key accessor, including optional calibration keys.
   template <int I = 1>
   Key key() const {
@@ -194,23 +179,23 @@ class GTSAM_EXPORT NhcFactor : public NoiseModelFactor {
 
   /// Body-frame angular velocity [rad/s].
   const Vector3& angularVelocity() const { return angularVelocity_; }
-  /// Body-frame lever arm when all translation axes are fixed.
-  const Vector3& leverArm() const;
-  /// Reference orientation of the vehicle constraint frame.
-  const Rot3& mountRotation() const {
-    return calibration_.reference().rotation();
-  }
+  /// Vehicle constraint frame, available only when it is fixed.
+  const Pose3& body_P_vehicle() const;
+  /// Fixed body-frame lever arm.
+  const Vector3& leverArm() const { return body_P_vehicle().translation(); }
+  /// Fixed vehicle-constraint-frame orientation.
+  const Rot3& mountRotation() const { return body_P_vehicle().rotation(); }
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
   template <class ARCHIVE>
   void serialize(ARCHIVE& ar, const unsigned int version) {
-    if (version != 4)
+    if (version != 5)
       throw std::invalid_argument("Unsupported NHC archive version");
     ar& BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
     ar& BOOST_SERIALIZATION_NVP(angularVelocity_);
-    ar& BOOST_SERIALIZATION_NVP(calibration_);
+    ar& BOOST_SERIALIZATION_NVP(body_P_vehicle_);
   }
 #endif
 };
@@ -222,5 +207,5 @@ struct traits<NhcFactor> : public Testable<NhcFactor> {};
 }  // namespace gtsam
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-BOOST_CLASS_VERSION(gtsam::NhcFactor, 4)
+BOOST_CLASS_VERSION(gtsam::NhcFactor, 5)
 #endif

@@ -88,102 +88,59 @@ They differ in what they measure and which inputs they estimate:
 |---|---|---|
 | [`BodyVelocityFactor`](doc/BodyVelocityFactor.ipynb) | velocity; the noise model says which components | |
 | [`BodyVelocityFactorCalib`](doc/BodyVelocityFactor.ipynb) | the same | sensor pose and scale |
-| `NhcFactor` | zero lateral and vertical velocity | fixed or estimated vehicle frame, including reduced calibration modes |
+| `NhcFactor` | zero lateral and vertical velocity | fixed or estimated vehicle frame |
 
-### Selecting calibration coordinates
+### Vehicle constraint frame calibration
 
-Pass a fixed `Pose3` to `NhcFactor` to keep the whole vehicle frame fixed.
-To estimate part of the transform, pass a `Pose3Calibration` with one key,
-a reference pose, and a list of distinct axes. The list sets the variable
-order and the Jacobian column order. For example, estimate pitch and the
-longitudinal lever arm with a two-dimensional state.
+The vehicle constraint frame is one `Pose3` in body coordinates:
+its translation is the lever arm and its rotation defines the constraint axes.
+Pass the frame directly when it is known, or pass a key to estimate it.
 
 ```cpp
-using Calib = gtsam::Pose3Calibration;
 const gtsam::Pose3 body_P_vehicle(mountRotation, leverArm);
-const Calib calibration(key, body_P_vehicle, {Calib::Pitch, Calib::Tx});
-initial.insert(key, gtsam::Vector2{0.0, 0.0});
-graph.add(gtsam::NhcFactor(x, v, omega, calibration, noise));
+graph.add(gtsam::NhcFactor(x, v, omega, body_P_vehicle, noise));
+
+initial.insert(key, body_P_vehicle);
+graph.add(gtsam::NhcFactor(x, v, omega, key, noise));
 ```
 
 ```python
-Calib = gtsam.Pose3Calibration
 body_P_vehicle = gtsam.Pose3(mount_rotation, lever_arm)
-calibration = Calib(key, body_P_vehicle, [Calib.Pitch, Calib.Tx])
-initial.insert(key, np.zeros(2))
-graph.add(gtsam.NhcFactor(x, v, omega, calibration, noise))
+graph.add(gtsam.NhcFactor(x, v, omega, body_P_vehicle, noise))
+
+initial.insert(key, body_P_vehicle)
+graph.add(gtsam.NhcFactor(x, v, omega, key, noise))
 ```
 
-`body_P_vehicle` describes the vehicle constraint frame in body coordinates.
-It is the reference pose at zero correction. The state holds corrections.
-For a reference arm of 1.2 m along x,
-`[0.05, -0.1]` applies 0.05 rad of pitch and gives a 1.1 m arm along x.
-The y and z lever arms stay fixed. Reuse the key across epochs for one
-shared calibration. Turning helps constrain the longitudinal offset.
-
-Within each group, use a `double` for one axis and a vector of the selected
-length for two through six axes. Omitted corrections stay zero. The physical composition
-order stays the same for every ordering of the state.
-
-```text
-R = R_reference * Rz(Yaw) * Ry(Pitch) * Rx(Roll)
-t = t_reference + [Tx, Ty, Tz]
-```
-
-Angular corrections are in radians. Translation corrections are in metres
-along body axes. Fixed roll means zero roll correction relative to the
-reference. Absolute Euler roll can change for a tilted reference.
-Use a nearby reference orientation to avoid the Euler singularity at a pitch
-correction of 90 degrees in either direction. NHC alone cannot determine
-roll about the forward axis during ideal forward motion.
-
-### Sharing a lever arm while angles drift
-
-Build the frame configuration once. Give each group one key when adding a
-factor. Here `E(i)` holds two angle corrections for epoch i, and `L(0)` holds
-one longitudinal offset shared by every epoch. The remaining corrections
-stay zero. Initialize `L(0)` once and add a random walk only between the
-angle variables.
+NHC alone cannot observe every component of the frame. For example, roll
+about the forward axis is unobservable in ideal forward motion. Add
+independent measurements or a prior on poorly constrained components.
+The following illustrative prior is expressed in the local coordinates of
+the nominal Pose3 (radians and metres); it constrains roll and translation
+more strongly than pitch and yaw, but does not fix them exactly.
 
 ```cpp
-using namespace gtsam::symbol_shorthand;
-using Calib = gtsam::Pose3Calibration;
-Calib calib(body_P_vehicle);
-calib.add({Calib::Pitch, Calib::Yaw});
-calib.add({Calib::Tx});
-initial.insert(L(0), 0.0);
-
-for (size_t i = 0; i < samples.size(); ++i) {
-  initial.insert(E(i), gtsam::Vector2{0.0, 0.0});
-  graph.add(gtsam::NhcFactor(X(i), V(i), {E(i), L(0)},
-                             samples[i].omega, calib, noise));
-  if (i > 0) {
-    graph.add(gtsam::BetweenFactor<gtsam::Vector2>(
-        E(i - 1), E(i), gtsam::Vector2::Zero(), rwNoise));
-  }
-}
+gtsam::Vector6 sigmas;
+sigmas << 0.001, 0.1, 0.1, 0.001, 0.001, 0.001;
+graph.addPrior(key, body_P_vehicle,
+               gtsam::noiseModel::Diagonal::Sigmas(sigmas));
 ```
 
-The example assumes body states and their measurements are in the graph.
-Choose `rwNoise` for the time between samples. Add an initial angle prior
-or independent observations if the motion leaves the calibration ambiguous.
-Recover a frame with `calib.resolve(result, {E(i), L(0)})`.
+Reuse one key at every epoch for a time-invariant frame. To model a
+time-varying frame, use one Pose3 key for each epoch and connect successive
+keys with `BetweenFactor<Pose3>` and an appropriate random-walk noise model.
+The full transformation is estimated in both cases.
 
-If all keys are known when constructing the calibration, use
-`calib.add(key, axes)` for every group and omit the key list from the
-factor. Each axis and key can occur at most once per configuration. Each
-factor copies its configuration, so editing the original later leaves
-previously added measurements unchanged.
+This uses the same frame convention and analytic `VelocityAtFrame`
+Jacobians as `BodyVelocityFactorCalib`. Share a calibration key only when
+both factors refer to the same physical frame. In fixed-lag estimation,
+a shared key can remain active while its linearization point is fixed by
+marginalization; a time-varying model uses new keys that can be relinearized.
 
-For a custom factor, `calibration.resolve(values, &J)` returns the pose and fills
-a right-local 6-by-N derivative in a `Pose3Calibration::Jacobian`. Multiply
-the observation's pose Jacobian by `J` to obtain the N calibration columns.
-Split them in insertion order using `calibration.widths()`.
-
-The previous keyed NHC constructors and calibration presets have been
-removed. Grouped calibrations use NHC archive version 4. Rebuild earlier
-archives from the measurements and reference poses. When migrating absolute lever-arm states, subtract the reference
-translation to obtain the new offsets.
+The previous split lever-arm and pitch/yaw estimation constructors are
+replaced by the keyed Pose3 constructor. The fixed lever-arm and rotation
+constructor remains available. NHC archives written with the old
+parameterization must be rebuilt.
 
 ### Magnetic Field Integration
 

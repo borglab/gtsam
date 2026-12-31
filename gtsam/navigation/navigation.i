@@ -966,21 +966,6 @@ class ScenarioRunner {
   gtsam::Matrix6 estimateNoiseCovariance(size_t N = 1000) const;
 };
 
-#include <gtsam/navigation/Pose3Calibration.h>
-class Pose3Calibration {
-  enum Axis { Roll, Pitch, Yaw, Tx, Ty, Tz };
-
-  Pose3Calibration(const gtsam::Pose3& reference);
-  Pose3Calibration(gtsam::Key key, const gtsam::Pose3& reference,
-                   const std::vector<gtsam::Pose3Calibration::Axis>& axes);
-  void add(const std::vector<gtsam::Pose3Calibration::Axis>& axes);
-  void add(gtsam::Key key, const std::vector<gtsam::Pose3Calibration::Axis>& axes);
-  size_t dim() const;
-  gtsam::Pose3 resolve(const gtsam::Values& values) const;
-  gtsam::Pose3 resolve(const gtsam::Values& values,
-                       const gtsam::KeyVector& keys) const;
-};
-
 #include <gtsam/navigation/NhcFactor.h>
 virtual class NhcFactor : gtsam::NoiseModelFactor {
   NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
@@ -999,24 +984,16 @@ virtual class NhcFactor : gtsam::NoiseModelFactor {
             const gtsam::noiseModel::Base* model);
   NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
             const gtsam::Vector3& angularVelocity,
-            const gtsam::Pose3Calibration& calibration,
+            gtsam::Key vehicleFrameKey,
             const gtsam::noiseModel::Base* model);
-
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::KeyVector& calibrationKeys,
-            const gtsam::Vector3& angularVelocity,
-            const gtsam::Pose3Calibration& calibration,
-            const gtsam::noiseModel::Base* model);
-
-  static gtsam::Rot3 MountRotation(
-      const gtsam::Vector2& mountPitchYawCorrection);
-  static gtsam::Rot3 MountRotation(
-      const gtsam::Vector2& mountPitchYawCorrection,
-      const gtsam::Rot3& mountRotation);
 
   // Standard Interface
   gtsam::Vector evaluateError(const gtsam::Pose3& pose,
                               const gtsam::Vector3& velocity) const;
+  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
+                              const gtsam::Vector3& velocity,
+                              const gtsam::Pose3& body_P_vehicle) const;
+  const gtsam::Pose3& body_P_vehicle() const;
   const gtsam::Vector3& angularVelocity() const;
   const gtsam::Vector3& leverArm() const;
   const gtsam::Rot3& mountRotation() const;
