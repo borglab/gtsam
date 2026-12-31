@@ -373,7 +373,7 @@ bool writeBAL(const std::string &filename, const SfmData &data) {
   }
 
   os.close();
-  return true;
+  return !os.fail();
 }
 
 SfmData readBal(const std::string &filename) {
