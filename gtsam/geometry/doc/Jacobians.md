@@ -290,7 +290,33 @@ The `Similarity3` class in GTSAM models transformations involving rotation, tran
         (J_r)_{p,\lambda} = R^T \left( \frac{\partial p}{\partial \lambda} + p \right) = R^T \left( W_l(\omega, \lambda) u + p \right)
         $$
         This demonstrates how the derivatives for `Sim(3)` require two distinct derivative operations on the underlying `LocalV` coefficients: radial derivatives for the $\omega$ Jacobian and partial derivatives with respect to $\lambda$ for the scale Jacobian.
-        
+
+### $Sim(2)$ - The Planar Similarity Group
+
+The tangent vector of `Similarity2` is $\xi = (u, \theta, \lambda) \in \mathbb{R}^4$. With $J = \begin{pmatrix} 0 & -1 \\ 1 & 0 \end{pmatrix}$, the matrices $\lambda I + \theta J$ commute and multiply like the complex numbers $\lambda + i\theta$, so kernels are not needed. Both maps use
+$$
+\varphi_1(z) = \frac{e^z - 1}{z}, \qquad \varphi_2(z) = \frac{e^z - 1 - z}{z^2}
+$$
+
+-   **Exponential Map:**
+    $$
+    \exp(\xi) = (R, p, s) \quad \text{where} \quad
+    \begin{cases}
+    R = \exp(\theta J) \\
+    p = e^{-\lambda} \varphi_1(\lambda I + \theta J) u \\
+    s = \exp(\lambda)
+    \end{cases}
+    $$
+
+-   **Right Jacobian:** The rows of $\text{ad}_\xi$ for $\theta$ and $\lambda$ are zero, so the series $\sum_k (-\text{ad}_\xi)^k / (k+1)!$ has a closed form. With $Z = -(\lambda I + \theta J)$,
+    $$
+    J_r(\xi) =
+    \begin{pmatrix}
+    \varphi_1(Z) & \varphi_2(Z) \begin{pmatrix} Ju & u \end{pmatrix} \\
+    0 & I
+    \end{pmatrix}
+    $$
+
 ### API
 
 Mainly for unit-testing, the ABCKernel API also defines:
