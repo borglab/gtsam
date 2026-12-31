@@ -232,19 +232,28 @@ namespace gtsam {
       /**
        * A Gaussian noise model created by specifying an information matrix.
        * @param M The information matrix. It can be singular, for example if
-       * only the position of a pose is measured.
+       * only the position of a pose is measured. The model then has no
+       * covariance: covariance(), sigmas() and unwhiten() need the inverse of
+       * R, so don't use them.
        * @param smart check if can be simplified to derived class
-       * @throws std::invalid_argument if M has correlations and is indefinite
+       * @throws std::invalid_argument if M is indefinite, except for rounding
+       * errors. With the diagonal scaled to 1, eigenvalues between -1e-4 and 0
+       * count as zero. That is enough for input with six digits, and it changes
+       * M(i, j) by at most 1e-4 * sqrt(M(i, i) * M(j, j)). Below 1e-9 of the
+       * largest diagonal entry, M can be indefinite, because marginalization
+       * leaves such roundoff for variables without information.
        */
       static shared_ptr Information(const Matrix& M, bool smart = true);
 
       /**
        * A Gaussian noise model created by specifying a covariance matrix.
-       * @param covariance The square covariance Matrix
+       * @param covariance The square covariance Matrix. Variances of zero
+       * aren't supported, and give infinite or NaN values.
        * @param smart check if can be simplified to derived class. A singular
        * covariance has no inverse, so this keeps only its variances, if all of
        * them are positive.
-       * @throws std::invalid_argument if it has correlations and is indefinite
+       * @throws std::invalid_argument if it is indefinite. Eigenvalues between
+       * -1e-4 and 0 count as zero, as in Information().
        */
       static shared_ptr Covariance(const Matrix& covariance, bool smart = true);
 
@@ -439,10 +448,11 @@ namespace gtsam {
     /**
      * A Constrained constrained model is a specialization of Diagonal which allows
      * some or all of the sigmas to be zero, forcing the error to be zero there.
-     * All other Gaussian models are guaranteed to have a non-singular square-root
-     * information matrix, but this class is specifically equipped to deal with
-     * singular noise models, specifically: whiten will return zero on those
-     * components that have zero sigma *and* zero error, unchanged otherwise.
+     * All other Gaussian models have a non-singular square-root information
+     * matrix, unless they were created from a singular information matrix. This
+     * class is specifically equipped to deal with singular covariances: whiten
+     * will return zero on those components that have zero sigma *and* zero
+     * error, unchanged otherwise.
      *
      * While a hard constraint may seem to be a case in which there is infinite error,
      * we do not ever produce an error value of infinity to allow for constraints
@@ -846,7 +856,8 @@ namespace gtsam {
     };
 
     /// Return the diagonal of a covariance or information matrix if none of its
-    /// correlations is above 1e-9, whatever the units of its variables.
+    /// entries is negative and none of its correlations is above 1e-9, whatever
+    /// the units of its variables.
     GTSAM_EXPORT std::optional<Vector> checkIfDiagonal(const Matrix& M);
 
     /// Create

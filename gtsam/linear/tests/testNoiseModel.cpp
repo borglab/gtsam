@@ -1046,12 +1046,94 @@ TEST(NoiseModel, InformationOfOneDirection) {
 }
 
 /* ************************************************************************* */
-// Verifies that indefinite matrices are rejected in any units.
+// Verifies that singular matrices may be slightly indefinite in any units. The
+// first one is from the direction (sqrt(3), 1), rounded to six digits.
+TEST(NoiseModel, AcceptsRoundedSingularMatrices) {
+  for (const Matrix2& rounded : {Matrix2{{1.0, 0.577350}, {0.577350, 0.333333}},
+                                 Matrix2{{1.0, 1.00009}, {1.00009, 1.0}}}) {
+    for (const double unit1 : {1e-10, 1.0, 1e10}) {
+      for (const double unit2 : {1e-10, 1.0, 1e10}) {
+        const Matrix2 units = Vector2(unit1, unit2).asDiagonal();
+        const Matrix2 inverse = Vector2(1.0 / unit1, 1.0 / unit2).asDiagonal();
+        const Matrix2 M = units * rounded * units;
+        const Matrix information = Gaussian::Information(M)->information();
+        EXPECT(assert_equal(Matrix(rounded),
+                            Matrix(inverse * information * inverse), 1e-4));
+        const SharedGaussian variances = Diagonal::Variances(M.diagonal());
+        EXPECT(assert_equal(*variances, *Gaussian::Covariance(M)));
+      }
+    }
+  }
+}
+
+/* ************************************************************************* */
+// Verifies that a correlation above 1 is rejected in any units of its two
+// variables, also if both have hardly any information of their own.
 TEST(NoiseModel, RejectsIndefiniteMatrices) {
-  for (const double unit : {1e-10, 1.0, 1e10}) {
-    const Matrix2 M = unit * Matrix2{{1.0, 1.1}, {1.1, 1.0}};
-    CHECK_EXCEPTION(Gaussian::Information(M), std::invalid_argument);
-    CHECK_EXCEPTION(Gaussian::Covariance(M), std::invalid_argument);
+  for (const Matrix2& indefinite : {Matrix2{{1.0, 1.00011}, {1.00011, 1.0}},
+                                    Matrix2{{1.0, 2.0}, {2.0, 1.0}}}) {
+    for (const double unit1 : {1e-10, 1.0, 1e10}) {
+      for (const double unit2 : {1e-10, 1.0, 1e10}) {
+        const Matrix2 units = Vector2(unit1, unit2).asDiagonal();
+        const Matrix2 M = units * indefinite * units;
+        CHECK_EXCEPTION(Gaussian::Information(M), std::invalid_argument);
+        CHECK_EXCEPTION(Gaussian::Covariance(M), std::invalid_argument);
+      }
+    }
+  }
+  const Matrix3 M{{1e-12, 0.1, 0.0}, {0.1, 1e-12, 0.0}, {0.0, 0.0, 1.0}};
+  CHECK_EXCEPTION(Gaussian::Information(M), std::invalid_argument);
+}
+
+/* ************************************************************************* */
+// Verifies that a diagonal entry can't be negative, or zero if the variable has
+// correlations. The units can only differ a little here, because Information()
+// takes such an entry for roundoff below 1e-9 of the other one. Covariance()
+// doesn't, because a variance close to zero would be a constraint.
+TEST(NoiseModel, RejectsNegativeDiagonal) {
+  for (const Matrix2& indefinite :
+       {Matrix2{{-1.0, 2.0}, {2.0, 1.0}}, Matrix2{{-1.0, 0.0}, {0.0, 1.0}},
+        Matrix2{{0.0, 1.0}, {1.0, 1.0}}}) {
+    for (const double unit1 : {1e-2, 1.0, 1e2}) {
+      for (const double unit2 : {1e-2, 1.0, 1e2}) {
+        const Matrix2 units = Vector2(unit1, unit2).asDiagonal();
+        const Matrix2 M = units * indefinite * units;
+        CHECK_EXCEPTION(Gaussian::Information(M), std::invalid_argument);
+        CHECK_EXCEPTION(Gaussian::Covariance(M), std::invalid_argument);
+      }
+    }
+  }
+  CHECK_EXCEPTION(Gaussian::Covariance(Matrix2{{1.0, 0.0}, {0.0, -1e-14}}),
+                  std::invalid_argument);
+}
+
+/* ************************************************************************* */
+// Verifies that the last two variables can have indefinite roundoff instead of
+// information, which marginalization leaves, for example. The other variables
+// keep their information in any units.
+TEST(NoiseModel, InformationWithRoundoff) {
+  const Vector4 v(1.0, 2.0, 3.0, 4.0);
+  for (const Matrix2& roundoff :
+       {Matrix2{{1e-14, 0.0}, {0.0, -1e-14}},      // no correlations
+        Matrix2{{0.0, 1e-14}, {1e-14, 1e-14}},     // zero, but correlated
+        Matrix2{{1e-14, 2e-14}, {2e-14, 1e-14}}})  // correlation above 1
+  {
+    for (const double correlation : {0.0, 0.5}) {
+      for (const double unit1 : {1.0, 1e10}) {
+        for (const double unit2 : {1.0, 1e10}) {
+          Matrix4 M = Matrix4::Zero();
+          M.topLeftCorner<2, 2>() = Matrix2{{1.0, correlation},  //
+                                            {correlation, 1.0}};
+          M.bottomRightCorner<2, 2>() = roundoff;
+          const Vector4 units(unit1, unit2, 1.0, 1.0);
+          M = units.asDiagonal() * M * units.asDiagonal();
+          const auto model = Gaussian::Information(M);
+          EXPECT_DOUBLES_EQUAL(
+              5.0 + 4.0 * correlation,
+              model->squaredMahalanobisDistance(v.cwiseQuotient(units)), 1e-9);
+        }
+      }
+    }
   }
 }
 

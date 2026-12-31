@@ -22,6 +22,7 @@
 #include <gtsam/linear/internal/ConstrainedQR.h>
 
 #include <Eigen/Cholesky>
+#include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -64,27 +65,43 @@ static bool isDiagonal(const Matrix& M, const SCALE& scale) {
 /* ************************************************************************* */
 std::optional<Vector> checkIfDiagonal(const Matrix& M) {
   assert(M.rows() > 0);
-  const Vector scale = M.diagonal().cwiseAbs().cwiseSqrt();
+  if ((M.diagonal().array() < 0.0).any()) return {};
+  const Vector scale = M.diagonal().cwiseSqrt();
   if (!isDiagonal(M, [&](auto i, auto j) { return scale(i) * scale(j); }))
     return {};
   return M.diagonal();
 }
 
 /* ************************************************************************* */
-// Return an upper-triangular R with R'*R = M, where M can be singular.
-static Matrix semidefiniteRoot(const Matrix& M) {
+// Return an upper-triangular R with R'*R = M, where M can be singular. Throw if
+// M is indefinite by more than the two kinds of rounding errors below.
+static Matrix semidefiniteRoot(const Matrix& M, double negligible) {
   // Scale the diagonal to 1, so that the units of the variables don't matter.
+  // Leave out variables whose diagonal entry is zero or negative.
   const Vector scale = M.diagonal().cwiseMax(0.0).cwiseSqrt();
-  const Vector inverse =
-      (scale.array() > 0.0).select(scale.cwiseInverse(), 1.0);
-  const Matrix scaled = inverse.asDiagonal() * M * inverse.asDiagonal();
-  Matrix R = scaled;
-  choleskyCareful(R);
-  R = Matrix(R.triangularView<Eigen::Upper>());
-  // Allow for rounded input, for example from a text file.
-  if (!((R.transpose() * R - scaled).array().abs() < 1e-3).all())
+  const Matrix units = scale * scale.transpose();
+  const Matrix scaled =
+      (units.array() > 0.0).select(M.array() / units.array(), 0.0);
+  const Eigen::SelfAdjointEigenSolver<Matrix> eigen(scaled);
+
+  // Rounding a singular matrix to six digits gives eigenvalues down to about
+  // -1e-5, so accept -1e-4. Lower ones, and the entries of variables left out,
+  // can only be roundoff of larger numbers. Their part of M is negligible then.
+  const Vector size =
+      (scale.asDiagonal() * eigen.eigenvectors()).colwise().squaredNorm();
+  const Vector part = eigen.eigenvalues().cwiseProduct(size);
+  if (!(units.array() > 0.0 || M.array().abs() <= negligible).all() ||
+      !(eigen.eigenvalues().array() >= -1e-4 || part.array() >= -negligible)
+           .all())
     throw invalid_argument("Gaussian: matrix is not positive semidefinite");
-  return R * scale.asDiagonal();
+
+  // Decompose the closest semidefinite matrix. Unlike QR, this gives a positive
+  // diagonal, and zeros for directions without information.
+  Matrix R = eigen.eigenvectors() *
+             eigen.eigenvalues().cwiseMax(0.0).asDiagonal() *
+             eigen.eigenvectors().transpose();
+  choleskyCareful(R);
+  return Matrix(R.triangularView<Eigen::Upper>()) * scale.asDiagonal();
 }
 
 /* ************************************************************************* */
@@ -128,10 +145,14 @@ Gaussian::shared_ptr Gaussian::Information(const Matrix& information, bool smart
     return Diagonal::Precisions(*diagonal, true);
   else {
     // Cholesky stops at a variable without information, for example at the
-    // attitude if only the position of a pose is measured.
+    // attitude if only the position of a pose is measured. Marginalization can
+    // leave negative roundoff there.
     const Eigen::LLT<Matrix> llt(information);
-    if (llt.info() != Eigen::Success)
-      return std::make_shared<Gaussian>(n, semidefiniteRoot(information));
+    if (llt.info() != Eigen::Success) {
+      const double negligible = 1e-9 * information.diagonal().maxCoeff();
+      return std::make_shared<Gaussian>(
+          n, semidefiniteRoot(information, negligible));
+    }
     return std::make_shared<Gaussian>(n, Matrix(llt.matrixU()));
   }
 }
@@ -153,7 +174,7 @@ Gaussian::shared_ptr Gaussian::Covariance(const Matrix& covariance,
     // inv(covariance), the units of the variables don't affect the accuracy.
     const Eigen::LLT<Matrix> llt(covariance.reverse());
     const bool failed = llt.info() != Eigen::Success;
-    if (failed) semidefiniteRoot(covariance);  // throws if it's indefinite
+    if (failed) semidefiniteRoot(covariance, 0.0);  // throws if indefinite
 
     // The squared diagonal of U is the part of each variance that the later
     // variables don't explain. If only roundoff is left, U has no inverse, for
