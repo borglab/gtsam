@@ -295,7 +295,7 @@ class GTSAM_EXPORT RiemannianStaircaseOptimizer {
   /// with `S(lambda)` the same matrix `buildCertificate` forms, so the result
   /// can be passed straight to it. These are the multipliers that come
   /// closest to satisfying KKT stationarity, and are unique when LICQ holds
-  /// at `Y`.
+  /// at `Y`. Otherwise, the ones with the least norm are returned.
   ///
   /// Constraints are block-separable, so the multiplier term is block
   /// diagonal and the problem splits into one small solve per constrained

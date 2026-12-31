@@ -19,11 +19,11 @@
 #include <gtsam/constrained/AugmentedLagrangianOptimizer.h>
 #include <gtsam/constrained/QpCost.h>
 #include <gtsam/constrained/QuadraticConstraint.h>
+#include <gtsam/constrained/internal/QcqpOptimality.h>
 #include <gtsam/linear/HessianFactor.h>
 
 #include <Eigen/Eigenvalues>
 #include <Eigen/SVD>
-#include <Eigen/SparseCholesky>
 
 /// Work around a GCC 16 false positive in Spectra's SortEigenvalue comparator.
 #if defined(__GNUC__) && __GNUC__ == 16
@@ -274,7 +274,7 @@ RiemannianStaircaseOptimizer::runLocalSolver(
 Eigen::SparseMatrix<double> RiemannianStaircaseOptimizer::buildDataMatrix(
     const QcqpProblem& qcqp, const Layout& layout) {
   const size_t n = layout.totalDim;
-  std::vector<Eigen::Triplet<double>> triplets;
+  internal::Triplets triplets;
 
   for (const auto& factor : qcqp.costs()) {
     const auto* cost = dynamic_cast<const QpCost*>(factor.get());
@@ -303,19 +303,9 @@ Eigen::SparseMatrix<double> RiemannianStaircaseOptimizer::buildDataMatrix(
             static_cast<size_t>(block.cols()) < right.rowDim) {
           throw std::invalid_argument("buildDataMatrix: block too small.");
         }
-        // SymmetricBlockMatrix stores only its upper triangle.
-        const auto rowCount = static_cast<DenseIndex>(left.rowDim);
-        const auto colCount = static_cast<DenseIndex>(right.rowDim);
-        for (DenseIndex r = 0; r < rowCount; ++r) {
-          for (DenseIndex c = i == j ? r : 0; c < colCount; ++c) {
-            const double v = block(r, c);
-            if (v == 0.0) continue;
-            triplets.emplace_back(left.offset + r, right.offset + c, v);
-            if (i != j || r != c) {
-              triplets.emplace_back(right.offset + c, left.offset + r, v);
-            }
-          }
-        }
+        internal::appendSymmetricBlock(
+            block.topLeftCorner(left.rowDim, right.rowDim), left.offset,
+            right.offset, &triplets);
       }
     }
   }
@@ -337,7 +327,7 @@ Eigen::SparseMatrix<double> RiemannianStaircaseOptimizer::buildMultiplierMatrix(
   }
 
   const size_t n = layout.totalDim;
-  std::vector<Eigen::Triplet<double>> triplets;
+  internal::Triplets triplets;
 
   // A*(lambda) = sum_m (lambda_m / sigma_m) * A_m. ALM tracks lambdas paired
   // with the whitened residual h_m / sigma_m, so divide by sigma_m to get the
@@ -363,25 +353,14 @@ Eigen::SparseMatrix<double> RiemannianStaircaseOptimizer::buildMultiplierMatrix(
           "buildMultiplierMatrix: QuadraticEqualityConstraintFactor expects a "
           "scalar multiplier; got lambdaEq[m].size() != 1.");
     }
-    const double lambdaM = lambdaEq[m](0) / qc.sigma();
-    const Key key = qc.key();
-    const size_t off = layout.offsetOf(key);
-    const size_t rd = layout.rowDimOf(key);
-    const Matrix& A = qc.A();
-    if (static_cast<size_t>(A.rows()) != rd ||
-        static_cast<size_t>(A.cols()) != rd) {
+    const auto& slice = layout.sliceOf(qc.key());
+    if (static_cast<size_t>(qc.A().rows()) != slice.rowDim) {
       throw std::runtime_error(
           "buildMultiplierMatrix: constraint A size does not match key "
           "rowDim.");
     }
-    for (DenseIndex r = 0; r < A.rows(); ++r) {
-      for (DenseIndex c = 0; c < A.cols(); ++c) {
-        // Only sym(A) contributes to trace(Y' A Y).
-        const double v = lambdaM * (0.5 * A(r, c) + 0.5 * A(c, r));
-        if (v == 0.0) continue;
-        triplets.emplace_back(off + r, off + c, v);
-      }
-    }
+    internal::appendMultiplierTerm(*qcFactor, lambdaEq[m](0), slice.offset,
+                                   &triplets);
     ++m;
   }
 
@@ -405,21 +384,6 @@ RiemannianStaircaseOptimizer::LeastSquaresMultipliers
 RiemannianStaircaseOptimizer::leastSquaresMultipliers(
     const QcqpProblem& qcqp, const Layout& layout, const Values& Y,
     const Eigen::SparseMatrix<double>& dataMatrix) {
-  const size_t M = qcqp.eConstraints().size();
-  LeastSquaresMultipliers result;
-  result.lambdaEq.assign(M, Vector1(0.0));
-
-  // Constraints are unary, so grouping by key partitions them and the
-  // least-squares problem below separates over variables.
-  struct Entry {
-    size_t index;  ///< position in eConstraints(), keeps lambdaEq aligned
-    Matrix A;      ///< symmetrized
-    double sigma;
-  };
-  std::map<Key, std::vector<Entry>> groups;
-  size_t m = 0;
-
-  // Collect the constraints acting on each variable.
   for (const auto& factor : qcqp.eConstraints()) {
     const auto quadratic =
         std::dynamic_pointer_cast<const QuadraticEqualityConstraintFactor>(
@@ -430,56 +394,30 @@ RiemannianStaircaseOptimizer::leastSquaresMultipliers(
           "QuadraticEqualityConstraintFactor.");
     }
     const QuadraticConstraint& constraint = quadratic->quadraticConstraint();
-    const Key key = constraint.key();
-    const size_t rowDim = layout.rowDimOf(key);
-    const Matrix& A = constraint.A();
-    if (static_cast<size_t>(A.rows()) != rowDim ||
-        static_cast<size_t>(A.cols()) != rowDim) {
+    if (static_cast<size_t>(constraint.A().rows()) !=
+        layout.rowDimOf(constraint.key())) {
       throw std::runtime_error(
           "leastSquaresMultipliers: constraint A size does not match key "
           "rowDim.");
     }
-    groups[key].push_back({m, 0.5 * (A + A.transpose()), constraint.sigma()});
-    ++m;
   }
 
-  const Matrix Ystack = layout.stack(Y);
-  const Matrix G = dataMatrix * Ystack;
-
-  // Solve for each variable's multipliers separately, which the separability
-  // above allows: variable n only sees its own block (QY)_n and its own A_k.
+  // The cost gradient at Y is Q Y, split by variable and vectorized.
+  const Matrix G = dataMatrix * layout.stack(Y);
+  VectorValues costGradient;
   for (const auto& [key, slice] : layout.slices) {
-    const Matrix Yn = Ystack.middleRows(slice.offset, slice.rowDim);
     const Matrix Gn = G.middleRows(slice.offset, slice.rowDim);
+    costGradient.insert(key, Eigen::Map<const Vector>(Gn.data(), Gn.size()));
+  }
 
-    const auto group = groups.find(key);
-    if (group == groups.end()) {
-      // No multiplier can move this block, so the residual is (QY)_n itself.
-      result.residual[key] = Gn.norm();
-      continue;
-    }
-
-    // Columns of W are vec(A_k Y_n); solve min_lambda ||W lambda + vec(G_n)||.
-    const auto& entries = group->second;
-    const DenseIndex rows = Yn.size();
-    Matrix W(rows, static_cast<DenseIndex>(entries.size()));
-    for (size_t k = 0; k < entries.size(); ++k) {
-      const Matrix column = entries[k].A * Yn;
-      W.col(static_cast<DenseIndex>(k)) =
-          Eigen::Map<const Vector>(column.data(), column.size());
-    }
-    const Eigen::Map<const Vector> g(Gn.data(), Gn.size());
-
-    const Vector coefficients = W.colPivHouseholderQr().solve(-g);
-    result.residual[key] = (W * coefficients + g).norm();
-
-    // coefficients enter S = Q + sum_m c_m A_m directly; buildCertificate
-    // forms S = Q + 2 sum_m (lambda_m / sigma_m) A_m, so convert.
-    for (size_t k = 0; k < entries.size(); ++k) {
-      result.lambdaEq[entries[k].index] =
-          Vector1(0.5 * coefficients(static_cast<DenseIndex>(k)) *
-                  entries[k].sigma);
-    }
+  // Far below the pivots of independent constraints, but above roundoff.
+  constexpr double rankTolerance = 1e-10;
+  auto solution = internal::leastSquaresMultipliers(
+      qcqp.eConstraints(), Y, std::move(costGradient), rankTolerance);
+  LeastSquaresMultipliers result;
+  result.lambdaEq = std::move(solution.lambda);
+  for (const auto& [key, residual] : solution.residual) {
+    result.residual[key] = residual.norm();
   }
 
   // Summed over the ordered residual map.
@@ -682,12 +620,7 @@ namespace {
 /// lambda_min(S) >= -eta, and is much cheaper than an eigenvalue computation.
 bool choleskyCertifies(const Eigen::SparseMatrix<double>& S,
                        const RiemannianStaircaseParams& params) {
-  Eigen::SparseMatrix<double> M = S;
-  for (int k = 0; k < S.rows(); ++k) M.coeffRef(k, k) += params.eta;
-  M.makeCompressed();
-  Eigen::SimplicialLLT<Eigen::SparseMatrix<double>> chol;
-  chol.compute(M);
-  if (chol.info() != Eigen::Success) return false;
+  if (!internal::isPositiveSemidefinite(S, params.eta)) return false;
   if (params.verbose) {
     std::cout << "  [Chol] verified=1 dim=" << S.rows() << std::endl;
   }
