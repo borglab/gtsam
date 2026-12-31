@@ -356,8 +356,8 @@ class FrobeniusBetweenFactorNL
 
   /// Error is |inv(T2)*T1*T12_ - I|_F.
   VectorD evaluateError(const T& T1, const T& T2,
-                        typename Base::template Jacobian<1> H1,
-                        typename Base::template Jacobian<2> H2) const override {
+                        OptionalJacobian<Dim, T::dimension> H1,
+                        OptionalJacobian<Dim, T::dimension> H2) const override {
     const bool computeJacobians = H1 || H2;
 
     // Compute the predicted inverse-relative transform inv(T2) * T1.
@@ -420,8 +420,8 @@ class FrobeniusBetweenFactor : public FrobeniusBetweenFactorNL<T>,
 
   /// Error is Frobenius norm between T1*T12 and T2.
   VectorD evaluateError(const T& T1, const T& T2,
-                        typename Base::template Jacobian<1> H1,
-                        typename Base::template Jacobian<2> H2) const override {
+                        OptionalJacobian<Dim, T::dimension> H1,
+                        OptionalJacobian<Dim, T::dimension> H2) const override {
     const T T2hat = traits<T>::Compose(T1, this->T12_);
     Eigen::Matrix<double, Dim, T::dimension> vec_H_T2hat;
     VectorD error = traits<T>::Vec(T2, H2) -
@@ -674,8 +674,8 @@ class FrobeniusLeftBetweenFactor : public FrobeniusBetweenFactorNL<T>,
    * @param jTw Transform from the world frame to frame j.
    */
   VectorD evaluateError(const T& iTw, const T& jTw,
-                        typename Base::template Jacobian<1> H1,
-                        typename Base::template Jacobian<2> H2) const override {
+                        OptionalJacobian<Dim, T::dimension> H1,
+                        OptionalJacobian<Dim, T::dimension> H2) const override {
     typename T::Jacobian predicted_H_jTw;
     const T predicted_iTw = traits<T>::Compose(this->T12_, jTw, {},
                                                H2 ? &predicted_H_jTw : nullptr);
