@@ -34,6 +34,8 @@
 
 #include <algorithm>
 #include <memory>
+#include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -67,8 +69,14 @@ inline GaussianFactor::shared_ptr linearizeRobust(
   // The linear model without noise model, and its right-hand side at delta
   std::vector<Matrix> A(keys.size());
   const Vector b = -factor.unwhitenedError(theta, A);
-  if (static_cast<size_t>(b.size()) != factor.noiseModel()->dim())
-    return factor.linearize(theta);  // throws
+  // A specialized linearize() can bypass unwhitenedError. Validate the
+  // residual we actually received before using its Jacobians.
+  if (static_cast<size_t>(b.size()) != factor.noiseModel()->dim()) {
+    throw std::invalid_argument(
+        "NoiseModelFactor: NoiseModel has dimension " +
+        std::to_string(factor.noiseModel()->dim()) + " instead of " +
+        std::to_string(b.size()) + ".");
+  }
   std::vector<DenseIndex> dimensions(keys.size());
   for (size_t j = 0; j < keys.size(); ++j) dimensions[j] = A[j].cols();
   VerticalBlockMatrix Ab(dimensions, b.size(), true);
