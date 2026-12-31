@@ -1295,8 +1295,12 @@ class Similarity2 {
   gtsam::Vector4 localCoordinates(const gtsam::Similarity2& t2) const;
 
   // Lie group
-  static gtsam::Similarity2 Expmap(const gtsam::Vector4& v);
-  static gtsam::Vector4 Logmap(const gtsam::Similarity2& S);
+  static gtsam::Similarity2 Expmap(
+      const gtsam::Vector4& v,
+      gtsam::OptionalJacobian<4, 4> Hv = nullptr);
+  static gtsam::Vector4 Logmap(
+      const gtsam::Similarity2& S,
+      gtsam::OptionalJacobian<4, 4> Hs = nullptr);
   gtsam::Similarity2 expmap(const gtsam::Vector4& v) const;
   gtsam::Vector4 logmap(const gtsam::Similarity2& g) const;
 
