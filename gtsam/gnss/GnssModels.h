@@ -82,6 +82,53 @@ inline double geometricRange(const Point3& sat, const Point3& rcv,
   return r + sagnac;
 }
 
+/**
+ * Rate of change of geometricRange() in m/s, per second of reception time.
+ *
+ * The transmitter moves while the signal travels, which divides the rate by one
+ * plus the transmitter's part of the range rate over c. RangeRate leaves this
+ * out. It changes the rate by up to 2.4 mm/s for a GPS satellite and by about
+ * 15 cm/s for a satellite at a height of 550 km. Coincident positions have a
+ * zero rate and zero Jacobians.
+ *
+ * @param[in]  sat Satellite ECEF position at transmission (m).
+ * @param[in]  satVelocity Satellite ECEF velocity at transmission (m/s).
+ * @param[in]  rcv Receiver ECEF position at reception (m).
+ * @param[in]  rcvVelocity Receiver ECEF velocity at reception (m/s).
+ * @param[out] H_rcv Optional 1x3 Jacobian w.r.t. rcv.
+ * @param[out] H_rcvVelocity Optional 1x3 Jacobian w.r.t. rcvVelocity.
+ */
+inline double geometricRangeRate(const Point3& sat, const Vector3& satVelocity,
+                                 const Point3& rcv, const Vector3& rcvVelocity,
+                                 OptionalJacobian<1, 3> H_rcv = {},
+                                 OptionalJacobian<1, 3> H_rcvVelocity = {}) {
+  // Range gradients w.r.t. receiver and satellite.
+  Matrix13 Dr;
+  Point3 e;
+  geometricRange(sat, rcv, Dr, &e);
+  const bool coincident = e.isZero(0.0);
+  const double sagnac = coincident ? 0.0 : OMGE / C_LIGHT;
+  const Matrix13 Ds(e.x() + sagnac * rcv.y(), e.y() - sagnac * rcv.x(), e.z());
+
+  const double satelliteRate = Ds.dot(satVelocity);
+  const double scale = 1.0 / (1.0 + satelliteRate / C_LIGHT);
+  const double rate = scale * (satelliteRate + Dr.dot(rcvVelocity));
+
+  if (H_rcvVelocity) *H_rcvVelocity = scale * Dr;
+  if (H_rcv) {
+    H_rcv->setZero();
+    if (!coincident) {
+      // The line of sight turns with the velocity across it.
+      const double satelliteScale = scale * (1.0 - rate / C_LIGHT);
+      const Vector3 v = satelliteScale * satVelocity - scale * rcvVelocity;
+      *H_rcv = (e * e.dot(v) - v).transpose() / (sat - rcv).norm();
+      (*H_rcv)(0, 0) -= sagnac * satelliteScale * satVelocity.y();
+      (*H_rcv)(0, 1) += sagnac * satelliteScale * satVelocity.x();
+    }
+  }
+  return rate;
+}
+
 /// Validate the signal wavelength in meters per cycle.
 inline double checkedWavelength(double wavelength) {
   if (!(wavelength > 0.0) || !std::isfinite(wavelength)) {
@@ -430,6 +477,67 @@ struct RangeRate {
   }
 };
 
+/**
+ * Range rate in m/s to a transmitter with a known state, such as a satellite in
+ * low Earth orbit or a transmitter on the ground.
+ *
+ * RangeRate fixes the receiver position, which suits GNSS satellites because
+ * their range rate hardly depends on it. This model depends on the position and
+ * uses geometricRangeRate(), so it can also locate the receiver.
+ *
+ * Products of a clock drift and the range rate are neglected. They reach 7 mm/s
+ * for one part per million at 7 km/s.
+ * @ingroup gnss
+ */
+struct TransmitterRangeRate {
+  Point3 position = Point3::Zero();    ///< ECEF position at transmission (m).
+  Vector3 velocity = Vector3::Zero();  ///< ECEF velocity (m/s).
+  double clockDrift = 0.0;             ///< Clock drift (s/s).
+
+  TransmitterRangeRate() = default;
+
+  /**
+   * Fix the state of a transmitter at the time of transmission.
+   *
+   * @param position Position (ECEF, m).
+   * @param velocity Velocity (ECEF, m/s), zero on the ground.
+   * @param clockDrift Clock drift (s/s).
+   * @throws std::invalid_argument if a value is not finite, as for a satellite
+   *     whose orbit could not be computed.
+   */
+  explicit TransmitterRangeRate(const Point3& position,
+                                const Vector3& velocity = Vector3::Zero(),
+                                double clockDrift = 0.0)
+      : position(position), velocity(velocity), clockDrift(clockDrift) {
+    if (!position.allFinite() || !velocity.allFinite() ||
+        !std::isfinite(clockDrift))
+      throw std::invalid_argument("The transmitter state must be finite");
+  }
+
+  /**
+   * Predict the range rate in m/s.
+   *
+   * @param receiver Receiver position at reception (ECEF, m).
+   * @param receiverVelocity Receiver velocity (ECEF, m/s).
+   * @param receiverDrift Receiver clock drift (s/s).
+   */
+  double operator()(const Point3& receiver, const Vector3& receiverVelocity,
+                    double receiverDrift, OptionalJacobian<1, 3> Hreceiver = {},
+                    OptionalJacobian<1, 3> HreceiverVelocity = {},
+                    OptionalJacobian<1, 1> HreceiverDrift = {}) const {
+    if (HreceiverDrift) (*HreceiverDrift)(0, 0) = C_LIGHT;
+    return geometricRangeRate(position, velocity, receiver, receiverVelocity,
+                              Hreceiver, HreceiverVelocity) +
+           C_LIGHT * (receiverDrift - clockDrift);
+  }
+
+  bool equals(const TransmitterRangeRate& other, double tol = 1e-9) const {
+    return traits<Point3>::Equals(position, other.position, tol) &&
+           traits<Vector3>::Equals(velocity, other.velocity, tol) &&
+           traits<double>::Equals(clockDrift, other.clockDrift, tol);
+  }
+};
+
 namespace detail {
 
 /// Fixed rover satellite position and cached base-side geometric range.
@@ -641,6 +749,15 @@ void serialize(Archive& ar, RangeRate& model, unsigned int) {
   ar& make_nvp("velocityGradient", model.velocityGradient);
   ar& make_nvp("satelliteRate", model.satelliteRate);
   ar& make_nvp("lineOfSight", model.lineOfSight);
+}
+
+/// Store the transmitter state.
+template <class Archive>
+void serialize(Archive& ar, TransmitterRangeRate& model, unsigned int) {
+  using boost::serialization::make_nvp;
+  ar& make_nvp("position", model.position);
+  ar& make_nvp("velocity", model.velocity);
+  ar& make_nvp("clockDrift", model.clockDrift);
 }
 
 #endif

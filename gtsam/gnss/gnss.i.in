@@ -106,6 +106,12 @@ virtual class GPSFactor2ArmCalib : gtsam::NoiseModelFactor{
 #include <gtsam/gnss/GnssEpoch.h>
 
 namespace gnss {
+const double C_LIGHT;
+
+@pybind_lambda
+double geometricRangeRate(const gtsam::Point3& sat, const gtsam::Vector3& satVelocity,
+                          const gtsam::Point3& rcv, const gtsam::Vector3& rcvVelocity);
+
 gtsam::Point3 ecefFromLla(double latitudeDeg, double longitudeDeg, double height = 0.0);
 gtsam::Rot3 enuRotationFromEcef(double latitudeDeg, double longitudeDeg);
 gtsam::Point3 enuFromEcef(const gtsam::Point3& ecef, const gtsam::Point3& origin,
@@ -165,6 +171,14 @@ class RangeRate {
   RangeRate(const gtsam::Point3& satellitePosition, const gtsam::Vector3& satelliteVelocity,
             const gtsam::Point3& receiverPosition, double satelliteClockDrift = 0.0);
 };
+class TransmitterRangeRate {
+  TransmitterRangeRate(const gtsam::Point3& position);
+  TransmitterRangeRate(const gtsam::Point3& position, const gtsam::Vector3& velocity,
+                       double clockDrift = 0.0);
+  const gtsam::Point3 position;
+  const gtsam::Vector3 velocity;
+  const double clockDrift;
+};
 
 class AtmosphericPseudorange {
   AtmosphericPseudorange(const gtsam::gnss::Pseudorange& model,
@@ -202,7 +216,7 @@ class DifferencedCarrierPhase {
 template<Model = {gtsam::gnss::Pseudorange, gtsam::gnss::CarrierPhase,
                   gtsam::gnss::DifferencedPseudorange, gtsam::gnss::DifferencedCarrierPhase,
                   gtsam::gnss::AtmosphericPseudorange, gtsam::gnss::AtmosphericCarrierPhase,
-                  gtsam::gnss::RangeRate}>
+                  gtsam::gnss::RangeRate, gtsam::gnss::TransmitterRangeRate}>
 class Epoch {
   size_t size() const;
   bool empty() const;
@@ -649,6 +663,88 @@ virtual class SingleDifferenceDopplerFactorArm : gtsam::NoiseModelFactor {
 
   void add(const gtsam::gnss::RangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::RangeRate>& epoch() const;
+  gtsam::KeyVector observationKeys(size_t i) const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
+
+  const gtsam::gnss::LeverArm& arm() const;
+  void serialize() const;
+};
+
+virtual class DopplerPositionFactor : gtsam::NoiseModelFactor {
+  DopplerPositionFactor(
+      gtsam::Key positionKey, gtsam::Key velocityKey, gtsam::Key clockDriftKey,
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  DopplerPositionFactor(
+      gtsam::Key positionKey, gtsam::Key velocityKey, gtsam::Key clockDriftKey,
+      const gtsam::Pose3& ecef_T_nav,
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  const std::optional<gtsam::Pose3>& ecefTnav() const;
+
+  void add(const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::TransmitterRangeRate>& epoch() const;
+  gtsam::KeyVector observationKeys(size_t i) const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
+
+  void serialize() const;
+};
+
+virtual class DopplerPositionFactorArm : gtsam::NoiseModelFactor {
+  DopplerPositionFactorArm(
+      gtsam::Key poseKey, gtsam::Key velocityKey, gtsam::Key clockDriftKey,
+      const gtsam::gnss::LeverArm& arm,
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  DopplerPositionFactorArm(
+      gtsam::Key poseKey, gtsam::Key velocityKey, gtsam::Key clockDriftKey,
+      const gtsam::gnss::LeverArm& arm,
+      const gtsam::Pose3& ecef_T_nav,
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  const std::optional<gtsam::Pose3>& ecefTnav() const;
+
+  void add(const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::TransmitterRangeRate>& epoch() const;
+  gtsam::KeyVector observationKeys(size_t i) const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
+
+  const gtsam::gnss::LeverArm& arm() const;
+  void serialize() const;
+};
+
+virtual class SingleDifferenceDopplerPositionFactor : gtsam::NoiseModelFactor {
+  SingleDifferenceDopplerPositionFactor(
+      gtsam::Key positionKey, gtsam::Key velocityKey,
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  SingleDifferenceDopplerPositionFactor(
+      gtsam::Key positionKey, gtsam::Key velocityKey,
+      const gtsam::Pose3& ecef_T_nav,
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  const std::optional<gtsam::Pose3>& ecefTnav() const;
+
+  void add(const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::TransmitterRangeRate>& epoch() const;
+  gtsam::KeyVector observationKeys(size_t i) const;
+  @pybind_lambda
+  gtsam::noiseModel::mEstimator::Base* robust() const;
+
+  void serialize() const;
+};
+
+virtual class SingleDifferenceDopplerPositionFactorArm : gtsam::NoiseModelFactor {
+  SingleDifferenceDopplerPositionFactorArm(
+      gtsam::Key poseKey, gtsam::Key velocityKey,
+      const gtsam::gnss::LeverArm& arm,
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  SingleDifferenceDopplerPositionFactorArm(
+      gtsam::Key poseKey, gtsam::Key velocityKey,
+      const gtsam::gnss::LeverArm& arm,
+      const gtsam::Pose3& ecef_T_nav,
+      const gtsam::noiseModel::mEstimator::Base* robust = nullptr);
+  const std::optional<gtsam::Pose3>& ecefTnav() const;
+
+  void add(const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
+  const gtsam::gnss::Epoch<gtsam::gnss::TransmitterRangeRate>& epoch() const;
   gtsam::KeyVector observationKeys(size_t i) const;
   @pybind_lambda
   gtsam::noiseModel::mEstimator::Base* robust() const;

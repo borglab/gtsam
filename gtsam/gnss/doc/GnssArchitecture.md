@@ -4,7 +4,7 @@ Use [`GPSFactor`](GPSFactor.ipynb) when a receiver provides a position fix direc
 With raw [Global Navigation Satellite System (GNSS)](https://gssc.esa.int/navipedia/index.php/GNSS) observations, the factor graph can estimate receiver clocks and atmospheric delays alongside robot motion; the [GNSS tables](../gnss.md) map each data configuration to the matching factor family.
 This guide assumes familiarity with GNSS observables and factor-graph Jacobians, while the [pseudorange notebook](GnssFactors.ipynb) and [Doppler notebook](DopplerFactors.ipynb) serve as runnable introductions.
 The C++ excerpts belong to `gtsam::gnss` (public factors belong to `gtsam`), and eight concrete models distinguish pseudorange, carrier-phase, and range-rate observables by type.
-Section 6 summarizes how those models compose into the 14 public factor families.
+Section 6 summarizes how those models compose into the 16 public factor families.
 
 ## 1. Single-receiver models
 
@@ -205,6 +205,44 @@ At a single epoch, observations on the same receiver clock can share $b_r$ and $
 Both atmospheric delays are in meters, with each row fixing $m_w$ at its nominal elevation and $\mu=(f_{\mathrm{ref}}/f)^2$ for signal frequency $f$.
 Both coefficients default to `1.0` (zenith and reference frequency), and only carrier phase appends the ambiguity variable $N$.
 
+### 1.5. `TransmitterRangeRate`
+
+`RangeRate` fixes the receiver position, which suits GNSS satellites because their range rate hardly depends on it.
+`TransmitterRangeRate` keeps the position $p$ variable, for satellites in low Earth orbit and transmitters on the ground:
+
+$$
+h_D(p,v,\dot b_r)=\dot\rho(s,v_s,p,v)+c(\dot b_r-\dot b_s).
+$$
+
+```cpp
+struct TransmitterRangeRate {
+  Point3 position;    // s
+  Vector3 velocity;   // v_s
+  double clockDrift;  // ḃ_s
+
+  explicit TransmitterRangeRate(const Point3& position,
+                                const Vector3& velocity = Vector3::Zero(),
+                                double clockDrift = 0.0);
+
+  // h_D(p, v, ḃ_r)
+  double operator()(const Point3& receiver,                      // p
+                    const Vector3& receiverVelocity,             // v
+                    double receiverDrift,                        // ḃ_r
+                    OptionalJacobian<1, 3> Hreceiver = {},       // ∂h_D/∂p
+                    OptionalJacobian<1, 3> HreceiverVelocity = {},     // ∂h_D/∂v
+                    OptionalJacobian<1, 1> HreceiverDrift = {}) const; // ∂h_D/∂ḃ_r = c
+};
+```
+
+The range rate $\dot\rho$ comes from `geometricRangeRate`, which differentiates the range with respect to the reception time.
+The transmitter moves while the signal travels, so with the range gradients $g_s$ and $g_p$ at the transmitter and the receiver,
+
+$$
+\dot\rho=\frac{g_sv_s+g_pv}{1+g_sv_s/c}.
+$$
+
+`RangeRate` leaves out the denominator, which changes the rate by at most 2.4 mm/s for GPS but by about 15 cm/s for a satellite at a height of 550 km.
+
 ## 2. Differenced models
 
 Differenced range and phase models take the base position, the satellite position at the base time and the satellite position at the rover time, in that order.
@@ -314,7 +352,7 @@ In the factor graph, **only ambiguity variables $N$ and $\Delta N$ are expressed
 ## 4. Measurement factors
 
 [`MeasurementFactor`](../GnssMeasurementFactor.h) derives directly from `NoiseModelFactor` and owns the stored epoch, graph keys, and raw residual and Jacobian evaluation.
-The four receiver bases in Section 5 supply the antenna state and its derivatives.
+The five receiver bases in Section 5 supply the antenna state and its derivatives.
 The remaining keys bind shared scalars such as the receiver clock and per-observation variables such as ambiguities.
 
 ```cpp
@@ -492,6 +530,10 @@ This evaluates the batch once and preserves the hard constraints in the resultin
 | `PoseMeasurementFactor` | `Pose3` | Antenna position in ECEF | $3 \times 6$ |
 | `VelocityMeasurementFactor` | `Vector3` | Antenna velocity in ECEF | $3 \times 3$ |
 | `PoseVelocityMeasurementFactor` | `Pose3`, `Vector3` | Antenna velocity in ECEF | $3 \times 6$, $3 \times 3$ |
+| `PositionVelocityMeasurementFactor` | `Point3`, `Vector3` | Antenna position and velocity in ECEF | $6 \times 3$, $6 \times 3$ |
+
+A policy whose model needs both position and velocity sets `antennaDimension` to 6. The antenna state then holds the position followed by the velocity.
+`PoseVelocityMeasurementFactor` supports such policies too, with $6 \times 6$ and $6 \times 3$ derivative blocks.
 
 Only the two pose bases store a [`LeverArm`](../GnssCommon.h). Its offset $b$ points from the body origin to the antenna phase center in body coordinates, in meters.
 All `FactorArm` classes inherit `arm()` from their pose base.
@@ -592,6 +634,8 @@ Start with the receiver keys in the selected variant’s column and append the a
 | [`UndifferencedCarrierPhase`](../CarrierPhaseFactor.h) | Estimate bias | `AtmosphericCarrierPhase` | $b_r,Z,I,N$ | `Point3` | `Pose3` |
 | [`Doppler`](../DopplerFactor.h) | Estimate two biases | `RangeRate` | $b_{k-1},b_k$ | `Vector3` | `Pose3`, `Vector3` |
 | [`SingleDifferenceDoppler`](../DopplerFactor.h) | Eliminate drift | `RangeRate` | None | `Vector3` | `Pose3`, `Vector3` |
+| [`DopplerPosition`](../DopplerFactor.h) | Estimate drift | `TransmitterRangeRate` | $\dot b_r$ | `Point3`, `Vector3` | `Pose3`, `Vector3` |
+| [`SingleDifferenceDopplerPosition`](../DopplerFactor.h) | Eliminate drift | `TransmitterRangeRate` | None | `Point3`, `Vector3` | `Pose3`, `Vector3` |
 | [`DoubleDifferencePseudorange`](../PseudorangeFactor.h) | Eliminate bias | `DifferencedPseudorange` | None | `Point3` | `Pose3` |
 | [`DoubleDifferenceCarrierPhase`](../CarrierPhaseFactor.h) | Eliminate bias | `DifferencedCarrierPhase` | $\Delta N_s$ | `Point3` | `Pose3` |
 | [`ReceiverDifferencePseudorange`](../PseudorangeFactor.h) | Estimate bias difference | `DifferencedPseudorange` | $\Delta b$ | `Point3` | `Pose3` |

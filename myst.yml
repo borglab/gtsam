@@ -63,6 +63,7 @@ project:
         - file: ./gtsam/gnss/doc/SatelliteDifferenceGnssFactors.ipynb
         - file: ./gtsam/gnss/doc/DifferentialGnssFactors.ipynb
         - file: ./gtsam/gnss/doc/SharedClockGnssFactors.ipynb
+        - file: ./gtsam/gnss/doc/DopplerPositionFactors.ipynb
         - file: ./gtsam/gnss/doc/AmbiguityGraph.ipynb
       - file: ./gtsam/planning/doc/PlanningOverview.md
         title: Planning
@@ -140,6 +141,7 @@ project:
         - file: ./python/gtsam/examples/gnss/SingleDifferenceDopplerExample.ipynb
         - file: ./python/gtsam/examples/gnss/DifferentialPseudorangeExample.ipynb
         - file: ./python/gtsam/examples/gnss/GnssBiasExample.ipynb
+        - file: ./python/gtsam/examples/gnss/IridiumDopplerExample.ipynb
         - file: ./python/gtsam/examples/gnss/GnssHybridAmbiguityExample.ipynb
         - file: ./python/gtsam/examples/gnss/GnssAmbiguityTrackingExample.ipynb
         - file: ./python/gtsam/examples/gnss/DualAntennaGnssExample.ipynb
