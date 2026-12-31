@@ -980,42 +980,20 @@ virtual class NhcFactor : gtsam::NoiseModelFactor {
 
   NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
             const gtsam::Vector3& angularVelocity,
-            const gtsam::Vector3& leverArm, const gtsam::Rot3& rotation,
+            const gtsam::Pose3& body_P_vehicle,
             const gtsam::noiseModel::Base* model);
   NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
             const gtsam::Vector3& angularVelocity,
-            const gtsam::Vector3& leverArm, gtsam::Key pitchYawKey,
+            gtsam::Key vehicleFrameKey,
             const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            const gtsam::Vector3& leverArm, gtsam::Key pitchYawKey, const gtsam::Rot3& reference,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            gtsam::Key leverArmKey,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            gtsam::Key leverArmKey, const gtsam::Rot3& rotation,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            gtsam::Key leverArmKey, gtsam::Key pitchYawKey,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            gtsam::Key leverArmKey, gtsam::Key pitchYawKey, const gtsam::Rot3& reference,
-            const gtsam::noiseModel::Base* model);
-
-  static gtsam::Rot3 MountRotation(
-      const gtsam::Vector2& mountPitchYawCorrection);
-  static gtsam::Rot3 MountRotation(
-      const gtsam::Vector2& mountPitchYawCorrection,
-      const gtsam::Rot3& mountRotation);
 
   // Standard Interface
   gtsam::Vector evaluateError(const gtsam::Pose3& pose,
                               const gtsam::Vector3& velocity) const;
+  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
+                              const gtsam::Vector3& velocity,
+                              const gtsam::Pose3& body_P_vehicle) const;
+  const gtsam::Pose3& body_P_vehicle() const;
   const gtsam::Vector3& angularVelocity() const;
   const gtsam::Vector3& leverArm() const;
   const gtsam::Rot3& mountRotation() const;
