@@ -604,7 +604,7 @@ TEST(triangulation, parallelRays) {
   for (const bool refine : {false, true}) {
     const TriangulationResult actual = triangulateSafe(
         cameras, measurements, TriangulationParameters(1.0, refine));
-    EXPECT(!actual.valid() || actual->allFinite());
+    EXPECT(!actual || actual->allFinite());
   }
 }
 
