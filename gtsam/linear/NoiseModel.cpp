@@ -175,22 +175,25 @@ Gaussian::shared_ptr Gaussian::Covariance(const Matrix& covariance,
     const Eigen::LLT<Matrix> llt(covariance.reverse());
     const bool failed = llt.info() != Eigen::Success;
     if (failed) semidefiniteRoot(covariance, 0.0);  // throws if indefinite
-
-    // The squared diagonal of U is the part of each variance that the later
-    // variables don't explain. If only roundoff is left, U has no inverse, for
-    // example for an ImuFactor with one measurement and no integration
-    // covariance. Keep only the variances then.
-    const Eigen::ArrayXd variance = covariance.diagonal().reverse();
-    const Eigen::ArrayXd unexplained = llt.matrixLLT().diagonal().cwiseAbs2();
-    const double roundoff = 4.0 * n * std::numeric_limits<double>::epsilon();
-    const bool singular = failed || (unexplained <= roundoff * variance).any();
-    if (smart && singular && (variance > 0.0).all())
-      return Diagonal::Variances(covariance.diagonal(), true);
-
     Matrix R = Matrix::Identity(n, n);
     llt.matrixL().solveInPlace(R);
+    R.reverseInPlace();
+
+    // The other variables explain all but 1 / (variance * precision) of each
+    // variance. If only roundoff is left, the covariance has no usable inverse,
+    // for example for an ImuFactor with one measurement and no integration
+    // covariance. Keep only the variances then.
+    const Vector variance = covariance.diagonal();
+    const Vector precision = R.colwise().squaredNorm();
+    const double roundoff = 4.0 * n * std::numeric_limits<double>::epsilon();
+    const bool singular =
+        failed ||
+        (roundoff * variance.array() * precision.array() >= 1.0).any();
+    if (smart && singular && (variance.array() > 0.0).all())
+      return Diagonal::Variances(variance, true);
+
     if (failed) R.setConstant(std::numeric_limits<double>::quiet_NaN());
-    return std::make_shared<Gaussian>(n, Matrix(R.reverse()));
+    return std::make_shared<Gaussian>(n, R);
   }
 }
 

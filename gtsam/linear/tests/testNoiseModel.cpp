@@ -1012,8 +1012,35 @@ TEST(NoiseModel, SmartDropsPerfectCorrelation) {
     EXPECT(assert_equal(*expected, *actual));
   }
 
-  // Without this simplification, the model can't be mistaken for a valid one.
+  // Without this simplification, a decomposition that fails gives NaN.
   EXPECT(Gaussian::Covariance(Matrix3::Ones(), false)->R().hasNaN());
+
+  // For two variables, up to 2^-49 of a variance counts as roundoff.
+  for (const int exponent : {-50, -48}) {
+    const Matrix2 covariance{{1.0 + std::ldexp(1.0, exponent), 1.0},
+                             {1.0, 1.0}};
+    const auto model = Gaussian::Covariance(covariance);
+    const bool diagonal = std::dynamic_pointer_cast<Diagonal>(model) != nullptr;
+    EXPECT(diagonal == (exponent == -50));
+  }
+}
+
+/* ************************************************************************* */
+// Verifies that a singular covariance is recognized in any units, although its
+// last two variables are nearly equal. Together they explain the first one, but
+// that amplifies roundoff.
+TEST(NoiseModel, SmartDropsCombinedPerfectCorrelation) {
+  // The variables a + b, a and a + b / 1000, for independent a and b
+  const Matrix32 J{{1.0, 1.0}, {1.0, 0.0}, {1.0, 1e-3}};
+  for (const double unit1 : {1e-10, 1.0, 1e10}) {
+    for (const double unit2 : {1e-10, 1.0, 1e10}) {
+      const Matrix32 A = Vector3(unit1, unit2, 1.0).asDiagonal() * J;
+      const Matrix3 covariance = A * A.transpose();
+      const SharedGaussian expected =
+          Diagonal::Variances(covariance.diagonal());
+      EXPECT(assert_equal(*expected, *Gaussian::Covariance(covariance)));
+    }
+  }
 }
 
 /* ************************************************************************* */

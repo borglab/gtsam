@@ -251,7 +251,8 @@ namespace gtsam {
        * aren't supported, and give infinite or NaN values.
        * @param smart check if can be simplified to derived class. A singular
        * covariance has no inverse, so this keeps only its variances, if all of
-       * them are positive.
+       * them are positive. A covariance also counts as singular if the other
+       * variables explain a variance up to roundoff, 4 * n * epsilon of it.
        * @throws std::invalid_argument if it is indefinite. Eigenvalues between
        * -1e-4 and 0 count as zero, as in Information().
        */
