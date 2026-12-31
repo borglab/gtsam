@@ -155,6 +155,100 @@ TEST(RegistrationFactor, IncrementalTranslation) {
                       isam.calculateEstimate<Pose3>(2), 1e-8));
 }
 
+// Reassociation replaces the old immutable factor, including its cached
+// linearization. Compare against the graph containing only the new matches.
+TEST(RegistrationFactor, IncrementalReplacement) {
+  auto correspondences = [](const Pose3& delta, const Matrix3& W) {
+    RegistrationFactor::Correspondences points;
+    for (const auto& match : matches()) {
+      points.push_back({delta.transformFrom(match.source), match.source, W});
+    }
+    return points;
+  };
+  const Pose3 oldDelta(Rot3(), Point3(0.1, -0.2, 0.3));
+  const Pose3 newDelta(Rot3::RzRyRx(0.05, -0.04, 0.1),
+                       Point3(-0.5, 0.3, 0.2));
+  NonlinearFactorGraph graph;
+  graph.addPrior(9, target, noiseModel::Isotropic::Sigma(6, 0.1));
+  graph.emplace_shared<RegistrationFactor>(
+      9, 2, correspondences(oldDelta, Matrix3::Identity()));
+  Values initial;
+  initial.insert(9, target);
+  initial.insert(2, target);
+  ISAM2Params params;
+  params.relinearizeThreshold = 0.0;
+  params.relinearizeSkip = 1;
+  params.cacheLinearizedFactors = true;
+  params.findUnusedFactorSlots = true;
+  ISAM2 isam(params);
+  const auto first = isam.update(graph, initial);
+  EXPECT(assert_equal(target.compose(oldDelta),
+                      isam.calculateEstimate<Pose3>(2), 1e-8));
+
+  NonlinearFactorGraph replacement;
+  const Matrix3 W = Vector3(2.0, 3.0, 4.0).asDiagonal();
+  replacement.emplace_shared<RegistrationFactor>(
+      9, 2, correspondences(newDelta, W));
+  isam.update(replacement, Values(), {first.newFactorsIndices.at(1)});
+  for (int i = 0; i < 5; ++i) isam.update();
+  NonlinearFactorGraph batch;
+  batch.push_back(graph[0]);
+  batch.push_back(replacement[0]);
+  const Values expected =
+      LevenbergMarquardtOptimizer(batch, initial).optimize();
+  EXPECT(assert_equal(expected.at<Pose3>(2),
+                      isam.calculateEstimate<Pose3>(2), 1e-6));
+  EXPECT(assert_equal(target.compose(newDelta),
+                      isam.calculateEstimate<Pose3>(2), 1e-6));
+}
+
+// Rank-deficient factors can jointly constrain a pose. Exercise both the
+// Hessian and QR elimination paths without adding artificial information.
+TEST(RegistrationFactor, RankDeficientFactors) {
+  const Point3 offset(0.1, -0.2, 0.3);
+  const Matrix3 plane = Vector3::UnitZ() * Vector3::UnitZ().transpose();
+  const Matrix3 line = Matrix3::Identity() - plane;
+  RegistrationFactor::Correspondences planes, lines;
+  for (const auto& match : matches()) {
+    const Point3 q = match.source + offset;
+    planes.push_back({q, match.source, plane});
+    lines.push_back({q, match.source, line});
+  }
+  NonlinearFactorGraph graph;
+  graph.addPrior(9, target, noiseModel::Isotropic::Sigma(6, 0.1));
+  graph.emplace_shared<RegistrationFactor>(9, 2, planes);
+  graph.emplace_shared<RegistrationFactor>(9, 2, lines);
+  Values initial;
+  initial.insert(9, target);
+  initial.insert(2, target);
+  for (const auto factorization : {ISAM2Params::CHOLESKY, ISAM2Params::QR}) {
+    ISAM2Params params;
+    params.factorization = factorization;
+    ISAM2 isam(params);
+    isam.update(graph, initial);
+    EXPECT(assert_equal(target.compose(Pose3(Rot3(), offset)),
+                        isam.calculateEstimate<Pose3>(2), 1e-8));
+  }
+}
+
+// A tolerated negative eigenvalue must not become negative cost or curvature.
+TEST(RegistrationFactor, PsdRoundoff) {
+  const Matrix3 W = Vector3(1e12, -0.5, 1e12).asDiagonal();
+  const Point3 origin = Point3::Zero();
+  const RegistrationFactor factor(Pose3(), 2, {{origin, origin, W}});
+  Values values;
+  values.insert(2, Pose3(Rot3(), Point3(0, 1, 0)));
+  EXPECT_DOUBLES_EQUAL(0.0, factor.error(values), 1e-12);
+  const Matrix expected = Vector3(1e12, 0.0, 1e12).asDiagonal();
+  const Matrix augmented = factor.linearize(values)->augmentedInformation();
+  EXPECT(assert_equal(expected, augmented.block<3, 3>(3, 3), 1e-12));
+  EXPECT_DOUBLES_EQUAL(0.0, augmented(6, 6), 1e-12);
+  const Matrix3 indefinite = Vector3(1e12, -2.0, 1e12).asDiagonal();
+  CHECK_EXCEPTION(RegistrationFactor(Pose3(), 2,
+                                     {{origin, origin, indefinite}}),
+                  std::invalid_argument);
+}
+
 // A copy preserves all measurements, and equality distinguishes keys and
 // weights.
 TEST(RegistrationFactor, Clone) {

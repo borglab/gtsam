@@ -17,6 +17,7 @@
 #include <gtsam/nonlinear/Values.h>
 #include <gtsam/slam/RegistrationFactor.h>
 
+#include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
 #include <iostream>
 #include <stdexcept>
@@ -42,13 +43,27 @@ RegistrationFactor::Correspondences checked(
           "RegistrationFactor requires symmetric information");
     }
     W = (0.5 * W + 0.5 * W.transpose()).eval();
-    // Projectors can have small negative eigenvalues from roundoff.
-    const Eigen::SelfAdjointEigenSolver<Matrix3> solver(W,
-                                                        Eigen::EigenvaluesOnly);
+    // Most GICP weights are positive definite. Cholesky tests that common case
+    // without an eigendecomposition; singular or indefinite weights fall back
+    // to the eigenvalue test, which also handles projector roundoff.
+    if (Eigen::LLT<Matrix3>(W).info() == Eigen::Success) continue;
+    Eigen::SelfAdjointEigenSolver<Matrix3> solver(W, Eigen::EigenvaluesOnly);
     if (solver.info() != Eigen::Success ||
         solver.eigenvalues().minCoeff() < -1e-12 * W.cwiseAbs().maxCoeff()) {
       throw std::invalid_argument(
           "RegistrationFactor requires positive semidefinite information");
+    }
+    if (solver.eigenvalues().minCoeff() < 0.0) {
+      // Project tolerated roundoff onto the PSD cone instead of retaining
+      // negative curvature. Do not add information along the nullspace.
+      solver.compute(W);
+      if (solver.info() != Eigen::Success) {
+        throw std::invalid_argument(
+            "RegistrationFactor requires positive semidefinite information");
+      }
+      W = solver.eigenvectors() *
+          solver.eigenvalues().cwiseMax(0.0).asDiagonal() *
+          solver.eigenvectors().transpose();
     }
   }
   return matches;

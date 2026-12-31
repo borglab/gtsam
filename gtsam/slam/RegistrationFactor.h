@@ -29,6 +29,8 @@ namespace gtsam {
  * 0.5 * r' W r with r = target_T_source * source - target. The caller supplies
  * matches and target-frame weights, which stay fixed across linearizations.
  * No correspondence search or covariance update takes place in this factor.
+ * Small negative eigenvalues within the numerical tolerance are projected to
+ * zero; indefinite information outside that tolerance is rejected.
  */
 class GTSAM_EXPORT RegistrationFactor : public NonlinearFactor {
  public:
