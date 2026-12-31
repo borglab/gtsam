@@ -80,6 +80,9 @@ namespace gtsam {
  *   - Estimated and interpolated StateData must be time-ordered and
  *     interpolation query times must lie strictly between bordering estimated
  * times.
+ *   - The inner factor needs a Gaussian noise model. Robust models are not
+ *     supported, and zero sigmas (hard constraints) only with a fixed noise
+ *     model.
  *   - PoseType must be either a Lie-group or vector-space type (checked at
  * compile time).
  */
@@ -182,6 +185,9 @@ class WnoaInterpFactor : public NoiseModelFactor {
    * accurate, as it ignores interpolation uncertainty.
    * @param precomp_interp_mats If true, precompute Lambda/Psi matrices for each
    * interpolated state.
+   * @throws std::invalid_argument if the noise model of the inner factor is
+   * missing or not Gaussian (for example, robust), or if it has zero sigmas
+   * and `fixed_noise_model` is false.
    */
   WnoaInterpFactor(const NoiseModelFactor::shared_ptr inner_factor,
                    const std::set<StateData> estimated_states,
@@ -193,6 +199,20 @@ class WnoaInterpFactor : public NoiseModelFactor {
         inner_factor_(inner_factor),
         interpolator_(q_psd_diag),
         fixed_noise_model_(fixed_noise_model) {
+    const auto gaussian = std::dynamic_pointer_cast<noiseModel::Gaussian>(
+        inner_factor->noiseModel());
+    if (!gaussian) {
+      throw std::invalid_argument(
+          "WnoaInterpFactor: the inner factor must have a Gaussian noise "
+          "model. Robust noise models are not supported.");
+    }
+    if (!fixed_noise_model && gaussian->isConstrained() &&
+        (gaussian->sigmas().array() == 0.0).any()) {
+      throw std::invalid_argument(
+          "WnoaInterpFactor: zero sigmas are only supported with "
+          "fixed_noise_model = true.");
+    }
+
     // PROCESS INTERPOLATED STATES
     // loop through interpolated states
     for (const StateData& state : interp_states) {
