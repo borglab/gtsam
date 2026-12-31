@@ -955,10 +955,28 @@ TEST(NoiseModel, SmartKeepsCorrelationInAnyUnits) {
 TEST(NoiseModel, SmartDropsNegligibleCorrelation) {
   for (const double unit : {1e-10, 1.0, 1e10}) {
     const Matrix2 M = unit * Matrix2{{4.0, 1e-12}, {1e-12, 1.0}};
-    for (const auto& model : {Gaussian::Covariance(M), Gaussian::Information(M),
-                              Gaussian::SqrtInformation(M)}) {
+    for (const auto& model :
+         {Gaussian::Covariance(M), Gaussian::Information(M)}) {
       EXPECT(std::dynamic_pointer_cast<Diagonal>(model) != nullptr);
+      EXPECT(!model->isConstrained());
     }
+  }
+  const auto model = Gaussian::SqrtInformation(Matrix2{{4.0, 1e-12}, {0, 1}});
+  EXPECT(std::dynamic_pointer_cast<Diagonal>(model) != nullptr);
+}
+
+/* ************************************************************************* */
+// Verifies that a nearly diagonal square root stays dense if its other entry is
+// above 1e-9. Diagonal::Sigmas would reject the negative diagonal entry, and
+// turn the large one into a constraint.
+TEST(NoiseModel, SmartKeepsSignedAndLargeRoots) {
+  const Vector2 v(1.0, -1.0);
+  for (const Matrix2& R :
+       {Matrix2{{-2.0, 1e-6}, {0.0, 1e4}}, Matrix2{{2.0, 1e-3}, {0.0, 1e10}}}) {
+    const auto expected = Gaussian::SqrtInformation(R, false);
+    const auto actual = Gaussian::SqrtInformation(R);
+    EXPECT(!actual->isConstrained());
+    EXPECT(assert_equal(expected->whiten(v), actual->whiten(v)));
   }
 }
 

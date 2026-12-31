@@ -200,6 +200,17 @@ TEST(GaussMarkovFactor, diagonalDiscreteNoise) {
   EXPECT(diagonal != nullptr);
 }
 
+// A square root with a large entry isn't a constraint, so it is accepted.
+TEST(GaussMarkovFactor, largeSquareRoot) {
+  const Matrix2 R{{2.0, 1e-3}, {0.0, 1e10}};
+  const Matrix expected =
+      discreteCovariance(0.1, Vector2(10.0, 10.0),
+                         noiseModel::Gaussian::SqrtInformation(R, false));
+  const Matrix actual = discreteCovariance(
+      0.1, Vector2(10.0, 10.0), noiseModel::Gaussian::SqrtInformation(R));
+  EXPECT(assert_equal(expected, actual, 1e-12));
+}
+
 // A non-positive interval, a time constant of the wrong size, a zero,
 // negative or NaN time constant, or a constrained noise model is rejected.
 TEST(GaussMarkovFactor, invalidArguments) {

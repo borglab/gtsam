@@ -22,6 +22,7 @@
 #include <gtsam/linear/internal/ConstrainedQR.h>
 
 #include <Eigen/Cholesky>
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -104,7 +105,12 @@ Gaussian::shared_ptr Gaussian::SqrtInformation(const Matrix& R, bool smart) {
   if (m != n)
     throw invalid_argument("Gaussian::SqrtInformation: R not square");
   // An entry of R has the same units as the diagonal entry of its column.
-  if (smart && isDiagonal(R, [&](auto, auto j) { return std::abs(R(j, j)); }))
+  // Diagonal::Sigmas rejects negative diagonal entries, and makes those above
+  // 1e8 constraints. So R also stays dense if any other entry is above 1e-9.
+  const auto scale = [&](auto, auto j) {
+    return std::min(1.0, std::abs(R(j, j)));
+  };
+  if (smart && isDiagonal(R, scale))
     return Diagonal::Sigmas(R.diagonal().cwiseInverse(), true);
   // NOTE(frank): only reaches here if !(smart && diagonal)
   return std::make_shared<Gaussian>(R.rows(), R);
