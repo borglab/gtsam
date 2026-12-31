@@ -11,21 +11,21 @@ These are fundamental factor types often used as building blocks in SLAM.
 ### Registration with fixed point correspondences
 
 Use [RegistrationFactor](RegistrationFactor.h) to add a batch of matched points to a pose graph.
-The keys are ordered **target, source**. Each match contains a **source point,
-target point** and an optional information matrix in the target frame.
+Both keys and point pairs follow **target, source** order, as in `Pose3::Align`.
+Each pair can also include an information matrix in the target frame.
 Both poses transform local coordinates to world coordinates.
 
 ```cpp
-using Factor = gtsam::RegistrationFactor;
+using gtsam::RegistrationFactor;
 const gtsam::Vector3 n = gtsam::Vector3::UnitZ();
 const gtsam::Vector3 d = gtsam::Vector3::UnitX();
-Factor::Correspondences matches{
-    {{1, 2, 3}, {2, 2, 3}},
-    {{1, 0, 0}, {2, 0, 0}},
-    {{0, 1, 2}, {1, 1, 2}, n * n.transpose()},
-    {{0, 0, 1}, {1, 0, 1}, gtsam::Matrix3::Identity() - d * d.transpose()}
+RegistrationFactor::Correspondences matches{
+    {{2, 2, 3}, {1, 2, 3}},
+    {{2, 0, 0}, {1, 0, 0}},
+    {{1, 1, 2}, {0, 1, 2}, n * n.transpose()},
+    {{1, 0, 1}, {0, 0, 1}, gtsam::Matrix3::Identity() - d * d.transpose()}
 };
-graph.emplace_shared<Factor>(targetKey, sourceKey, std::move(matches));
+graph.add(RegistrationFactor(targetKey, sourceKey, matches));
 ```
 
 For a known map pose, pass `world_T_target` in place of `targetKey`.

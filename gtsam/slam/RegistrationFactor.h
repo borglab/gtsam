@@ -32,10 +32,11 @@ namespace gtsam {
  */
 class GTSAM_EXPORT RegistrationFactor : public NonlinearFactor {
  public:
-  /// A matched pair in local coordinates with a positive semidefinite weight.
+  /// Target and source points in key order, with a positive semidefinite
+  /// weight.
   struct Correspondence {
-    Point3 source;                              ///< Point in the source frame.
     Point3 target;                              ///< Point in the target frame.
+    Point3 source;                              ///< Point in the source frame.
     Matrix3 information = Matrix3::Identity();  ///< Weight in the target frame.
   };
 

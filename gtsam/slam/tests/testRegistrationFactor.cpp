@@ -33,13 +33,13 @@ const Pose3 source(Rot3::RzRyRx(-0.1, 0.4, 0.2), Point3(1, -2, 3));
 RegistrationFactor::Correspondences matches() {
   const Vector3 normal = Vector3(1, 2, -1).normalized();
   const Vector3 direction = Vector3(2, -1, 3).normalized();
-  return {{{1, 2, 3}, {2, 1, 4}},
-          {{-1, 1, 2}, {3, -1, 2}, normal * normal.transpose()},
-          {{1, 0, -2},
-           {0, 2, 2},
+  return {{{2, 1, 4}, {1, 2, 3}},
+          {{3, -1, 2}, {-1, 1, 2}, normal * normal.transpose()},
+          {{0, 2, 2},
+           {1, 0, -2},
            Matrix3::Identity() - direction * direction.transpose()},
-          {{0, 2, 1},
-           {1, 3, 2},
+          {{1, 3, 2},
+           {0, 2, 1},
            Matrix3::Identity() + normal * normal.transpose()}};
 }
 
@@ -58,6 +58,21 @@ Matrix numericalSystem() {
     result += A.transpose() * match.information * A;
   }
   return result;
+}
+
+// A source point transformed into the target frame must match the first point.
+TEST(RegistrationFactor, TargetFirst) {
+  const Point3 sourcePoint(1, 2, 3);
+  const Point3 targetPoint =
+      target.transformTo(source.transformFrom(sourcePoint));
+  Values values;
+  values.insert(9, target);
+  values.insert(2, source);
+  NonlinearFactorGraph graph;
+  graph.add(RegistrationFactor(9, 2, {{targetPoint, sourcePoint}}));
+  EXPECT_DOUBLES_EQUAL(0.0, graph.error(values), 1e-12);
+  EXPECT(RegistrationFactor(target, 2, {{sourcePoint, targetPoint}})
+             .error(values) > 1.0);
 }
 
 // Mixed weights must contribute to both poses and their cross terms.
@@ -108,7 +123,7 @@ TEST(RegistrationFactor, Align) {
   const Pose3 delta(Rot3::Ry(0.15), Point3(0.2, 0.1, -0.3));
   for (const auto& match : matches()) {
     const Point3 q = delta.transformFrom(match.source);
-    points.push_back({match.source, q});
+    points.push_back({q, match.source});
     pairs.emplace_back(q, match.source);
   }
   const auto expected = Pose3::Align(pairs);
@@ -126,7 +141,7 @@ TEST(RegistrationFactor, IncrementalTranslation) {
   const Point3 offset(0.1, -0.2, 0.3);
   RegistrationFactor::Correspondences points;
   for (const auto& match : matches()) {
-    points.push_back({match.source, match.source + offset});
+    points.push_back({match.source + offset, match.source});
   }
   NonlinearFactorGraph graph;
   graph.addPrior(9, target, noiseModel::Isotropic::Sigma(6, 0.1));
