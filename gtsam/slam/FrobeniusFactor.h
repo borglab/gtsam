@@ -32,6 +32,7 @@
 
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <typeinfo>
 #include <vector>
@@ -114,10 +115,25 @@ class FrobeniusPrior : public NoiseModelFactorN<T>,
   // Provide access to the Matrix& version of evaluateError:
   using NoiseModelFactor1<T>::evaluateError;
 
-  /// Constructor
-  FrobeniusPrior(Key j, const MatrixN& M,
+  /**
+   * Construct a prior on a matrix Lie group element.
+   *
+   * M is a dynamic matrix so that its size can be checked: converting one of the
+   * wrong size to a fixed-size matrix is undefined behavior in release builds.
+   *
+   * @param j The key of the group element.
+   * @param M The N x N target matrix, which need not be in the group.
+   * @param model The noise model, converted to an isotropic one if needed.
+   * @throws std::invalid_argument if M is not N x N.
+   */
+  FrobeniusPrior(Key j, const Matrix& M,
                  const SharedNoiseModel& model = nullptr)
       : NoiseModelFactorN<T>(ConvertModel<T, Dim>(model), j) {
+    if (M.rows() != N || M.cols() != N) {
+      throw std::invalid_argument("FrobeniusPrior: M must be " +
+                                  std::to_string(N) + "x" + std::to_string(N) +
+                                  ".");
+    }
     vecM_ << Eigen::Map<const Matrix>(M.data(), Dim, 1);
   }
 

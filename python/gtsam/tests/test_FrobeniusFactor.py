@@ -28,6 +28,7 @@ from gtsam import (
     FrobeniusFactorSimilarity2,
     FrobeniusFactorSimilarity3,
     FrobeniusFactorSO4,
+    FrobeniusPriorPose3,
     Gal3,
     Rot3,
     ShonanFactor3,
@@ -63,6 +64,13 @@ G2_sl4 = SL4(T_matrix2)
 
 class TestFrobeniusFactorSO4(unittest.TestCase):
     """Test FrobeniusFactor factors."""
+
+    def test_frobenius_prior_wrong_size(self):
+        """A target matrix of the wrong size must be rejected."""
+        FrobeniusPriorPose3(1, np.eye(4))
+        for shape in [(1, 1), (3, 3), (5, 5), (2, 8)]:
+            with self.assertRaises(ValueError):
+                FrobeniusPriorPose3(1, np.ones(shape))
 
     def test_frobenius_factor(self):
         """Test creation of a factor that calculates the Frobenius norm."""
