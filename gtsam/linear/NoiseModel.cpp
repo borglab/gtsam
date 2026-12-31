@@ -16,6 +16,7 @@
  * @author Frank Dellaert
  */
 
+#include <gtsam/base/cholesky.h>
 #include <gtsam/base/timing.h>
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/linear/internal/ConstrainedQR.h>
@@ -69,6 +70,23 @@ std::optional<Vector> checkIfDiagonal(const Matrix& M) {
 }
 
 /* ************************************************************************* */
+// Return an upper-triangular R with R'*R = M, where M can be singular.
+static Matrix semidefiniteRoot(const Matrix& M) {
+  // Scale the diagonal to 1, so that the units of the variables don't matter.
+  const Vector scale = M.diagonal().cwiseMax(0.0).cwiseSqrt();
+  const Vector inverse =
+      (scale.array() > 0.0).select(scale.cwiseInverse(), 1.0);
+  const Matrix scaled = inverse.asDiagonal() * M * inverse.asDiagonal();
+  Matrix R = scaled;
+  choleskyCareful(R);
+  R = Matrix(R.triangularView<Eigen::Upper>());
+  // Allow for rounded input, for example from a text file.
+  if (!((R.transpose() * R - scaled).array().abs() < 1e-3).all())
+    throw invalid_argument("Gaussian: matrix is not positive semidefinite");
+  return R * scale.asDiagonal();
+}
+
+/* ************************************************************************* */
 Vector Base::sigmas() const {
   throw runtime_error("Base::sigmas: sigmas() not implemented for this noise model");
 }
@@ -103,9 +121,12 @@ Gaussian::shared_ptr Gaussian::Information(const Matrix& information, bool smart
   if (diagonal)
     return Diagonal::Precisions(*diagonal, true);
   else {
-    Eigen::LLT<Matrix> llt(information);
-    Matrix R = llt.matrixU();
-    return std::make_shared<Gaussian>(n, R);
+    // Cholesky stops at a variable without information, for example at the
+    // attitude if only the position of a pose is measured.
+    const Eigen::LLT<Matrix> llt(information);
+    if (llt.info() != Eigen::Success)
+      return std::make_shared<Gaussian>(n, semidefiniteRoot(information));
+    return std::make_shared<Gaussian>(n, Matrix(llt.matrixU()));
   }
 }
 
@@ -126,6 +147,7 @@ Gaussian::shared_ptr Gaussian::Covariance(const Matrix& covariance,
     // inv(covariance), the units of the variables don't affect the accuracy.
     const Eigen::LLT<Matrix> llt(covariance.reverse());
     const bool failed = llt.info() != Eigen::Success;
+    if (failed) semidefiniteRoot(covariance);  // throws if it's indefinite
 
     // The squared diagonal of U is the part of each variance that the later
     // variables don't explain. If only roundoff is left, U has no inverse, for

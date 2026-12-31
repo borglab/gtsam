@@ -999,6 +999,45 @@ TEST(NoiseModel, SmartDropsPerfectCorrelation) {
 }
 
 /* ************************************************************************* */
+// Verifies that the information about a position survives if there is none
+// about the attitude, which comes first in the tangent space of a Pose3.
+TEST(NoiseModel, InformationOfPositionOnly) {
+  const Matrix3 sigma5cm = 0.0025 * Matrix3{{1.0, 0.5, 0.2},  //
+                                            {0.5, 1.0, 0.3},
+                                            {0.2, 0.3, 4.0}};
+  Matrix6 information = Matrix6::Zero();
+  information.bottomRightCorner<3, 3>() = sigma5cm.inverse();
+  const auto model = Gaussian::Information(information);
+  EXPECT(assert_equal(Matrix(information), model->information(), 1e-9));
+}
+
+/* ************************************************************************* */
+// Verifies that an information matrix with one measured direction, which is
+// singular, gives the whitened error of that direction in any units.
+TEST(NoiseModel, InformationOfOneDirection) {
+  const Vector3 direction(1.0, -0.3, 0.7), v(0.4, 2.0, -1.0);
+  for (const double unit1 : {1e-10, 1.0, 1e10}) {
+    for (const double unit2 : {1e-10, 1.0, 1e10}) {
+      const Vector3 units(unit1, unit2, 1.0);
+      const Vector3 h = direction.cwiseQuotient(units);
+      const auto model = Gaussian::Information(h * h.transpose());
+      EXPECT_DOUBLES_EQUAL(std::abs(direction.dot(v)),
+                           model->whiten(units.cwiseProduct(v)).norm(), 1e-7);
+    }
+  }
+}
+
+/* ************************************************************************* */
+// Verifies that indefinite matrices are rejected in any units.
+TEST(NoiseModel, RejectsIndefiniteMatrices) {
+  for (const double unit : {1e-10, 1.0, 1e10}) {
+    const Matrix2 M = unit * Matrix2{{1.0, 1.1}, {1.1, 1.0}};
+    CHECK_EXCEPTION(Gaussian::Information(M), std::invalid_argument);
+    CHECK_EXCEPTION(Gaussian::Covariance(M), std::invalid_argument);
+  }
+}
+
+/* ************************************************************************* */
 TEST(NoiseModel, ScalarOrVector )
 {
   bool smart = true;

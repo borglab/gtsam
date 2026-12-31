@@ -231,8 +231,10 @@ namespace gtsam {
 
       /**
        * A Gaussian noise model created by specifying an information matrix.
-       * @param M The information matrix
+       * @param M The information matrix. It can be singular, for example if
+       * only the position of a pose is measured.
        * @param smart check if can be simplified to derived class
+       * @throws std::invalid_argument if M has correlations and is indefinite
        */
       static shared_ptr Information(const Matrix& M, bool smart = true);
 
@@ -242,6 +244,7 @@ namespace gtsam {
        * @param smart check if can be simplified to derived class. A singular
        * covariance has no inverse, so this keeps only its variances, if all of
        * them are positive.
+       * @throws std::invalid_argument if it has correlations and is indefinite
        */
       static shared_ptr Covariance(const Matrix& covariance, bool smart = true);
 
