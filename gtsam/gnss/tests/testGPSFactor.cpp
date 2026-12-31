@@ -81,6 +81,10 @@ TEST(GPSFactor, AntennaPosition) {
     EXPECT(
         assert_equal(expected, keyed.evaluateError(state, leverArm, H1, H2)));
     EXPECT(assert_equal(H, H1));
+    Matrix Hstate;
+    EXPECT(
+        assert_equal(expected, keyed.evaluateError(state, leverArm, Hstate)));
+    EXPECT(assert_equal(H1, Hstate));
     EXPECT(assert_equal(pose.rotation().matrix(), H2));
     EXPECT(assert_equal(expected, keyed.unwhitenedError(values)));
     EXPECT_CORRECT_FACTOR_JACOBIANS(zero, values, 1e-5, 1e-6);

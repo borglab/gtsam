@@ -122,6 +122,10 @@ class GPSFactorBase : public NoiseModelFactor {
       return antenna - nT_;
     }
   }
+  Vector3 evaluateError(const State& nTb, const Point3& leverArm,
+                        Matrix& H1) const {
+    return evaluateError(nTb, leverArm, &H1);
+  }
   Vector3 evaluateError(const State& nTb, const Point3& leverArm, Matrix& H1,
                         Matrix& H2) const {
     return evaluateError(nTb, leverArm, &H1, &H2);
