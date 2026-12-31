@@ -144,21 +144,21 @@ public:
   static Matrix2 GetV(double theta, double lambda);
 
   /**
-   * Log map at the identity
+   * Log map at the identity, with optional derivative
    * \f$ [t_x, t_y, \delta, \lambda] \f$
    */
-  static Vector4 Logmap(const Similarity2& S);
+  static Vector4 Logmap(const Similarity2& S, OptionalJacobian<4, 4> Hs = {});
 
-  /// Exponential map at the identity
-  static Similarity2 Expmap(const Vector4& v);
+  /// Exponential map at the identity, with optional derivative
+  static Similarity2 Expmap(const Vector4& v, OptionalJacobian<4, 4> Hv = {});
 
   /// Chart at the origin
   struct ChartAtOrigin {
-    static Similarity2 Retract(const Vector4& v) {
-      return Similarity2::Expmap(v);
+    static Similarity2 Retract(const Vector4& v, ChartJacobian Hv = {}) {
+      return Similarity2::Expmap(v, Hv);
     }
-    static Vector4 Local(const Similarity2& other) {
-      return Similarity2::Logmap(other);
+    static Vector4 Local(const Similarity2& other, ChartJacobian Hother = {}) {
+      return Similarity2::Logmap(other, Hother);
     }
   };
 

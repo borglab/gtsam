@@ -623,7 +623,7 @@ VectorValues PCGSolver::optimize(const GaussianFactorGraph& gfg,
 /*****************************************************************************/
 PCGSolverResult PCGSolver::optimizeDetailed(const GaussianFactorGraph& gfg,
                                             bool collectResidualHistory) {
-  const KeyInfo keyInfo(gfg);
+  const KeyInfo keyInfo(gfg, Ordering::Colamd(gfg));
   return optimizeDetailed(gfg, keyInfo, {}, keyInfo.x0(),
                           collectResidualHistory);
 }

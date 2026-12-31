@@ -33,6 +33,9 @@
 
 #include <Eigen/Cholesky>
 
+#include <functional>
+#include <stdexcept>
+
 using namespace std;
 using namespace gtsam;
 
@@ -257,6 +260,39 @@ TEST(PCGSolver, SubgraphOrderingFromOptimizer) {
       EXPECT_LONGS_EQUAL(first, error.nearbyVariable());
     }
   }
+}
+
+// Without an ordering, the hub of a star must not be eliminated first, as that
+// would connect all of its neighbors. No column is observable here, so QR
+// reports one of the keys that it can eliminate first.
+TEST(PCGSolver, SubgraphDefaultOrdering) {
+  constexpr Key kHub = 0;
+  GaussianFactorGraph graph;
+  for (Key leaf : {1, 2, 3, 4})
+    graph.add(kHub, Matrix11::Zero(), leaf, Matrix11::Zero(), Vector1{0.0});
+  const auto hubIsFirst = [&](const std::function<void()>& solve) {
+    try {
+      solve();
+    } catch (const IndeterminateSystemException& error) {
+      return error.nearbyVariable() == kHub;
+    }
+    throw std::logic_error("Expected an indeterminate sample");
+  };
+
+  const auto pcg = std::make_shared<PCGSolverParameters>(
+      std::make_shared<SubgraphPreconditionerParameters>());
+  PCGSolver solver(*pcg);
+  EXPECT(!hubIsFirst([&] { solver.optimize(graph); }));
+  EXPECT(!hubIsFirst([&] { solver.optimizeDetailed(graph); }));
+
+  // The nonlinear optimizer uses its ordering type, which is COLAMD by default.
+  LevenbergMarquardtOptimizer optimizer(NonlinearFactorGraph{}, Values{});
+  LevenbergMarquardtParams params;
+  params.linearSolverType = LevenbergMarquardtParams::Iterative;
+  params.iterativeParams = pcg;
+  EXPECT(!hubIsFirst([&] { optimizer.solve(graph, params); }));
+  params.orderingType = Ordering::NATURAL;
+  EXPECT(hubIsFirst([&] { optimizer.solve(graph, params); }));
 }
 
 }  // namespace nonlinear_solver_fixture

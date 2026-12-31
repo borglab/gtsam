@@ -160,6 +160,47 @@ TEST(SubgraphSolver, ConstantFactors) {
 }
 
 /* ************************************************************************* */
+// Removed and inactive nonlinear factors leave nulls in the linear graph. They
+// must not change which factors are selected, or the solution.
+TEST(SubgraphSolver, NullFactors) {
+  using Params = SubgraphBuilderParameters;
+  GaussianFactorGraph graph;
+  graph.add(0, I_1x1, Vector1{1.0});
+  graph.add(0, -I_1x1, 1, I_1x1, Vector1{1.0});
+  graph.add(1, -I_1x1, 2, I_1x1, Vector1{1.0});
+  graph.add(0, -I_1x1, 2, I_1x1, Vector1{3.0});
+  graph.add(0, -I_1x1, 2, I_1x1, Vector1{4.0});
+  GaussianFactorGraph nulls, withNulls;
+  nulls.push_back(GaussianFactor::shared_ptr());
+  for (const auto& factor : graph) {
+    withNulls.push_back(GaussianFactor::shared_ptr());
+    withNulls.push_back(factor);
+  }
+
+  const Ordering ordering = Ordering::Natural(graph);
+  const VectorValues expected = graph.optimize();
+  for (auto tree : {Params::NATURALCHAIN, Params::BFS, Params::KRUSKAL}) {
+    Params params;
+    params.skeletonType = tree;
+    for (auto weight : {Params::EQUAL, Params::RHS_2NORM, Params::LHS_FNORM}) {
+      params.skeletonWeight = weight;
+      const SubgraphBuilder builder(params);
+      EXPECT_LONGS_EQUAL(0, builder(nulls).size());
+      // Every factor moved from slot i to slot 2 * i + 1.
+      vector<size_t> indices = builder(graph).edgeIndices();
+      for (size_t& index : indices) index = 2 * index + 1;
+      EXPECT(builder(withNulls).edgeIndices() == indices);
+    }
+
+    SubgraphSolver solver(withNulls, SubgraphSolverParameters(params), ordering);
+    EXPECT(assert_equal(expected, solver.optimize(), 1e-9));
+    const PCGSolverParameters pcg(
+        std::make_shared<SubgraphPreconditionerParameters>(params));
+    EXPECT(assert_equal(expected, PCGSolver(pcg).optimize(withNulls), 1e-9));
+  }
+}
+
+/* ************************************************************************* */
 // Only one loop has positive weight, even though the budget allows two.
 TEST(SubgraphSolver, ZeroWeightLoop) {
   GaussianFactorGraph graph;

@@ -21,6 +21,19 @@ from gtsam import Pose2, Rot2, Similarity2
 class TestSim2(GtsamTestCase):
     """Test selected Sim2 methods."""
 
+    def test_expmap_logmap_jacobians(self) -> None:
+        """Expmap and Logmap accept optional, mutually inverse Jacobians."""
+        S = Similarity2(Rot2(0.3), np.array([1.0, -2.0]), 1.5)
+        v = Similarity2.Logmap(S)
+        self.gtsamAssertEquals(Similarity2.Expmap(v), S)
+
+        Hv = np.zeros((4, 4))
+        Hs = np.zeros((4, 4))
+        s = Similarity2.Expmap(v, Hv=Hv)
+        self.gtsamAssertEquals(s, S)
+        np.testing.assert_allclose(Similarity2.Logmap(s, Hs=Hs), v)
+        np.testing.assert_allclose(Hs @ Hv, np.eye(4), atol=1e-12)
+
     def test_align_poses_along_straight_line(self) -> None:
         """Test Align of list of Pose2Pair.
 

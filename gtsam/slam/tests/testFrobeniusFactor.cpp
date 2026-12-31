@@ -65,6 +65,18 @@ TEST(FrobeniusPriorSO3, EvaluateError) {
 }
 
 /* ************************************************************************* */
+// A target matrix of the wrong size must be rejected, not read out of bounds.
+TEST(FrobeniusPriorSO3, WrongMatrixSize) {
+  CHECK_EXCEPTION(FrobeniusPrior<SO3>(1, Matrix::Identity(2, 2)),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(FrobeniusPrior<SO3>(1, Matrix::Identity(4, 4)),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(FrobeniusPrior<SO3>(1, Matrix::Zero(1, 9)),
+                  std::invalid_argument);
+}
+
+/* ************************************************************************* */
+// Optimizing a Frobenius prior gives the closest rotation to a matrix.
 TEST(FrobeniusPriorSO3, ClosestTo) {
   // Example top-left of SO(4) matrix not quite on SO(3) manifold
   Matrix3 M{{0.79067393, 0.6051136, -0.0930814},

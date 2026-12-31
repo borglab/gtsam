@@ -686,22 +686,23 @@ TEST(SubgraphSolver, Solves) {
     auto vector_x = R1.inverse() * ord_y;
     EXPECT(assert_equal(vector_x, values_x.vector(ord)));
 
-    // Test that 'solve' does implement x = R^{-1} y
-    // We do this by asserting it gives same answer as backSubstitute
+    // The preconditioner is R^T R = L L^T, so L = R^T.
+    // Test that 'solve' does implement x = L^{-1} y = R^{-T} y
+    // We do this by asserting it gives same answer as backSubstituteTranspose
     // Only works with keyInfo ordering:
     const auto ordering = keyInfo.ordering();
     auto vector_y = values_y.vector(ordering);
     const size_t N = R1.cols();
+    auto values_x2 = system.Rc1().backSubstituteTranspose(values_y);
     Vector solve_x = Vector::Zero(N);
     system.solve(vector_y, solve_x);
-    EXPECT(assert_equal(values_x.vector(ordering), solve_x));
+    EXPECT(assert_equal(values_x2.vector(ordering), solve_x));
 
-    // Test that transposeSolve does implement x = R^{-T} y
-    // We do this by asserting it gives same answer as backSubstituteTranspose
-    auto values_x2 = system.Rc1().backSubstituteTranspose(values_y);
+    // Test that transposeSolve does implement x = L^{-T} y = R^{-1} y
+    // We do this by asserting it gives same answer as backSubstitute
     Vector solveT_x = Vector::Zero(N);
     system.transposeSolve(vector_y, solveT_x);
-    EXPECT(assert_equal(values_x2.vector(ordering), solveT_x));
+    EXPECT(assert_equal(values_x.vector(ordering), solveT_x));
   }
 }
 

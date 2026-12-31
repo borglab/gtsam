@@ -464,10 +464,10 @@ NonlinearFactorGraph SfmData::sfmFactorGraph(
   NonlinearFactorGraph graph = generalSfmFactors(model);
   using noiseModel::Constrained;
   if (fixedCamera) {
-    graph.addPrior(*fixedCamera, cameras[0], Constrained::All(9));
+    graph.addPrior(*fixedCamera, cameras.at(*fixedCamera), Constrained::All(9));
   }
   if (fixedPoint) {
-    graph.addPrior(P(*fixedPoint), tracks[0].p, Constrained::All(3));
+    graph.addPrior(P(*fixedPoint), tracks.at(*fixedPoint).p, Constrained::All(3));
   }
   return graph;
 }

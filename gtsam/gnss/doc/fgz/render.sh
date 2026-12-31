@@ -38,6 +38,8 @@ render_guide UndifferencedPseudorangeFactor '\positionLegend\quad\clockLegend\qu
 render_guide UndifferencedCarrierPhaseFactor '\positionLegend\quad\clockLegend\quad\wetDelayLegend\quad\ionosphereLegend\quad\ambiguityLegend'
 render_guide DopplerFactor '\velocityLegend\quad\clockLegend\quad\gnssInputLegend'
 render_guide SingleDifferenceDopplerFactor '\velocityLegend\quad\gnssInputLegend'
+render_guide DopplerPositionFactor '\positionLegend\quad\velocityLegend\quad\clockLegend\quad\gnssInputLegend'
+render_guide SingleDifferenceDopplerPositionFactor '\positionLegend\quad\velocityLegend\quad\gnssInputLegend'
 render_guide DifferentialPseudorangeFactor '\positionLegend\quad\clockLegend\quad\correctionLegend'
 render_guide DifferentialCarrierPhaseFactor '\positionLegend\quad\clockLegend\quad\correctionLegend\quad\ambiguityLegend'
 render_guide ReceiverDifferencePseudorangeFactor '\positionLegend\quad\clockDifferenceLegend\quad\gnssInputLegend'

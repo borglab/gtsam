@@ -202,12 +202,18 @@ namespace internal {
 GTSAM_EXPORT std::string shortestRoundTripFallback(double value);
 }  // namespace internal
 
-/// Save a 2D graph. With default options the output is unchanged.
+/**
+ * Save a 2D graph. With default options the output is unchanged.
+ * @throws std::ios_base::failure if opening, writing or closing the file fails.
+ */
 GTSAM_EXPORT void save2D(const NonlinearFactorGraph& graph,
     const Values& config, const noiseModel::Diagonal::shared_ptr model,
     const std::string& filename, const DatasetWriteOptions& options);
 
-/// Save a 2D graph with the default precision.
+/**
+ * Save a 2D graph with the default precision.
+ * @throws std::ios_base::failure if opening, writing or closing the file fails.
+ */
 GTSAM_EXPORT void save2D(const NonlinearFactorGraph& graph,
     const Values& config, const noiseModel::Diagonal::shared_ptr model,
     const std::string& filename);
@@ -240,6 +246,7 @@ readG2o(const std::string& g2oFile, const bool is3D = false,
  * @param estimate Values
  * @param options precision for vertices and for measurements (including their
  * information matrices); the defaults keep the historical output
+ * @throws std::ios_base::failure if opening, writing or closing the file fails.
  *
  * Note:behavior change in PR #471: to be consistent with load2D and load3D, we
  * write the *indices* to file and not the full Keys. This change really only
@@ -250,7 +257,10 @@ GTSAM_EXPORT void writeG2o(const NonlinearFactorGraph& graph,
     const Values& estimate, const std::string& filename,
     const DatasetWriteOptions& options);
 
-/// Write a g2o file with the default precision.
+/**
+ * Write a g2o file with the default precision.
+ * @throws std::ios_base::failure if opening, writing or closing the file fails.
+ */
 GTSAM_EXPORT void writeG2o(const NonlinearFactorGraph& graph,
     const Values& estimate, const std::string& filename);
 

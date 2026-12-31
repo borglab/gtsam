@@ -28,6 +28,8 @@
 #include <fstream>
 #endif
 
+#include <stdexcept>
+
 using namespace std;
 using namespace gtsam;
 
@@ -67,6 +69,46 @@ TEST(dataSet, Balbianello) {
   // Get initial estimate
   Values values = initialCamerasAndPointsEstimate(sfmData);
   EXPECT_LONGS_EQUAL(549, values.size());  // regression
+}
+
+/* ************************************************************************* */
+// Gauge priors must anchor the chosen camera and point at their own values.
+TEST(SfmData, SelectedGaugePriors) {
+  // No observations, so the graph contains only the gauge priors.
+  SfmData data;
+  data.cameras.emplace_back();
+  const Pose3 pose(Rot3(), Point3(1, 0, 0));
+  data.cameras.emplace_back(pose, Cal3Bundler(2, 0, 0));
+  data.tracks.emplace_back(Point3(0, 0, 1));
+  data.tracks.emplace_back(Point3(0, 1, 2));
+  data.tracks.emplace_back(Point3(1, 2, 3));
+
+  const auto model = noiseModel::Isotropic::Sigma(2, 1.0);
+  const auto graph = data.sfmFactorGraph(model, 1, 2);
+  const Values values = initialCamerasAndPointsEstimate(data);
+  CHECK(graph.size() == 2);
+  const auto camera = graph.at<NoiseModelFactor>(0);
+  const auto point = graph.at<NoiseModelFactor>(1);
+  CHECK(camera && point && camera->noiseModel() && point->noiseModel());
+  EXPECT(camera->noiseModel()->isConstrained());
+  EXPECT(point->noiseModel()->isConstrained());
+  EXPECT(camera->keys().at(0) == 1);
+  EXPECT(point->keys().at(0) == P(2));
+  EXPECT_DOUBLES_EQUAL(0.0, camera->error(values), 1e-12);
+  EXPECT_DOUBLES_EQUAL(0.0, point->error(values), 1e-12);
+
+  EXPECT(data.sfmFactorGraph(model, std::nullopt, std::nullopt).empty());
+  CHECK_EXCEPTION(data.sfmFactorGraph(model, 2, std::nullopt),
+                  std::out_of_range);
+  CHECK_EXCEPTION(data.sfmFactorGraph(model, std::nullopt, 3),
+                  std::out_of_range);
+
+  const SfmData empty;
+  EXPECT(empty.sfmFactorGraph(model, std::nullopt, std::nullopt).empty());
+  CHECK_EXCEPTION(empty.sfmFactorGraph(model, 0, std::nullopt),
+                  std::out_of_range);
+  CHECK_EXCEPTION(empty.sfmFactorGraph(model, std::nullopt, 0),
+                  std::out_of_range);
 }
 
 /* ************************************************************************* */

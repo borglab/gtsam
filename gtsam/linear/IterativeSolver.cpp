@@ -91,7 +91,7 @@ string IterativeOptimizationParameters::verbosityTranslator(
 /*****************************************************************************/
 VectorValues IterativeSolver::optimize(const GaussianFactorGraph &gfg,
     const KeyInfo* keyInfo, const std::map<Key, Vector>* lambda) {
-  return optimize(gfg, keyInfo ? *keyInfo : KeyInfo(gfg),
+  return optimize(gfg, keyInfo ? *keyInfo : KeyInfo(gfg, Ordering::Colamd(gfg)),
       lambda ? *lambda : std::map<Key, Vector>());
 }
 

@@ -170,13 +170,12 @@ class GTSAM_EXPORT Rot3 : public MatrixLieGroup<Rot3, 3, 3> {
                        OptionalJacobian<3, 1> Hz = {});
 
     /// Rotations around Z, Y, then X axes as in http://en.wikipedia.org/wiki/Rotation_matrix, counterclockwise when looking from unchanging axis.
+    /// @throws std::invalid_argument if xyz does not have 3 elements.
     inline static Rot3 RzRyRx(const Vector& xyz,
                               OptionalJacobian<3, 3> H = {}) {
-#ifndef NDEBUG
       if (xyz.size() != 3) {
-        throw;
+        throw std::invalid_argument("Rot3::RzRyRx: xyz must have 3 elements.");
       }
-#endif
       Rot3 out;
       if (H) {
         Vector3 Hx, Hy, Hz;
