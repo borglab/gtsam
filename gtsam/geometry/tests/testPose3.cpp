@@ -989,10 +989,7 @@ TEST(Pose3, LogmapDerivative) {
   const Pose3 T2(R2, Point3(1, 2, 3));
   const Pose3 T3(R3, Point3(1, 2, 3));
   const Pose3 T4(R4, Point3(1, 2, 3));
-  size_t i = 0;
   for (const Pose3& T : { T0, T1, T2, T3, T4 }) {
-    const bool nearPi = (i == 2 || i == 3); // Flag cases near pi
-
     Matrix6 actualH; // H computed by Logmap(T, H) using LogmapDerivative(xi)
     const Vector6 xi = Pose3::Logmap(T, actualH);
 
@@ -1002,20 +999,30 @@ TEST(Pose3, LogmapDerivative) {
     Matrix6 J_r_inv = Pose3::ExpmapDerivative(xi).inverse(); // J_r^{-1}
     EXPECT(assert_equal(J_r_inv, actualH)); // This test is crucial and should pass
 
-    // 2. Check analytical derivative against numerical derivative:
-    //    Only perform this check AWAY from the pi singularity, where
-    //    numerical differentiation of Logmap is expected to be reliable
-    //    and should match the analytical derivative.
-    if (!nearPi) {
-      const Matrix expectedH = numericalDerivative11<Vector6, Pose3>(
+    // 2. Check analytical derivative against numerical derivative.
+    const Matrix expectedH = numericalDerivative11<Vector6, Pose3>(
         std::bind(&Pose3::Logmap, std::placeholders::_1, nullptr), T, 1e-7);
-      EXPECT(assert_equal(expectedH, actualH, 1e-5)); // 1e-5 needed to pass R4
+    EXPECT(assert_equal(expectedH, actualH, 1e-5)); // 1e-5 needed to pass R4
+  }
+}
+
+//******************************************************************************
+// Logmap(Expmap(xi)) must round-trip to machine precision near pi, for the
+// translation as well as the rotation, and its derivative must stay accurate.
+TEST(Pose3, LogmapNearPi) {
+  const Vector3 v(1, 2, 3);
+  for (double delta : {1e-1, 1e-2, 1.1e-3, 9e-4, 1e-4, 1e-6, 1e-8, 1e-12}) {
+    for (const Vector3& axis :
+         {Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(1, 2, 3).normalized(),
+          Vector3(2, -5, 1).normalized()}) {
+      const Vector6 expected =
+          (Vector6() << (M_PI - delta) * axis, v).finished();
+      Matrix6 actualH;
+      const Vector6 actual = Pose3::Logmap(Pose3::Expmap(expected), actualH);
+      EXPECT(assert_equal(expected, actual, 1e-10));
+      const Matrix6 product = actualH * Pose3::ExpmapDerivative(expected);
+      EXPECT(assert_equal(Matrix6(I_6x6), product, 1e-10));
     }
-    else {
-      // We accept that the numerical derivative of this specific Logmap implementation
-      // near pi will not match the standard analytical derivative J_r^{-1}.
-    }
-    i++;
   }
 }
 

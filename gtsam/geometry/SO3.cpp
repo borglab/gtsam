@@ -44,14 +44,6 @@ static constexpr double one_360th = 1.0 / 360.0;
 static constexpr double one_720th = 1.0 / 720.0;
 static constexpr double one_1260th = 1.0 / 1260.0;
 
-static constexpr double kPi_inv = 1.0 / M_PI;
-static constexpr double kPi2 = M_PI * M_PI;
-static constexpr double k1_Pi2 = 1.0 / kPi2;
-static constexpr double kPi3 = M_PI * kPi2;
-static constexpr double k1_Pi3 = 1.0 / kPi3;
-static constexpr double k2_Pi3 = 2.0 * k1_Pi3;
-static constexpr double k1_4Pi = 0.25 * kPi_inv; // 1/(4*pi)
-
 // --- Thresholds ---
 // Tolerance for near zero (theta^2)
 static constexpr double kNearZeroThresholdSq = 1e-6;
@@ -113,7 +105,6 @@ ExpmapFunctor::ExpmapFunctor(const Vector3& axis, double angle)
 
 DexpFunctor::DexpFunctor(const Vector3& omega, double nearZeroThresholdSq, double nearPiThresholdSq)
   : ExpmapFunctor(nearZeroThresholdSq, omega), omega(omega) {
-  // General case or nearPi: Use standard stable formulas first
   const double delta = M_PI > theta ? M_PI - theta : 0.0;
   const double delta2 = delta * delta;
   nearPi = (delta2 < nearPiThresholdSq);
@@ -132,8 +123,8 @@ double DexpFunctor::C() const {
 
 double DexpFunctor::D() const {
   if (!D_.has_value()) {
-    D_ = !nearZero ? (nearPi ? (k1_Pi2 + (k2_Pi3 - k1_4Pi) * (M_PI - theta))
-                             : ((1.0 - A / (2.0 * B)) / theta2))
+    // Stable up to pi, where A -> 0 and B -> 2/pi^2: no series needed there.
+    D_ = !nearZero ? ((1.0 - A / (2.0 * B)) / theta2)
                    : (one_12th + theta2 * one_720th);
   }
   return D_.value();

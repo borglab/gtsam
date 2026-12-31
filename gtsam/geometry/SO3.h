@@ -188,7 +188,8 @@ struct GTSAM_EXPORT DexpFunctor : public ExpmapFunctor {
   /// Constructor with element of Lie algebra so(3)
   explicit DexpFunctor(const Vector3& omega);
 
-  /// Constructor with custom thresholds (advanced)
+  /// Constructor with custom thresholds (advanced). The near-pi threshold only
+  /// sets the nearPi flag: all coefficients are stable up to pi.
   explicit DexpFunctor(const Vector3& omega, double nearZeroThresholdSq, double nearPiThresholdSq);
 
   // Rodrigues kernel: R_[l/r](ω) = I + A(θ) Ω + B(θ) Ω² (left).

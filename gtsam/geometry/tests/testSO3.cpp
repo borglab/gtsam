@@ -361,6 +361,19 @@ TEST(SO3, JacobianInverses) {
 }
 
 //******************************************************************************
+// The closed-form inverse Jacobians must stay accurate all the way up to pi.
+TEST(SO3, JacobianInversesNearPi) {
+  const Vector3 axis = Vector3(1, 2, 3).normalized();
+  for (double delta : {1e-1, 1e-2, 1.1e-3, 9e-4, 1e-4, 1e-6, 1e-8, 1e-12}) {
+    const so3::DexpFunctor local((M_PI - delta) * axis);
+    const so3::Kernel J = local.Jacobian();
+    const so3::InvJKernel Jinv = local.InvJacobian();
+    EXPECT(assert_equal(Matrix3(I_3x3), Matrix3(Jinv.right() * J.right()), 1e-12));
+    EXPECT(assert_equal(Matrix3(I_3x3), Matrix3(Jinv.left() * J.left()), 1e-12));
+  }
+}
+
+//******************************************************************************
 TEST(SO3, ApplyRightJacobian) {
   Matrix aH1, aH2;
   for (bool nearZero : {true, false}) {
