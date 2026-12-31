@@ -204,7 +204,7 @@ factor = gtsam.DopplerPositionFactor(position_key, velocity_key, drift_key)
 factor.add(satellite, -wavelength * doppler, sigma)
 ```
 
-For GNSS satellites, `DopplerFactor` remains the better choice. At their distance, a meter of receiver position changes the range rate by only 0.15 mm/s, compared with up to 13 mm/s for a satellite in low Earth orbit.
+For GNSS satellites, `DopplerFactor` is usually enough. At their distance, a meter of receiver position changes the range rate by only 0.15 mm/s, compared with up to 13 mm/s for a satellite in low Earth orbit. If the graph also contains carrier phase, these factors estimate the velocity more accurately even then, because they have their own variable for the clock drift.
 
 See the [guide](doc/DopplerPositionFactors.ipynb) and the [Iridium example](../../python/gtsam/examples/gnss/IridiumDopplerExample.ipynb), which locates a receiver from recorded Doppler shifts.
 
