@@ -14,91 +14,35 @@ namespace gtsam {
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
 #include <gtsam/gnss/GPSFactor.h>
-virtual class GPSFactor : gtsam::NoiseModelFactor{
+virtual class GPSFactor : gtsam::NoiseModelFactor {
   GPSFactor(gtsam::Key key, const gtsam::Point3& gpsIn,
             const gtsam::noiseModel::Base* model);
+  GPSFactor(gtsam::Key key, const gtsam::Point3& gpsIn,
+            const gtsam::Point3& leverArm, const gtsam::noiseModel::Base* model);
+  GPSFactor(gtsam::Key key, const gtsam::Point3& gpsIn,
+            gtsam::Key leverArmKey, const gtsam::noiseModel::Base* model);
 
-  // Testable
-
-  // Standard Interface
   const gtsam::Point3& measurementIn() const;
+  const gtsam::Point3& leverArm() const;
   gtsam::Vector evaluateError(const gtsam::Pose3& nTb) const;
-
-  // enable serialization functionality
-  void serialize() const;
-};
-
-virtual class GPSFactorArm : gtsam::NoiseModelFactor{
-  GPSFactorArm(gtsam::Key key, const gtsam::Point3& gpsIn,
-            const gtsam::Point3& leverArm,
-            const gtsam::noiseModel::Base* model);
-
-  // Testable
-
-  // Standard Interface
-  const gtsam::Point3& measurementIn() const;
-  gtsam::Vector evaluateError(const gtsam::Pose3& nTb) const;
-
-  // enable serialization functionality
-  void serialize() const;
-};
-
-virtual class GPSFactorArmCalib : gtsam::NoiseModelFactor{
-  GPSFactorArmCalib(gtsam::Key key1, gtsam::Key key2, const gtsam::Point3& gpsIn,
-            const gtsam::noiseModel::Base* model);
-
-  // Testable
-
-  // Standard Interface
-  const gtsam::Point3& measurementIn() const;
-  gtsam::Vector evaluateError(const gtsam::Pose3& nTb,
-                              const gtsam::Point3& leverArm) const;
-
-  // enable serialization functionality
+  gtsam::Vector3 evaluateError(const gtsam::Pose3& nTb,
+                               const gtsam::Point3& leverArm) const;
   void serialize() const;
 };
 
 virtual class GPSFactor2 : gtsam::NoiseModelFactor {
   GPSFactor2(gtsam::Key key, const gtsam::Point3& gpsIn,
             const gtsam::noiseModel::Base* model);
+  GPSFactor2(gtsam::Key key, const gtsam::Point3& gpsIn,
+            const gtsam::Point3& leverArm, const gtsam::noiseModel::Base* model);
+  GPSFactor2(gtsam::Key key, const gtsam::Point3& gpsIn,
+            gtsam::Key leverArmKey, const gtsam::noiseModel::Base* model);
 
-  // Testable
-
-  // Standard Interface
   const gtsam::Point3& measurementIn() const;
+  const gtsam::Point3& leverArm() const;
   gtsam::Vector evaluateError(const gtsam::NavState& nTb) const;
-
-  // enable serialization functionality
-  void serialize() const;
-};
-
-virtual class GPSFactor2Arm : gtsam::NoiseModelFactor{
-  GPSFactor2Arm(gtsam::Key key, const gtsam::Point3& gpsIn,
-            const gtsam::Point3& leverArm,
-            const gtsam::noiseModel::Base* model);
-
-  // Testable
-
-  // Standard Interface
-  const gtsam::Point3& measurementIn() const;
-  gtsam::Vector evaluateError(const gtsam::NavState& nTb) const;
-
-  // enable serialization functionality
-  void serialize() const;
-};
-
-virtual class GPSFactor2ArmCalib : gtsam::NoiseModelFactor{
-  GPSFactor2ArmCalib(gtsam::Key key1, gtsam::Key key2, const gtsam::Point3& gpsIn,
-            const gtsam::noiseModel::Base* model);
-
-  // Testable
-
-  // Standard Interface
-  const gtsam::Point3& measurementIn() const;
-  gtsam::Vector evaluateError(const gtsam::NavState& nTb,
-                              const gtsam::Point3& leverArm) const;
-
-  // enable serialization functionality
+  gtsam::Vector3 evaluateError(const gtsam::NavState& nTb,
+                               const gtsam::Point3& leverArm) const;
   void serialize() const;
 };
 

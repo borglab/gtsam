@@ -20,8 +20,9 @@
 #include <GeographicLib/Config.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/VectorConstants.h>
-#include <gtsam/base/numericalDerivative.h>
 #include <gtsam/gnss/GPSFactor.h>
+#include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
+#include <gtsam/nonlinear/factorTesting.h>
 
 #include <GeographicLib/LocalCartesian.hpp>
 
@@ -50,246 +51,127 @@ static constexpr double lat = 33.87071, lon = -84.30482, h = 274;
 static const Point3 leverArm(0.1, 0.2, 0.3);
 }  // namespace example
 
- // *************************************************************************
- TEST( GPSFactor, Constructor ) {
-   using namespace example;
- 
-   // From lat-lon to geocentric
-   double E, N, U;
-   origin_ENU.Forward(lat, lon, h, E, N, U);
-   EXPECT_DOUBLES_EQUAL(133.24, E, 1e-2);
-   EXPECT_DOUBLES_EQUAL(80.98, N, 1e-2);
-   EXPECT_DOUBLES_EQUAL(0, U, 1e-2);
- 
-   // Factor
-   Key key(1);
-   SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-   GPSFactor factor(key, Point3(E, N, U), model);
- 
-   // Create a linearization point at zero error
-   Pose3 T(Rot3::RzRyRx(0.15, -0.30, 0.45), Point3(E, N, U));
-   EXPECT(assert_equal(Z_3x1,factor.evaluateError(T),1e-5));
- 
-   // Calculate numerical derivatives
-   Matrix expectedH = numericalDerivative11<Vector, Pose3>(
-       [&factor](const Pose3& T) { return factor.evaluateError(T); }, T);
- 
-   // Use the factor to calculate the derivative
-   Matrix actualH;
-   factor.evaluateError(T, actualH);
- 
-   // Verify we get the expected error
-   EXPECT(assert_equal(expectedH, actualH, 1e-8));
- }
- 
- // *************************************************************************
- TEST( GPSFactorArm, Constructor ) {
-   using namespace example;
- 
-   // From lat-lon to geocentric
-   double E, N, U;
-   origin_ENU.Forward(lat, lon, h, E, N, U);
- 
-   // Factor
-   Key key(1);
-   SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-   GPSFactorArm factor(key, Point3(E, N, U), leverArm, model);
- 
-   // Create a linearization point at zero error
-   const Rot3 nRb = Rot3::RzRyRx(0.15, -0.30, 0.45);
-   const Point3 np = Point3(E, N, U) - nRb * leverArm;
-   Pose3 T(nRb, np);
-   EXPECT(assert_equal(Z_3x1,factor.evaluateError(T),1e-5));
- 
-   // Calculate numerical derivatives
-   Matrix expectedH = numericalDerivative11<Vector, Pose3>(
-       [&factor](const Pose3& T) { return factor.evaluateError(T); }, T);
- 
-   // Use the factor to calculate the derivative
-   Matrix actualH;
-   factor.evaluateError(T, actualH);
- 
-   // Verify we get the expected error
-   EXPECT(assert_equal(expectedH, actualH, 1e-8));
- }
- 
- // *************************************************************************
- TEST( GPSFactorArmCalib, Constructor ) {
-   using namespace example;
- 
-   // From lat-lon to geocentric
-   double E, N, U;
-   origin_ENU.Forward(lat, lon, h, E, N, U);
- 
-   // Factor
-   Key key1(1), key2(2);
-   SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-   GPSFactorArmCalib factor(key1, key2, Point3(E, N, U), model);
- 
-   // Create a linearization point at zero error
-   const Rot3 nRb = Rot3::RzRyRx(0.15, -0.30, 0.45);
-   const Point3 np = Point3(E, N, U) - nRb * leverArm;
-   Pose3 T(nRb, np);
-   EXPECT(assert_equal(Z_3x1,factor.evaluateError(T, leverArm),1e-5));
- 
-   // Calculate numerical derivatives
-   Matrix expectedH1 = numericalDerivative11<Vector, Pose3>(
-       [&factor](const Pose3& pose_arg) {
-         return factor.evaluateError(pose_arg, leverArm);
-       },
-       T);
-   Matrix expectedH2 = numericalDerivative11<Vector, Point3>(
-       [&factor, &T](const Point3& point_arg) {
-         return factor.evaluateError(T, point_arg);
-       },
-       leverArm);
- 
-   // Use the factor to calculate the derivative
-   Matrix actualH1, actualH2;
-   factor.evaluateError(T, leverArm, actualH1, actualH2);
- 
-   // Verify we get the expected error
-   EXPECT(assert_equal(expectedH1, actualH1, 1e-8));
-   EXPECT(assert_equal(expectedH2, actualH2, 1e-8));
- }
- 
- // *************************************************************************
- TEST( GPSFactor2, Constructor ) {
-   using namespace example;
- 
-   // From lat-lon to geocentric
-   double E, N, U;
-   origin_ENU.Forward(lat, lon, h, E, N, U);
- 
-   // Factor
-   Key key(1);
-   SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-   GPSFactor2 factor(key, Point3(E, N, U), model);
- 
-   // Create a linearization point at zero error
-   NavState T(Rot3::RzRyRx(0.15, -0.30, 0.45), Point3(E, N, U), Vector3::Zero());
-   EXPECT(assert_equal(Z_3x1,factor.evaluateError(T),1e-5));
- 
-   // Calculate numerical derivatives
-   Matrix expectedH = numericalDerivative11<Vector, NavState>(
-       [&factor](const NavState& T) { return factor.evaluateError(T); }, T);
- 
-   // Use the factor to calculate the derivative
-   Matrix actualH;
-   factor.evaluateError(T, actualH);
- 
-   // Verify we get the expected error
-   EXPECT(assert_equal(expectedH, actualH, 1e-8));
- }
- 
- // *************************************************************************
- TEST( GPSFactor2Arm, Constructor ) {
-   using namespace example;
- 
-   // From lat-lon to geocentric
-   double E, N, U;
-   origin_ENU.Forward(lat, lon, h, E, N, U);
- 
-   // Factor
-   Key key(1);
-   SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-   GPSFactor2Arm factor(key, Point3(E, N, U), leverArm, model);
- 
-   // Create a linearization point at zero error
-   const Rot3 nRb = Rot3::RzRyRx(0.15, -0.30, 0.45);
-   const Point3 np = Point3(E, N, U) - nRb * leverArm;
-   NavState T(nRb, np, Vector3::Zero());
-   EXPECT(assert_equal(Z_3x1,factor.evaluateError(T),1e-5));
- 
-   // Calculate numerical derivatives
-   Matrix expectedH = numericalDerivative11<Vector, NavState>(
-       [&factor](const NavState& T) { return factor.evaluateError(T); }, T);
- 
-   // Use the factor to calculate the derivative
-   Matrix actualH;
-   factor.evaluateError(T, actualH);
- 
-   // Verify we get the expected error
-   EXPECT(assert_equal(expectedH, actualH, 1e-8));
- }
- 
- // *************************************************************************
- TEST( GPSFactor2ArmCalib, Constructor ) {
-   using namespace example;
- 
-   // From lat-lon to geocentric
-   double E, N, U;
-   origin_ENU.Forward(lat, lon, h, E, N, U);
- 
-   // Factor
-   Key key1(1), key2(2);
-   SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-   GPSFactor2ArmCalib factor(key1, key2, Point3(E, N, U), model);
- 
-   // Create a linearization point at zero error
-   const Rot3 nRb = Rot3::RzRyRx(0.15, -0.30, 0.45);
-   const Point3 np = Point3(E, N, U) - nRb * leverArm;
-   NavState T(nRb, np, Vector3::Zero());
-   EXPECT(assert_equal(Z_3x1,factor.evaluateError(T, leverArm),1e-5));
- 
-   // Calculate numerical derivatives
-   Matrix expectedH1 = numericalDerivative11<Vector, NavState>(
-       [&factor](const NavState& nav_arg) {
-         return factor.evaluateError(nav_arg, leverArm);
-       },
-       T);
-   Matrix expectedH2 = numericalDerivative11<Vector, Point3>(
-       [&factor, &T](const Point3& point_arg) {
-         return factor.evaluateError(T, point_arg);
-       },
-       leverArm);
- 
-   // Use the factor to calculate the derivative
-   Matrix actualH1, actualH2;
-   factor.evaluateError(T, leverArm, actualH1, actualH2);
- 
-   // Verify we get the expected error
-   EXPECT(assert_equal(expectedH1, actualH1, 1e-8));
-   EXPECT(assert_equal(expectedH2, actualH2, 1e-8));
- }
- 
- //***************************************************************************
- TEST(GPSData, init) {
- 
-   // GPS Reading 1 will be ENU origin
-   double t1 = 84831;
-   Point3 NED1(0, 0, 0);
-   LocalCartesian enu(35.4393283333333, -119.062986666667, 275.54, kWGS84);
- 
-   // GPS Readin 2
-   double t2 = 84831.5;
-   double E, N, U;
-   enu.Forward(35.4394633333333, -119.063146666667, 276.52, E, N, U);
-   Point3 NED2(N, E, -U);
- 
-   // Estimate initial state
-   const auto [T, nV] = GPSFactor::EstimateState(t1, NED1, t2, NED2, 84831.0796);
- 
-   // Check values values
-   EXPECT(assert_equal((Vector )Vector3(29.9575, -29.0564, -1.95993), nV, 1e-4));
-   EXPECT( assert_equal(Rot3::Ypr(-0.770131, 0.046928, 0), T.rotation(), 1e-5));
-   Point3 expectedT(2.38461, -2.31289, -0.156011);
-   EXPECT(assert_equal(expectedT, T.translation(), 1e-5));
- }
+// Check all three constructors on nonidentity states and compare both
+// Jacobians.
+TEST(GPSFactor, AntennaPosition) {
+  using namespace example;
+  double E, N, U;
+  origin_ENU.Forward(lat, lon, h, E, N, U);
+  EXPECT_DOUBLES_EQUAL(133.24, E, 1e-2);
+  EXPECT_DOUBLES_EQUAL(80.98, N, 1e-2);
+  EXPECT_DOUBLES_EQUAL(0, U, 1e-2);
 
- // *************************************************************************
- // EstimateState divides by dt = t2 - t1; identical timestamps must throw
- // instead of producing NaN/inf velocity.
- TEST(GPSData, EstimateStateZeroDt) {
-   Point3 NED1(0, 0, 0);
-   Point3 NED2(1, 2, 3);
-   CHECK_EXCEPTION(GPSFactor::EstimateState(84831.0, NED1, 84831.0, NED2, 84831.0),
-                   std::invalid_argument);
- }
+  const Point3 measured{E, N, U};
+  const Pose3 pose(Rot3::RzRyRx(0.15, -0.30, 0.45), measured - Point3(1, 2, 3));
+  const auto model = noiseModel::Isotropic::Sigma(3, 0.25);
+  auto check = [&](const auto& state, const auto& zero, const auto& fixed,
+                   const auto& keyed) {
+    Values values;
+    values.insert(1, state);
+    values.insert(2, leverArm);
+    EXPECT(zero.keys() == KeyVector{1});
+    EXPECT(fixed.keys() == KeyVector{1});
+    EXPECT(keyed.keys() == KeyVector({1, 2}));
+    EXPECT(keyed.key1() == 1 && keyed.key2() == 2);
+    EXPECT(assert_equal(leverArm, fixed.leverArm()));
+    EXPECT(assert_equal(Vector3(-1, -2, -3), zero.evaluateError(state)));
+    const Vector3 expected = pose.transformFrom(leverArm) - measured;
+    Matrix H, H1, H2;
+    EXPECT(assert_equal(expected, fixed.evaluateError(state, H)));
+    EXPECT(
+        assert_equal(expected, keyed.evaluateError(state, leverArm, H1, H2)));
+    EXPECT(assert_equal(H, H1));
+    EXPECT(assert_equal(pose.rotation().matrix(), H2));
+    EXPECT(assert_equal(expected, keyed.unwhitenedError(values)));
+    EXPECT_CORRECT_FACTOR_JACOBIANS(zero, values, 1e-5, 1e-6);
+    EXPECT_CORRECT_FACTOR_JACOBIANS(fixed, values, 1e-5, 1e-6);
+    EXPECT_CORRECT_FACTOR_JACOBIANS(keyed, values, 1e-5, 1e-6);
+    CHECK_EXCEPTION(keyed.evaluateError(state), std::logic_error);
+    CHECK_EXCEPTION(keyed.leverArm(), std::logic_error);
+  };
+  check(pose, GPSFactor(1, measured, model),
+        GPSFactor(1, measured, leverArm, model),
+        GPSFactor(1, measured, 2, model));
+  check(NavState(pose, Vector3(4, 5, 6)), GPSFactor2(1, measured, model),
+        GPSFactor2(1, measured, leverArm, model),
+        GPSFactor2(1, measured, 2, model));
+  CHECK_EXCEPTION(GPSFactor(1, measured, 1, model), std::invalid_argument);
+  CHECK_EXCEPTION(GPSFactor2(1, measured, 1, model), std::invalid_argument);
+}
 
- // *************************************************************************
- int main() {
-   TestResult tr;
-   return TestRegistry::runAllTests(tr);
- }
- // *************************************************************************
+/* ************************************************************************* */
+// Estimate a single body-frame antenna offset from two independently known
+// poses.
+TEST(GPSFactor, SharedLeverArm) {
+  NonlinearFactorGraph graph;
+  Values initial;
+  const Key armKey = 2;
+  const auto model = noiseModel::Isotropic::Sigma(3, 0.1);
+  for (Key i : {0, 1}) {
+    const Pose3 pose(Rot3::Yaw(i), Point3(1, i, 3));
+    graph.addPrior(i, pose, noiseModel::Isotropic::Sigma(6, 0.01));
+    graph.emplace_shared<GPSFactor>(i, pose.transformFrom(example::leverArm),
+                                    armKey, model);
+    initial.insert(i, pose);
+  }
+  initial.insert(armKey, Point3(0, 0, 0));
+  const Values result = LevenbergMarquardtOptimizer(graph, initial).optimize();
+  EXPECT(assert_equal(example::leverArm, result.at<Point3>(armKey), 1e-6));
+}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+// The old constructors keep the state and lever arm key before the measurement.
+TEST(GPSFactor, LegacyConstructors) {
+  const auto model = noiseModel::Isotropic::Sigma(3, 0.1);
+  const Point3 gps(1, 2, 3);
+  EXPECT(GPSFactorArm(1, gps, example::leverArm, model)
+             .equals(GPSFactor(1, gps, example::leverArm, model)));
+  EXPECT(GPSFactor2Arm(1, gps, example::leverArm, model)
+             .equals(GPSFactor2(1, gps, example::leverArm, model)));
+  EXPECT(
+      GPSFactorArmCalib(1, 2, gps, model).equals(GPSFactor(1, gps, 2, model)));
+  EXPECT(GPSFactor2ArmCalib(1, 2, gps, model)
+             .equals(GPSFactor2(1, gps, 2, model)));
+}
+#endif
+
+// Interpolate a position and estimate heading and pitch from two GPS fixes.
+TEST(GPSData, init) {
+  // GPS Reading 1 will be ENU origin
+  double t1 = 84831;
+  Point3 NED1(0, 0, 0);
+  LocalCartesian enu(35.4393283333333, -119.062986666667, 275.54, kWGS84);
+
+  // GPS Readin 2
+  double t2 = 84831.5;
+  double E, N, U;
+  enu.Forward(35.4394633333333, -119.063146666667, 276.52, E, N, U);
+  Point3 NED2(N, E, -U);
+
+  // Estimate initial state
+  const auto [T, nV] = GPSFactor::EstimateState(t1, NED1, t2, NED2, 84831.0796);
+
+  // Check values values
+  EXPECT(assert_equal((Vector)Vector3(29.9575, -29.0564, -1.95993), nV, 1e-4));
+  EXPECT(assert_equal(Rot3::Ypr(-0.770131, 0.046928, 0), T.rotation(), 1e-5));
+  Point3 expectedT(2.38461, -2.31289, -0.156011);
+  EXPECT(assert_equal(expectedT, T.translation(), 1e-5));
+}
+
+// *************************************************************************
+// EstimateState divides by dt = t2 - t1; identical timestamps must throw
+// instead of producing NaN/inf velocity.
+TEST(GPSData, EstimateStateZeroDt) {
+  Point3 NED1(0, 0, 0);
+  Point3 NED2(1, 2, 3);
+  CHECK_EXCEPTION(
+      GPSFactor::EstimateState(84831.0, NED1, 84831.0, NED2, 84831.0),
+      std::invalid_argument);
+}
+
+// *************************************************************************
+int main() {
+  TestResult tr;
+  return TestRegistry::runAllTests(tr);
+}
+// *************************************************************************

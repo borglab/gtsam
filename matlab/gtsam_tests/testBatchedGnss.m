@@ -5,6 +5,18 @@ satellite = [0; 0; 10];
 huber = gtsam.noiseModel.mEstimator.Huber(1.345);
 key = gtsam.symbol('x', uint64(2^40 + 17));
 
+% A Point3 and a key select different GPS constructor overloads.
+offset = [0.1; 0.2; 0.3];
+noise = gtsam.noiseModel.Isotropic.Sigma(3, 0.1);
+fixed = gtsam.GPSFactor(0, offset, offset, noise);
+keyed = gtsam.GPSFactor(0, offset, key, noise);
+assert(norm(fixed.evaluateError(gtsam.Pose3())) < 1e-12);
+assert(norm(keyed.evaluateError(gtsam.Pose3(), offset)) < 1e-12);
+fixedNav = gtsam.GPSFactor2(0, offset, offset, noise);
+keyedNav = gtsam.GPSFactor2(0, offset, key, noise);
+assert(norm(fixedNav.evaluateError(gtsam.NavState())) < 1e-12);
+assert(norm(keyedNav.evaluateError(gtsam.NavState(), offset)) < 1e-12);
+
 % Observations are in meters and the ambiguity is in cycles.
 pose = gtsam.Pose3();
 ecefArm = gtsam.gnss.LeverArm(origin);

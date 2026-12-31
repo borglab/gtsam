@@ -4,7 +4,7 @@ style node_size=9mm factor_size=3.5mm label_font=small
 
 label0 = f_{\mathrm{GPS}}
 
-# GPSFactorArmCalib has an additional unknown lever arm.
+# GPSFactor connects the pose and the unknown lever arm.
 variable X (0,0) color=blue!18
 variable L (4,0) color=violet!18
 factor {X,L} (2,0) color=teal!75!black
