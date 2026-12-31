@@ -30,6 +30,7 @@
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/nonlinear/GaussNewtonOptimizer.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
+#include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/PriorFactor.h>
 #include <gtsam/nonlinear/Values.h>
@@ -43,6 +44,7 @@
 #include <Eigen/Eigenvalues>  // IWYU pragma: keep (SelfAdjointEigenSolver)
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <iostream>
 #include <memory>
@@ -94,6 +96,18 @@ struct WnoaInterpFactorFixture {
                                     StateData(P(3), V(3), 100 * timestep)};
   set<StateData> interpolatedStates = {StateData(P(1), V(1), timestep),
                                        StateData(P(4), V(4), timestep)};
+};
+
+// PriorFactor replaces a missing noise model with a unit one, this one does not
+struct NoModelPrior : public NoiseModelFactorN<Point3> {
+  Point3 prior;
+  NoModelPrior(Key key, const Point3& z)
+      : NoiseModelFactorN<Point3>(nullptr, key), prior(z) {}
+  using NoiseModelFactorN<Point3>::evaluateError;
+  Vector evaluateError(const Point3& p, OptionalMatrixType H) const override {
+    if (H) *H = I_3x3;
+    return p - prior;
+  }
 };
 
 const WnoaInterpFactorFixture& fixture() {
@@ -774,6 +788,88 @@ TEST(WnoaInterp, NoiseModelP3Btwn) {
 }
 
 /* *********************************************************************** */
+
+// A robust inner factor must match the Gaussian one with the robust weight
+TEST(WnoaInterp, RobustNoiseModel) {
+  const auto& data = fixture();
+  const set<StateData> estimated = {StateData(P(0), V(0), 0.0),
+                                    StateData(P(2), V(2), 1.0)};
+  const set<StateData> interpolated = {StateData(P(1), V(1), 0.4)};
+  const auto gaussian = noiseModel::Isotropic::Sigma(3, 0.1);
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.0);
+  const auto robust = noiseModel::Robust::Create(huber, gaussian);
+
+  Values values;
+  values.insert(P(0), data.p0_p3);
+  values.insert(V(0), data.v0_p3);
+  values.insert(P(2), Point3(1.0, 0.0, 0.0));
+  values.insert(V(2), data.v0_p3);
+
+  // One inlier and one outlier
+  for (const Point3& z : {Point3(0.41, 0.0, 0.0), Point3(3.0, -2.0, 1.0)}) {
+    const auto inner = std::make_shared<PriorFactor<Point3>>(P(1), z, gaussian);
+    const auto robustInner =
+        std::make_shared<PriorFactor<Point3>>(P(1), z, robust);
+    for (bool fixedNoise : {false, true}) {
+      const WnoaInterpFactor<Point3> plain(inner, estimated, interpolated,
+                                           data.Q_p3, fixedNoise);
+      const WnoaInterpFactor<Point3> factor(
+          robustInner, estimated, interpolated, data.Q_p3, fixedNoise);
+      const double distance = std::sqrt(2.0 * plain.error(values));
+      EXPECT_DOUBLES_EQUAL(huber->loss(distance), factor.error(values), 1e-9);
+
+      const double weight = huber->weight(distance);
+      const Matrix expected =
+          weight * plain.linearize(values)->augmentedInformation();
+      EXPECT(assert_equal(expected,
+                          factor.linearize(values)->augmentedInformation(),
+                          1e-6));
+      EXPECT(assert_equal(plain.noiseModel(values)->covariance(),
+                          factor.noiseModel(values)->covariance(), 1e-9));
+
+      // The graph with shared interpolation data must agree
+      NonlinearFactorGraph graph;
+      graph.push_back(robustInner);
+      const auto cached = interpolateWnoaFactorGraph<Point3>(
+          graph, estimated, interpolated, data.Q_p3, fixedNoise);
+      const auto simple = interpolateFactorGraph<Point3>(
+          graph, estimated, interpolated, data.Q_p3, fixedNoise);
+      EXPECT_DOUBLES_EQUAL(simple.error(values), cached.error(values), 1e-9);
+      EXPECT(assert_equal(*simple.linearize(values), *cached.linearize(values),
+                          1e-6));
+    }
+  }
+}
+
+// An inner factor without a noise model has unit covariance
+TEST(WnoaInterp, NullNoiseModel) {
+  const auto& data = fixture();
+  const set<StateData> estimated = {StateData(P(0), V(0), 0.0),
+                                    StateData(P(2), V(2), 1.0)};
+  const set<StateData> interpolated = {StateData(P(1), V(1), 0.4)};
+  const Point3 z(0.5, 0.2, 0.0);
+
+  Values values;
+  values.insert(P(0), data.p0_p3);
+  values.insert(V(0), data.v0_p3);
+  values.insert(P(2), Point3(1.0, 0.0, 0.0));
+  values.insert(V(2), data.v0_p3);
+
+  const auto none = std::make_shared<NoModelPrior>(P(1), z);
+  const auto unit = std::make_shared<PriorFactor<Point3>>(
+      P(1), z, noiseModel::Unit::Create(3));
+  CHECK(!none->noiseModel());
+  for (bool fixedNoise : {false, true}) {
+    const WnoaInterpFactor<Point3> factor(none, estimated, interpolated,
+                                          data.Q_p3, fixedNoise);
+    const WnoaInterpFactor<Point3> expected(unit, estimated, interpolated,
+                                            data.Q_p3, fixedNoise);
+    EXPECT_DOUBLES_EQUAL(expected.error(values), factor.error(values), 1e-9);
+    EXPECT(assert_equal(expected.linearize(values)->augmentedInformation(),
+                        factor.linearize(values)->augmentedInformation(),
+                        1e-9));
+  }
+}
 
 TEST(WnoaInterp, LinearizeSE3Btwn) {
   const auto& data = fixture();

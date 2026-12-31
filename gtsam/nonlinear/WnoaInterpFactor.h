@@ -444,13 +444,13 @@ class WnoaInterpFactor : public NoiseModelFactor {
    * Computes inner-factor jacobians and conditional covariances, then uses
    * them to form the effective Gaussian noise model that should be used for
    * whitening the residuals. If `fixed_noise_model_` is set this returns the
-   * base factor's Gaussian noise model unchanged.
+   * base factor's Gaussian noise model unchanged. If the inner factor has a
+   * robust noise model, this returns its Gaussian part, without the loss.
    */
   SharedGaussian noiseModel(Values& x) const {
     // if fixed noise then just return the standard gaussian model
     if (fixed_noise_model_) {
-      return std::dynamic_pointer_cast<noiseModel::Gaussian>(
-          Base::noiseModel());
+      return gaussianPart(Base::noiseModel());
     }
     // Call evaluate error to get inner Jacobians and convariances
     std::vector<Matrix> JacInner(inner_factor_->size());
@@ -458,7 +458,7 @@ class WnoaInterpFactor : public NoiseModelFactor {
     Vector b =
         -computeInterpolatedError(x, nullptr, &JacInner, &InterpCondCovs);
     // get interpolated noise model
-    return getInterpolatedNoiseModel(JacInner, InterpCondCovs);
+    return gaussianPart(getInterpolatedNoiseModel(JacInner, InterpCondCovs));
   }
 
   /**
@@ -481,11 +481,17 @@ class WnoaInterpFactor : public NoiseModelFactor {
   }
 
  private:
-  /// Compute unwhitened residual and matching Gaussian noise model.
-  noiseModel::Gaussian::shared_ptr eval(const Values& values,
-                                        PassedInterpData* passedInterpData,
-                                        Vector& b,
-                                        std::vector<Matrix>* A) const {
+  /// Return the Gaussian inside a possibly robust noise model.
+  static SharedGaussian gaussianPart(const SharedNoiseModel& model) {
+    if (auto robust = std::dynamic_pointer_cast<noiseModel::Robust>(model))
+      return gaussianPart(robust->noise());
+    return std::dynamic_pointer_cast<noiseModel::Gaussian>(model);
+  }
+
+  /// Compute the negated unwhitened residual and matching noise model.
+  SharedNoiseModel eval(const Values& values,
+                        PassedInterpData* passedInterpData, Vector& b,
+                        std::vector<Matrix>* A) const {
     if (A && (A->size() != size())) A->resize(size());
 
     return fixed_noise_model_ ? evalFixed(values, A, passedInterpData, b)
@@ -493,19 +499,18 @@ class WnoaInterpFactor : public NoiseModelFactor {
   }
 
   /// Compute residual/noise model for fixed-noise mode.
-  noiseModel::Gaussian::shared_ptr evalFixed(const Values& values,
-                                             std::vector<Matrix>* A,
-                                             PassedInterpData* passedInterpData,
-                                             Vector& b) const {
+  SharedNoiseModel evalFixed(const Values& values, std::vector<Matrix>* A,
+                             PassedInterpData* passedInterpData,
+                             Vector& b) const {
     b = -computeInterpolatedError(values, A, nullptr, nullptr,
                                   passedInterpData);
-    return std::dynamic_pointer_cast<noiseModel::Gaussian>(Base::noiseModel());
+    return Base::noiseModel();
   }
 
   /// Compute residual/noise model for interpolation-augmented noise.
-  noiseModel::Gaussian::shared_ptr evalInterp(
-      const Values& values, std::vector<Matrix>* A,
-      PassedInterpData* passedInterpData, Vector& b) const {
+  SharedNoiseModel evalInterp(const Values& values, std::vector<Matrix>* A,
+                              PassedInterpData* passedInterpData,
+                              Vector& b) const {
     std::vector<Matrix> jacInner(inner_factor_->size());
 
     if (passedInterpData) {
@@ -522,8 +527,8 @@ class WnoaInterpFactor : public NoiseModelFactor {
   /// Build a JacobianFactor from outer Jacobians and residual.
   std::shared_ptr<GaussianFactor> makeJacobianFactor(
       std::vector<Matrix>& A, Vector& b,
-      const noiseModel::Gaussian::shared_ptr& noise_model) const {
-    noise_model->WhitenSystem(A, b);
+      const SharedNoiseModel& noise_model) const {
+    if (noise_model) noise_model->WhitenSystem(A, b);
 
     std::vector<std::pair<Key, Matrix>> terms(size());
     for (size_t j = 0; j < size(); ++j) {
@@ -539,11 +544,9 @@ class WnoaInterpFactor : public NoiseModelFactor {
     return std::make_shared<JacobianFactor>(terms, b);
   }
 
-  /// Compute scalar error from residual and Gaussian noise model.
-  double loss(const Vector& b,
-              const noiseModel::Gaussian::shared_ptr& noise_model) const {
-    if (noise_model)
-      return noise_model->loss(noise_model->squaredMahalanobisDistance(b));
+  /// Compute scalar error from the negated residual and the noise model.
+  double loss(const Vector& b, const SharedNoiseModel& noise_model) const {
+    if (noise_model) return noise_model->loss(Vector(-b));
     return 0.5 * b.squaredNorm();
   }
 
@@ -767,8 +770,7 @@ class WnoaInterpFactor : public NoiseModelFactor {
   }
 
   /**
-   * @brief Build an augmented Gaussian noise model that accounts for GP
-   * interpolation.
+   * @brief Build an augmented noise model that accounts for GP interpolation.
    *
    * Starting from the inner factor's measurement covariance, this helper
    * computes the additional covariance induced by interpolating states and
@@ -776,29 +778,33 @@ class WnoaInterpFactor : public NoiseModelFactor {
    * The result is a Gaussian noise model with covariance
    * Cov_meas + sum(G_tau * Sigma_tau * G_tau^T), where G_tau are the inner
    * factor Jacobian blocks w.r.t. pose/vel and Sigma_tau are the conditional
-   * covariances of the interpolated states.
+   * covariances of the interpolated states. A robust loss of the inner factor
+   * is kept, and applied to the residual whitened with this covariance.
    *
    * @param Jacobians Vector of inner-factor Jacobian blocks (one per inner
    * key), in the same order as `inner_factor_->keys()`.
    * @param InterpCondCovs Map from `StateData` (interpolated) to its 2N x 2N
    *        conditional covariance matrix Sigma_tau.
-   * @return SharedGaussian A new Gaussian noise model with the augmented
-   * covariance.
+   * @return SharedNoiseModel A new noise model with the augmented covariance.
    */
-  SharedGaussian getInterpolatedNoiseModel(
+  SharedNoiseModel getInterpolatedNoiseModel(
       const std::vector<Matrix>& Jacobians,
       const std::unordered_map<StateData, Matrix2N>& InterpCondCovs) const {
-    // Get noise model of inner factor
-    noiseModel::Gaussian::shared_ptr noise_model_ptr =
-        std::dynamic_pointer_cast<noiseModel::Gaussian>(
-            inner_factor_->noiseModel());
-    // Check that the measurement noise is set up as a gaussian
-    assert(noise_model_ptr &&
-           "Noise model of inner factor must be noiseModel::Gaussian or "
-           "derivative");
-
     // Initialize new covariance with the existing measurement covariance
-    Matrix noise_cov = noise_model_ptr->covariance();
+    const SharedNoiseModel& inner_model = inner_factor_->noiseModel();
+    Matrix noise_cov;
+    if (inner_model) {
+      const SharedGaussian gaussian = gaussianPart(inner_model);
+      if (!gaussian)
+        throw std::invalid_argument(
+            "WnoaInterpFactor: the inner noise model must be Gaussian, or "
+            "Robust with a Gaussian inside");
+      noise_cov = gaussian->covariance();
+    } else {
+      // No noise model means unit covariance
+      const Eigen::Index rows = Jacobians.front().rows();
+      noise_cov = Matrix::Identity(rows, rows);
+    }
     const Eigen::Index err_dim = noise_cov.rows();
 
     // Use cached mapping from inner keys to indices for Jacobian lookup
@@ -829,8 +835,13 @@ class WnoaInterpFactor : public NoiseModelFactor {
       noise_cov += G_tau * Sigma_tau * G_tau.transpose();
     }
 
-    // Return interpolated noise model
-    return noiseModel::Gaussian::Covariance(noise_cov);
+    // Return interpolated noise model, with the loss of the inner factor
+    const SharedGaussian augmented =
+        noiseModel::Gaussian::Covariance(noise_cov);
+    if (auto robust =
+            std::dynamic_pointer_cast<noiseModel::Robust>(inner_model))
+      return noiseModel::Robust::Create(robust->robust(), augmented);
+    return augmented;
   }
 };
 
