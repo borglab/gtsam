@@ -1,0 +1,174 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
+// testRegistrationFactor.cpp
+// Verify fixed-correspondence costs, derivatives and pose recovery.
+// Author: inuex35
+
+#include <CppUnitLite/TestHarness.h>
+#include <gtsam/base/numericalDerivative.h>
+#include <gtsam/linear/GaussianFactor.h>
+#include <gtsam/nonlinear/ISAM2.h>
+#include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
+#include <gtsam/slam/RegistrationFactor.h>
+
+#include <limits>
+#include <stdexcept>
+
+using namespace gtsam;
+
+namespace registration {
+
+const Pose3 target(Rot3::RzRyRx(0.2, -0.1, 0.3), Point3(2, 1, -3));
+const Pose3 source(Rot3::RzRyRx(-0.1, 0.4, 0.2), Point3(1, -2, 3));
+
+RegistrationFactor::Correspondences matches() {
+  const Vector3 normal = Vector3(1, 2, -1).normalized();
+  const Vector3 direction = Vector3(2, -1, 3).normalized();
+  return {{{1, 2, 3}, {2, 1, 4}},
+          {{-1, 1, 2}, {3, -1, 2}, normal * normal.transpose()},
+          {{1, 0, -2},
+           {0, 2, 2},
+           Matrix3::Identity() - direction * direction.transpose()},
+          {{0, 2, 1},
+           {1, 3, 2},
+           Matrix3::Identity() + normal * normal.transpose()}};
+}
+
+// Compare the full augmented Hessian against independently differentiated
+// world-frame transforms, including the sign of the right-hand side.
+Matrix numericalSystem() {
+  Matrix result = Matrix::Zero(13, 13);
+  for (const auto& match : matches()) {
+    auto residual = [&](const Pose3& a, const Pose3& b) -> Vector3 {
+      return a.transformTo(b.transformFrom(match.source)) - match.target;
+    };
+    Matrix A(3, 13);
+    A << numericalDerivative21(residual, target, source),
+        numericalDerivative22(residual, target, source),
+        -residual(target, source);
+    result += A.transpose() * match.information * A;
+  }
+  return result;
+}
+
+// Mixed weights must contribute to both poses and their cross terms.
+TEST(RegistrationFactor, Binary) {
+  const RegistrationFactor factor(9, 2, matches());
+  Values values;
+  values.insert(9, target);
+  values.insert(2, source);
+  const Matrix expected = numericalSystem();
+  EXPECT_LONGS_EQUAL(12, factor.dim());
+  EXPECT_DOUBLES_EQUAL(0.5 * expected(12, 12), factor.error(values), 1e-10);
+  EXPECT(assert_equal(expected,
+                      factor.linearize(values)->augmentedInformation(), 1e-7));
+}
+
+// Fixing the target removes exactly the first six columns and rows.
+TEST(RegistrationFactor, FixedTarget) {
+  const RegistrationFactor factor(target, 2, matches());
+  Values values;
+  values.insert(2, source);
+  const Matrix expected = numericalSystem().bottomRightCorner(7, 7);
+  EXPECT_DOUBLES_EQUAL(0.5 * expected(6, 6), factor.error(values), 1e-10);
+  EXPECT(assert_equal(expected,
+                      factor.linearize(values)->augmentedInformation(), 1e-7));
+}
+
+// Translation along a plane or line leaves its projected cost unchanged.
+TEST(RegistrationFactor, ProjectedDistances) {
+  const Vector3 n = Vector3::UnitZ();
+  const Vector3 d = Vector3::UnitX();
+  const Point3 origin = Point3::Zero();
+  const RegistrationFactor factor(
+      Pose3(), 2,
+      {{origin, origin, n * n.transpose()},
+       {origin, origin, Matrix3::Identity() - d * d.transpose()}});
+  Values values;
+  values.insert(2, Pose3(Rot3(), Point3(5, 3, 2)));
+  // z^2 for the plane, plus y^2 + z^2 for the line.
+  EXPECT_DOUBLES_EQUAL(8.5, factor.error(values), 1e-12);
+  values.update(2, Pose3(Rot3(), Point3(-10, 3, 2)));
+  EXPECT_DOUBLES_EQUAL(8.5, factor.error(values), 1e-12);
+}
+
+// The point-to-point solution should agree with closed-form registration.
+TEST(RegistrationFactor, Align) {
+  Point3Pairs pairs;
+  RegistrationFactor::Correspondences points;
+  const Pose3 delta(Rot3::Ry(0.15), Point3(0.2, 0.1, -0.3));
+  for (const auto& match : matches()) {
+    const Point3 q = delta.transformFrom(match.source);
+    points.push_back({match.source, q});
+    pairs.emplace_back(q, match.source);
+  }
+  const auto expected = Pose3::Align(pairs);
+  CHECK(expected.has_value());
+  NonlinearFactorGraph graph;
+  graph.emplace_shared<RegistrationFactor>(target, 2, points);
+  Values initial;
+  initial.insert(2, target);
+  const Values result = LevenbergMarquardtOptimizer(graph, initial).optimize();
+  EXPECT(assert_equal(target.compose(*expected), result.at<Pose3>(2), 1e-6));
+}
+
+// A pure translation is recovered by one iSAM2 linearization with an anchor.
+TEST(RegistrationFactor, IncrementalTranslation) {
+  const Point3 offset(0.1, -0.2, 0.3);
+  RegistrationFactor::Correspondences points;
+  for (const auto& match : matches()) {
+    points.push_back({match.source, match.source + offset});
+  }
+  NonlinearFactorGraph graph;
+  graph.addPrior(9, target, noiseModel::Isotropic::Sigma(6, 0.1));
+  graph.emplace_shared<RegistrationFactor>(9, 2, points);
+  Values initial;
+  initial.insert(9, target);
+  initial.insert(2, target);
+  ISAM2 isam;
+  isam.update(graph, initial);
+  EXPECT(assert_equal(target.compose(Pose3(Rot3(), offset)),
+                      isam.calculateEstimate<Pose3>(2), 1e-8));
+}
+
+// A copy preserves all measurements, and equality distinguishes keys and
+// weights.
+TEST(RegistrationFactor, Clone) {
+  const RegistrationFactor factor(9, 2, matches());
+  EXPECT(factor.equals(*factor.clone()));
+  EXPECT(!factor.equals(RegistrationFactor(3, 4, matches())));
+  auto changed = matches();
+  changed[0].information *= 2;
+  EXPECT(!factor.equals(RegistrationFactor(9, 2, changed)));
+}
+
+// Reject invalid inputs at construction before they can corrupt a solve.
+TEST(RegistrationFactor, InvalidInputs) {
+  CHECK_EXCEPTION(RegistrationFactor(2, 2, matches()), std::invalid_argument);
+  CHECK_EXCEPTION(RegistrationFactor(target, 2, {}), std::invalid_argument);
+  auto bad = matches();
+  bad[0].information(0, 1) = 1;
+  CHECK_EXCEPTION(RegistrationFactor(1, 2, bad), std::invalid_argument);
+  bad[0].information(1, 0) = 2;
+  bad[0].information(0, 1) = 2;
+  CHECK_EXCEPTION(RegistrationFactor(1, 2, bad), std::invalid_argument);
+  bad = matches();
+  bad[0].source.x() = std::numeric_limits<double>::quiet_NaN();
+  CHECK_EXCEPTION(RegistrationFactor(target, 2, bad), std::invalid_argument);
+}
+
+}  // namespace registration
+
+int main() {
+  TestResult tr;
+  return TestRegistry::runAllTests(tr);
+}

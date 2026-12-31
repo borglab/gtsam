@@ -1,0 +1,145 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
+// RegistrationFactor.cpp
+// Weighted point registration and Gauss-Newton linearization.
+// Author: inuex35
+
+#include <gtsam/linear/HessianFactor.h>
+#include <gtsam/nonlinear/Values.h>
+#include <gtsam/slam/RegistrationFactor.h>
+
+#include <Eigen/Eigenvalues>
+#include <iostream>
+#include <stdexcept>
+#include <utility>
+
+namespace gtsam {
+namespace {
+
+RegistrationFactor::Correspondences checked(
+    RegistrationFactor::Correspondences matches) {
+  if (matches.empty()) {
+    throw std::invalid_argument(
+        "RegistrationFactor requires at least one match");
+  }
+  for (auto& match : matches) {
+    Matrix3& W = match.information;
+    if (!match.source.allFinite() || !match.target.allFinite() ||
+        !W.allFinite()) {
+      throw std::invalid_argument("RegistrationFactor requires finite matches");
+    }
+    if (!W.isApprox(W.transpose(), 1e-12)) {
+      throw std::invalid_argument(
+          "RegistrationFactor requires symmetric information");
+    }
+    W = (0.5 * W + 0.5 * W.transpose()).eval();
+    // Projectors can have small negative eigenvalues from roundoff.
+    const Eigen::SelfAdjointEigenSolver<Matrix3> solver(W,
+                                                        Eigen::EigenvaluesOnly);
+    if (solver.info() != Eigen::Success ||
+        solver.eigenvalues().minCoeff() < -1e-12 * W.cwiseAbs().maxCoeff()) {
+      throw std::invalid_argument(
+          "RegistrationFactor requires positive semidefinite information");
+    }
+  }
+  return matches;
+}
+
+}  // namespace
+
+RegistrationFactor::RegistrationFactor(Key targetKey, Key sourceKey,
+                                       Correspondences matches)
+    : NonlinearFactor(KeyVector{targetKey, sourceKey}),
+      correspondences_(checked(std::move(matches))) {
+  if (targetKey == sourceKey) {
+    throw std::invalid_argument(
+        "RegistrationFactor requires distinct pose keys");
+  }
+}
+
+RegistrationFactor::RegistrationFactor(const Pose3& fixedTargetPose,
+                                       Key sourceKey, Correspondences matches)
+    : NonlinearFactor(KeyVector{sourceKey}),
+      fixedTargetPose_(fixedTargetPose),
+      correspondences_(checked(std::move(matches))) {}
+
+Pose3 RegistrationFactor::relativePose(const Values& values,
+                                       OptionalJacobian<6, 6> Htarget) const {
+  const Pose3& source = values.at<Pose3>(back());
+  if (size() == 1) return fixedTargetPose_.between(source);
+  return values.at<Pose3>(front()).between(source, Htarget);
+}
+
+double RegistrationFactor::error(const Values& values) const {
+  const Pose3 delta = relativePose(values);
+  double cost = 0;
+  for (const auto& match : correspondences_) {
+    const Vector3 r = delta.transformFrom(match.source) - match.target;
+    cost += r.dot(match.information * r);
+  }
+  return 0.5 * cost;
+}
+
+std::shared_ptr<GaussianFactor> RegistrationFactor::linearize(
+    const Values& values) const {
+  Matrix6 Htarget;
+  const Pose3 delta = relativePose(values, Htarget);
+  Matrix6 G = Matrix6::Zero();
+  Vector6 g = Vector6::Zero();
+  double f = 0;
+  for (const auto& match : correspondences_) {
+    Matrix36 J;
+    const Vector3 r = delta.transformFrom(match.source, J) - match.target;
+    const Vector3 Wr = match.information * r;
+    G.noalias() += J.transpose() * match.information * J;
+    g.noalias() -= J.transpose() * Wr;
+    f += r.dot(Wr);
+  }
+
+  // With right perturbations, the source derivative of between is identity.
+  if (size() == 1) return std::make_shared<HessianFactor>(back(), G, g, f);
+  const Matrix6 cross = Htarget.transpose() * G;
+  return std::make_shared<HessianFactor>(front(), back(), cross * Htarget,
+                                         cross, Htarget.transpose() * g, G, g,
+                                         f);
+}
+
+NonlinearFactor::shared_ptr RegistrationFactor::clone() const {
+  return std::make_shared<RegistrationFactor>(*this);
+}
+
+bool RegistrationFactor::equals(const NonlinearFactor& other,
+                                double tol) const {
+  const auto* factor = dynamic_cast<const RegistrationFactor*>(&other);
+  if (!factor || !NonlinearFactor::equals(other, tol) ||
+      dim() != factor->dim() ||
+      !fixedTargetPose_.equals(factor->fixedTargetPose_, tol))
+    return false;
+  for (size_t i = 0; i < correspondences_.size(); ++i) {
+    const auto& a = correspondences_[i];
+    const auto& b = factor->correspondences_[i];
+    if (!(a.source - b.source).isZero(tol) ||
+        !(a.target - b.target).isZero(tol) ||
+        !(a.information - b.information).isZero(tol))
+      return false;
+  }
+  return true;
+}
+
+void RegistrationFactor::print(const std::string& s,
+                               const KeyFormatter& formatter) const {
+  printKeys(s + "RegistrationFactor", formatter);
+  std::cout << "  matches: " << correspondences_.size() << '\n';
+  if (size() == 1) fixedTargetPose_.print("  world_T_target");
+}
+
+}  // namespace gtsam

@@ -8,6 +8,37 @@ These are fundamental factor types often used as building blocks in SLAM.
 -   [PriorFactor](../nonlinear/doc/PriorFactor.ipynb) : A prior belief about a variable, expressed as a Gaussian on its value.
 -   [BetweenFactor](doc/BetweenFactor.ipynb) : Represents relative measurements between two poses or other Lie group variables (e.g., derived from [odometry](https://en.wikipedia.org/wiki/Odometry)).
 
+### Registration with fixed point correspondences
+
+Use [RegistrationFactor](RegistrationFactor.h) to add a batch of matched points to a pose graph.
+The keys are ordered **target, source**. Each match contains a **source point,
+target point** and an optional information matrix in the target frame.
+Both poses transform local coordinates to world coordinates.
+
+```cpp
+using Factor = gtsam::RegistrationFactor;
+const gtsam::Vector3 n = gtsam::Vector3::UnitZ();
+const gtsam::Vector3 d = gtsam::Vector3::UnitX();
+Factor::Correspondences matches{
+    {{1, 2, 3}, {2, 2, 3}},
+    {{1, 0, 0}, {2, 0, 0}},
+    {{0, 1, 2}, {1, 1, 2}, n * n.transpose()},
+    {{0, 0, 1}, {1, 0, 1}, gtsam::Matrix3::Identity() - d * d.transpose()}
+};
+graph.emplace_shared<Factor>(targetKey, sourceKey, std::move(matches));
+```
+
+For a known map pose, pass `world_T_target` in place of `targetKey`.
+The residual is `r = world_T_target.transformTo(world_T_source * source) - target`.
+Each match contributes `0.5 * r.dot(W * r)`. Use unit normals and directions
+for plane and line projectors. A fixed anisotropic weight can also represent
+an inverse covariance computed outside the factor. Supply enough independent
+constraints to determine the pose and anchor the graph when both poses vary.
+
+Linearization accumulates a 6-by-6 system for the relative pose and maps it
+to the pose keys once per batch. Correspondence search and weight updates
+belong to the caller. If either changes, replace the factor.
+
 ## Visual SLAM/SfM Factors
 
 Factors specifically designed for visual data (camera measurements).
