@@ -24,7 +24,9 @@ virtual class GPSFactor : gtsam::NoiseModelFactor {
 
   const gtsam::Point3& measurementIn() const;
   const gtsam::Point3& leverArm() const;
+  @pybind_lambda
   gtsam::Vector evaluateError(const gtsam::Pose3& nTb) const;
+  @pybind_lambda
   gtsam::Vector3 evaluateError(const gtsam::Pose3& nTb,
                                const gtsam::Point3& leverArm) const;
   void serialize() const;
@@ -40,7 +42,9 @@ virtual class GPSFactor2 : gtsam::NoiseModelFactor {
 
   const gtsam::Point3& measurementIn() const;
   const gtsam::Point3& leverArm() const;
+  @pybind_lambda
   gtsam::Vector evaluateError(const gtsam::NavState& nTb) const;
+  @pybind_lambda
   gtsam::Vector3 evaluateError(const gtsam::NavState& nTb,
                                const gtsam::Point3& leverArm) const;
   void serialize() const;
