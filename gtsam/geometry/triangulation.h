@@ -40,7 +40,9 @@
 
 namespace gtsam {
 
-/// Exception thrown by triangulateDLT when SVD returns rank < 3
+/// Exception thrown by triangulateDLT when SVD returns rank < 3 or a landmark
+/// at infinity, and by the nonlinear refinement when it cannot determine the
+/// landmark
 class GTSAM_EXPORT TriangulationUnderconstrainedException: public std::runtime_error {
 public:
   TriangulationUnderconstrainedException() :
@@ -177,6 +179,8 @@ std::pair<NonlinearFactorGraph, Values> triangulationGraph(
  * @param values initial values
  * @param landmarkKey to refer to landmark
  * @return refined Point3
+ * @throws TriangulationUnderconstrainedException if the landmark is
+ * undetermined
  */
 GTSAM_EXPORT Point3 optimize(const NonlinearFactorGraph& graph,
     const Values& values, Key landmarkKey);

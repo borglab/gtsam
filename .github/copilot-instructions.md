@@ -301,9 +301,10 @@ class belongs in the same file as its derived classes or in an earlier file.
   it runs only when the pivots or the diagonal suggest a weak direction, and
   it skips components with hard constraints. Check the Jacobian for
   unconstrained motions when a missing prior or gauge is suspected.
-* LM retries indeterminate solves with increased damping. It can return the
-  last accepted estimate when damping is exhausted. Enable termination
-  verbosity to distinguish this case from an ordinary rejected step.
+* LM retries indeterminate solves with increased damping. When damping is
+  exhausted, it throws if no step was accepted yet and otherwise returns the
+  last accepted estimate. Enable termination verbosity to distinguish the
+  latter case from an ordinary rejected step.
 * Preserve the failing nonlinear graph, values, and ordering. Linearize at
   those values, request the Jacobian with an explicit ordering, and inspect its
   singular spectrum and null space. Prefer Jacobian rank analysis over a

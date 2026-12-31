@@ -1473,8 +1473,14 @@ TEST(NonlinearOptimizer, RetryDiagnosticsAndDiagonalReuse) {
       RetryingLM optimizer(graph, initial, params);
       std::ostringstream captured;
       auto* previous = std::cout.rdbuf(captured.rdbuf());
-      optimizer.iterate();
+      bool reported = false;
+      try {
+        optimizer.iterate();
+      } catch (const IndeterminateSystemException& failure) {
+        reported = failure.nearbyVariable() == X(0);
+      }
       std::cout.rdbuf(previous);
+      EXPECT(reported);
       LONGS_EQUAL(2, optimizer.getInnerIterations());
       LONGS_EQUAL(1, optimizer.passes);
       DOUBLES_EQUAL(1.0, optimizer.values().at<double>(X(0)), 0.0);
@@ -1486,7 +1492,7 @@ TEST(NonlinearOptimizer, RetryDiagnosticsAndDiagonalReuse) {
         EXPECT(captured.str().empty());
       }
       if (!verbose) {
-        optimizer.iterate();
+        CHECK_EXCEPTION(optimizer.iterate(), IndeterminateSystemException);
         LONGS_EQUAL(2, optimizer.passes);
       }
     }
@@ -1494,6 +1500,110 @@ TEST(NonlinearOptimizer, RetryDiagnosticsAndDiagonalReuse) {
 }
 
 }  // namespace pivot_regression
+/* ************************************************************************* */
+
+/* ************************************************************************* */
+namespace lm_unsolvable_start_fixture {
+using symbol_shorthand::B;
+
+// Receiver clock biases in seconds. Only the difference of the last two is
+// measured, and even the largest default damping of 1e5 is negligible next to
+// their information of 1e17.
+NonlinearFactorGraph clockGraph() {
+  constexpr double kSpeedOfLight = 299792458.0;
+  NonlinearFactorGraph graph;
+  graph.addPrior(B(0), 1e-7,
+                 noiseModel::Isotropic::Sigma(1, 3.0 / kSpeedOfLight));
+  graph.emplace_shared<BetweenFactor<double>>(
+      B(1), B(2), 0.0, noiseModel::Isotropic::Sigma(1, 1.0 / kSpeedOfLight));
+  return graph;
+}
+
+Values clockValues() {
+  Values values;
+  for (Key key : {B(0), B(1), B(2)}) values.insert(key, 0.0);
+  return values;
+}
+
+// Cholesky squares the condition number, so no allowed damping makes the graph
+// solvable. The undetermined clock is reported, as in Gauss-Newton and Dogleg,
+// instead of returning the initial estimate as if it were the solution.
+TEST(LevenbergMarquardtOptimizer, ReportsUnsolvableStart) {
+  for (const std::string solver :
+       {"SEQUENTIAL_CHOLESKY", "MULTIFRONTAL_CHOLESKY",
+        "MULTIFRONTAL_SOLVER"}) {
+    LevenbergMarquardtParams params;
+    params.setLinearSolverType(solver);
+    LevenbergMarquardtOptimizer optimizer(clockGraph(), clockValues(), params);
+    try {
+      optimizer.optimize();
+      FAIL("expected an indeterminate system");
+    } catch (const IndeterminateSystemException& failure) {
+      EXPECT(failure.nearbyVariable() == B(1) ||
+             failure.nearbyVariable() == B(2));
+    }
+    // The initial estimate stays available to a caller that wants it.
+    EXPECT(assert_equal(clockValues(), optimizer.values(), 1e-15));
+  }
+}
+
+// QR, or damping relative to the Hessian diagonal, solves the same graph.
+TEST(LevenbergMarquardtOptimizer, SolvesUndeterminedClocks) {
+  for (const std::string solver :
+       {"SEQUENTIAL_QR", "MULTIFRONTAL_QR", "SEQUENTIAL_CHOLESKY",
+        "MULTIFRONTAL_CHOLESKY", "MULTIFRONTAL_SOLVER"}) {
+    LevenbergMarquardtParams params;
+    params.setLinearSolverType(solver);
+    const bool isQR = solver.find("QR") != std::string::npos;
+    params.setDiagonalDamping(!isQR);
+    LevenbergMarquardtOptimizer optimizer(clockGraph(), clockValues(), params);
+    DOUBLES_EQUAL(1e-7, optimizer.optimize().at<double>(B(0)), 1e-12);
+  }
+}
+
+// A single NaN measurement is reported at its variable.
+TEST(LevenbergMarquardtOptimizer, ReportsNaNMeasurement) {
+  const auto model = noiseModel::Isotropic::Sigma(1, 1.0);
+  NonlinearFactorGraph graph;
+  graph.addPrior(X(0), 1.0, model);
+  graph.addPrior(X(1), std::numeric_limits<double>::quiet_NaN(), model);
+  Values initial;
+  initial.insert(X(0), 0.0);
+  initial.insert(X(1), 0.0);
+  try {
+    LevenbergMarquardtOptimizer(graph, initial).optimize();
+    FAIL("expected an indeterminate system");
+  } catch (const IndeterminateSystemException& failure) {
+    EXPECT(failure.nearbyVariable() == X(1));
+  }
+}
+
+// Cannot solve any system after the first accepted step.
+struct FailingAfterFirstStep : LevenbergMarquardtOptimizer {
+  using LevenbergMarquardtOptimizer::LevenbergMarquardtOptimizer;
+
+  VectorValues solve(const GaussianFactorGraph& graph,
+                     const NonlinearOptimizerParams& params) const override {
+    if (iterations() > 0) throw IndeterminateSystemException(X(0));
+    return NonlinearOptimizer::solve(graph, params);
+  }
+};
+
+// A failure after an accepted step keeps the last accepted estimate.
+TEST(LevenbergMarquardtOptimizer, KeepsAcceptedEstimate) {
+  NonlinearFactorGraph graph;
+  graph.addPrior(X(0), 0.0, noiseModel::Isotropic::Sigma(1, 1.0));
+  Values initial;
+  initial.insert(X(0), 1.0);
+  LevenbergMarquardtParams params;
+  params.lambdaInitial = 1.0;
+  FailingAfterFirstStep optimizer(graph, initial, params);
+  // With unit information and unit damping the first step covers half the way.
+  DOUBLES_EQUAL(0.5, optimizer.optimize().at<double>(X(0)), 1e-9);
+  LONGS_EQUAL(1, optimizer.iterations());
+}
+
+}  // namespace lm_unsolvable_start_fixture
 /* ************************************************************************* */
 
 /* ************************************************************************* */
