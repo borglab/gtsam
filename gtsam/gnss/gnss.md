@@ -69,6 +69,28 @@ Keep the original observations so you can rebuild a graph if a Boost archive or 
 
 See [Inspecting a batch](#inspecting-a-batch) for examples of reweighting and looking up the keys of an observation.
 
+(gnss-corrections)=
+### Corrections to apply first
+
+The factors model the geometric range on a rotating Earth, clocks and ambiguities.
+Only the PPP factors also model the ionosphere and the wet troposphere.
+No factor models the other effects in this table, so correct the input first if your application needs it.
+
+| Effect | Size | What to correct |
+| --- | --- | --- |
+| [Ionosphere](https://gssc.esa.int/navipedia/index.php/Ionospheric_Delay), unless you use the PPP factors | Up to tens of meters | Code and phase, with opposite signs |
+| [Relativity in eccentric orbits](https://gssc.esa.int/navipedia/index.php/Relativistic_Clock_Correction) | 14 m at an eccentricity of 0.02 (GPS), 65 m at 0.075 (QZSS) | Satellite clock bias, except for GLONASS, whose navigation message includes it |
+| [Hydrostatic troposphere](https://gssc.esa.int/navipedia/index.php/Tropospheric_Delay) | 2.3 m at the zenith, 13 m at an elevation of 10° | Code and phase |
+| [Instrumental delay](https://gssc.esa.int/navipedia/index.php/Instrumental_Delay) of the satellite | Up to several meters | Satellite clock bias, for code on a single frequency |
+| [Satellite antenna offset](https://gssc.esa.int/navipedia/index.php/Satellite_Antenna_Phase_Centre) | About 1 to 3 m | Precise orbits, which refer to the center of mass |
+| [Wet troposphere](https://gssc.esa.int/navipedia/index.php/Tropospheric_Delay), unless you use the PPP factors | Up to 40 cm at the zenith | Code and phase |
+| [Solid Earth tides](https://gssc.esa.int/navipedia/index.php/Solid_Tides) | Up to 30 cm | Code and phase, or the position estimated at each epoch |
+| [Phase wind-up](https://gssc.esa.int/navipedia/index.php/Carrier_Phase_Wind-up_Effect) | One cycle per turn of an antenna | Phase |
+| [Receiver antenna](https://gssc.esa.int/navipedia/index.php/Receiver_Antenna_Phase_Centre) | Centimeters | Lever arm, or code and phase |
+| [Gravitational delay](https://gssc.esa.int/navipedia/index.php/Relativistic_Path_Range_Effect) | Less than 2 cm | Code and phase |
+
+Differences to a nearby base station cancel most of them, but not the effect of two different antennas.
+
 (gnss-standalone)=
 ## 1. Standalone positioning
 

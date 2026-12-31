@@ -55,6 +55,7 @@ struct Pseudorange {
 
 Supply satellite coordinates with any orbit corrections already applied, and account for the satellite clock bias exactly once (setting $b_s=0$ if the measurement already includes that correction).
 In other words, apply known signal and atmospheric corrections before constructing the model, leaving only the delays estimated by the graph inside the measurement.
+The [GNSS guide](../gnss.md#gnss-corrections) lists these corrections and their sizes.
 
 ### 1.2. `CarrierPhase`
 
