@@ -239,7 +239,9 @@ namespace gtsam {
       /**
        * A Gaussian noise model created by specifying a covariance matrix.
        * @param covariance The square covariance Matrix
-       * @param smart check if can be simplified to derived class
+       * @param smart check if can be simplified to derived class. A singular
+       * covariance has no inverse, so this keeps only its variances, if all of
+       * them are positive.
        */
       static shared_ptr Covariance(const Matrix& covariance, bool smart = true);
 
@@ -840,7 +842,8 @@ namespace gtsam {
 #endif
     };
 
-    // Helper function
+    /// Return the diagonal of a covariance or information matrix if none of its
+    /// correlations is above 1e-9, whatever the units of its variables.
     GTSAM_EXPORT std::optional<Vector> checkIfDiagonal(const Matrix& M);
 
     /// Create

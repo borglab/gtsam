@@ -46,28 +46,26 @@ void updateAb(MATRIX& Ab, int j, const Vector& a, const Vector& rd) {
 }
 
 /* ************************************************************************* */
-// check *above the diagonal* for non-zero entries
-std::optional<Vector> checkIfDiagonal(const Matrix& M) {
-  size_t m = M.rows(), n = M.cols();
-  assert(m > 0);
-  // check all non-diagonal entries
-  bool full = false;
-  size_t i, j;
-  for (i = 0; i < m; i++)
-    if (!full)
-      for (j = i + 1; j < n; j++)
-        if (std::abs(M(i, j)) > 1e-9) {
-          full = true;
-          break;
-        }
-  if (full) {
-    return {};
-  } else {
-    Vector diagonal(n);
-    for (j = 0; j < n; j++)
-      diagonal(j) = M(j, j);
-    return diagonal;
+// Check *above the diagonal* for entries that aren't negligible next to
+// scale(i, j). A fixed threshold would depend on the units of the variables:
+// clock states in seconds have covariances far below 1e-9.
+template <typename SCALE>
+static bool isDiagonal(const Matrix& M, const SCALE& scale) {
+  for (Eigen::Index i = 0; i < M.rows(); ++i) {
+    for (Eigen::Index j = i + 1; j < M.cols(); ++j) {
+      if (std::abs(M(i, j)) > 1e-9 * scale(i, j)) return false;
+    }
   }
+  return true;
+}
+
+/* ************************************************************************* */
+std::optional<Vector> checkIfDiagonal(const Matrix& M) {
+  assert(M.rows() > 0);
+  const Vector scale = M.diagonal().cwiseAbs().cwiseSqrt();
+  if (!isDiagonal(M, [&](auto i, auto j) { return scale(i) * scale(j); }))
+    return {};
+  return M.diagonal();
 }
 
 /* ************************************************************************* */
@@ -87,11 +85,9 @@ Gaussian::shared_ptr Gaussian::SqrtInformation(const Matrix& R, bool smart) {
   size_t m = R.rows(), n = R.cols();
   if (m != n)
     throw invalid_argument("Gaussian::SqrtInformation: R not square");
-  if (smart) {
-    std::optional<Vector> diagonal = checkIfDiagonal(R);
-    if (diagonal)
-      return Diagonal::Sigmas(diagonal->array().inverse(), true);
-  }
+  // An entry of R has the same units as the diagonal entry of its column.
+  if (smart && isDiagonal(R, [&](auto, auto j) { return std::abs(R(j, j)); }))
+    return Diagonal::Sigmas(R.diagonal().cwiseInverse(), true);
   // NOTE(frank): only reaches here if !(smart && diagonal)
   return std::make_shared<Gaussian>(R.rows(), R);
 }
@@ -125,11 +121,27 @@ Gaussian::shared_ptr Gaussian::Covariance(const Matrix& covariance,
   if (variances)
     return Diagonal::Variances(*variances, true);
   else {
-    // NOTE: if cov = L'*L, then the square root information R can be found by
-    // QR, as L.inverse() = Q*R, with Q some rotation matrix. However, R has
-    // annoying sign flips with respect the simpler Information(inv(cov)),
-    // hence we choose the simpler path here:
-    return Information(covariance.inverse(), false);
+    // If covariance = U*U' with an upper-triangular U, then R = inv(U). In
+    // reverse order, U is the lower-triangular Cholesky factor. Unlike for
+    // inv(covariance), the units of the variables don't affect the accuracy.
+    const Eigen::LLT<Matrix> llt(covariance.reverse());
+    const bool failed = llt.info() != Eigen::Success;
+
+    // The squared diagonal of U is the part of each variance that the later
+    // variables don't explain. If only roundoff is left, U has no inverse, for
+    // example for an ImuFactor with one measurement and no integration
+    // covariance. Keep only the variances then.
+    const Eigen::ArrayXd variance = covariance.diagonal().reverse();
+    const Eigen::ArrayXd unexplained = llt.matrixLLT().diagonal().cwiseAbs2();
+    const double roundoff = 4.0 * n * std::numeric_limits<double>::epsilon();
+    const bool singular = failed || (unexplained <= roundoff * variance).any();
+    if (smart && singular && (variance > 0.0).all())
+      return Diagonal::Variances(covariance.diagonal(), true);
+
+    Matrix R = Matrix::Identity(n, n);
+    llt.matrixL().solveInPlace(R);
+    if (failed) R.setConstant(std::numeric_limits<double>::quiet_NaN());
+    return std::make_shared<Gaussian>(n, Matrix(R.reverse()));
   }
 }
 
