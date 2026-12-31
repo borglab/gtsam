@@ -92,55 +92,27 @@ They differ in what they measure and which inputs they estimate:
 
 ### Vehicle constraint frame calibration
 
-The vehicle constraint frame is one `Pose3` in body coordinates:
-its translation is the lever arm and its rotation defines the constraint axes.
-Pass the frame directly when it is known, or pass a key to estimate it.
+The vehicle frame is a `Pose3` in body coordinates: its translation is the
+lever arm and its rotation defines the constraint axes.
 
 ```cpp
 const gtsam::Pose3 body_P_vehicle(mountRotation, leverArm);
-graph.add(gtsam::NhcFactor(x, v, omega, body_P_vehicle, noise));
+graph.add(gtsam::NhcFactor(x, v, omega, body_P_vehicle, noise));  // Fixed
 
 initial.insert(key, body_P_vehicle);
-graph.add(gtsam::NhcFactor(x, v, omega, key, noise));
+graph.add(gtsam::NhcFactor(x, v, omega, key, noise));  // Estimated
 ```
 
-```python
-body_P_vehicle = gtsam.Pose3(mount_rotation, lever_arm)
-graph.add(gtsam.NhcFactor(x, v, omega, body_P_vehicle, noise))
+Reuse one key for constant calibration, or connect per-epoch Pose3 keys
+with `BetweenFactor<Pose3>` for a random walk. NHC alone cannot observe all
+six degrees of freedom (e.g., roll about the forward axis). Use priors or
+independent measurements for poorly constrained components. A prior with
+nonzero sigmas does not fix components exactly.
 
-initial.insert(key, body_P_vehicle)
-graph.add(gtsam.NhcFactor(x, v, omega, key, noise))
-```
-
-NHC alone cannot observe every component of the frame. For example, roll
-about the forward axis is unobservable in ideal forward motion. Add
-independent measurements or a prior on poorly constrained components.
-The following illustrative prior is expressed in the local coordinates of
-the nominal Pose3 (radians and metres); it constrains roll and translation
-more strongly than pitch and yaw, but does not fix them exactly.
-
-```cpp
-gtsam::Vector6 sigmas;
-sigmas << 0.001, 0.1, 0.1, 0.001, 0.001, 0.001;
-graph.addPrior(key, body_P_vehicle,
-               gtsam::noiseModel::Diagonal::Sigmas(sigmas));
-```
-
-Reuse one key at every epoch for a time-invariant frame. To model a
-time-varying frame, use one Pose3 key for each epoch and connect successive
-keys with `BetweenFactor<Pose3>` and an appropriate random-walk noise model.
-The full transformation is estimated in both cases.
-
-This uses the same frame convention and analytic `VelocityAtFrame`
-Jacobians as `BodyVelocityFactorCalib`. Share a calibration key only when
-both factors refer to the same physical frame. In fixed-lag estimation,
-a shared key can remain active while its linearization point is fixed by
-marginalization; a time-varying model uses new keys that can be relinearized.
-
-The previous split lever-arm and pitch/yaw estimation constructors are
-replaced by the keyed Pose3 constructor. The fixed lever-arm and rotation
-constructor remains available. NHC archives written with the old
-parameterization must be rebuilt.
+The frame convention matches `BodyVelocityFactorCalib`; share a key only
+when both factors refer to the same physical frame. The fixed lever-arm and
+rotation constructor remains available; the old split estimation constructors
+are replaced by the keyed Pose3 constructor. Old NHC archives must be rebuilt.
 
 ### Magnetic Field Integration
 
