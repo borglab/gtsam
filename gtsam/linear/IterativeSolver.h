@@ -90,7 +90,8 @@ public:
   virtual ~IterativeSolver() {
   }
 
-  /* interface to the nonlinear optimizer, without metadata, damping and initial estimate */
+  /* interface to the nonlinear optimizer, without metadata, damping and initial estimate.
+   * Without metadata, the variables are ordered with COLAMD. */
   GTSAM_EXPORT VectorValues optimize(const GaussianFactorGraph &gfg,
       const KeyInfo* = nullptr,
       const std::map<Key, Vector>* lambda = nullptr);
