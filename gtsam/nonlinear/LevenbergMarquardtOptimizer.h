@@ -99,9 +99,17 @@ public:
   /// @name Advanced interface
   /// @{
 
-  /** 
-   * Perform a single iteration, returning GaussianFactorGraph corresponding to 
+  /**
+   * Perform a single iteration, returning GaussianFactorGraph corresponding to
    * the linearized factor graph.
+   *
+   * When a damped system cannot be solved, the damping is increased up to
+   * lambdaUpperBound. If that limit is reached after at least one accepted
+   * step, the last accepted estimate is kept.
+   *
+   * @throws IndeterminateSystemException if the limit is reached before any
+   * step was accepted and the last system could not be solved. values() then
+   * still holds the initial estimate.
    */
   GaussianFactorGraph::shared_ptr iterate() override;
 
