@@ -764,6 +764,7 @@ void save2D(const NonlinearFactorGraph &graph, const Values &config,
             const std::string &filename, const DatasetWriteOptions &options) {
 
   std::fstream stream(filename.c_str(), std::fstream::out);
+  stream.exceptions(std::ios::failbit | std::ios::badbit);
   const int defaultDigits = static_cast<int>(stream.precision());
   const DoubleWriter writeVertex(stream, options.vertexPrecision,
                                  defaultDigits);
@@ -839,6 +840,7 @@ void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
 void writeG2o(const NonlinearFactorGraph &graph, const Values &estimate,
               const std::string &filename, const DatasetWriteOptions &options) {
   std::fstream stream(filename.c_str(), std::fstream::out);
+  stream.exceptions(std::ios::failbit | std::ios::badbit);
   const int defaultDigits = static_cast<int>(stream.precision());
   const DoubleWriter writeVertex(stream, options.vertexPrecision,
                                  defaultDigits);
