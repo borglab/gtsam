@@ -30,6 +30,8 @@
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/slam/StereoFactor.h>
 
+#include <limits>
+
 using namespace std;
 using namespace gtsam;
 
@@ -587,6 +589,17 @@ TEST(triangulation, twoIdenticalPoses) {
 
   CHECK_EXCEPTION(triangulatePoint3<Cal3_S2>(poses, kSharedCal, measurements),
                   TriangulationUnderconstrainedException);
+}
+
+//******************************************************************************
+// Linear triangulation returns this initial point for exactly parallel rays.
+TEST(triangulation, refinementFromInfinity) {
+  constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+  const Point3 initial(kNaN, kNaN, std::numeric_limits<double>::infinity());
+
+  CHECK_EXCEPTION(
+      triangulateNonlinear<Cal3_S2>(kPoses, kSharedCal, kMeasurements, initial),
+      TriangulationUnderconstrainedException);
 }
 
 //******************************************************************************

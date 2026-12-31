@@ -334,7 +334,10 @@ Read clocks with `calculateBestEstimate()`.
 `DopplerFactor` determines changes of the clock bias but not the bias itself.
 In a graph without code or carrier phase, the prior on the first bias does not influence the velocity, so give it a small standard deviation such as 1 ns.
 With 10 µs or more, Cholesky factorization can reject the clock as undetermined.
-Gauss-Newton and iSAM2 then throw an exception, but Levenberg-Marquardt returns the initial estimate, because its default damping has almost no effect on a variable in seconds.
+All optimizers then throw an exception.
+The default damping of Levenberg-Marquardt does not prevent this, because it has almost no effect on a variable in seconds.
+If the prior has to stay weak, use `params.setDiagonalDamping(True)`, which scales the damping to each variable.
+The same happens in a graph with code if Doppler connects some epochs without code only to each other.
 `SingleDifferenceDopplerFactor` needs no clock.
 
 ### Graduated non-convexity

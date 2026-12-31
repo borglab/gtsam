@@ -190,9 +190,12 @@ Point3 optimize(const NonlinearFactorGraph& graph, const Values& values,
   params.linearSolverType = NonlinearOptimizerParams::MULTIFRONTAL_CHOLESKY;
 
   LevenbergMarquardtOptimizer optimizer(graph, values, params);
-  Values result = optimizer.optimize();
-
-  return result.at<Point3>(landmarkKey);
+  try {
+    return optimizer.optimize().at<Point3>(landmarkKey);
+  } catch (const IndeterminateSystemException&) {
+    // For example, if parallel rays put the initial estimate at infinity.
+    throw TriangulationUnderconstrainedException();
+  }
 }
 
 }  // namespace gtsam
