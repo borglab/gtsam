@@ -138,10 +138,9 @@ namespace gtsam {
     }
 
     /// Evaluate error h(x)-z and optionally derivatives
-    Vector2 evaluateError(
-        const Pose3& pose, const Point3& point,
-        typename Base::template Jacobian<1> H1,
-        typename Base::template Jacobian<2> H2) const override {
+    Vector2 evaluateError(const Pose3& pose, const Point3& point,
+                          OptionalJacobian<2, 6> H1,
+                          OptionalJacobian<2, 3> H2) const override {
       try {
         if(body_P_sensor_) {
           if(H1) {

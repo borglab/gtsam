@@ -125,11 +125,10 @@ namespace gtsam {
     }
 
     /// Evaluate error h(x)-z and optionally derivatives
-    Vector2 evaluateError(
-        const Pose3& pose, const Pose3& transform, const Point3& point,
-        typename Base::template Jacobian<1> H1,
-        typename Base::template Jacobian<2> H2,
-        typename Base::template Jacobian<3> H3) const override {
+    Vector2 evaluateError(const Pose3& pose, const Pose3& transform,
+                          const Point3& point, OptionalJacobian<2, 6> H1,
+                          OptionalJacobian<2, 6> H2,
+                          OptionalJacobian<2, 3> H3) const override {
       try {
         Matrix6 Dpose, Dtransform;
         const Pose3 sensor = pose.compose(transform, H1 ? &Dpose : nullptr,
