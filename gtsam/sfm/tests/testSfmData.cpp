@@ -21,6 +21,13 @@
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/sfm/SfmData.h>
 
+#ifdef __linux__
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+
+#include <fstream>
+#endif
+
 #include <stdexcept>
 
 using namespace std;
@@ -155,6 +162,30 @@ TEST(dataSet, gtsam2openGL) {
 }
 
 /* ************************************************************************* */
+#ifdef __linux__
+// The full device opens normally but rejects writes, including the BAL header.
+TEST(dataSet, writeBALReportsWriteFailure) {
+  constexpr const char* path = "/dev/full";
+  struct stat device {};
+  if (lstat(path, &device) != 0 || !S_ISCHR(device.st_mode) ||
+      major(device.st_rdev) != 1 || minor(device.st_rdev) != 7)
+    return;
+
+  // Confirm a successful open so the existing open check cannot pass this test.
+  std::ofstream output(path);
+  CHECK(output.is_open());
+  output.close();
+
+  SfmData data;
+  data.addCamera(SfmCamera(Pose3(), Cal3Bundler(500, 0, 0)));
+  Values values;
+  values.insert(0, Pose3());
+  EXPECT(!writeBAL(path, data));
+  EXPECT(!writeBALfromValues(path, data, values));
+}
+#endif
+
+/* ************************************************************************* */
 TEST(dataSet, writeBAL_Dubrovnik) {
   const string filenameToRead = findExampleDataFile("dubrovnik-3-7-pre");
   SfmData readData = SfmData::FromBalFile(filenameToRead);
@@ -220,7 +251,7 @@ TEST(dataSet, writeBALfromValues_Dubrovnik) {
 
   // Write values and readData to a file
   const string filenameToWrite = createRewrittenFileName(filenameToRead);
-  writeBALfromValues(filenameToWrite, readData, values);
+  CHECK(writeBALfromValues(filenameToWrite, readData, values));
 
   // Read the file we wrote
   SfmData writtenData = SfmData::FromBalFile(filenameToWrite);

@@ -158,7 +158,8 @@ GTSAM_EXPORT SfmData readBal(const std::string& filename);
  * from a SfmData structure
  * @param filename The name of the BAL file to write
  * @param data SfM structure where the data is stored
- * @return true if the parsing was successful, false otherwise
+ * @return true if writing and closing the file succeeded, false otherwise.
+ *         A failed write can leave a partial file.
  */
 GTSAM_EXPORT bool writeBAL(const std::string& filename, const SfmData& data);
 
@@ -172,7 +173,8 @@ GTSAM_EXPORT bool writeBAL(const std::string& filename, const SfmData& data);
  * either Pose3 or PinholeCamera<Cal3Bundler> for the cameras, and should be
  * Point3 for the 3D points). Note: assumes that the keys are "i" for pose i
  * and "Symbol::('p',j)" for landmark j.
- * @return true if the parsing was successful, false otherwise
+ * @return true if writing and closing the file succeeded, false otherwise.
+ *         A failed write can leave a partial file.
  */
 GTSAM_EXPORT bool writeBALfromValues(const std::string& filename,
                                      const SfmData& data, const Values& values);
