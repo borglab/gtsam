@@ -35,6 +35,22 @@ class TestPseudorangeFactor(GtsamTestCase):
         self.assertAlmostEqual(local.error(values), ecef.error(global_values))
         self.assertTrue(local.ecefTnav().equals(nav, 1e-12))
 
+    def test_plain_lever_arm(self):
+        """Arm factors accept a plain offset, for a body that doesn't rotate."""
+        offset = np.array([1., -2., 3.])
+        nav = gtsam.Pose3(gtsam.Rot3.Rz(0.3), np.array([1., 2., 3.]))
+        arm = gtsam.gnss.LeverArm(offset)
+        code = gtsam.PseudorangeFactorArm(0, 1, arm)
+        doppler = gtsam.DopplerFactorArm(0, 1, 2, 3, arm, 0.1, nav)
+        for plain in (offset, offset.astype(int), list(offset), tuple(offset)):
+            self.assertTrue(
+                gtsam.PseudorangeFactorArm(0, 1, plain).equals(code, 1e-12))
+            self.assertTrue(gtsam.DopplerFactorArm(
+                0, 1, 2, 3, plain, 0.1, nav).equals(doppler, 1e-12))
+        for wrong in (np.zeros(2), [1., 2., 3., 4.], "arm", 1., None):
+            with self.assertRaises(TypeError):
+                gtsam.PseudorangeFactorArm(0, 1, wrong)
+
     def test_prediction_models(self):
         """Each prediction model constructs directly and Observation* types are removed."""
         gnss = gtsam.gnss

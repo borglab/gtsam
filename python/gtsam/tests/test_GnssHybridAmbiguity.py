@@ -269,6 +269,14 @@ class TestGnssHybridAmbiguity(unittest.TestCase):
         pos_r1, sclk_r1 = rre.sat_pos_clk(ephs, 1, t_rx, 2.2e7 + 4000.0)
         self.assertNotAlmostEqual(sclk_r1, sclk_b1, places=15)
 
+        # A satellite clock bias shifts the pseudorange, but the signal leaves the same position.
+        bias = 6e-4
+        unbiased = {1: [dict(eph_base, af0=0.0, af1=0.0)]}
+        biased = {1: [dict(eph_base, af0=bias, af1=0.0)]}
+        expected, _ = rre.sat_pos_clk(unbiased, 1, t_rx, 2.2e7)
+        actual, _ = rre.sat_pos_clk(biased, 1, t_rx, 2.2e7 - rre.C_LIGHT * bias)
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6)
+
         vals_spp = gtsam.Values()
         vals_spp.insert(0, base_pt)
         vals_spp.insert(1, 0.0)

@@ -59,15 +59,39 @@ Satellite positions and velocities, fixed base positions, and the nominal receiv
 
 An `Arm` factor uses a body pose (`Pose3`) to compute the antenna position $p = t + Rb$ in the receiver state frame.
 Construct `gnss::LeverArm(b)` in C++ or `gtsam.gnss.LeverArm(b)` in Python and MATLAB with the body-frame offset $b$ in meters.
+In Python, you can also pass the offset itself, such as `[0.5, 0.0, 1.2]`. Doppler factors then assume that the body doesn't rotate.
 For a rotating body, use `LeverArm(b, omega)` with body-frame angular velocity in rad/s.
 The same arm can serve [code and phase factors](doc/UndifferencedGnssFactors.ipynb) and [Doppler observations](doc/DopplerFactors.ipynb) in different frames at an epoch. Construct a new arm whenever the angular velocity changes.
 
 To migrate a local-frame call, replace `LeverArm(b, omega, ecef_T_nav)` with `LeverArm(b, omega)` and pass `ecef_T_nav` to the factor as shown above.
 Read the transform with `factor.ecefTnav()` and the antenna geometry with `factor.arm()`.
+The raw GNSS factors no longer have the `evaluateError` method of GTSAM 4.3.0. Collect the variables in a `Values` object and call `unwhitenedError(values)` instead.
 GNSS measurement factors read only the [current archive format](doc/GnssArchitecture.md#saved-batches).
 Keep the original observations so you can rebuild a graph if a Boost archive or Python pickle uses an older format.
 
 See [Inspecting a batch](#inspecting-a-batch) for examples of reweighting and looking up the keys of an observation.
+
+(gnss-corrections)=
+### Corrections to apply first
+
+The factors model the geometric range on a rotating Earth, clocks and ambiguities.
+Only the PPP factors also model the ionosphere and the wet troposphere.
+No factor models the other effects in this table, so correct the input first if your application needs it.
+
+| Effect | Size | What to correct |
+| --- | --- | --- |
+| [Ionosphere](https://gssc.esa.int/navipedia/index.php/Ionospheric_Delay), unless you use the PPP factors | Up to tens of meters | Code and phase, with opposite signs |
+| [Relativity in eccentric orbits](https://gssc.esa.int/navipedia/index.php/Relativistic_Clock_Correction) | 14 m at an eccentricity of 0.02 (GPS), 65 m at 0.075 (QZSS) | Satellite clock bias, except for GLONASS, whose navigation message includes it |
+| [Hydrostatic troposphere](https://gssc.esa.int/navipedia/index.php/Tropospheric_Delay) | 2.3 m at the zenith, 13 m at an elevation of 10° | Code and phase |
+| [Instrumental delay](https://gssc.esa.int/navipedia/index.php/Instrumental_Delay) of the satellite | Up to several meters | Satellite clock bias, for code on a single frequency |
+| [Satellite antenna offset](https://gssc.esa.int/navipedia/index.php/Satellite_Antenna_Phase_Centre) | About 1 to 3 m | Precise orbits, which refer to the center of mass |
+| [Wet troposphere](https://gssc.esa.int/navipedia/index.php/Tropospheric_Delay), unless you use the PPP factors | Up to 40 cm at the zenith | Code and phase |
+| [Solid Earth tides](https://gssc.esa.int/navipedia/index.php/Solid_Tides) | Up to 30 cm | Code and phase, or the position estimated at each epoch |
+| [Phase wind-up](https://gssc.esa.int/navipedia/index.php/Carrier_Phase_Wind-up_Effect) | One cycle per turn of an antenna | Phase |
+| [Receiver antenna](https://gssc.esa.int/navipedia/index.php/Receiver_Antenna_Phase_Centre) | Centimeters | Lever arm, or code and phase |
+| [Gravitational delay](https://gssc.esa.int/navipedia/index.php/Relativistic_Path_Range_Effect) | Less than 2 cm | Code and phase |
+
+Differences to a nearby base station cancel most of them, but not the effect of two different antennas.
 
 (gnss-standalone)=
 ## 1. Standalone positioning
@@ -352,8 +376,13 @@ The map needs an entry for every symbol in the graph.
 These values suit carrier phase. For code alone, 1 cm and `0.01 / gnss.C_LIGHT` are small enough.
 Without robust weights the default works for clocks and ambiguities, because the measurements depend on them linearly.
 
-Read clocks with `calculateBestEstimate()`.
-`calculateEstimate()` leaves out changes below 0.001 in any unit, so older clock biases can lag behind.
+### Past epochs in iSAM2
+
+`calculateEstimate()` only passes on changes of at least `wildfireThreshold`, which defaults to 0.001 in the unit of each variable.
+A clock bias hardly ever changes by a millisecond, so past epochs can keep old values, and that includes their positions.
+In simulations with pseudoranges, past positions were off by up to 3 m, whereas the newest epoch was exact.
+Read past epochs with `calculateBestEstimate()` instead.
+For an `IncrementalFixedLagSmoother`, call `smoother.getISAM2().calculateBestEstimate()`.
 
 ### Clock priors for Doppler alone
 
