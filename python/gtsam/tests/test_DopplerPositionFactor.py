@@ -126,6 +126,8 @@ class TestDopplerPositionFactor(GtsamTestCase):
         with self.assertRaises(ValueError):
             gnss.TransmitterRangeRate(np.full(3, np.nan), np.zeros(3))
 
+    @unittest.skipUnless(hasattr(gtsam.DopplerPositionFactor, "serialize"),
+                         "Serialization not enabled")
     def test_pickle(self):
         """Preserve every factor, with and without a robust estimator."""
         estimator = gtsam.noiseModel.mEstimator
