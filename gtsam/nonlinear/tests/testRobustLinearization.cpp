@@ -81,9 +81,9 @@ TEST(RobustLinearization, WeightsAtEstimate) {
   }
 }
 
-class ScalarFactor : public BetweenFactor<Pose3> {
+class ScalarFactor : public NoiseModelFactor {
  public:
-  using BetweenFactor<Pose3>::BetweenFactor;
+  using NoiseModelFactor::NoiseModelFactor;
   Vector unwhitenedError(const Values&, OptionalMatrixVecType) const override {
     return Vector1(0.0);
   }
@@ -91,7 +91,7 @@ class ScalarFactor : public BetweenFactor<Pose3> {
 
 // An error that doesn't fit the noise model throws, as usual.
 TEST(RobustLinearization, WrongDimension) {
-  const ScalarFactor factor(kA, kB, kMeasured, kHuber);
+  const ScalarFactor factor(kHuber, KeyVector{kA, kB});
   CHECK_EXCEPTION(
       internal::linearizeRobust(factor, linearizationPoint(), correction()),
       std::invalid_argument);

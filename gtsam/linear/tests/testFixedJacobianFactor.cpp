@@ -232,6 +232,21 @@ TEST(FixedJacobianFactor, UnaryNonlinearLinearization) {
                       Matrix(rangedInfo.selfadjointView()), 1e-12));
 }
 
+// Partial requests can skip a block and omit the remaining suffix.
+TEST(FixedJacobianFactor, PartialFixedBlocks) {
+  const QuaternaryVectorFactor factor(noiseModel::Unit::Create(2));
+  const QuaternaryVectorFactor::Base& base = factor;
+  const Vector1 a{0.5};
+  const Vector2 b{-0.25, 1.5};
+  Vector2 first, third;
+  const Vector2 expected = factor.evaluateError(a, b, a, b);
+  EXPECT(assert_equal(expected, base.evaluateError(a, b, a, b, first)));
+  EXPECT(assert_equal(kA1, first));
+  EXPECT(assert_equal(expected,
+                      base.evaluateError(a, b, a, b, &first, nullptr, third)));
+  EXPECT(assert_equal(kA3, third));
+}
+
 // Verifies fixed-output quaternary nonlinear factors select the fixed path.
 TEST(FixedJacobianFactor, QuaternaryNonlinearLinearization) {
   const auto model = noiseModel::Diagonal::Sigmas(Vector2{0.5, 2.0});

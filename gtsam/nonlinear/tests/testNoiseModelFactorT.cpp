@@ -15,6 +15,7 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
+#include <gtsam/slam/BetweenFactor.h>
 
 using namespace gtsam;
 
@@ -103,9 +104,44 @@ TEST(NoiseModelFactorT, EvaluateError) {
   EXPECT(assert_equal(B, second));
   Matrix23 fixed;
   Vector2 column;
+  EXPECT(assert_equal(expected, f.evaluateError(point, scale, fixed)));
+  EXPECT(assert_equal(A, fixed));
+  EXPECT(!f.secondBlock);
+  EXPECT(assert_equal(expected, parent.evaluateError(point, scale, &fixed)));
+  EXPECT(assert_equal(A, fixed));
+  EXPECT(
+      assert_equal(expected, f.evaluateError(point, scale, nullptr, column)));
+  EXPECT(assert_equal(B, column));
   EXPECT(assert_equal(expected, f.evaluateError(point, scale, fixed, column)));
   EXPECT(assert_equal(A, fixed));
   EXPECT(assert_equal(B, column));
+}
+
+// A fixed subclass customizes the residual for both evaluation and assembly.
+TEST(NoiseModelFactorT, ShiftedResidual) {
+  struct Shifted : BetweenFactor<double> {
+    using BetweenFactor<double>::BetweenFactor;
+    using BetweenFactor<double>::evaluateError;
+
+    Vector1 evaluateError(const double& a, const double& b,
+                          OptionalJacobian<1, 1> Ha,
+                          OptionalJacobian<1, 1> Hb) const override {
+      return BetweenFactor<double>::evaluateError(a, b, Ha, Hb) + Vector1(1.);
+    }
+  };
+
+  const Shifted f(1, 2, 3., noiseModel::Unit::Create(1));
+  Values x;
+  x.insert(1, 2.);
+  x.insert(2, 7.);
+  Matrix1 first;
+  EXPECT(assert_equal(Vector1(3.), f.evaluateError(2., 7., first)));
+  EXPECT_DOUBLES_EQUAL(-1., first(0, 0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(4.5, f.error(x), 1e-12);
+  const Matrix13 expected{{-1., 1., -3.}};
+  EXPECT(assert_equal(expected, f.linearize(x)->augmentedJacobian()));
+  EXPECT(assert_equal(expected,
+                      f.NoiseModelFactor::linearize(x)->augmentedJacobian()));
 }
 
 // Inactivity must short-circuit even when the keys are absent.
@@ -150,6 +186,25 @@ class MixedAffine : public Mixed {
     return A * v + B * s;
   }
 };
+
+// A dynamic input keeps the virtual residual hook, even with fixed output.
+TEST(NoiseModelFactorT, MixedResidualOverride) {
+  struct Shifted : MixedAffine {
+    using MixedAffine::MixedAffine;
+    Vector unwhitenedError(const Values& x,
+                           OptionalMatrixVecType H) const override {
+      return MixedAffine::unwhitenedError(x, H) + Vector2::Ones();
+    }
+  };
+  const Shifted f(noiseModel::Unit::Create(2), 2, 1);
+  Values x;
+  x.insert(2, Vector(point));
+  x.insert(1, scale);
+  const Vector2 expected = A * point + B * scale + Vector2::Ones();
+  EXPECT_DOUBLES_EQUAL(0.5 * expected.squaredNorm(), f.error(x), 1e-10);
+  const Matrix system = f.linearize(x)->augmentedJacobian();
+  EXPECT(assert_equal(Vector2(-expected), Vector2(system.col(4))));
+}
 
 // Dynamic residuals and mixed inputs retain the original pointer interface.
 TEST(NoiseModelFactorT, DynamicFallback) {

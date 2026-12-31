@@ -90,6 +90,31 @@ struct NoiseModelFactorAliases<T1, T2, T3, T4, T5, T6, TExtra...> {
   using X6 = T6;
 };
 
+// Both paths evaluate the same typed residual. Only the generic linearizer
+// dispatches through unwhitenedError, so only it can honor an override.
+template <typename Derived, bool Fixed>
+struct ResidualDispatch : NoiseModelFactor {
+  using NoiseModelFactor::NoiseModelFactor;
+  using NoiseModelFactor::unwhitenedError;
+
+  Vector unwhitenedError(const Values& x,
+                         OptionalMatrixVecType H = nullptr) const override {
+    return static_cast<const Derived&>(*this).unwhitenedErrorImpl(x, H);
+  }
+};
+
+template <typename Derived>
+struct ResidualDispatch<Derived, true> : ResidualDispatch<Derived, false> {
+  using Parent = ResidualDispatch<Derived, false>;
+  using Parent::Parent;
+  using Parent::unwhitenedError;
+
+  Vector unwhitenedError(const Values& x,
+                         OptionalMatrixVecType H = nullptr) const final {
+    return Parent::unwhitenedError(x, H);
+  }
+};
+
 }  // namespace detail
 
 /* ************************************************************************* */
@@ -140,25 +165,34 @@ struct NoiseModelFactorAliases<T1, T2, T3, T4, T5, T6, TExtra...> {
  * direct linearization when all inputs have fixed tangent dimensions.
  * Use OptionalJacobian<M, D> outputs or the Jacobian<I> aliases in that
  * case. Dynamic dimensions, including NoiseModelFactorN, retain Matrix*.
- * Write each requested block in full and never retain a view after the call.
+ * Fully fixed factors must customize evaluateError, since direct linearization
+ * calls it without going through unwhitenedError. The latter is final for
+ * these factors. Move any residual or derivative adjustments into
+ * evaluateError. Write each requested block in full and never retain a view
+ * after the call.
  * @tparam ValueTypes The types of the variables connected to this factor, e.g.,
  * Pose3, Point3.
  */
 template <class OutputVec, class... ValueTypes>
 class NoiseModelFactorT
-    : public NoiseModelFactor,
+    : public detail::ResidualDispatch<
+          NoiseModelFactorT<OutputVec, ValueTypes...>,
+          internal::FixedSizeDimensions<OutputVec, ValueTypes...>::allFixed>,
       public detail::NoiseModelFactorAliases<ValueTypes...> {
  public:
   /// N is the number of variables (N-way factor)
   inline constexpr static auto N = sizeof...(ValueTypes);
-
-  using NoiseModelFactor::unwhitenedError;
 
  protected:
   using Base = NoiseModelFactor;
   using This = NoiseModelFactorT<OutputVec, ValueTypes...>;
   using Dimensions = internal::FixedSizeDimensions<OutputVec, ValueTypes...>;
 
+ private:
+  using Dispatch = detail::ResidualDispatch<This, Dimensions::allFixed>;
+  friend struct detail::ResidualDispatch<This, false>;
+
+ protected:
   /// All blocks must have fixed dimensions to write directly into the system.
   template <typename T>
   using JacobianFor =
@@ -183,38 +217,7 @@ class NoiseModelFactorT
   template <typename Container>
   using IsContainerOfKeys = IsConvertible<ContainerElementType<Container>, Key>;
 
-  /** A helper alias to check if a list of args
-   * are all references to a matrix or not. It will be used
-   * to choose the right overload of evaluateError.
-   */
-  template <typename Ret, typename... Args>
-  using AreAllMatrixRefs =
-      std::enable_if_t<(... && std::is_convertible<Args, Matrix&>::value), Ret>;
-
-  template <typename Arg>
-  using IsMatrixPointer = std::is_same<typename std::decay_t<Arg>, Matrix*>;
-
-  template <typename Arg>
-  using IsNullpointer =
-      std::is_same<typename std::decay_t<Arg>, std::nullptr_t>;
-
-  /** A helper alias to check if a list of args
-   * are all pointers to a matrix or not. It will be used
-   * to choose the right overload of evaluateError.
-   */
-  template <typename Ret, typename... Args>
-  using AreAllMatrixPtrs =
-      std::enable_if_t<(... && (IsMatrixPointer<Args>::value ||
-                                IsNullpointer<Args>::value)),
-                       Ret>;
-
   /// @}
-
-  /* Like std::void_t, except produces `OptionalMatrixType` instead of
-   * `void`. Used to expand fixed-type parameter-packs with same length as
-   * ValueTypes. */
-  template <typename T = void>
-  using OptionalMatrixTypeT = Matrix*;
 
   /* Like std::void_t, except produces `Key` instead of `void`. Used to expand
    * fixed-type parameter-packs with same length as ValueTypes. */
@@ -277,7 +280,7 @@ class NoiseModelFactorT
    */
   NoiseModelFactorT(const SharedNoiseModel& noiseModel,
                     KeyType<ValueTypes>... keys)
-      : Base(noiseModel, std::array<Key, N>{keys...}) {}
+      : Dispatch(noiseModel, std::array<Key, N>{keys...}) {}
 
   /**
    * Constructor.
@@ -290,7 +293,7 @@ class NoiseModelFactorT
   template <typename CONTAINER = std::initializer_list<Key>,
             typename = IsContainerOfKeys<CONTAINER>>
   NoiseModelFactorT(const SharedNoiseModel& noiseModel, CONTAINER keys)
-      : Base(noiseModel, keys) {
+      : Dispatch(noiseModel, keys) {
     if (keys.size() != N) {
       throw std::invalid_argument(
           "NoiseModelFactorT: wrong number of keys given");
@@ -318,7 +321,7 @@ class NoiseModelFactorT
   template <int I = 1>
   inline Key key() const {
     static_assert(I <= N, "Index out of bounds");
-    return keys_[I - 1];
+    return this->keys_[I - 1];
   }
 
   /// @name NoiseModelFactor methods
@@ -360,10 +363,10 @@ class NoiseModelFactorT
     }
 
     using Linear = FixedJacobianFactor<M, traits<ValueTypes>::dimension...>;
-    auto factor = std::make_shared<Linear>(keys_, constrained);
+    auto factor = std::make_shared<Linear>(this->keys_, constrained);
     auto& system = factor->matrixObject();
     const OutputVec b = -evaluateError(
-        values.at<ValueTypes>(keys_[I])...,
+        values.at<ValueTypes>(this->keys_[I])...,
         JacobianFor<ValueTypes>(Eigen::Ref<Matrix>(system(I)))...);
     system(N).col(0) = b;
     if (model && !model->isUnit()) model->WhitenSystem(system.full());
@@ -371,27 +374,8 @@ class NoiseModelFactorT
   }
 
  public:
-
-  /** This implements the `unwhitenedError` virtual function by calling the
-   * n-key specific version of evaluateError, which is pure virtual so must be
-   * implemented in the derived class.
-   *
-   * Example usage:
-   * ```
-   *  gtsam::Values values;
-   *  values.insert(...) // populate values
-   *  std::vector<Matrix> Hs(2); // this will be an optional output argument
-   *  const Vector error = factor.unwhitenedError(values, Hs);
-   * ```
-   * @param[in] x A Values object containing the values of all the variables
-   * used in this factor
-   * @param[out] H A vector of (dynamic) matrices whose size should be equal to
-   * n.  The Jacobians w.r.t. each variable will be output in this parameter.
-   */
-  Vector unwhitenedError(const Values& x,
-                         OptionalMatrixVecType H = nullptr) const override {
-    return unwhitenedError(gtsam::index_sequence_for<ValueTypes...>{}, x, H);
-  }
+  /// Expose the optional vector-of-matrices and reference overloads.
+  using Dispatch::unwhitenedError;
 
   /// @}
   /// @name Virtual methods
@@ -452,52 +436,64 @@ class NoiseModelFactorT
     return evaluateError(x..., JacobianFor<ValueTypes>()...);
   }
 
-  /** Some (but not all) optional Jacobians are omitted (function overload)
-   * and the jacobians are l-value references to matrices.
-   * e.g. `const Vector error = factor.evaluateError(pose, point, Hpose);`
-   */
-  template <typename... OptionalJacArgs,
-            typename = IndexIsValid<sizeof...(OptionalJacArgs) + 1>>
-  inline AreAllMatrixRefs<Vector, OptionalJacArgs...> evaluateError(
-      const ValueTypes&... x, OptionalJacArgs&&... H) const {
-    return evaluateError(x..., (&H)...);
+ private:
+  // Check each supplied output against its own block, including rectangular
+  // blocks. Leave full calls to the virtual and Matrix& overloads.
+  template <typename... Args, size_t... I>
+  static constexpr bool acceptsPartial(std::index_sequence<I...>) {
+    if constexpr (sizeof...(Args) == 0 || sizeof...(Args) >= N) {
+      return false;
+    } else if constexpr (Dimensions::allFixed) {
+      return (std::is_convertible_v<Args, Jacobian<I + 1>> && ...);
+    } else {
+      return (std::is_convertible_v<Args, Matrix&> && ...) ||
+             (std::is_convertible_v<Args, Matrix*> && ...);
+    }
   }
 
-  /** Some (but not all) optional Jacobians are omitted (function overload)
-   * and the jacobians are pointers to matrices.
-   * e.g. `const Vector error = factor.evaluateError(pose, point, &Hpose);`
+ public:
+  /**
+   * Request a prefix of the Jacobians, e.g. evaluateError(pose, point, Hpose).
+   * Fixed factors accept fixed or dynamic matrices, pointers and nulls.
+   * Dynamic factors accept either matrix references or matrix pointers.
    */
-  template <typename... OptionalJacArgs,
-            typename = IndexIsValid<sizeof...(OptionalJacArgs) + 1>>
-  inline AreAllMatrixPtrs<Vector, OptionalJacArgs...> evaluateError(
-      const ValueTypes&... x, OptionalJacArgs&&... H) const {
-    // If they are pointer version, ensure to cast them all to be Matrix* types
-    // This will ensure any arguments inferred as std::nonetype_t are cast to
-    // (Matrix*) nullptr This guides the compiler to the correct overload which
-    // is the one that takes pointers
-    return evaluateError(x..., std::forward<OptionalJacArgs>(H)...,
-                         static_cast<OptionalMatrixType>(OptionalNone));
+  template <
+      typename... Args,
+      std::enable_if_t<
+          acceptsPartial<Args...>(std::index_sequence_for<Args...>{}), int> = 0>
+  Vector evaluateError(const ValueTypes&... x, Args&&... H) const {
+    if constexpr (!Dimensions::allFixed &&
+                  (std::is_convertible_v<Args, Matrix&> && ...)) {
+      return evaluateError(x..., (&H)...);
+    } else {
+      return evaluateError(x..., std::forward<Args>(H)...,
+                           Jacobian<sizeof...(Args) + 1>{});
+    }
   }
 
   /// @}
 
  private:
+  Vector unwhitenedErrorImpl(const Values& x, OptionalMatrixVecType H) const {
+    return evaluateResidual(gtsam::index_sequence_for<ValueTypes...>{}, x, H);
+  }
+
   /** Pack expansion with index_sequence template pattern, used to index into
    * `keys_` and `H`.
    *
    * Example: For `NoiseModelFactorT<Vector, Pose3, Point3>`, the call would
-   * look like: `const Vector error = unwhitenedError(0, 1, values, H);`
+   * look like: `const Vector error = evaluateResidual(indices, values, H);`
    */
   template <std::size_t... Indices>
-  inline Vector unwhitenedError(gtsam::index_sequence<Indices...>,  //
-                                const Values& x,
-                                OptionalMatrixVecType H = nullptr) const {
+  inline Vector evaluateResidual(gtsam::index_sequence<Indices...>,  //
+                                 const Values& x,
+                                 OptionalMatrixVecType H = nullptr) const {
     if (this->active(x)) {
       if (H) {
-        return evaluateError(x.at<ValueTypes>(keys_[Indices])...,
+        return evaluateError(x.at<ValueTypes>(this->keys_[Indices])...,
                              (*H)[Indices]...);
       } else {
-        return evaluateError(x.at<ValueTypes>(keys_[Indices])...);
+        return evaluateError(x.at<ValueTypes>(this->keys_[Indices])...);
       }
     } else {
       return Vector::Zero(this->dim());
