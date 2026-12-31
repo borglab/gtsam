@@ -109,10 +109,12 @@ class GTSAM_EXPORT Cal3 {
    * Load calibration parameters from `calibration_info.txt` file located in
    * `path` directory.
    *
-   * The contents of calibration file should be the 5 parameters in order:
-   * `fx, fy, s, u0, v0`
+   * The file should contain five whitespace-separated values in the order
+   * `fx fy s u0 v0`. Reading stops after the fifth value.
    *
    * @param path path to directory containing `calibration_info.txt`.
+   * @throws std::runtime_error if the file cannot be opened or any of the
+   *         five values cannot be read.
    */
   Cal3(const std::string& path);
 
