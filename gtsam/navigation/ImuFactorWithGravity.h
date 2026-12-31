@@ -42,13 +42,14 @@ namespace gtsam {
  */
 template <class PIM = PreintegratedImuMeasurements, class GRAVITY = Unit3>
 class GTSAM_EXPORT ImuFactorWithGravityT
-    : public NoiseModelFactorN<Pose3, Vector3, Pose3, Vector3,
+    : public NoiseModelFactorT<Vector9, Pose3, Vector3, Pose3, Vector3,
                                imuBias::ConstantBias, GRAVITY> {
 private:
 
   typedef ImuFactorWithGravityT<PIM, GRAVITY> This;
-  typedef NoiseModelFactorN<Pose3, Vector3, Pose3, Vector3,
-                            imuBias::ConstantBias, GRAVITY> Base;
+  typedef NoiseModelFactorT<Vector9, Pose3, Vector3, Pose3, Vector3,
+                            imuBias::ConstantBias, GRAVITY>
+      Base;
 
   PIM pim_;
   double gravityMagnitude_;  ///< used by the Unit3 parametrization only
@@ -118,14 +119,17 @@ public:
 
   /** implement functions needed to derive from Factor */
 
-  /// vector of errors
-  Vector evaluateError(const Pose3& pose_i, const Vector3& vel_i,
-                       const Pose3& pose_j, const Vector3& vel_j,
-                       const imuBias::ConstantBias& bias_i,
-                       const GRAVITY& gravity, OptionalMatrixType H1,
-                       OptionalMatrixType H2, OptionalMatrixType H3,
-                       OptionalMatrixType H4, OptionalMatrixType H5,
-                       OptionalMatrixType H6) const override;
+  /// Preintegration residual with the last Jacobian in gravity coordinates.
+  Vector9 evaluateError(const Pose3& pose_i, const Vector3& vel_i,
+                        const Pose3& pose_j, const Vector3& vel_j,
+                        const imuBias::ConstantBias& bias_i,
+                        const GRAVITY& gravity,
+                        typename Base::template Jacobian<1> H1,
+                        typename Base::template Jacobian<2> H2,
+                        typename Base::template Jacobian<3> H3,
+                        typename Base::template Jacobian<4> H4,
+                        typename Base::template Jacobian<5> H5,
+                        typename Base::template Jacobian<6> H6) const override;
 
   /**
    * Merge two factors sharing bias and gravity keys, with consecutive states.
@@ -180,7 +184,7 @@ public:
   friend class boost::serialization::access;
   template<class ARCHIVE>
   void serialize(ARCHIVE & ar, const unsigned int /*version*/) {
-    // Archive name for the base follows the sibling factors' convention:
+    // Keep the base name used by archives with the dynamic residual.
     ar & boost::serialization::make_nvp("NoiseModelFactor6",
          boost::serialization::base_object<Base>(*this));
     ar & BOOST_SERIALIZATION_NVP(pim_);
