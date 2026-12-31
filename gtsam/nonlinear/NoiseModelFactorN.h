@@ -217,7 +217,38 @@ class NoiseModelFactorT
   template <typename Container>
   using IsContainerOfKeys = IsConvertible<ContainerElementType<Container>, Key>;
 
+  /** A helper alias to check if a list of args
+   * are all references to a matrix or not. It will be used
+   * to choose the right overload of evaluateError.
+   */
+  template <typename Ret, typename... Args>
+  using AreAllMatrixRefs =
+      std::enable_if_t<(... && std::is_convertible<Args, Matrix&>::value), Ret>;
+
+  template <typename Arg>
+  using IsMatrixPointer = std::is_same<typename std::decay_t<Arg>, Matrix*>;
+
+  template <typename Arg>
+  using IsNullpointer =
+      std::is_same<typename std::decay_t<Arg>, std::nullptr_t>;
+
+  /** A helper alias to check if a list of args
+   * are all pointers to a matrix or not. It will be used
+   * to choose the right overload of evaluateError.
+   */
+  template <typename Ret, typename... Args>
+  using AreAllMatrixPtrs =
+      std::enable_if_t<(... && (IsMatrixPointer<Args>::value ||
+                                IsNullpointer<Args>::value)),
+                       Ret>;
+
   /// @}
+
+  /* Like std::void_t, except produces `OptionalMatrixType` instead of
+   * `void`. Used to expand fixed-type parameter-packs with same length as
+   * ValueTypes. */
+  template <typename T = void>
+  using OptionalMatrixTypeT = Matrix*;
 
   /* Like std::void_t, except produces `Key` instead of `void`. Used to expand
    * fixed-type parameter-packs with same length as ValueTypes. */
