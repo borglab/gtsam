@@ -592,7 +592,24 @@ TEST(triangulation, twoIdenticalPoses) {
 }
 
 //******************************************************************************
-// Linear triangulation returns this initial point for exactly parallel rays.
+// The rays through both image centers are parallel, which puts the landmark at
+// infinity. Depending on rounding, it can also end up very far away or behind
+// the cameras, but a valid landmark is always finite.
+TEST(triangulation, parallelRays) {
+  const Cal3_S2 K(1500, 1200, 0, 640, 480);
+  const CameraSet<PinholeCamera<Cal3_S2>> cameras{
+      {Pose3(), K}, {Pose3(Rot3(), Point3(1, 0, 0)), K}};
+  const Point2Vector measurements(2, K.principalPoint());
+
+  for (const bool refine : {false, true}) {
+    const TriangulationResult actual = triangulateSafe(
+        cameras, measurements, TriangulationParameters(1.0, refine));
+    EXPECT(!actual.valid() || actual->allFinite());
+  }
+}
+
+//******************************************************************************
+// The refinement cannot start from a landmark at infinity.
 TEST(triangulation, refinementFromInfinity) {
   constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
   const Point3 initial(kNaN, kNaN, std::numeric_limits<double>::infinity());

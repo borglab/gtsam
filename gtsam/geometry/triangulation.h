@@ -40,8 +40,9 @@
 
 namespace gtsam {
 
-/// Exception thrown by triangulateDLT when SVD returns rank < 3, and by the
-/// nonlinear refinement when it cannot determine the landmark
+/// Exception thrown by triangulateDLT when SVD returns rank < 3 or a landmark
+/// at infinity, and by the nonlinear refinement when it cannot determine the
+/// landmark
 class GTSAM_EXPORT TriangulationUnderconstrainedException: public std::runtime_error {
 public:
   TriangulationUnderconstrainedException() :
