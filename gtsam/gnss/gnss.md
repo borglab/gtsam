@@ -352,8 +352,13 @@ The map needs an entry for every symbol in the graph.
 These values suit carrier phase. For code alone, 1 cm and `0.01 / gnss.C_LIGHT` are small enough.
 Without robust weights the default works for clocks and ambiguities, because the measurements depend on them linearly.
 
-Read clocks with `calculateBestEstimate()`.
-`calculateEstimate()` leaves out changes below 0.001 in any unit, so older clock biases can lag behind.
+### Past epochs in iSAM2
+
+`calculateEstimate()` only passes on changes of at least `wildfireThreshold`, which defaults to 0.001 in the unit of each variable.
+A clock bias hardly ever changes by a millisecond, so past epochs can keep old values, and that includes their positions.
+In simulations with pseudoranges, past positions were off by up to 3 m, whereas the newest epoch was exact.
+Read past epochs with `calculateBestEstimate()` instead.
+For an `IncrementalFixedLagSmoother`, call `smoother.getISAM2().calculateBestEstimate()`.
 
 ### Clock priors for Doppler alone
 
