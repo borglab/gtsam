@@ -120,16 +120,13 @@ public:
   /** implement functions needed to derive from Factor */
 
   /// Preintegration residual with the last Jacobian in gravity coordinates.
-  Vector9 evaluateError(const Pose3& pose_i, const Vector3& vel_i,
-                        const Pose3& pose_j, const Vector3& vel_j,
-                        const imuBias::ConstantBias& bias_i,
-                        const GRAVITY& gravity,
-                        typename Base::template Jacobian<1> H1,
-                        typename Base::template Jacobian<2> H2,
-                        typename Base::template Jacobian<3> H3,
-                        typename Base::template Jacobian<4> H4,
-                        typename Base::template Jacobian<5> H5,
-                        typename Base::template Jacobian<6> H6) const override;
+  Vector9 evaluateError(
+      const Pose3& pose_i, const Vector3& vel_i, const Pose3& pose_j,
+      const Vector3& vel_j, const imuBias::ConstantBias& bias_i,
+      const GRAVITY& gravity, OptionalJacobian<9, 6> H1,
+      OptionalJacobian<9, 3> H2, OptionalJacobian<9, 6> H3,
+      OptionalJacobian<9, 3> H4, OptionalJacobian<9, 6> H5,
+      OptionalJacobian<9, traits<GRAVITY>::dimension> H6) const override;
 
   /**
    * Merge two factors sharing bias and gravity keys, with consecutive states.
@@ -317,13 +314,12 @@ public:
   /** implement functions needed to derive from Factor */
 
   /// vector of errors
-  Vector9 evaluateError(const NavState& state_i, const NavState& state_j,
-                        const imuBias::ConstantBias& bias_i,
-                        const GRAVITY& gravity,
-                        typename Base::template Jacobian<1> H1,
-                        typename Base::template Jacobian<2> H2,
-                        typename Base::template Jacobian<3> H3,
-                        typename Base::template Jacobian<4> H4) const override;
+  Vector9 evaluateError(
+      const NavState& state_i, const NavState& state_j,
+      const imuBias::ConstantBias& bias_i, const GRAVITY& gravity,
+      OptionalJacobian<9, 9> H1, OptionalJacobian<9, 9> H2,
+      OptionalJacobian<9, 6> H3,
+      OptionalJacobian<9, traits<GRAVITY>::dimension> H4) const override;
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
