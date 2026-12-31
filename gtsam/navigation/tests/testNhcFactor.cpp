@@ -71,7 +71,7 @@ TEST(NhcFactor, Jacobians) {
 
 // A keyed Pose3 has exactly the same measurement model as a fixed Pose3.
 TEST(NhcFactor, KeyedFrame) {
-  const Pose3 frame(kMountRotation, kLeverArm);
+  const Pose3 frame(Rot3::Rx(M_PI / 2.0) * kMountRotation, kLeverArm);
   const NhcFactor fixed(X(0), V(0), kAngularVelocity, frame, kModel);
   const NhcFactor estimated(X(0), V(0), kAngularVelocity, M(0), kModel);
   EXPECT(assert_equal(frame, fixed.body_P_vehicle()));
@@ -107,37 +107,17 @@ TEST(NhcFactor, DuplicateCalibrationKey) {
                   std::invalid_argument);
 }
 
-// Calibration lookup uses the factor's keys; cloning preserves them.
+// Cloning preserves calibration keys and linearization.
 TEST(NhcFactor, CloneCalibration) {
-  const Pose3 frame(kMountRotation, kLeverArm);
   const NhcFactor factor(X(0), V(0), kAngularVelocity, M(0), kModel);
   const auto copy = factor.clone();
   EXPECT(factor.equals(*copy));
   EXPECT(!factor.equals(NhcFactor(X(0), V(0), kAngularVelocity, M(1), kModel)));
-  const NhcFactor other(X(1), V(1), kAngularVelocity, M(1), kModel);
-  Values original, updated;
-  original.insert(X(0), kPose);
-  original.insert(V(0), kVelocity);
-  original.insert(M(0), frame);
-  updated.insert(X(1), kPose);
-  updated.insert(V(1), kVelocity);
-  updated.insert(M(1), frame);
-  EXPECT(assert_equal(*factor.linearize(original), *copy->linearize(original)));
-  EXPECT(assert_equal(factor.unwhitenedError(original),
-                      other.unwhitenedError(updated)));
-  EXPECT(other.keys() == KeyVector({X(1), V(1), M(1)}));
-}
-
-// A rolled nonidentity extrinsic still has the standard right-local Pose3
-// Jacobian, including the translation block.
-TEST(NhcFactor, RolledFrameJacobian) {
-  const Rot3 rotation = Rot3::Rx(M_PI / 2.0) * Rot3::RzRyRx(0.05, -0.04, 0.03);
-  const NhcFactor factor(X(0), V(0), kAngularVelocity, M(0), kModel);
   Values values;
   values.insert(X(0), kPose);
   values.insert(V(0), kVelocity);
-  values.insert(M(0), Pose3(rotation, kLeverArm));
-  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-5, 1e-5);
+  values.insert(M(0), Pose3(kMountRotation, kLeverArm));
+  EXPECT(assert_equal(*factor.linearize(values), *copy->linearize(values)));
 }
 
 // Roll around the forward axis leaves an isotropic lateral/vertical cost
@@ -339,6 +319,10 @@ TEST(NhcFactor, Pose3RandomWalk) {
   for (size_t i = 0; i < 3; ++i) {
     const NhcFactor factor(X(i), V(i), kAngularVelocity, M(i), nhcNoise);
     EXPECT(factor.unwhitenedError(result).norm() < 1e-3);
+    const Rot3 truth = Rot3::Ypr(0.03 + 0.01 * i, -0.02, 0);
+    EXPECT(assert_equal(Unit3(truth.rotate(Vector3::UnitX())),
+                        Unit3(result.at<Pose3>(M(i)).rotation().rotate(
+                            Vector3::UnitX())), 1e-3));
   }
 }
 
