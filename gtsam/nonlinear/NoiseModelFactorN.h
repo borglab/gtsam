@@ -331,60 +331,43 @@ class NoiseModelFactorT
    */
   std::shared_ptr<GaussianFactor> linearize(
       const Values& values) const override {
-    using Factory = internal::FixedJacobianFactorFactory<
-        Dimensions::M, traits<ValueTypes>::dimension...>;
-    using UseFixed = std::bool_constant<Dimensions::allFixed &&
-                                        Factory::available>;
-    return linearizeImpl<Factory>(values, UseFixed{});
+    if constexpr (Dimensions::allFixed) {
+      return linearizeFixed(values, std::index_sequence_for<ValueTypes...>{});
+    } else {
+      return NoiseModelFactor::linearize(values);
+    }
   }
 
  private:
-  /** Linearize a fixed-size factor supported by the selected factory. */
-  template <typename Factory>
-  std::shared_ptr<GaussianFactor> linearizeImpl(const Values& values,
-                                                std::true_type) const {
+  // Evaluate directly into the column blocks of the augmented Jacobian.
+  template <size_t... I>
+  std::shared_ptr<GaussianFactor> linearizeFixed(
+      const Values& values, std::index_sequence<I...>) const {
+    if (!this->active(values)) return {};
     constexpr int M = Dimensions::M;
-    static_assert(M > 0 && ((traits<ValueTypes>::dimension > 0) && ...),
-                  "Fixed factor dimensions must be positive");
-
-    if (!this->active(values)) return std::shared_ptr<JacobianFactor>();
-
-    std::vector<Matrix> jacobians(Dimensions::arity);
-    Vector b = -this->unwhitenedError(values, jacobians);
-    const SharedNoiseModel& noiseModel = this->noiseModel();
-    if (noiseModel && static_cast<size_t>(b.size()) != noiseModel->dim()) {
+    const auto& model = this->noiseModel();
+    if (model && model->dim() != M) {
       throw std::invalid_argument(
           "NoiseModelFactor: NoiseModel has dimension " +
-          std::to_string(noiseModel->dim()) + " instead of " +
-          std::to_string(b.size()) + ".");
-    }
-    if (b.size() != M || jacobians.size() != Dimensions::arity ||
-        !internal::dimensionsMatch<Dimensions>(
-            jacobians, std::make_index_sequence<Dimensions::arity>{})) {
-      throw std::invalid_argument(
-          "NoiseModelFactorT::linearize: error or Jacobian dimension "
-          "mismatch");
+          std::to_string(model->dim()) + " instead of " + std::to_string(M) +
+          ".");
     }
 
-    if (noiseModel) {
-      noiseModel->WhitenSystem(jacobians, b);
+    SharedDiagonal constrained;
+    if (model && model->isConstrained()) {
+      constrained =
+          std::static_pointer_cast<noiseModel::Constrained>(model)->unit();
     }
 
-    SharedDiagonal linearModel;
-    if (noiseModel && noiseModel->isConstrained()) {
-      const auto constrained =
-          std::static_pointer_cast<noiseModel::Constrained>(noiseModel);
-      linearModel = constrained->unit();
-    }
-
-    return Factory::create(this->keys_, jacobians, b, linearModel);
-  }
-
-  /** Retain generic linearization for factors with a dynamic dimension. */
-  template <typename Factory>
-  std::shared_ptr<GaussianFactor> linearizeImpl(const Values& values,
-                                                std::false_type) const {
-    return NoiseModelFactor::linearize(values);
+    using Linear = FixedJacobianFactor<M, traits<ValueTypes>::dimension...>;
+    auto factor = std::make_shared<Linear>(keys_, constrained);
+    auto& system = factor->matrixObject();
+    const OutputVec b = -evaluateError(
+        values.at<ValueTypes>(keys_[I])...,
+        JacobianFor<ValueTypes>(Eigen::Ref<Matrix>(system(I)))...);
+    system(N).col(0) = b;
+    if (model && !model->isUnit()) model->WhitenSystem(system.full());
+    return factor;
   }
 
  public:

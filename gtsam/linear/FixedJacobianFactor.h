@@ -46,25 +46,11 @@ struct DimensionAt<0, Default, First, Rest...>
 /** Compile-time residual and variable dimensions for a factor of any arity. */
 template <typename OutputVec, typename... ValueTypes>
 struct FixedSizeDimensions {
-  inline constexpr static size_t arity = sizeof...(ValueTypes);
   inline constexpr static int M = traits<OutputVec>::dimension;
-  inline constexpr static std::array<int, arity + 1> dimensions{
-      M, traits<ValueTypes>::dimension...};
-  template <size_t I>
-  inline constexpr static int N = dimensions.at(I + 1);
   inline constexpr static bool allFixed =
       M != Eigen::Dynamic &&
       ((traits<ValueTypes>::dimension != Eigen::Dynamic) && ...);
 };
-
-/** Check dynamic Jacobian blocks against their compile-time dimensions. */
-template <typename Dimensions, size_t... Is>
-bool dimensionsMatch(const std::vector<Matrix>& jacobians,
-                     std::index_sequence<Is...>) {
-  return ((jacobians[Is].rows() == Dimensions::M &&
-           jacobians[Is].cols() == Dimensions::template N<Is>) &&
-          ...);
-}
 
 }  // namespace internal
 
@@ -340,23 +326,4 @@ template <int M, int... Ns>
 struct traits<FixedJacobianFactor<M, Ns...>>
     : Testable<FixedJacobianFactor<M, Ns...>> {};
 
-namespace internal {
-
-/** Construct the fixed-size Jacobian factor for a dimension pack. */
-template <int M, int... Ns>
-struct FixedJacobianFactorFactory {
-  /// Whether every factor dimension is fixed at compile time.
-  inline constexpr static bool available =
-      M != Eigen::Dynamic && ((Ns != Eigen::Dynamic) && ...);
-
-  /// Construct a fixed-size factor behind the GaussianFactor interface.
-  static std::shared_ptr<GaussianFactor> create(
-      const KeyVector& keys, const std::vector<Matrix>& jacobians,
-      const Vector& b, const SharedDiagonal& model) {
-    return std::make_shared<FixedJacobianFactor<M, Ns...>>(keys, jacobians, b,
-                                                           model);
-  }
-};
-
-}  // namespace internal
 }  // namespace gtsam
