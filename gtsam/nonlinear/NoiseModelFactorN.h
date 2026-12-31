@@ -137,22 +137,40 @@ struct ResidualDispatch<Derived, true> : ResidualDispatch<Derived, false> {
  *   Vector1 evaluateError(const Pose3& pose, const Point3& point,
  *                         OptionalJacobian<1, 6> Hpose,
  *                         OptionalJacobian<1, 3> Hpoint) const override {
- *     Matrix36 Dtranslation;
- *     const Point3 t = pose.translation(Hpose ? &Dtranslation : nullptr);
- *     if (Hpose) *Hpose = Dtranslation.row(0);
+ *     // Only compute t_H_T if the caller requests the pose Jacobian.
+ *     Matrix36 t_H_T;  // Derivative of translation in pose tangent coordinates.
+ *     const Point3 t = pose.translation(Hpose ? &t_H_T : nullptr);
+ *
+ *     // The derivative of t.x() is [1, 0, 0], selecting the first row
+ *     // of t_H_T. The point contributes -point.x() to the residual.
+ *     if (Hpose) *Hpose = t_H_T.row(0);
  *     if (Hpoint) *Hpoint = Matrix13{{-1., 0., 0.}};
  *     return Vector1(t.x() - point.x());
  *   }
  * };
  *
- * // Unit Test
+ * // Test the residual and both optional Jacobians with CppUnitLite.
  * TEST(NonlinearFactor, MyFactor) {
- *   MyFactor f(X(1), X(2), noiseModel::Unit::Create(1));
- *   EXPECT_DOUBLES_EQUAL(-8., f.evaluateError(Pose3(), Point3(8., 7., 6.))(0),
- *                        1e-9);
+ *   MyFactor f(1, 2, noiseModel::Unit::Create(1));
+ *   const Pose3 pose(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1, 2, 3));
+ *   const Point3 point(9, 7, 6);
+ *   EXPECT_DOUBLES_EQUAL(-8., f.evaluateError(pose, point)(0), 1e-9);
+ *
+ *   // Request just the pose block, or skip it and request the point block.
+ *   Matrix16 Hpose;
+ *   Matrix13 Hpoint;
+ *   f.evaluateError(pose, point, Hpose);
+ *   f.evaluateError(pose, point, nullptr, &Hpoint);
+ *
+ *   // unwhitenedError fills one matrix per key in the factor's key order.
  *   Values values;
- *   values.insert(X(1), Pose3(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1, 2, 3)));
- *   values.insert(X(2), Point3(1, 2, 3));
+ *   values.insert(1, pose);
+ *   values.insert(2, point);
+ *   std::vector<Matrix> Hs(2);
+ *   const Vector error = f.unwhitenedError(values, Hs);
+ *   EXPECT_DOUBLES_EQUAL(-8., error(0), 1e-9);
+ *   EXPECT(Hs[0].isApprox(Hpose));
+ *   EXPECT(Hs[1].isApprox(Hpoint));
  *   EXPECT_CORRECT_FACTOR_JACOBIANS(f, values, 1e-5, 1e-5);
  * }
  * ~~~~~~~~~~~~~~~~~~~~
@@ -335,19 +353,14 @@ class NoiseModelFactorT
 
   ~NoiseModelFactorT() override {}
 
-  /** Returns a key. Usage: `key<I>()` returns the I'th key.
-   * I is 1-indexed for backwards compatibility/consistency!  So for example,
+  /**
+   * Return the I-th key in constructor order, using one-based indexing.
    * ```
-   * NoiseModelFactorT<Vector, Pose3, Point3> factor(noise, key1, key2);
-   * key<1>()  // = key1
-   * key<2>()  // = key2
-   * // key<0>()  // ERROR!  Will not compile
-   * // key<3>()  // ERROR!  Will not compile
+   * MyFactor factor(10, 20, noiseModel::Unit::Create(1));
+   * factor.key<1>();  // 10
+   * factor.key<2>();  // 20
    * ```
-   *
-   * Note that, if your class is templated AND you are trying to call `key<1>`
-   * inside your class, due to dependent types you need the `template` keyword:
-   * `this->key1()`.
+   * In a derived class with a dependent base, use `this->template key<1>()`.
    */
   template <int I = 1>
   inline Key key() const {
@@ -405,7 +418,12 @@ class NoiseModelFactorT
   }
 
  public:
-  /// Expose the optional vector-of-matrices and reference overloads.
+  /**
+   * Look up the variables in `Values` and call `evaluateError` for an active
+   * factor. To request all Jacobians, pass a vector of N matrices by reference
+   * or pointer, as in the MyFactor example above. Omit the vector to request
+   * only the unwhitened residual.
+   */
   using Dispatch::unwhitenedError;
 
   /// @}
@@ -484,7 +502,9 @@ class NoiseModelFactorT
 
  public:
   /**
-   * Request a prefix of the Jacobians, e.g. evaluateError(pose, point, Hpose).
+   * Request just the leading Jacobians. For example, both
+   * `factor.evaluateError(pose, point, Hpose)` and
+   * `factor.evaluateError(pose, point, &Hpose)` request only the pose block.
    * Fixed factors accept fixed or dynamic matrices, pointers and nulls.
    * Dynamic factors accept either matrix references or matrix pointers.
    */
