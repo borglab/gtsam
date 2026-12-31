@@ -971,6 +971,20 @@ TEST(dataSet, writeG2o3DExactPrecisionModes) {
 }
 
 /* ************************************************************************* */
+// A directory cannot be opened as an output file.
+TEST(dataSet, writeG2oRejectsDirectory) {
+  CHECK_EXCEPTION(writeG2o(graph2D(), values2D(), "."), std::ios_base::failure);
+}
+
+/* ************************************************************************* */
+// save2D must also report the failure to open the destination.
+TEST(dataSet, save2DRejectsDirectory) {
+  const auto model = noiseModel::Diagonal::Sigmas(Vector3::Ones());
+  CHECK_EXCEPTION(save2D(graph2D(), values2D(), model, "."),
+                  std::ios_base::failure);
+}
+
+/* ************************************************************************* */
 // save2D accepts the same options and keeps its default output.
 TEST(dataSet, save2DPrecision) {
   const auto model = noiseModel::Diagonal::Sigmas(Vector3(0.123457, 0.234568, 0.345679));
