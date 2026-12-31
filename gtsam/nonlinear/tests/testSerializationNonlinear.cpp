@@ -299,6 +299,22 @@ TEST(Serialization, ISAM2) {
   EXPECT(assert_equal(p1, p2));
 }
 
+// Simulate an archive written before Robust rejected hard constraints.
+TEST(Serialization, RobustRejectsArchivedConstraints) {
+  struct LegacyRobust : noiseModel::Robust {
+    LegacyRobust()
+        : Robust(noiseModel::mEstimator::Huber::Create(1.0),
+                 noiseModel::Unit::Create(2)) {
+      noise_ = noiseModel::Constrained::MixedSigmas(Vector2{0., 3.});
+    }
+  };
+  const LegacyRobust legacy;
+  const auto data =
+      serializeToString(static_cast<const noiseModel::Robust&>(legacy));
+  noiseModel::Robust loaded;
+  CHECK_EXCEPTION(deserializeFromString(data, loaded), std::invalid_argument);
+}
+
 // The weights of robust factors on a fixed variable follow the estimate. They
 // have to do so in a loaded solver as well.
 TEST(Serialization, ISAM2RobustWeights) {

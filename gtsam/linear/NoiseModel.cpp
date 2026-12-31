@@ -731,6 +731,16 @@ double Unit::logDetR() const { return 0.0; }
 // Robust
 /* ************************************************************************* */
 
+size_t Robust::checkedDimension(const NoiseModel::shared_ptr& noise) {
+  if (!noise) throw std::invalid_argument("Robust requires a noise model.");
+  if (noise->isConstrained()) {
+    throw std::invalid_argument(
+        "Robust cannot wrap a constrained noise model. Use separate factors "
+        "for hard constraints and robust measurements.");
+  }
+  return noise->dim();
+}
+
 void Robust::print(const std::string& name) const {
   robust_->print(name);
   noise_->print(name);
