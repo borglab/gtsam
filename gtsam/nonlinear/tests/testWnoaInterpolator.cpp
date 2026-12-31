@@ -28,8 +28,13 @@
 #include <gtsam/geometry/Rot2.h>
 #include <gtsam/geometry/Rot3.h>
 #include <gtsam/inference/Symbol.h>
+#include <gtsam/nonlinear/Marginals.h>
+#include <gtsam/nonlinear/PriorFactor.h>
+#include <gtsam/nonlinear/WnoaFactor.h>
+#include <gtsam/nonlinear/WnoaFactorGraph.h>
 #include <gtsam/nonlinear/WnoaInterpolator.h>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -196,6 +201,240 @@ TEST(Interpolator, CovarianceSE3) {
       TimestampedPoseVelocity<Pose3>(data.p1_se3, data.v1_se3, data.timestep),
       0.05, nullptr, mainSolveMarginalPtr, &covariance);
   CHECK(covariance.rows() == 12 && covariance.cols() == 12);
+}
+
+/* ************************************************************************* */
+/* COVARIANCE CONSISTENCY TESTS
+ * Interpolating or extrapolating after the solve should report the same
+ * uncertainty as solving with the query state in the graph. The motion turns by
+ * 90 degrees or more between the states, so their tangent spaces differ.
+ */
+namespace {
+
+template <typename Pose>
+bool covarianceMatchesFullSolve(const typename traits<Pose>::TangentVector& v,
+                                const Vector& priorSigmas, double t_tau) {
+  constexpr int dim = traits<Pose>::dimension;
+  using Velocity = typename traits<Pose>::TangentVector;
+  using Motion = WnoaMotionFactor<Pose>;
+  const Velocity q = Velocity::Constant(1e-6);
+  const double t1 = 2.0;
+  const StateData s0(P(0), V(0), 0.0), s1(P(1), V(1), t1), s(P(2), V(2), t_tau);
+  auto poseAt = [&](double t) { return traits<Pose>::Expmap(t * v); };
+
+  NonlinearFactorGraph priors;
+  priors.addPrior(P(0), poseAt(0.0), noiseModel::Diagonal::Sigmas(priorSigmas));
+  priors.addPrior(V(0), v, noiseModel::Isotropic::Sigma(dim, 1e-3));
+  Values values;
+  values.insert(P(0), poseAt(0.0));
+  values.insert(V(0), v);
+  values.insert(P(1), poseAt(t1));
+  values.insert(V(1), v);
+
+  NonlinearFactorGraph graph = priors;
+  graph.emplace_shared<Motion>(s0, s1, q);
+  auto covariances = std::make_shared<InterpCovarianceMap>();
+  (void)Interpolator<Pose>(q).interpolatePosesAndVelocities(
+      graph, values, {s0, s1}, {s}, covariances);
+
+  // The same query, but as a state in the graph.
+  NonlinearFactorGraph fullGraph = priors;
+  std::vector<StateData> states{s0, s1, s};
+  std::sort(states.begin(), states.end(),
+            [](const auto& a, const auto& b) { return a.time < b.time; });
+  for (size_t i = 1; i < states.size(); ++i)
+    fullGraph.emplace_shared<Motion>(states[i - 1], states[i], q);
+  values.insert(P(2), poseAt(t_tau));
+  values.insert(V(2), v);
+  const Matrix expected = Marginals(fullGraph, values).marginalCovariance(P(2));
+  return assert_equal(expected, covariances->at(P(2)), 1e-3);
+}
+
+}  // namespace
+
+// Reported pose covariance equals that of a full solve in a planar turn.
+TEST(Interpolator, CovarianceMatchesFullSolveSE2) {
+  const Vector3 v(1.0, 0.0, M_PI / 4), sigmas(1.0, 0.5, 0.02);
+  for (double t : {0.5, 1.0, 1.5}) {  // between the states
+    EXPECT(covarianceMatchesFullSolve<Pose2>(v, sigmas, t));
+  }
+  EXPECT(covarianceMatchesFullSolve<Pose2>(v, sigmas, 5.0));   // forward
+  EXPECT(covarianceMatchesFullSolve<Pose2>(v, sigmas, -3.0));  // backward
+}
+
+// Reported pose covariance equals that of a full solve in a spatial turn.
+TEST(Interpolator, CovarianceMatchesFullSolveSE3) {
+  const Vector6 v(0.1, -0.2, M_PI / 4, 1.0, 0.0, 0.1);
+  const Vector6 sigmas(0.02, 0.01, 0.02, 1.0, 0.5, 0.8);
+  for (double t : {0.5, 1.0, 1.5}) {  // between the states
+    EXPECT(covarianceMatchesFullSolve<Pose3>(v, sigmas, t));
+  }
+  EXPECT(covarianceMatchesFullSolve<Pose3>(v, sigmas, 5.0));   // forward
+  EXPECT(covarianceMatchesFullSolve<Pose3>(v, sigmas, -3.0));  // backward
+}
+
+/* ************************************************************************* */
+namespace {
+
+// Border states with a large relative rotation and different velocities.
+struct LargeMotionSE2 {
+  using Pose = Pose2;
+  Pose2 T0{0.3, 0.2, 0.5}, T1{1.4, 1.1, 2.4};
+  Vector3 v0{1.0, 0.1, 0.8}, v1{0.7, -0.3, 1.1};
+};
+
+struct LargeMotionSE3 {
+  using Pose = Pose3;
+  Pose3 T0{Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(0.3, 0.2, 0.1)};
+  Pose3 T1{Rot3::RzRyRx(-0.4, 0.9, 2.1), Point3(1.4, 1.1, -0.6)};
+  Vector6 v0 = (Vector6() << 0.1, -0.2, 0.8, 1.0, 0.1, 0.2).finished();
+  Vector6 v1 = (Vector6() << -0.2, 0.3, 1.1, 0.7, -0.3, 0.1).finished();
+};
+
+template <typename Motion>
+bool jacobiansMatchNumerical(const Motion& m, double t_tau) {
+  using Pose = typename Motion::Pose;
+  using Velocity = typename traits<Pose>::TangentVector;
+  const Interpolator<Pose> interpolator(Velocity::Ones(), true);
+  auto interpolate = [&](const Pose& T0, const Velocity& v0, const Pose& T1,
+                         const Velocity& v1, OptionalMatrixVecType H) {
+    return interpolator.interpolatePoseAndVelocity(
+        TimestampedPoseVelocity<Pose>(T0, v0, 0.0),
+        TimestampedPoseVelocity<Pose>(T1, v1, 2.0), t_tau, H);
+  };
+  std::vector<Matrix> H(8);
+  (void)interpolate(m.T0, m.v0, m.T1, m.v1, &H);
+
+  auto pose = [&](const Pose& T0, const Velocity& v0, const Pose& T1,
+                  const Velocity& v1) {
+    return interpolate(T0, v0, T1, v1, nullptr).pose;
+  };
+  auto velocity = [&](const Pose& T0, const Velocity& v0, const Pose& T1,
+                      const Velocity& v1) -> Velocity {
+    return interpolate(T0, v0, T1, v1, nullptr).vel;
+  };
+  auto numerical = [&](const auto& f) {
+    return std::vector<Matrix>{
+        numericalDerivative41(std::function(f), m.T0, m.v0, m.T1, m.v1),
+        numericalDerivative42(std::function(f), m.T0, m.v0, m.T1, m.v1),
+        numericalDerivative43(std::function(f), m.T0, m.v0, m.T1, m.v1),
+        numericalDerivative44(std::function(f), m.T0, m.v0, m.T1, m.v1)};
+  };
+  const auto expectedPose = numerical(pose);
+  const auto expectedVelocity = numerical(velocity);
+  bool ok = true;
+  for (size_t i = 0; i < 4; ++i) {
+    ok &= assert_equal(expectedPose[i], H[i], 1e-7);
+    ok &= assert_equal(expectedVelocity[i], H[4 + i], 1e-7);
+  }
+  return ok;
+}
+
+}  // namespace
+
+// With exactJacobians, all Jacobians are exact even for distant borders.
+TEST(Interpolator, JacobiansLargeMotion) {
+  for (double t : {0.1, 1.0, 1.9, 1.9998}) {
+    EXPECT(jacobiansMatchNumerical(LargeMotionSE2(), t));
+    EXPECT(jacobiansMatchNumerical(LargeMotionSE3(), t));
+  }
+}
+
+/* ************************************************************************* */
+// Near the right border, its pose stops influencing the velocity covariance,
+// and the full covariance approaches the marginal of that border.
+TEST(Interpolator, CovarianceContinuousAtRightBorder) {
+  using TimestampedPoseVel = Interpolator<Pose2>::TimestampedPoseVel;
+  const Vector3 v(1.0, 0.0, M_PI / 4);
+  const Interpolator<Pose2> interpolator(Vector3::Constant(1e-6));
+  const TimestampedPoseVel a(Pose2(), v, 0.0);
+  const TimestampedPoseVel b(Pose2::Expmap(2.0 * v), v, 2.0);
+
+  // Correlated borders, in the order pose0, vel0, pose1, vel1.
+  Matrix A = Matrix::Identity(12, 12);
+  for (int i = 0; i < 12; ++i)
+    for (int j = 0; j < i; ++j) A(i, j) = 0.1 * std::sin(1.0 + i + 3.0 * j);
+  const auto P = std::make_shared<Matrix>(A * A.transpose());
+  const Matrix marginal = P->bottomRightCorner(6, 6);
+
+  const auto Q = std::make_shared<Matrix>(*P);
+  (*Q)(6, 6) += 1.0;  // only the x coordinate of the right pose
+  for (double gap : {2e-3, 2e-4, 2e-5}) {
+    Matrix before, after;
+    (void)interpolator.interpolatePoseAndVelocity(a, b, 2.0 - gap, nullptr, P,
+                                                  &before);
+    (void)interpolator.interpolatePoseAndVelocity(a, b, 2.0 - gap, nullptr, Q,
+                                                  &after);
+    EXPECT_DOUBLES_EQUAL(0.0, after(3, 3) - before(3, 3), 10 * gap * gap);
+    EXPECT(assert_equal(marginal, before, 10 * gap));
+  }
+}
+
+/* ************************************************************************* */
+// The covariance is the same with and without exactJacobians, also when
+// approximate state Jacobians are passed in.
+TEST(Interpolator, CovarianceAlwaysUsesExactJacobians) {
+  using I = Interpolator<Pose3>;
+  const LargeMotionSE3 m;
+  const I fast(Vector6::Ones()), exact(Vector6::Ones(), true);
+  const I::TimestampedPoseVel a(m.T0, m.v0, 0.0), b(m.T1, m.v1, 2.0);
+  const auto P = std::make_shared<Matrix>(Matrix::Identity(24, 24));
+  const auto approximate = std::make_shared<I::StateJacobians>();
+  (void)fast.computeLocalStateVecs(a, b, approximate.get());
+
+  Matrix expected, actual, actualPrecomputed;
+  (void)exact.interpolatePoseAndVelocity(a, b, 1.5, nullptr, P, &expected);
+  (void)fast.interpolatePoseAndVelocity(a, b, 1.5, nullptr, P, &actual);
+  (void)fast.interpolatePoseAndVelocity(a, b, 1.5, nullptr, P,
+                                        &actualPrecomputed, nullptr, nullptr,
+                                        approximate);
+  EXPECT(assert_equal(expected, actual, 1e-12));
+  EXPECT(assert_equal(expected, actualPrecomputed, 1e-12));
+}
+
+/* ************************************************************************* */
+// Extrapolated covariance uses the supplied transition, like the mean does.
+TEST(Interpolator, ExtrapolatedCovarianceCustomTransition) {
+  using Motion = WnoaMotionFactor<Point1>;
+  // A unit velocity error becomes 0.5 in both position and velocity.
+  auto transition = [](double) -> Matrix {
+    return (Matrix(2, 2) << 1.0, 0.5, 0.0, 0.5).finished();
+  };
+  const Interpolator<Point1> interpolator(
+      Vector1(0.1), transition, Motion::BuildWnoaCovariance,
+      Motion::BuildInverseWnoaCovariance, Motion::ComputeJacobianPrev,
+      Motion::ComputeJacobianNext);
+  const TimestampedPoseVelocity<Point1> state(Point1(1.0), Vector1(2.0), 0.0);
+
+  const auto P = std::make_shared<Matrix>(Matrix::Identity(2, 2));
+  const auto Q = std::make_shared<Matrix>(*P);
+  (*Q)(1, 1) += 1.0;
+  Matrix before, after;
+  const auto mean = interpolator.interpolatePoseAndVelocity(
+      state, std::nullopt, 1.0, nullptr, P, &before);
+  (void)interpolator.interpolatePoseAndVelocity(state, std::nullopt, 1.0,
+                                                nullptr, Q, &after);
+  EXPECT_DOUBLES_EQUAL(2.0, mean.pose(0), 1e-9);
+  EXPECT_DOUBLES_EQUAL(1.0, mean.vel(0), 1e-9);
+  EXPECT(assert_equal(Matrix(Matrix::Constant(2, 2, 0.25)), after - before));
+}
+
+/* ************************************************************************* */
+// Asking for the covariance does not change the extrapolated state.
+TEST(Interpolator, ExtrapolatedMeanWithCovariance) {
+  const auto& data = fixture();
+  const Interpolator<Pose3> interpolator(data.Q_se3);
+  const TimestampedPoseVelocity<Pose3> state(data.p0_se3, data.v0_se3, 0.0);
+  const auto P = std::make_shared<Matrix>(Matrix::Identity(12, 12));
+  for (double t : {-2.0, 3.0}) {
+    Matrix covariance;
+    const auto expected =
+        interpolator.interpolatePoseAndVelocity(state, std::nullopt, t);
+    const auto actual = interpolator.interpolatePoseAndVelocity(
+        state, std::nullopt, t, nullptr, P, &covariance);
+    EXPECT(assert_equal(expected.pose, actual.pose, 1e-12));
+    EXPECT(assert_equal(expected.vel, actual.vel, 1e-12));
+  }
 }
 
 /* ************************************************************************* */

@@ -114,6 +114,7 @@ class Interpolator {
   using MatrixNx2N = Eigen::Matrix<double, dim, 2 * dim>;
 
   VectorN q_psd_diag_;  // Diagonal power Spectral Density for WNOA
+  bool exactJacobians_;  // Return exact instead of first-order Jacobians
   std::function<Matrix(double dt)> transitionFunction_;
   std::function<Matrix(double dt, const VectorN& q_psd_diag)>
       covarianceFunction_;
@@ -160,6 +161,10 @@ class Interpolator {
    * interpolated state with respect to the previous bordering state.
    * @param computeJacobianNext Function that computes the Jacobian of the
    * interpolated state with respect to the next bordering state.
+   * @param exactJacobians If true, the returned Jacobians are exact on Lie
+   * groups. The default is a faster first-order approximation, which is good
+   * when the relative motion between the borders is small. Covariances always
+   * use the exact Jacobians.
    */
   Interpolator(
       const VectorN& q_psd_diag,
@@ -173,15 +178,17 @@ class Interpolator {
           computeJacobianPrev,
       std::function<Matrix(const std::pair<PoseType, VelocityType>&,
                            const std::pair<PoseType, VelocityType>&, double)>
-          computeJacobianNext);
+          computeJacobianNext,
+      bool exactJacobians = false);
 
   /**
    * @brief Default constructor using the WNOA motion model.
    *
    * @param q_psd_diag Diagonal power spectral density vector for the motion
    * prior.
+   * @param exactJacobians See the constructor above.
    */
-  Interpolator(const VectorN& q_psd_diag);
+  Interpolator(const VectorN& q_psd_diag, bool exactJacobians = false);
 
   /**
    * @brief Interpolate the pose and velocity at time `t_tau`.
@@ -278,9 +285,9 @@ class Interpolator {
   /**
    * @brief Compute interpolation matrices Lambda and Psi (WNOA-optimized).
    *
-   * Lambda and Psi relate the bordering states to the interpolated state and
-   * are used for both calculating interpolated values and propagating
-   * covariance. This implementation is optimized for the WNOA motion prior.
+   * Lambda and Psi relate the bordering states to the interpolated state, both
+   * expressed in the tangent space of the left bordering pose. This
+   * implementation is optimized for the WNOA motion prior.
    *
    * @param t_k Time of the left border state.
    * @param t_kp1 Time of the right border state.
@@ -316,11 +323,14 @@ class Interpolator {
    * @param pvk Timestamped pose/velocity at left border state.
    * @param pvkp1 Timestamped pose/velocity at right border state.
    * @param jacs Optional output pointer to receive local-to-global Jacobians.
+   * @param exact If true, compute exact Jacobians even if this interpolator
+   * uses the first-order approximation.
    * @return LocalStateVecs Pair of local state vectors (xi, xi_dot).
    */
   LocalStateVecs computeLocalStateVecs(const TimestampedPoseVel& pvk,
                                        const TimestampedPoseVel& pvkp1,
-                                       StateJacobians* jacs = nullptr) const;
+                                       StateJacobians* jacs = nullptr,
+                                       bool exact = false) const;
 
  protected:
   /**
@@ -451,6 +461,7 @@ class Interpolator {
    * @param xi_kp1 Output local position vector at the right border.
    * @param xi_dot_kp1 Output local velocity vector at the right border.
    * @param jacs Optional output Jacobians for local state wrt bordering states.
+   * @param exact Whether to compute exact Jacobians.
    * @return void
    */
   void formLocalStateAndJacobians_(
@@ -459,7 +470,7 @@ class Interpolator {
       const std::shared_ptr<const LocalStateVecs>& localStateVecsPreComp,
       const std::shared_ptr<const StateJacobians>& stateJacobiansPreComp,
       VectorN* xi_dot_k, VectorN* xi_kp1, VectorN* xi_dot_kp1,
-      StateJacobians* jacs = nullptr) const;
+      StateJacobians* jacs = nullptr, bool exact = false) const;
 
   /**
    * @brief Step 2 of interpolatePoseAndVelocity: interpolate local state using
@@ -511,25 +522,42 @@ class Interpolator {
                                    MatrixN* dTtau_dxitau = nullptr) const;
 
   /**
+   * @brief Derivative of \f$J_r(x) w\f$ with respect to \f$x\f$, with
+   * \f$w\f$ held fixed.
+   *
+   * \f$J_r\f$ is the right Jacobian of `Expmap`. The result is exact, not a
+   * small-angle approximation, and zero for vector spaces.
+   *
+   * @param x Local position vector.
+   * @param w Local velocity vector.
+   * @return MatrixN Derivative of the product.
+   */
+  static MatrixN RightJacobianProductDerivative(const VectorN& x,
+                                                const VectorN& w);
+
+  /**
    * @brief Step 4 of interpolatePoseAndVelocity: compose full Jacobians with
    * chain rule.
    *
    * @param Lambda Interpolation matrix \f$\Lambda\f$.
    * @param Psi Interpolation matrix \f$\Psi\f$.
+   * @param xi_tau Interpolated local position vector.
    * @param xidot_tau Interpolated local velocity vector.
    * @param right_jac_tau Right Jacobian of `Expmap(xi_tau)`.
    * @param dTtau_dTk Jacobian of \f$T_\tau\f$ wrt \f$T_k\f$ from composition.
    * @param dTtau_dxitau Jacobian of \f$T_\tau\f$ wrt \f$\xi_\tau\f$.
    * @param jacs Jacobians for local state wrt bordering states.
+   * @param exact Whether to compute exact Jacobians.
    * @param H Output vector of Jacobian blocks to populate.
    * @return void
    */
   void computeCompleteJacobians_(const Matrix2N& Lambda, const Matrix2N& Psi,
+                                 const VectorN& xi_tau,
                                  const VectorN& xidot_tau,
                                  const MatrixN& right_jac_tau,
                                  const MatrixN& dTtau_dTk,
                                  const MatrixN& dTtau_dxitau,
-                                 const StateJacobians& jacs,
+                                 const StateJacobians& jacs, bool exact,
                                  OptionalMatrixVecType H) const;
 
   /**
@@ -540,8 +568,7 @@ class Interpolator {
    * @param tPoseVel_kp1 Timestamped right border state.
    * @param poseVel_tau Interpolated pose/velocity at query time.
    * @param t_tau Query timestamp.
-   * @param Lambda Interpolation matrix \f$\Lambda\f$.
-   * @param Psi Interpolation matrix \f$\Psi\f$.
+   * @param H Jacobian blocks of the interpolated state wrt bordering states.
    * @param mainSolveMarginalMatrix Optional covariance of bordering states.
    * @param covarianceOut Optional output covariance for interpolated state.
    * @return void
@@ -549,7 +576,7 @@ class Interpolator {
   void computeInterpolationCovariance_(
       const TimestampedPoseVel& tPoseVel_k,
       const TimestampedPoseVel& tPoseVel_kp1, const PoseVel& poseVel_tau,
-      double t_tau, const Matrix2N& Lambda, const Matrix2N& Psi,
+      double t_tau, OptionalMatrixVecType H,
       const std::shared_ptr<Matrix>& mainSolveMarginalMatrix,
       Matrix* covarianceOut) const;
 
