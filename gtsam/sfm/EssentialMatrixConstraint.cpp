@@ -42,10 +42,9 @@ bool EssentialMatrixConstraint::equals(const NonlinearFactor& expected,
 }
 
 /* ************************************************************************* */
-Vector5 EssentialMatrixConstraint::evaluateError(const Pose3& p1,
-                                                 const Pose3& p2,
-                                                 OptionalMatrixType Hp1,
-                                                 OptionalMatrixType Hp2) const {
+Vector5 EssentialMatrixConstraint::evaluateError(
+    const Pose3& p1, const Pose3& p2, OptionalJacobian<5, 6> Hp1,
+    OptionalJacobian<5, 6> Hp2) const {
   // Compute the pose of frame 2 relative to frame 1.
   Matrix6 D_relativePose_p1;
   const Pose3 relativePose = p1.between(p2, Hp1 ? &D_relativePose_p1 : nullptr);

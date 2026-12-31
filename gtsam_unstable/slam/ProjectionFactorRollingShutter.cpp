@@ -21,8 +21,8 @@ namespace gtsam {
 
 Vector2 ProjectionFactorRollingShutter::evaluateError(
     const Pose3& pose_a, const Pose3& pose_b, const Point3& point,
-    OptionalMatrixType H1, OptionalMatrixType H2,
-    OptionalMatrixType H3) const {
+    OptionalJacobian<2, 6> H1, OptionalJacobian<2, 6> H2,
+    OptionalJacobian<2, 3> H3) const {
   try {
     Matrix6 DposeA, DposeB, Dsensor;
     const Pose3 pose = interpolate<Pose3>(
@@ -42,9 +42,9 @@ Vector2 ProjectionFactorRollingShutter::evaluateError(
     if (H2) *H2 = Dproject * DposeB;
     return error;
   } catch (CheiralityException& e) {
-    if (H1) *H1 = Matrix::Zero(2, 6);
-    if (H2) *H2 = Matrix::Zero(2, 6);
-    if (H3) *H3 = Matrix::Zero(2, 3);
+    if (H1) H1->setZero();
+    if (H2) H2->setZero();
+    if (H3) H3->setZero();
     if (verboseCheirality_)
       std::cout << e.what() << ": Landmark "
                 << DefaultKeyFormatter(this->key<3>()) << " moved behind camera "

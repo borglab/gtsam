@@ -129,6 +129,24 @@ class TestImuFactorWithGravity(GtsamTestCase):
             np.array([0.0, 0.0, -9.81]))
         np.testing.assert_allclose(error, np.zeros(9), atol=1e-9)
 
+    def test_navstate_gravity_jacobians(self):
+        """The direction and vector overloads write 9x2 and 9x3 blocks."""
+        pim = stationary_pim()
+        keys = X(1), X(2), B(1), G(0)
+        direction = ImuFactor2WithGravityDirection(*keys, pim)
+        vector = ImuFactor2WithGravityVector(*keys, pim)
+        args = gtsam.NavState(), gtsam.NavState(), gtsam.imuBias.ConstantBias()
+        gravity = np.array([0.0, 0.0, -9.81])
+        unit = gtsam.Unit3(gravity)
+        Hdirection = np.full((9, 2), np.nan)
+        Hvector = np.full((9, 3), np.nan)
+        direction.evaluateError(*args, unit, H4=Hdirection)
+        vector.evaluateError(*args, gravity, H4=Hvector)
+        self.assertTrue(np.isfinite(Hvector).all())
+        self.assertGreater(np.linalg.norm(Hvector), 0.0)
+        np.testing.assert_allclose(Hdirection, Hvector @ (9.81 * unit.basis()),
+                                   atol=1e-9, equal_nan=False)
+
     def test_navstate_vector_factor_rejects_magnitude(self):
         """The Point3 parametrization optimizes the magnitude with the
         variable; a magnitude argument is rejected (use VectorNormFactor3)."""

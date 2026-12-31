@@ -38,6 +38,7 @@ using gtsam::Key;
 using gtsam::KeyVector;
 using gtsam::Matrix;
 using gtsam::Matrix2;
+using gtsam::OptionalJacobian;
 using gtsam::SharedDiagonal;
 using gtsam::SymmetricBlockMatrix;
 using gtsam::Values;
@@ -72,9 +73,10 @@ class QuaternaryVectorFactor
       : Base(model, kKey1, kKey2, kKey3, kKey4) {}
 
   Vector2 evaluateError(const Vector1& x1, const Vector2& x2, const Vector1& x3,
-                        const Vector2& x4, Matrix* H1 = nullptr,
-                        Matrix* H2 = nullptr, Matrix* H3 = nullptr,
-                        Matrix* H4 = nullptr) const override {
+                        const Vector2& x4, OptionalJacobian<2, 1> H1 = nullptr,
+                        OptionalJacobian<2, 2> H2 = nullptr,
+                        OptionalJacobian<2, 1> H3 = nullptr,
+                        OptionalJacobian<2, 2> H4 = nullptr) const override {
     if (H1) *H1 = kA1;
     if (H2) *H2 = kA2;
     if (H3) *H3 = kA3;

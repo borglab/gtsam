@@ -21,6 +21,7 @@
 #pragma once
 // \callgraph
 
+#include <gtsam/base/OptionalJacobian.h>
 #include <gtsam/linear/FixedJacobianFactor.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
@@ -100,31 +101,22 @@ struct NoiseModelFactorAliases<T1, T2, T3, T4, T5, T6, TExtra...> {
  * between a Pose3 and Point3 could be implemented like so:
  *
  * ~~~~~~~~~~~~~~~~~~~~{.cpp}
- * class MyFactor : public NoiseModelFactorT<Vector, Pose3, Point3> {
+ * class MyFactor : public NoiseModelFactorT<Vector1, Pose3, Point3> {
  *  public:
- *   using Base = NoiseModelFactorT<Vector, Pose3, Point3>;
+ *   using Base = NoiseModelFactorT<Vector1, Pose3, Point3>;
+ *   using Base::evaluateError;
  *
- *   MyFactor(Key pose_key, Key point_key, const SharedNoiseModel& noiseModel)
- *       : Base(noiseModel, pose_key, point_key) {}
+ *   MyFactor(Key poseKey, Key pointKey, const SharedNoiseModel& noiseModel)
+ *       : Base(noiseModel, poseKey, pointKey) {}
  *
- *   Vector evaluateError(
- *       const Pose3& T, const Point3& p,
- *       OptionalMatrixType H_T = OptionalNone,
- *       OptionalMatrixType H_p = OptionalNone) const override {
- *     Matrix36 t_H_T;  // partial derivative of translation w.r.t. pose T
- *
- *     // Only compute t_H_T if needed:
- *     Point3 t = T.translation(H_T ? &t_H_T : 0);
- *     double a = t(0); // a_H_t = [1, 0, 0]
- *     double b = p(0); // b_H_p = [1, 0, 0]
- *     double error = a - b; // H_a = 1, H_b = -1
- *
- *     // H_T = H_a * a_H_t * t_H_T = the first row of t_H_T
- *     if (H_T) *H_T = (Matrix(1, 6) << t_H_T.row(0)).finished();
- *     // H_p = H_b * b_H_p = -1 * [1, 0, 0]
- *     if (H_p) *H_p = Matrix{{-1., 0., 0.}};
- *
- *     return Vector1(error);
+ *   Vector1 evaluateError(const Pose3& pose, const Point3& point,
+ *                         OptionalJacobian<1, 6> Hpose,
+ *                         OptionalJacobian<1, 3> Hpoint) const override {
+ *     Matrix36 Dtranslation;
+ *     const Point3 t = pose.translation(Hpose ? &Dtranslation : nullptr);
+ *     if (Hpose) *Hpose = Dtranslation.row(0);
+ *     if (Hpoint) *Hpoint = Matrix13{{-1., 0., 0.}};
+ *     return Vector1(t.x() - point.x());
  *   }
  * };
  *
@@ -145,9 +137,12 @@ struct NoiseModelFactorAliases<T1, T2, T3, T4, T5, T6, TExtra...> {
  * objects in non-linear manifolds (Lie groups).
  *
  * @tparam OutputVec The error-vector type. A fixed-size vector enables
- * automatic fixed-size Jacobian-factor linearization for any fixed-size
- * arity; `Vector` retains generic linearization.
- * @tparam ValueTypes The types of the variables connected to this factor, e.g., Pose3, Point3.
+ * direct linearization when all inputs have fixed tangent dimensions.
+ * Use OptionalJacobian<M, D> outputs or the Jacobian<I> aliases in that
+ * case. Dynamic dimensions, including NoiseModelFactorN, retain Matrix*.
+ * Write each requested block in full and never retain a view after the call.
+ * @tparam ValueTypes The types of the variables connected to this factor, e.g.,
+ * Pose3, Point3.
  */
 template <class OutputVec, class... ValueTypes>
 class NoiseModelFactorT
@@ -162,6 +157,14 @@ class NoiseModelFactorT
  protected:
   using Base = NoiseModelFactor;
   using This = NoiseModelFactorT<OutputVec, ValueTypes...>;
+  using Dimensions = internal::FixedSizeDimensions<OutputVec, ValueTypes...>;
+
+  /// All blocks must have fixed dimensions to write directly into the system.
+  template <typename T>
+  using JacobianFor =
+      std::conditional_t<Dimensions::allFixed,
+                         typename MakeOptionalJacobian<OutputVec, T>::type,
+                         OptionalMatrixType>;
 
   /// @name SFINAE aliases
   /// @{
@@ -249,6 +252,15 @@ class NoiseModelFactorT
   using ValueType =
       typename std::tuple_element<I - 1, std::tuple<ValueTypes...>>::type;
 
+  /**
+   * Jacobian argument for the I-th variable (one-based, like ValueType).
+   * This is OptionalJacobian<M, D> when the residual and every input have
+   * fixed dimensions, and Matrix* otherwise. Use this alias in templated
+   * factors whose dimensions depend on their template arguments.
+   */
+  template <int I>
+  using Jacobian = JacobianFor<ValueType<I>>;
+
  public:
   /// @name Constructors
   /// @{
@@ -319,7 +331,6 @@ class NoiseModelFactorT
    */
   std::shared_ptr<GaussianFactor> linearize(
       const Values& values) const override {
-    using Dimensions = internal::FixedSizeDimensions<OutputVec, ValueTypes...>;
     using Factory = internal::FixedJacobianFactorFactory<
         Dimensions::M, traits<ValueTypes>::dimension...>;
     using UseFixed = std::bool_constant<Dimensions::allFixed &&
@@ -332,7 +343,6 @@ class NoiseModelFactorT
   template <typename Factory>
   std::shared_ptr<GaussianFactor> linearizeImpl(const Values& values,
                                                 std::true_type) const {
-    using Dimensions = internal::FixedSizeDimensions<OutputVec, ValueTypes...>;
     constexpr int M = Dimensions::M;
     static_assert(M > 0 && ((traits<ValueTypes>::dimension > 0) && ...),
                   "Fixed factor dimensions must be positive");
@@ -409,14 +419,18 @@ class NoiseModelFactorT
    *
    * Both the `x` and `H` arguments are written here as parameter packs, but
    * when overriding this method, you probably want to explicitly write them
-   * out.  For example, for a 2-way factor with variable types Pose3 and Point3,
-   * you should implement:
+   * out. For example, a NoiseModelFactorN<Pose3, Point3> implements
    * ```
    * Vector evaluateError(
    *     const Pose3& x1, const Point3& x2,
    *     OptionalMatrixType H1 = OptionalNone,
    *     OptionalMatrixType H2 = OptionalNone) const override { ... }
    * ```
+   *
+   * For fixed dimensions, override with OptionalJacobian arguments instead.
+   * Expose the other overloads with using Base::evaluateError and omit default
+   * arguments on the override. Existing callers can still pass Matrix pointers
+   * or references. During linearization, the views refer to the final system.
    *
    * If any of the optional Matrix reference arguments are specified, it should
    * compute both the function evaluation and its derivative(s) in the requested
@@ -426,8 +440,8 @@ class NoiseModelFactorT
    * as separate arguments.
    * @param[out] H The Jacobian with respect to each variable (optional).
    */
-  virtual OutputVec evaluateError(
-      const ValueTypes&... x, OptionalMatrixTypeT<ValueTypes>... H) const = 0;
+  virtual OutputVec evaluateError(const ValueTypes&... x,
+                                  JacobianFor<ValueTypes>... H) const = 0;
 
   /** If all the optional arguments are matrices then redirect the call to
    * the one which takes pointers.
@@ -452,7 +466,7 @@ class NoiseModelFactorT
    * e.g. `const Vector error = factor.evaluateError(pose, point);`
    */
   inline Vector evaluateError(const ValueTypes&... x) const {
-    return evaluateError(x..., OptionalMatrixTypeT<ValueTypes>()...);
+    return evaluateError(x..., JacobianFor<ValueTypes>()...);
   }
 
   /** Some (but not all) optional Jacobians are omitted (function overload)

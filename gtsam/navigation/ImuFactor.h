@@ -402,9 +402,9 @@ public:
   Vector9 evaluateError(const Pose3& pose_i, const Vector3& vel_i,
                         const Pose3& pose_j, const Vector3& vel_j,
                         const imuBias::ConstantBias& bias_i,
-                        OptionalMatrixType H1, OptionalMatrixType H2,
-                        OptionalMatrixType H3, OptionalMatrixType H4,
-                        OptionalMatrixType H5) const override;
+                        OptionalJacobian<9, 6> H1, OptionalJacobian<9, 3> H2,
+                        OptionalJacobian<9, 6> H3, OptionalJacobian<9, 3> H4,
+                        OptionalJacobian<9, 6> H5) const override;
 
   /// Forward to PreintegratedImuMeasurementsT::Merge, kept for compatibility.
   template <typename MethodPIMArg = PIM,
@@ -565,11 +565,10 @@ public:
   /// vector of errors
   Vector9 evaluateError(const NavState& state_i, const NavState& state_j,
                         const imuBias::ConstantBias& bias_i,  //
-                        OptionalMatrixType H1, OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override;
+                        OptionalJacobian<9, 9> H1, OptionalJacobian<9, 9> H2,
+                        OptionalJacobian<9, 6> H3) const override;
 
-private:
-
+ private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   /** Serialization function */
   friend class boost::serialization::access;

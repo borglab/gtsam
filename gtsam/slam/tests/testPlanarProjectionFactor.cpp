@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /**
  * @file testPlanarProjectionFactor.cpp
  * @date Dec 3, 2024
@@ -333,6 +344,16 @@ TEST(PlanarProjectionFactor3, Jacobian) {
         // actual H
         Matrix H1, H2, H3;
         factor.evaluateError(pose, offset, calib, H1, H2, H3);
+
+        // The projection must also fill a requested non-pose block by itself.
+        Matrix only;
+        factor.evaluateError(pose, offset, calib, nullptr, nullptr, &only);
+        EXPECT(assert_equal(H3, only));
+        const PlanarProjectionFactor2 binary(X(0), 1, measured, offset, calib, model);
+        Matrix poseBlock, landmarkBlock;
+        binary.evaluateError(pose, landmark, poseBlock, landmarkBlock);
+        binary.evaluateError(pose, landmark, nullptr, &only);
+        EXPECT(assert_equal(landmarkBlock, only));
 
         Matrix expectedH1 = numericalDerivative31<Vector, Pose2, Pose3, Cal3DS2>(
             [&factor](const Pose2& p, const Pose3& o, const Cal3DS2& c) {

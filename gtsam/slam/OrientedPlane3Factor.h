@@ -59,9 +59,9 @@ class GTSAM_EXPORT OrientedPlane3Factor
       const KeyFormatter& keyFormatter = DefaultKeyFormatter) const override;
 
   /// evaluateError
-  Vector3 evaluateError(
-      const Pose3& pose, const OrientedPlane3& plane,
-      OptionalMatrixType H1, OptionalMatrixType H2) const override;
+  Vector3 evaluateError(const Pose3& pose, const OrientedPlane3& plane,
+                        OptionalJacobian<3, 6> H1,
+                        OptionalJacobian<3, 3> H2) const override;
 };
 
 // TODO: Convert this factor to dimension two, three dimensions is redundant for direction prior

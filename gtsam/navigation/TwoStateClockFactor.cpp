@@ -128,10 +128,9 @@ TwoStateClockFactor TwoStateClockFactor::FromAllan(
                      randomWalkFrequencyCoefficient));
 }
 
-Vector2 TwoStateClockFactor::evaluateError(const Vector2& previousClock,
-                                           const Vector2& currentClock,
-                                           OptionalMatrixType Hprevious,
-                                           OptionalMatrixType Hcurrent) const {
+Vector2 TwoStateClockFactor::evaluateError(
+    const Vector2& previousClock, const Vector2& currentClock,
+    OptionalJacobian<2, 2> Hprevious, OptionalJacobian<2, 2> Hcurrent) const {
   const Matrix2 transition{{1.0, deltaTime_}, {0.0, 1.0}};
   if (Hprevious) *Hprevious = -transition;
   if (Hcurrent) *Hcurrent = Matrix2::Identity();
@@ -189,8 +188,9 @@ TwoStateClockFactorScalar TwoStateClockFactorScalar::FromAllan(
 Vector2 TwoStateClockFactorScalar::evaluateError(
     const double& previousBias, const double& previousDrift,
     const double& currentBias, const double& currentDrift,
-    OptionalMatrixType HpreviousBias, OptionalMatrixType HpreviousDrift,
-    OptionalMatrixType HcurrentBias, OptionalMatrixType HcurrentDrift) const {
+    OptionalJacobian<2, 1> HpreviousBias, OptionalJacobian<2, 1> HpreviousDrift,
+    OptionalJacobian<2, 1> HcurrentBias,
+    OptionalJacobian<2, 1> HcurrentDrift) const {
   if (HpreviousBias) *HpreviousBias = Vector2{-1.0, 0.0};
   if (HpreviousDrift) *HpreviousDrift = Vector2{-deltaTime_, -1.0};
   if (HcurrentBias) *HcurrentBias = Vector2{1.0, 0.0};

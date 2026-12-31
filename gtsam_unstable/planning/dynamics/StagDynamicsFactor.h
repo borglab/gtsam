@@ -40,12 +40,11 @@ namespace internal {
  * Jacobians and D_local is the Jacobian of Local with respect to the
  * prediction.
  */
-template <class STATE, class CONTROL>
+template <class STATE, class CONTROL, class H1, class H2, class H3>
 typename traits<STATE>::TangentVector stagDynamicsError(
     const StagDynamicsModel<STATE, CONTROL>& dynamics, const STATE& state,
-    const CONTROL& control, double dt, const STATE& nextState,
-    OptionalMatrixType H_state, OptionalMatrixType H_control,
-    OptionalMatrixType H_nextState) {
+    const CONTROL& control, double dt, const STATE& nextState, H1 H_state,
+    H2 H_control, H3 H_nextState) {
   static_assert(HasLocalJacobians<STATE>::value,
                 "STAG dynamics factors: STATE must provide "
                 "traits<STATE>::Local with Jacobians.");
@@ -171,10 +170,11 @@ class StagDynamicsFactor
   }
 
   /// Error Local(predict(state, control, dt), nextState) and Jacobians.
-  ErrorVector evaluateError(const STATE& state, const CONTROL& control,
-                            const STATE& nextState, OptionalMatrixType H_state,
-                            OptionalMatrixType H_control,
-                            OptionalMatrixType H_nextState) const override {
+  ErrorVector evaluateError(
+      const STATE& state, const CONTROL& control, const STATE& nextState,
+      typename Base::template Jacobian<1> H_state,
+      typename Base::template Jacobian<2> H_control,
+      typename Base::template Jacobian<3> H_nextState) const override {
     return internal::stagDynamicsError(*dynamics_, state, control, dt_,
                                        nextState, H_state, H_control,
                                        H_nextState);

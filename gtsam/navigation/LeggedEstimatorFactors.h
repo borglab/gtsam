@@ -155,15 +155,15 @@ class NavStatePointContactFactor
 
   /// Evaluate the contact residual and optional Jacobians.
   Vector3 evaluateError(const NavState& navState, const Point3& foothold,
-                        OptionalMatrixType H1,
-                        OptionalMatrixType H2) const override {
+                        OptionalJacobian<3, 9> H1,
+                        OptionalJacobian<3, 3> H2) const override {
     Matrix36 prediction_H_pose;
     Matrix3 prediction_H_foothold;
     const Vector3 prediction = navState.pose().transformTo(
         foothold, prediction_H_pose, prediction_H_foothold);
 
     if (H1) {
-      H1->setZero(3, 9);
+      H1->setZero();
       H1->block(0, 0, 3, 6) = prediction_H_pose;
     }
     if (H2) {
@@ -198,8 +198,8 @@ class Pose3PointContactFactor
 
   /// Evaluate the contact residual and optional Jacobians.
   Vector3 evaluateError(const Pose3& pose, const Point3& foothold,
-                        OptionalMatrixType H1,
-                        OptionalMatrixType H2) const override {
+                        OptionalJacobian<3, 6> H1,
+                        OptionalJacobian<3, 3> H2) const override {
     return pose.transformTo(foothold, H1, H2) - measurement_;
   }
 

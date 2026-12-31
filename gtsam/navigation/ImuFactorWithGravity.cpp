@@ -119,8 +119,10 @@ template <class PIM, class GRAVITY>
 Vector9 ImuFactor2WithGravityT<PIM, GRAVITY>::evaluateError(
     const NavState& state_i, const NavState& state_j,
     const imuBias::ConstantBias& bias_i, const GRAVITY& gravity,
-    OptionalMatrixType H1, OptionalMatrixType H2, OptionalMatrixType H3,
-    OptionalMatrixType H4) const {
+    typename Base::template Jacobian<1> H1,
+    typename Base::template Jacobian<2> H2,
+    typename Base::template Jacobian<3> H3,
+    typename Base::template Jacobian<4> H4) const {
   typedef internal::GravityParametrization<GRAVITY> Parametrization;
   Eigen::Matrix<double, 3, Parametrization::dimension> D_gvec_gravity;
   const Vector3 n_gravity = Parametrization::vector(

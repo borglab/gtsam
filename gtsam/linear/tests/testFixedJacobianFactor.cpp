@@ -177,9 +177,10 @@ class QuaternaryVectorFactor
       : Base(model, kKey1, kKey2, kKey3, kKey4) {}
 
   Vector2 evaluateError(const Vector1& x1, const Vector2& x2, const Vector1& x3,
-                        const Vector2& x4, Matrix* H1 = nullptr,
-                        Matrix* H2 = nullptr, Matrix* H3 = nullptr,
-                        Matrix* H4 = nullptr) const override {
+                        const Vector2& x4, OptionalJacobian<2, 1> H1 = nullptr,
+                        OptionalJacobian<2, 2> H2 = nullptr,
+                        OptionalJacobian<2, 1> H3 = nullptr,
+                        OptionalJacobian<2, 2> H4 = nullptr) const override {
     if (H1) *H1 = kA1;
     if (H2) *H2 = kA2;
     if (H3) *H3 = kA3;
@@ -194,7 +195,8 @@ class UnaryVectorFactor : public NoiseModelFactorT<Vector2, Vector2> {
 
   UnaryVectorFactor(const SharedNoiseModel& model) : Base(model, kKey1) {}
 
-  Vector2 evaluateError(const Vector2& x, Matrix* H = nullptr) const override {
+  Vector2 evaluateError(const Vector2& x,
+                        OptionalJacobian<2, 2> H = nullptr) const override {
     if (H) *H = kA2;
     return kA2 * x - kB;
   }

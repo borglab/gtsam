@@ -53,22 +53,24 @@ class ConstantVelocityFactor
      * @return * Vector
      */
     Vector9 evaluateError(const NavState &x1, const NavState &x2,
-                          OptionalMatrixType H1,
-                          OptionalMatrixType H2) const override {
-        // only used to use update() below
-        static const Vector3 b_accel{0.0, 0.0, 0.0};
-        static const Vector3 b_omega{0.0, 0.0, 0.0};
+                          OptionalJacobian<9, 9> H1,
+                          OptionalJacobian<9, 9> H2) const override {
+      // only used to use update() below
+      static const Vector3 b_accel{0.0, 0.0, 0.0};
+      static const Vector3 b_omega{0.0, 0.0, 0.0};
 
-        Matrix99 predicted_H_x1;
-        NavState predicted = x1.update(b_accel, b_omega, dt_, H1 ? &predicted_H_x1 : nullptr, {}, {});
+      Matrix99 predicted_H_x1;
+      NavState predicted = x1.update(b_accel, b_omega, dt_,
+                                     H1 ? &predicted_H_x1 : nullptr, {}, {});
 
-        Matrix99 error_H_predicted;
-        Vector9 error = predicted.localCoordinates(x2, H1 ? &error_H_predicted : nullptr, H2);
+      Matrix99 error_H_predicted;
+      Vector9 error =
+          predicted.localCoordinates(x2, H1 ? &error_H_predicted : nullptr, H2);
 
-        if (H1) {
-            *H1 = error_H_predicted * predicted_H_x1;
-        }
-        return error;
+      if (H1) {
+        *H1 = error_H_predicted * predicted_H_x1;
+      }
+      return error;
     }
 };
 

@@ -365,11 +365,11 @@ virtual class ImuFactor: gtsam::NoiseModelFactor {
       const gtsam::Vector3& vel_i,
       const gtsam::Pose3& pose_j, const gtsam::Vector3& vel_j,
       const gtsam::imuBias::ConstantBias& bias_i,
-      gtsam::OptionalMatrixType H1 = nullptr,
-      gtsam::OptionalMatrixType H2 = nullptr,
-      gtsam::OptionalMatrixType H3 = nullptr,
-      gtsam::OptionalMatrixType H4 = nullptr,
-      gtsam::OptionalMatrixType H5 = nullptr) const;
+      gtsam::OptionalJacobian<9, 6> H1 = nullptr,
+      gtsam::OptionalJacobian<9, 3> H2 = nullptr,
+      gtsam::OptionalJacobian<9, 6> H3 = nullptr,
+      gtsam::OptionalJacobian<9, 3> H4 = nullptr,
+      gtsam::OptionalJacobian<9, 6> H5 = nullptr) const;
 
   // enable serialization functionality
   void serialize() const;
@@ -389,9 +389,9 @@ virtual class ImuFactor2: gtsam::NoiseModelFactor {
   gtsam::Vector9 evaluateError(const gtsam::NavState& state_i,
                               const gtsam::NavState& state_j,
                               const gtsam::imuBias::ConstantBias& bias_i,
-                              gtsam::OptionalMatrixType H1 = nullptr,
-                              gtsam::OptionalMatrixType H2 = nullptr,
-                              gtsam::OptionalMatrixType H3 = nullptr) const;
+                              gtsam::OptionalJacobian<9, 9> H1 = nullptr,
+                              gtsam::OptionalJacobian<9, 9> H2 = nullptr,
+                              gtsam::OptionalJacobian<9, 6> H3 = nullptr) const;
 
   // enable serialization functionality
   void serialize() const;
@@ -440,9 +440,9 @@ virtual class GalileanImuFactor2: gtsam::NoiseModelFactor {
   gtsam::Vector9 evaluateError(
       const gtsam::NavState& state_i, const gtsam::NavState& state_j,
       const gtsam::imuBias::ConstantBias& bias_i,
-      gtsam::OptionalMatrixType H1 = nullptr,
-      gtsam::OptionalMatrixType H2 = nullptr,
-      gtsam::OptionalMatrixType H3 = nullptr) const;
+      gtsam::OptionalJacobian<9, 9> H1 = nullptr,
+      gtsam::OptionalJacobian<9, 9> H2 = nullptr,
+      gtsam::OptionalJacobian<9, 6> H3 = nullptr) const;
 
   // enable serialization functionality
   void serialize() const;
@@ -496,10 +496,10 @@ virtual class ImuFactor2WithGravityT : gtsam::NoiseModelFactor {
   gtsam::Vector9 evaluateError(const gtsam::NavState& state_i,
       const gtsam::NavState& state_j,
       const gtsam::imuBias::ConstantBias& bias_i, const GRAVITY& gravity,
-      gtsam::OptionalMatrixType H1 = nullptr,
-      gtsam::OptionalMatrixType H2 = nullptr,
-      gtsam::OptionalMatrixType H3 = nullptr,
-      gtsam::OptionalMatrixType H4 = nullptr) const;
+      gtsam::OptionalJacobian<9, 9> H1 = nullptr,
+      gtsam::OptionalJacobian<9, 9> H2 = nullptr,
+      gtsam::OptionalJacobian<9, 6> H3 = nullptr,
+      gtsam::This::Jacobian<4> H4 = nullptr) const;
 
   // enable serialization functionality
   void serialize() const;

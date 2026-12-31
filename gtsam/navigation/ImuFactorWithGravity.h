@@ -315,9 +315,11 @@ public:
   /// vector of errors
   Vector9 evaluateError(const NavState& state_i, const NavState& state_j,
                         const imuBias::ConstantBias& bias_i,
-                        const GRAVITY& gravity, OptionalMatrixType H1,
-                        OptionalMatrixType H2, OptionalMatrixType H3,
-                        OptionalMatrixType H4) const override;
+                        const GRAVITY& gravity,
+                        typename Base::template Jacobian<1> H1,
+                        typename Base::template Jacobian<2> H2,
+                        typename Base::template Jacobian<3> H3,
+                        typename Base::template Jacobian<4> H4) const override;
 
  private:
 #if GTSAM_ENABLE_BOOST_SERIALIZATION

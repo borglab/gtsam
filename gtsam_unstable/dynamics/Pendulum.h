@@ -67,8 +67,8 @@ public:
 
   /** q_k + h*v - q_k1 = 0, with optional derivatives */
   Vector1 evaluateError(const double& qk1, const double& qk, const double& v,
-                        OptionalMatrixType H1, OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override {
+                        OptionalJacobian<1, 1> H1, OptionalJacobian<1, 1> H2,
+                        OptionalJacobian<1, 1> H3) const override {
     const size_t p = 1;
     if (H1) *H1 = -Matrix::Identity(p,p);
     if (H2) *H2 = Matrix::Identity(p,p);
@@ -118,9 +118,9 @@ public:
         gtsam::NonlinearFactor::shared_ptr(new PendulumFactor2(*this))); }
 
   /**  v_k - h*g/L*sin(q) - v_k1 = 0, with optional derivatives */
-  Vector1 evaluateError(const double & vk1, const double & vk, const double & q,
-                        OptionalMatrixType H1, OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override {
+  Vector1 evaluateError(const double& vk1, const double& vk, const double& q,
+                        OptionalJacobian<1, 1> H1, OptionalJacobian<1, 1> H2,
+                        OptionalJacobian<1, 1> H3) const override {
     const size_t p = 1;
     if (H1) *H1 = -Matrix::Identity(p,p);
     if (H2) *H2 = Matrix::Identity(p,p);
@@ -173,10 +173,9 @@ public:
         gtsam::NonlinearFactor::shared_ptr(new PendulumFactorPk(*this))); }
 
   /**  1/h mr^2 (qk1-qk)+mgrh (1-a) sin((1-a)pk + a*pk1) - pk = 0, with optional derivatives */
-  Vector1 evaluateError(const double & pk, const double & qk,
-                        const double & qk1, OptionalMatrixType H1,
-                        OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override {
+  Vector1 evaluateError(const double& pk, const double& qk, const double& qk1,
+                        OptionalJacobian<1, 1> H1, OptionalJacobian<1, 1> H2,
+                        OptionalJacobian<1, 1> H3) const override {
     const size_t p = 1;
 
     double qmid = (1-alpha_)*qk + alpha_*qk1;
@@ -234,10 +233,9 @@ public:
         gtsam::NonlinearFactor::shared_ptr(new PendulumFactorPk1(*this))); }
 
   /**  1/h mr^2 (qk1-qk) - mgrh a sin((1-a)pk + a*pk1) - pk1 = 0, with optional derivatives */
-  Vector1 evaluateError(const double & pk1, const double & qk,
-                        const double & qk1, OptionalMatrixType H1,
-                        OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override {
+  Vector1 evaluateError(const double& pk1, const double& qk, const double& qk1,
+                        OptionalJacobian<1, 1> H1, OptionalJacobian<1, 1> H2,
+                        OptionalJacobian<1, 1> H3) const override {
     const size_t p = 1;
 
     double qmid = (1-alpha_)*qk + alpha_*qk1;
