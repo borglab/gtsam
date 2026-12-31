@@ -88,6 +88,62 @@ TEST(Similarity2, BruteForceExpmap) {
 }
 
 //******************************************************************************
+// Checks the Jacobians of retract and localCoordinates.
+TEST(Similarity2, ChartDerivatives) {
+  const Similarity2 id, S1(R, P, s);
+  const Similarity2 S2(Rot2::fromAngle(-0.8), Point2(-1, 2), 0.7);
+  CHECK_CHART_DERIVATIVES(id, id);
+  CHECK_CHART_DERIVATIVES(id, S2);
+  CHECK_CHART_DERIVATIVES(S2, id);
+  CHECK_CHART_DERIVATIVES(S1, S2);
+}
+
+//******************************************************************************
+namespace similarity2_derivatives {
+
+// Tangent vectors that combine zero, small, and large rotations and scales.
+std::vector<Vector4> tangentVectors() {
+  std::vector<Vector4> result;
+  for (const double theta : {0.0, 1e-8, -1e-4, 0.09, 0.11, 3.1}) {
+    for (const double lambda : {0.0, 1e-8, 1e-4, 0.02, -0.2, 1.5}) {
+      result.push_back(Vector4{0.4, -0.5, theta, lambda});
+    }
+  }
+  return result;
+}
+
+// Compares the closed-form Expmap Jacobian with its series in the adjoint map,
+// which is accurate where numerical derivatives are not.
+TEST(Similarity2, ExpmapDerivative) {
+  for (const Vector4& xi : tangentVectors()) {
+    const int numTerms = 50;
+    const Matrix4 ad = Similarity2::adjointMap(xi);
+    Matrix4 term = I_4x4, expectedH = I_4x4;
+    for (int k = 2; k <= numTerms; ++k) {
+      term = -term * ad / k;
+      expectedH += term;
+    }
+
+    Matrix4 actualH;
+    const Similarity2 actual = Similarity2::Expmap(xi, actualH);
+    EXPECT(assert_equal(expm<Similarity2>(xi, numTerms), actual, 1e-14));
+    EXPECT(assert_equal(expectedH, actualH, 1e-14));
+  }
+}
+
+// Checks that the Logmap Jacobian is the inverse of the Expmap Jacobian.
+TEST(Similarity2, LogmapDerivative) {
+  for (const Vector4& xi : tangentVectors()) {
+    Matrix4 Hxi, HS;
+    const Similarity2 S = Similarity2::Expmap(xi, Hxi);
+    EXPECT(assert_equal(xi, Similarity2::Logmap(S, HS), 1e-14));
+    EXPECT(assert_equal(Matrix(I_4x4), Matrix(HS * Hxi), 1e-14));
+  }
+}
+
+}  // namespace similarity2_derivatives
+
+//******************************************************************************
 TEST(Similarity2, Compose) {
   // Test group operation: compose two Similarity2 elements.
   Rot2 R1 = Rot2::fromDegrees(30);
