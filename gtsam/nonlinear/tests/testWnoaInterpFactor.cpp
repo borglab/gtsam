@@ -30,6 +30,7 @@
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/nonlinear/GaussNewtonOptimizer.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
+#include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/nonlinear/PriorFactor.h>
 #include <gtsam/nonlinear/Values.h>
@@ -47,6 +48,7 @@
 #include <iostream>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -96,6 +98,16 @@ struct WnoaInterpFactorFixture {
                                        StateData(P(4), V(4), timestep)};
 };
 
+// PriorFactor replaces a missing noise model with a unit one, this one does not
+struct NoModelPrior : public NoiseModelFactorN<Point3> {
+  explicit NoModelPrior(Key key) : NoiseModelFactorN<Point3>(nullptr, key) {}
+  using NoiseModelFactorN<Point3>::evaluateError;
+  Vector evaluateError(const Point3& p, OptionalMatrixType H) const override {
+    if (H) *H = I_3x3;
+    return p;
+  }
+};
+
 const WnoaInterpFactorFixture& fixture() {
   static const WnoaInterpFactorFixture kFixture;
   return kFixture;
@@ -143,6 +155,78 @@ TEST(StateData, UnorderedSet) {
   // insert new state with same pose and vel but diff time (should not add)
   sd_set.insert(StateData(P(0), V(0), 0.1));
   EXPECT(sd_set.size() == 4);
+}
+
+// Robust and missing noise models are rejected in both noise modes
+TEST(WnoaInterp, RejectsNonGaussianNoise) {
+  const auto& data = fixture();
+  const auto robust =
+      noiseModel::Robust::Create(noiseModel::mEstimator::Huber::Create(1.0),
+                                 noiseModel::Isotropic::Sigma(3, 0.1));
+  const auto robustPrior =
+      std::make_shared<PriorFactor<Point3>>(P(1), data.p1_p3, robust);
+  const auto noModelPrior = std::make_shared<NoModelPrior>(P(1));
+  CHECK(!noModelPrior->noiseModel());
+
+  NonlinearFactorGraph graph;
+  graph.push_back(robustPrior);
+  for (const bool fixedNoise : {false, true}) {
+    CHECK_EXCEPTION(WnoaInterpFactor<Point3>(robustPrior, data.estimatedStates,
+                                             data.interpolatedStates, data.Q_p3,
+                                             fixedNoise),
+                    std::invalid_argument);
+    CHECK_EXCEPTION(WnoaInterpFactor<Point3>(noModelPrior, data.estimatedStates,
+                                             data.interpolatedStates, data.Q_p3,
+                                             fixedNoise),
+                    std::invalid_argument);
+    CHECK_EXCEPTION(interpolateWnoaFactorGraph<Point3>(
+                        graph, data.estimatedStates, data.interpolatedStates,
+                        data.Q_p3, fixedNoise),
+                    std::invalid_argument);
+  }
+}
+
+// Zero sigmas are hard constraints, which need a fixed noise model
+TEST(WnoaInterp, ZeroSigmasNeedFixedNoise) {
+  const auto& data = fixture();
+  const auto constrained =
+      noiseModel::Constrained::MixedSigmas(Vector3(0.0, 0.1, 0.1));
+  const auto prior =
+      std::make_shared<PriorFactor<Point3>>(P(1), data.p1_p3, constrained);
+  CHECK_EXCEPTION(
+      WnoaInterpFactor<Point3>(prior, data.estimatedStates,
+                               data.interpolatedStates, data.Q_p3, false),
+      std::invalid_argument);
+
+  const WnoaInterpFactor<Point3> factor(
+      prior, data.estimatedStates, data.interpolatedStates, data.Q_p3, true);
+  Values values;
+  values.insert(P(0), data.p0_p3);
+  values.insert(V(0), data.v0_p3);
+  values.insert(P(2), Point3(data.p2_p3 + Point3(0.0, 0.2, 0.0)));
+  values.insert(V(2), data.v2_p3);
+  // Halfway between the borders, the offset is half as large
+  EXPECT_DOUBLES_EQUAL(0.5, factor.error(values), 1e-9);
+  const auto linear =
+      std::dynamic_pointer_cast<JacobianFactor>(factor.linearize(values));
+  CHECK(linear);
+  EXPECT(linear->isConstrained());
+
+  // A Constrained model without zero sigmas works in both modes
+  const Vector3 sigmas(0.1, 0.1, 0.1);
+  const auto nonzero = std::make_shared<PriorFactor<Point3>>(
+      P(1), data.p1_p3, noiseModel::Constrained::MixedSigmas(sigmas));
+  const auto diagonal = std::make_shared<PriorFactor<Point3>>(
+      P(1), data.p1_p3, noiseModel::Diagonal::Sigmas(sigmas));
+  for (const bool fixedNoise : {false, true}) {
+    const WnoaInterpFactor<Point3> actual(nonzero, data.estimatedStates,
+                                          data.interpolatedStates, data.Q_p3,
+                                          fixedNoise);
+    const WnoaInterpFactor<Point3> expected(diagonal, data.estimatedStates,
+                                            data.interpolatedStates, data.Q_p3,
+                                            fixedNoise);
+    EXPECT_DOUBLES_EQUAL(expected.error(values), actual.error(values), 1e-9);
+  }
 }
 
 // Constructor test
