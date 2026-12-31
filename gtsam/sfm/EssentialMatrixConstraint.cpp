@@ -47,7 +47,8 @@ Vector5 EssentialMatrixConstraint::evaluateError(const Pose3& p1,
                                                  OptionalMatrixType Hp1,
                                                  OptionalMatrixType Hp2) const {
   // Compute the pose of frame 2 relative to frame 1.
-  const Pose3 relativePose = p1.between(p2, Hp1);
+  Matrix6 D_relativePose_p1;
+  const Pose3 relativePose = p1.between(p2, Hp1 ? &D_relativePose_p1 : nullptr);
   if (!Hp1 && !Hp2) {
     // Return residual only in local coordinates (no jacobian requested)
     return measuredE_.localCoordinates(
@@ -78,9 +79,8 @@ Vector5 EssentialMatrixConstraint::evaluateError(const Pose3& p1,
   D_error_relativePose.bottomRows<2>() =
       D_error_direction * D_prediction_relativePose.bottomRows<2>();
 
-  // between() stored d(relativePose)/d(p1) in Hp1 when requested.
   // The derivative with respect to p2 is identity in local coordinates.
-  if (Hp1) *Hp1 = D_error_relativePose * (*Hp1);
+  if (Hp1) *Hp1 = D_error_relativePose * D_relativePose_p1;
   if (Hp2) *Hp2 = D_error_relativePose;
   return error;
 }

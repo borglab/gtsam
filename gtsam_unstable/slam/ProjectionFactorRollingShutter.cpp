@@ -24,30 +24,23 @@ Vector2 ProjectionFactorRollingShutter::evaluateError(
     OptionalMatrixType H1, OptionalMatrixType H2,
     OptionalMatrixType H3) const {
   try {
-    Pose3 pose = interpolate<Pose3>(pose_a, pose_b, alpha_, H1, H2);
-    gtsam::Matrix Hprj;
-    if (body_P_sensor_) {
-      if (H1 || H2 || H3) {
-        gtsam::Matrix HbodySensor;
-        PinholeCamera<Cal3_S2> camera(
-            pose.compose(*body_P_sensor_, HbodySensor), *K_);
-        Point2 reprojectionError(camera.project(point, Hprj, H3, {}) -
-                                 measured_);
-        if (H1) *H1 = Hprj * HbodySensor * (*H1);
-        if (H2) *H2 = Hprj * HbodySensor * (*H2);
-        return reprojectionError;
-      } else {
-        PinholeCamera<Cal3_S2> camera(pose.compose(*body_P_sensor_), *K_);
-        return camera.project(point) - measured_;
-      }
-    } else {
-      PinholeCamera<Cal3_S2> camera(pose, *K_);
-      Point2 reprojectionError(camera.project(point, Hprj, H3, {}) -
-                               measured_);
-      if (H1) *H1 = Hprj * (*H1);
-      if (H2) *H2 = Hprj * (*H2);
-      return reprojectionError;
-    }
+    Matrix6 DposeA, DposeB, Dsensor;
+    const Pose3 pose = interpolate<Pose3>(
+        pose_a, pose_b, alpha_, H1 ? &DposeA : nullptr, H2 ? &DposeB : nullptr);
+    const bool needPose = H1 || H2;
+    const Pose3 sensor =
+        body_P_sensor_
+            ? pose.compose(*body_P_sensor_, needPose ? &Dsensor : nullptr)
+            : pose;
+    const PinholeCamera<Cal3_S2> camera(sensor, *K_);
+    Matrix26 Dproject;
+    const Point2 error =
+        camera.project(point, needPose ? &Dproject : nullptr, H3, {}) -
+        measured_;
+    if (needPose && body_P_sensor_) Dproject = Dproject * Dsensor;
+    if (H1) *H1 = Dproject * DposeA;
+    if (H2) *H2 = Dproject * DposeB;
+    return error;
   } catch (CheiralityException& e) {
     if (H1) *H1 = Matrix::Zero(2, 6);
     if (H2) *H2 = Matrix::Zero(2, 6);
