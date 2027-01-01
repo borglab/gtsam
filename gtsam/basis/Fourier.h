@@ -72,8 +72,17 @@ class FourierBasis : public Basis<FourierBasis> {
   /**
    * Compute D = differentiation matrix.
    * Given coefficients c of a Fourier series c, D*c are the values of c'.
+   *
+   * N must be odd, so that every cosine has its sine: the derivative of a last,
+   * unpaired cosine is not in the basis. Use DerivativeWeights for even N.
+   *
+   * @throws std::invalid_argument if N is even.
    */
   static DiffMatrix DifferentiationMatrix(size_t N) {
+    if (N % 2 == 0) {
+      throw std::invalid_argument(
+          "FourierBasis::DifferentiationMatrix requires odd N");
+    }
     DiffMatrix D = DiffMatrix::Zero(N, N);
     double k = 1;
     for (size_t i = 1; i < N; i += 2) {
@@ -93,7 +102,13 @@ class FourierBasis : public Basis<FourierBasis> {
    * @return Weights
    */
   static Weights DerivativeWeights(size_t N, double x) {
-    return CalculateWeights(N, x) * DifferentiationMatrix(N);
+    Weights d = Weights::Zero(N);
+    for (size_t i = 1; i < N; i += 2) {
+      const double k = static_cast<double>(i / 2 + 1);
+      d[i] = -k * std::sin(k * x);
+      if (i + 1 < N) d[i + 1] = k * std::cos(k * x);
+    }
+    return d;
   }
 
   /**
