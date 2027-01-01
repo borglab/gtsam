@@ -20,6 +20,10 @@
 #include <gtsam/geometry/Cal3Bundler.h>
 #include <gtsam/geometry/Point2.h>
 #include <gtsam/geometry/Point3.h>
+#include <gtsam/geometry/RadialInverse-inl.h>
+
+#include <algorithm>
+#include <limits>
 
 namespace gtsam {
 
@@ -84,35 +88,15 @@ Point2 Cal3Bundler::uncalibrate(const Point2& p, OptionalJacobian<2, 3> Dcal,
 /* ************************************************************************* */
 Point2 Cal3Bundler::calibrate(const Point2& pi, OptionalJacobian<2, 3> Dcal,
                               OptionalJacobian<2, 2> Dp) const {
-  // Copied from Cal3DS2
-  // but specialized with k1, k2 non-zero only and fx=fy and s=0
-  double px = (pi.x() - u0_) / fx_, py = (pi.y() - v0_) / fx_;
-  const Point2 invKPi(px, py);
-  Point2 pn;
-
-  // iterate until the uncalibrate is close to the actual pixel coordinate
-  const int maxIterations = 25;
-  int iteration = 0;
-  do {
-    // initialize pn with distortion included
-    const double rr = (px * px) + (py * py);
-    const double g = (1 + k1_ * rr + k2_ * rr * rr);
-    pn = invKPi / g;
-
-    if (distance2(uncalibrate(pn), pi) <= tol_) break;
-
-    // Set px and py using intrinsic coordinates since that is where radial
-    // distortion correction is done.
-    px = pn.x();
-    py = pn.y();
-    iteration++;
-
-  } while (iteration < maxIterations);
-
-  if (iteration >= maxIterations)
-    throw std::runtime_error(
-        "Cal3Bundler::calibrate fails to converge. need a better "
-        "initialization");
+  const Point2 distorted((pi.x() - u0_) / fx_, (pi.y() - v0_) / fx_);
+  const double d = distorted.norm();
+  // Keep small parameter perturbations visible to numerical derivatives.
+  const double radius = internal::invertRadial<2>(
+      d, {k1_, k2_}, std::min(0.25 * tol_ / std::abs(fx_), 1e-12 * d),
+      std::numeric_limits<double>::infinity());
+  const Point2 pn = distorted * (d > 0 ? radius / d : 1.0);
+  if (!(distance2(uncalibrate(pn), pi) <= tol_))
+    throw std::runtime_error("Cal3Bundler::calibrate exceeds pixel tolerance");
 
   calibrateJacobians<Cal3Bundler, dimension>(*this, pn, Dcal, Dp);
 

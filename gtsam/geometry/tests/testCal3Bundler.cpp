@@ -64,6 +64,31 @@ TEST(Cal3Bundler, CalibrateStrongDistortion) {
 }
 
 /* ************************************************************************* */
+// Recover a unique ray that requires 27 fixed-point corrections.
+TEST(Cal3Bundler, SlowRadialInverse) {
+  const Cal3Bundler wide(1500, -0.3, 0.054, 1000, 2000);
+  const double r = 1.05;
+  const double d = r - 0.3 * std::pow(r, 3) + 0.054 * std::pow(r, 5);
+  const Point2 pixel(1000 + 1500 * d, 2000);
+  const Point2 ray = wide.calibrate(pixel);
+  EXPECT(assert_equal(Point2(1.05, 0), ray, 1e-7));
+  CHECK((wide.uncalibrate(ray) - pixel).norm() <= 1e-5);
+}
+
+// Select the inner root and reject a target beyond the first radial maximum.
+TEST(Cal3Bundler, CentralBranch) {
+  const Cal3Bundler folded(1, -1, 0.4);
+  EXPECT(assert_equal(Point2(0.2, 0), folded.calibrate(Point2(0.192128, 0)),
+                      1e-7));
+  CHECK_EXCEPTION(folded.calibrate(Point2(0.5, 0)), std::runtime_error);
+}
+
+// Expand the bracket for a radius beyond the initial unit interval.
+TEST(Cal3Bundler, ExpandBracket) {
+  const Cal3Bundler wide(1000, -0.1, 0.01);
+  EXPECT(assert_equal(Point2(2, 0), wide.calibrate(Point2(1520, 0)), 1e-7));
+}
+
 Point2 uncalibrate_(const Cal3Bundler& k, const Point2& pt) {
   return k.uncalibrate(pt);
 }

@@ -21,6 +21,10 @@
 #include <gtsam/geometry/Cal3Fisheye.h>
 #include <gtsam/geometry/Point2.h>
 #include <gtsam/geometry/Point3.h>
+#include <gtsam/geometry/RadialInverse-inl.h>
+
+#include <algorithm>
+#include <cmath>
 
 namespace gtsam {
 
@@ -104,62 +108,23 @@ Point2 Cal3Fisheye::uncalibrate(const Point2& p, OptionalJacobian<2, 9> H1,
 /* ************************************************************************* */
 Point2 Cal3Fisheye::calibrate(const Point2& uv, OptionalJacobian<2, 9> Dcal,
                               OptionalJacobian<2, 2> Dp) const {
-  // Apply inverse camera matrix to map the pixel coordinate (u, v) 
-  // of the equidistant fisheye image to angular coordinate space (xd, yd)
-  // with radius theta given in radians.
-  const double u = uv.x(), v = uv.y();
-  const double yd = (v - v0_) / fy_;
-  const double xd = (u - s_ * yd - u0_) / fx_;
-  const double thetaD = sqrt(xd * xd + yd * yd);
-
-  // thetaD includes the distortion. Remove it by solving
-  //   thetaD = theta * (1 + k1*theta^2 + k2*theta^4 + k3*theta^6 + k4*theta^8)
-  // for the angle theta of the incoming ray. Otherwise, positive distortion
-  // could push the angle past 90 degrees, where tan() changes sign.
-  double theta = thetaD;
-  bool solved = false;
-  for (int i = 0; i < 10 && !solved; ++i) {
-    const double t2 = theta * theta;
-    const double f =
-        theta * (1 + t2 * (k1_ + t2 * (k2_ + t2 * (k3_ + t2 * k4_)))) - thetaD;
-    const double df =
-        1 + t2 * (3 * k1_ + t2 * (5 * k2_ + t2 * (7 * k3_ + t2 * 9 * k4_)));
-    if (df <= 0) break;
-    theta -= f / df;
-    solved = std::abs(f) < 1e-9;
+  const double yd = (uv.y() - v0_) / fy_;
+  const double xd = (uv.x() - s_ * yd - u0_) / fx_;
+  const double d = std::hypot(xd, yd);
+  double theta = d;
+  if (k1_ != 0 || k2_ != 0 || k3_ != 0 || k4_ != 0) {
+    // Near the horizon tan(theta) amplifies small angular errors.
+    const double scale = std::max(std::abs(fx_) + std::abs(s_), std::abs(fy_));
+    theta = internal::invertRadial<4>(
+        d, {k1_, k2_, k3_, k4_}, std::min(0.25 * tol_ / scale, 1e-13 * d),
+        M_PI_2);
   }
-  // Without a solution in front of the camera, use the distorted angle.
-  if (!solved || theta < 0 || theta >= M_PI_2) theta = thetaD;
+  if (!(theta < M_PI_2))
+    throw std::runtime_error("Cal3Fisheye::calibrate outside front hemisphere");
 
-  // Provide initial guess for the Gauss-Newton search.
-  // The angular coordinates given by (xd, yd) are mapped back to
-  // the focal plane of the perspective undistorted projection pi.
-  // See Cal3Unified.calibrate() using the same pattern for the 
-  // undistortion of omnidirectional fisheye projection.
-  const double scale = (thetaD > 0) ? tan(theta) / thetaD : 1.0;
-  Point2 pi(scale * xd, scale * yd);
-
-  // Perform newtons method, break when solution converges past tol_,
-  // throw exception if max iterations are reached
-  const int maxIterations = 10;
-  int iteration;
-  for (iteration = 0; iteration < maxIterations; ++iteration) {
-    Matrix2 jac;
-
-    // Calculate the current estimate (uv_hat) and the jacobian
-    const Point2 uv_hat = uncalibrate(pi, {}, jac);
-
-    // Test convergence
-    if ((uv_hat - uv).norm() < tol_) break;
-
-    // Newton's method update step
-    pi = pi - jac.inverse() * (uv_hat - uv);
-  }
-
-  if (iteration >= maxIterations)
-    throw std::runtime_error(
-        "Cal3Fisheye::calibrate fails to converge. need a better "
-        "initialization");
+  const Point2 pi = Point2(xd, yd) * (d > 0 ? std::tan(theta) / d : 1.0);
+  if (!((uncalibrate(pi) - uv).norm() < tol_))
+    throw std::runtime_error("Cal3Fisheye::calibrate exceeds pixel tolerance");
 
   calibrateJacobians<Cal3Fisheye, dimension>(*this, pi, Dcal, Dp);
 

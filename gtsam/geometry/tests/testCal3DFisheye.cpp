@@ -200,6 +200,38 @@ TEST(Cal3Fisheye, calibrateWideAngle) {
 }
 
 /* ************************************************************************* */
+// A valid 80-degree ray has a distorted angle outside the front hemisphere
+// where the polynomial derivative is negative.
+TEST(Cal3Fisheye, MixedRadialDistortion) {
+  const Cal3Fisheye wide(fx, fy, s, u0, v0, 0.2, 0, 0, -0.006);
+  const double theta = 80 * M_PI / 180;
+  const double d =
+      theta + 0.2 * std::pow(theta, 3) - 0.006 * std::pow(theta, 9);
+  const Point2 pixel(u0 + fx * d, v0);
+  Matrix2 Dp;
+  const Point2 ray = wide.calibrate(pixel, {}, Dp);
+  EXPECT(assert_equal(Point2(std::tan(theta), 0), ray, 1e-8));
+  EXPECT(assert_equal(numericalDerivative22(calibrate_, wide, pixel), Dp, 1e-6));
+}
+
+// A measured angle beyond the horizon can still correspond to a valid ray.
+TEST(Cal3Fisheye, QuinticDistortion) {
+  const Cal3Fisheye lens(fx, fy, s, u0, v0, 0, 0.05, 0, 0);
+  const double t = 80 * M_PI / 180;
+  const double d = t + 0.05 * std::pow(t, 5);
+  const Point2 pixel(u0 + s * d, v0 + fy * d);
+  EXPECT(assert_equal(Point2(0, std::tan(t)), lens.calibrate(pixel), 1e-8));
+}
+
+// The optical axis has no azimuth and the horizon has no finite plane point.
+TEST(Cal3Fisheye, AngularLimits) {
+  const Cal3Fisheye lens(1, 1, 0, 0, 0, 0, 0, 0, 0);
+  EXPECT(assert_equal(Point2(0, 0), lens.calibrate(Point2(0, 0))));
+  CHECK_EXCEPTION(lens.calibrate(Point2(M_PI_2, 0)), std::runtime_error);
+  CHECK_EXCEPTION(lens.calibrate(Point2(1.7, 0)), std::runtime_error);
+}
+
+// Compare the inverse pixel and parameter derivatives to finite differences.
 TEST(Cal3Fisheye, Dcalibrate) {
   Point2 p(0.5, 0.5);
   Point2 pi = K.uncalibrate(p);
