@@ -18,7 +18,9 @@
 #include <pybind11/iostream.h>
 #include "python/gtsam/optional_jacobian_pybind.h"
 #include "gtsam/config.h"
-#include "gtsam/base/serialization.h"
+// Python only saves to text. With serialization.h, Boost would also compile
+// each exported class for XML and binary archives.
+#include "gtsam/base/textSerialization.h"
 #include "gtsam/base/utilities.h"  // for RedirectCout.
 
 // These are the included headers listed in `gtsam.i`
