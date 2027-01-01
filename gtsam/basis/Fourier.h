@@ -21,6 +21,9 @@
 
 #include <gtsam/basis/Basis.h>
 
+#include <cmath>
+#include <stdexcept>
+
 namespace gtsam {
 
 /// Fourier basis
@@ -52,18 +55,18 @@ class FourierBasis : public Basis<FourierBasis> {
   }
 
   /**
-   * @brief Evaluate Real Fourier Weights of size N in interval [a, b],
-   *        e.g. N=5 yields bases: 1, cos(x), sin(x), cos(2*x), sin(2*x)
+   * @brief Evaluate Real Fourier Weights of size N, with one full period
+   * mapped onto the interval [a, b], starting at phase zero at a.
    *
    * @param N The degree of the polynomial to use.
    * @param x The point at which to compute the weights.
    * @param a Lower bound of interval.
    * @param b Upper bound of interval.
    * @return Weights
+   * @throws std::invalid_argument if a and b are equal.
    */
   static Weights CalculateWeights(size_t N, double x, double a, double b) {
-    // TODO(Varun) How do we enforce an interval for Fourier series?
-    return CalculateWeights(N, x);
+    return CalculateWeights(N, AngularScale(a, b) * (x - a));
   }
 
   /**
@@ -94,17 +97,29 @@ class FourierBasis : public Basis<FourierBasis> {
   }
 
   /**
-   * @brief Get derivative weights at a given x that calculate the derivative,
-  in the interval [a, b].
+   * @brief Get weights at a given x that calculate the derivative with respect
+   * to x, with one full period mapped onto the interval [a, b].
    *
    * @param N The degree of the polynomial to use.
-   * @param x The point at which to compute the derivaive weights.
+   * @param x The point at which to compute the derivative weights.
    * @param a Lower bound of interval.
    * @param b Upper bound of interval.
    * @return Weights
+   * @throws std::invalid_argument if a and b are equal.
    */
   static Weights DerivativeWeights(size_t N, double x, double a, double b) {
-    return CalculateWeights(N, x, a, b) * DifferentiationMatrix(N);
+    const double scale = AngularScale(a, b);
+    return scale * DerivativeWeights(N, scale * (x - a));
+  }
+
+ private:
+  /// Radians per unit of x when one period spans [a, b].
+  static double AngularScale(double a, double b) {
+    if (a == b) {
+      throw std::invalid_argument(
+          "FourierBasis: interval bounds must be different");
+    }
+    return 2.0 * std::acos(-1.0) / (b - a);
   }
 
 };  // FourierBasis
