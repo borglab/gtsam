@@ -347,11 +347,37 @@ namespace so3_test_cases {
 }  // namespace so3_test_cases
 
 //******************************************************************************
+// The custom cutoff selects the series at and below the squared threshold.
+TEST(SO3, DexpFunctorNearZeroThreshold) {
+  const Vector3 omega(0.002, 0, 0);
+  const so3::DexpFunctor standard(omega);
+  const so3::DexpFunctor custom(omega, omega.squaredNorm());
+  EXPECT(!standard.nearZero);
+  EXPECT(custom.nearZero);
+  EXPECT_DOUBLES_EQUAL(1.0 / 12.0 + omega.squaredNorm() / 720.0, custom.D(),
+                       1e-16);
+}
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+// The legacy threshold changes only the flag, even inside the old series range.
+TEST(SO3, DexpFunctorNearPiThreshold) {
+  const Vector3 omega(M_PI - 9e-4, 0, 0);
+  const so3::DexpFunctor standard(omega);
+  const so3::DexpFunctor custom(omega, 1e-6);
+  const so3::DexpFunctor disabled(omega, 1e-6, 0.0);
+  EXPECT(standard.nearPi);
+  EXPECT(custom.nearPi);
+  EXPECT(!disabled.nearPi);
+  EXPECT_DOUBLES_EQUAL(standard.D(), disabled.D(), 1e-16);
+}
+#endif
+
+//******************************************************************************
 TEST(SO3, JacobianInverses) {
   Matrix HR, HL;
   for (bool nearZero : {true, false}) {
     for (const Vector3& omega : so3_test_cases::omegas(nearZero)) {
-      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0, 1e-5);
+      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0);
       EXPECT(assert_equal<Matrix3>(local.Jacobian().right().inverse(),
         local.InvJacobian().right()));
       EXPECT(assert_equal<Matrix3>(local.Jacobian().left().inverse(),
@@ -361,14 +387,27 @@ TEST(SO3, JacobianInverses) {
 }
 
 //******************************************************************************
+// The closed-form inverse Jacobians must stay accurate all the way up to pi.
+TEST(SO3, JacobianInversesNearPi) {
+  const Vector3 axis = Vector3(1, 2, 3).normalized();
+  for (double delta : {1e-1, 1e-2, 1.1e-3, 9e-4, 1e-4, 1e-6, 1e-8, 1e-12}) {
+    const so3::DexpFunctor local((M_PI - delta) * axis);
+    const so3::Kernel J = local.Jacobian();
+    const so3::InvJKernel Jinv = local.InvJacobian();
+    EXPECT(assert_equal(Matrix3(I_3x3), Matrix3(Jinv.right() * J.right()), 1e-12));
+    EXPECT(assert_equal(Matrix3(I_3x3), Matrix3(Jinv.left() * J.left()), 1e-12));
+  }
+}
+
+//******************************************************************************
 TEST(SO3, ApplyRightJacobian) {
   Matrix aH1, aH2;
   for (bool nearZero : {true, false}) {
     auto f = [nearZero](const Vector3& omega, const Vector3& v) {
-      return so3::DexpFunctor(omega, nearZero ? 1.0 : 0.0, 1e-5).Jacobian().applyRight(v);
+      return so3::DexpFunctor(omega, nearZero ? 1.0 : 0.0).Jacobian().applyRight(v);
       };
     for (const Vector3& omega : so3_test_cases::omegas(nearZero)) {
-      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0, 1e-5);
+      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0);
       for (const Vector3& v : so3_test_cases::vs) {
         EXPECT(assert_equal(Vector3(local.Jacobian().right() * v),
           local.Jacobian().applyRight(v, aH1, aH2)));
@@ -385,10 +424,10 @@ TEST(SO3, ApplyRightJacobianInverse) {
   Matrix aH1, aH2;
   for (bool nearZero : {true, false}) {
     auto f = [nearZero](const Vector3& omega, const Vector3& v) {
-      return so3::DexpFunctor(omega, nearZero ? 1.0 : 0.0, 1e-5).InvJacobian().applyRight(v);
+      return so3::DexpFunctor(omega, nearZero ? 1.0 : 0.0).InvJacobian().applyRight(v);
     };
     for (const Vector3& omega : so3_test_cases::omegas(nearZero)) {
-      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0, 1e-5);
+      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0);
       Matrix invJr = local.InvJacobian().right();
       for (const Vector3& v : so3_test_cases::vs) {
         EXPECT(
@@ -406,10 +445,10 @@ TEST(SO3, ApplyLeftJacobian) {
   Matrix aH1, aH2;
   for (bool nearZero : {true, false}) {
     auto f = [nearZero](const Vector3& omega, const Vector3& v) {
-      return so3::DexpFunctor(omega, nearZero ? 1.0 : 0.0, 1e-5).Jacobian().applyLeft(v);
+      return so3::DexpFunctor(omega, nearZero ? 1.0 : 0.0).Jacobian().applyLeft(v);
     };
     for (const Vector3& omega : so3_test_cases::omegas(nearZero)) {
-      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0, 1e-5);
+      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0);
       for (const Vector3& v : so3_test_cases::vs) {
         EXPECT(assert_equal(Vector3(local.Jacobian().left() * v),
           local.Jacobian().applyLeft(v, aH1, aH2)));
@@ -426,10 +465,10 @@ TEST(SO3, ApplyLeftJacobianInverse) {
   Matrix aH1, aH2;
   for (bool nearZero : {true, false}) {
     auto f = [nearZero](const Vector3& omega, const Vector3& v) {
-      return so3::DexpFunctor(omega, nearZero ? 1.0 : 0.0, 1e-5).InvJacobian().applyLeft(v);
+      return so3::DexpFunctor(omega, nearZero ? 1.0 : 0.0).InvJacobian().applyLeft(v);
     };
     for (const Vector3& omega : so3_test_cases::omegas(nearZero)) {
-      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0, 1e-5);
+      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0);
       Matrix invJl = local.InvJacobian().left();
       for (const Vector3& v : so3_test_cases::vs) {
         EXPECT(assert_equal(Vector3(invJl * v),
@@ -489,10 +528,10 @@ TEST(SO3, ApplyGamma) {
   for (bool nearZero : {true, false}) {
     auto f =
         [nearZero](const Vector3& omega, const Vector3& v) {
-          return so3::DexpFunctor(omega, nearZero ? 1.0 : 0.0, 1e-5).Gamma().applyLeft(v);
+          return so3::DexpFunctor(omega, nearZero ? 1.0 : 0.0).Gamma().applyLeft(v);
         };
     for (const Vector3& omega : so3_test_cases::omegas(nearZero)) {
-      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0, 1e-5);
+      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0);
       for (const Vector3& v : so3_test_cases::vs) {
         Matrix3 Gl = local.Gamma().left();
         EXPECT(assert_equal(Vector3(Gl * v), local.Gamma().applyLeft(v, aH1, aH2)));
@@ -509,7 +548,7 @@ TEST(SO3, ApplyJacobianMatchesFrechetApply) {
   Matrix H_apply, H_dummy;
   for (bool nearZero : {true, false}) {
     for (const Vector3& omega : so3_test_cases::omegas(nearZero)) {
-      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0, 1e-5);
+      so3::DexpFunctor local(omega, nearZero ? 1.0 : 0.0);
       for (const Vector3& v : so3_test_cases::vs) {
         // Left Jacobian vs Jr/Jl kernels’ Fréchet applied to v
         Matrix3 H1_leftJ;

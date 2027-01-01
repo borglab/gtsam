@@ -286,7 +286,7 @@ namespace so3 {
     const gtsam::Vector3 omega;
 
     DexpFunctor(const gtsam::Vector3& omega);
-    DexpFunctor(const gtsam::Vector3& omega, double nearZeroThresholdSq, double nearPiThresholdSq);
+    DexpFunctor(const gtsam::Vector3& omega, double nearZeroThresholdSq);
 
     // Kernels
     @pybind_lambda
