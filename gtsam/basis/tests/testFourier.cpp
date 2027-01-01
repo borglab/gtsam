@@ -247,6 +247,43 @@ TEST(Basis, PseudoSpectral) {
 }
 
 //******************************************************************************
+TEST(FourierBasis, IntervalPhaseAndSlope) {
+  const double a = 2.0, b = 12.0, x = 7.0;
+  const double scale = 2.0 * std::acos(-1.0) / (b - a);
+  const auto weights = FourierBasis::CalculateWeights(3, x, a, b);
+  const auto derivative = FourierBasis::DerivativeWeights(3, x, a, b);
+
+  // x is half way through the period, so the phase is pi.
+  EXPECT_DOUBLES_EQUAL(1.0, weights(0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(-1.0, weights(1), 1e-12);
+  EXPECT_DOUBLES_EQUAL(0.0, weights(2), 1e-12);
+  EXPECT_DOUBLES_EQUAL(0.0, derivative(0), 1e-12);
+  EXPECT_DOUBLES_EQUAL(0.0, derivative(1), 1e-12);
+  EXPECT_DOUBLES_EQUAL(-scale, derivative(2), 1e-12);
+}
+
+//******************************************************************************
+TEST(FourierBasis, IntervalEndpointsAndRadians) {
+  // Both ends of a shifted interval have phase zero.
+  EXPECT(assert_equal(FourierBasis::CalculateWeights(5, 0.0),
+                      FourierBasis::CalculateWeights(5, -3.0, -3.0, 4.0)));
+  EXPECT(assert_equal(FourierBasis::CalculateWeights(5, 0.0),
+                      FourierBasis::CalculateWeights(5, 4.0, -3.0, 4.0)));
+
+  // [0, 2 pi] matches the overloads in radians.
+  const double period = 2.0 * std::acos(-1.0), x = 0.7;
+  EXPECT(assert_equal(FourierBasis::CalculateWeights(5, x),
+                      FourierBasis::CalculateWeights(5, x, 0.0, period)));
+  EXPECT(assert_equal(FourierBasis::DerivativeWeights(5, x),
+                      FourierBasis::DerivativeWeights(5, x, 0.0, period)));
+
+  CHECK_EXCEPTION(FourierBasis::CalculateWeights(3, x, 1.0, 1.0),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(FourierBasis::DerivativeWeights(3, x, 1.0, 1.0),
+                  std::invalid_argument);
+}
+
+//******************************************************************************
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);
