@@ -317,6 +317,36 @@ $$
     \end{pmatrix}
     $$
 
+### $\text{SE}(2)$ - The Planar Special Euclidean Group
+
+The tangent vector of `Pose2` is $\xi = (u, \theta) \in \mathbb{R}^3$. This is $Sim(2)$ without the scale, so $\varphi_1$ and $\varphi_2$ are evaluated at $z = i\theta$.
+
+-   **Exponential Map and Right Jacobian:**
+    $$
+    \exp(\xi) = (\exp(\theta J), \varphi_1(\theta J) u), \qquad
+    J_r(\xi) =
+    \begin{pmatrix}
+    \varphi_1(-\theta J) & \varphi_2(-\theta J) J u \\
+    0 & 1
+    \end{pmatrix}
+    $$
+
+-   **Logarithm and Inverse Jacobian:** Both follow from $1/\varphi_1$ and $\varphi_2/\varphi_1$, which need only one more function of $\theta$:
+    $$
+    \frac{1}{\varphi_1(i\theta)} = 1 - \theta^2 D - \frac{i\theta}{2}, \qquad
+    \frac{\varphi_2(i\theta)}{\varphi_1(i\theta)} = \frac{1}{2} - i\theta D, \qquad
+    D = \frac{1 - \frac{\theta}{2} \cot \frac{\theta}{2}}{\theta^2}
+    $$
+    $$
+    J_r^{-1}(\xi) =
+    \begin{pmatrix}
+    \varphi_1(-\theta J)^{-1} & -\varphi_1(-\theta J)^{-1} \varphi_2(-\theta J) J u \\
+    0 & 1
+    \end{pmatrix}
+    $$
+
+The `so2` namespace in `SO2.h` implements these functions for both groups. Near zero, where the quotients lose precision, it sums their power series.
+
 ### API
 
 Mainly for unit-testing, the ABCKernel API also defines:
