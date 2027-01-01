@@ -284,6 +284,7 @@ TEST(RegistrationFactor, Clone) {
 }
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
+// Round-trip both target modes, alone and through a factor graph.
 TEST(RegistrationFactor, Serialization) {
   using namespace serializationTestHelpers;
   Values values;
