@@ -160,11 +160,18 @@ for noise in models:
             objects += [calibration, PinholeCamera(pose, calibration),
                         PinholePose(pose, calibration)]
 
+        together = gtsam.Values()
         for key, value in enumerate(objects):
             with self.subTest(key=key, type=type(value).__name__):
                 values = gtsam.Values()
                 values.insert(key, value)
                 self.assertDeepCopyEquality(values)
+                together.insert(key, value)
+
+        # Several wrapper files register the types, but one archive needs all.
+        together.insertPoint3(len(objects), point)
+        self.assertEqual(together.size(), len(objects) + 1)
+        self.assertDeepCopyEquality(together)
 
     def test_linearized_graph(self):
         """

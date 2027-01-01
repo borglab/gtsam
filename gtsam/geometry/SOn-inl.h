@@ -36,21 +36,16 @@ typename SO<N>::TangentVector SO<N>::Vee(const MatrixNN& X) {
   return SOn::Vee(X);
 }
 
+// Implementation for N>=5 just uses dynamic version
 template <int N>
 SO<N> SO<N>::ChartAtOrigin::Retract(const TangentVector& xi) {
-  const Matrix X = Hat(xi / 2.0);
-  size_t n = AmbientDim(xi.size());
-  const auto I = Eigen::MatrixXd::Identity(n, n);
-  // https://pdfs.semanticscholar.org/6165/0347b2ccac34b5f423081d1ce4dbc4d09475.pdf
-  return SO((I + X) * (I - X).inverse());
+  return SO(SOn::ChartAtOrigin::Retract(xi).matrix());
 }
 
+// Implementation for N>=5 just uses dynamic version
 template <int N>
 typename SO<N>::TangentVector SO<N>::ChartAtOrigin::Local(const SO& R) {
-  const size_t n = R.rows();
-  const auto I = Eigen::MatrixXd::Identity(n, n);
-  const Matrix X = (I - R.matrix_) * (I + R.matrix_).inverse();
-  return -2 * Vee(X);
+  return SOn::ChartAtOrigin::Local(SOn(R));
 }
 
 template <int N>

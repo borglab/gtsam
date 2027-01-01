@@ -838,4 +838,25 @@ std::vector<gtsam::TriangulationResult> triangulateSafe(
     const std::vector<std::map<size_t, gtsam::Unit3>>& tracks,
     const gtsam::TriangulationParameters& params);
 
+// Lets Python and MATLAB archive Values with these types, see base.i.
+#include <gtsam/base/GenericValue.h>
+template <T = {gtsam::Cal3_S2, gtsam::Cal3DS2, gtsam::Cal3Bundler,
+               gtsam::Cal3Fisheye, gtsam::Cal3Unified, gtsam::Cal3f,
+               gtsam::CalibratedCamera, gtsam::SphericalCamera,
+               gtsam::PinholeCamera<gtsam::Cal3_S2>,
+               gtsam::PinholeCamera<gtsam::Cal3DS2>,
+               gtsam::PinholeCamera<gtsam::Cal3Bundler>,
+               gtsam::PinholeCamera<gtsam::Cal3Fisheye>,
+               gtsam::PinholeCamera<gtsam::Cal3Unified>,
+               gtsam::PinholeCamera<gtsam::Cal3f>,
+               gtsam::PinholePose<gtsam::Cal3_S2>,
+               gtsam::PinholePose<gtsam::Cal3DS2>,
+               gtsam::PinholePose<gtsam::Cal3Bundler>,
+               gtsam::PinholePose<gtsam::Cal3Fisheye>,
+               gtsam::PinholePose<gtsam::Cal3Unified>,
+               gtsam::PinholePose<gtsam::Cal3f>}>
+virtual class GenericValue : gtsam::Value {
+  void serializable() const;
+};
+
 }  // namespace gtsam

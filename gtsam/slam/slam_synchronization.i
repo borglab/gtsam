@@ -7,20 +7,12 @@
 namespace gtsam {
 
 // Headers needed by classes separated from the original module.
-#include <gtsam/geometry/ExtendedPose3.h>
 #include <gtsam/geometry/Gal3.h>
 #include <gtsam/geometry/Similarity2.h>
 #include <gtsam/geometry/Similarity3.h>
 #include <gtsam/geometry/SimpleCamera.h>
 #include <gtsam/geometry/SL4.h>
 #include <gtsam/geometry/SO4.h>
-#include <gtsam/geometry/SphericalCamera.h>
-#include <gtsam/navigation/ImuBias.h>
-#include <gtsam/navigation/NavState.h>
-#include <gtsam/slam/BetweenFactor.h>
-#include <gtsam/slam/GeneralSFMFactor.h>
-#include <gtsam/slam/PlanarProjectionFactor.h>
-#include <gtsam/slam/ProjectionFactor.h>
 
 #include <gtsam/slam/StereoFactor.h>
 template <POSE, LANDMARK>
