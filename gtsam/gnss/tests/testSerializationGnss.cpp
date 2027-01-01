@@ -74,44 +74,27 @@ TEST(GnssMeasurementBatch, RequiresCurrentVersion) {
 }
 
 /* ************************************************************************* */
-// GPS lever-arm factors: verify the measurement (nT_) and lever arm (bL_)
-// survive an obj/XML/binary serialization round-trip.
-TEST(GPSFactorArm, Serialization) {
-  SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-  GPSFactorArm factor(0, Point3(1.0, 2.0, 3.0), Point3(0.1, 0.2, 0.3), model);
-  EXPECT(equalsObj(factor));
-  EXPECT(equalsXML(factor));
-  EXPECT(equalsBinary(factor));
-}
-
-/* ************************************************************************* */
-// Preserves the pose and antenna calibration keys.
-TEST(GPSFactorArmCalib, Serialization) {
-  SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-  GPSFactorArmCalib factor(0, 1, Point3(1.0, 2.0, 3.0), model);
-  EXPECT(equalsObj(factor));
-  EXPECT(equalsXML(factor));
-  EXPECT(equalsBinary(factor));
-}
-
-/* ************************************************************************* */
-// Preserves the known antenna offset on a navigation state.
-TEST(GPSFactor2Arm, Serialization) {
-  SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-  GPSFactor2Arm factor(0, Point3(1.0, 2.0, 3.0), Point3(0.1, 0.2, 0.3), model);
-  EXPECT(equalsObj(factor));
-  EXPECT(equalsXML(factor));
-  EXPECT(equalsBinary(factor));
-}
-
-/* ************************************************************************* */
-// Preserves the navigation state and antenna calibration keys.
-TEST(GPSFactor2ArmCalib, Serialization) {
-  SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-  GPSFactor2ArmCalib factor(0, 1, Point3(1.0, 2.0, 3.0), model);
-  EXPECT(equalsObj(factor));
-  EXPECT(equalsXML(factor));
-  EXPECT(equalsBinary(factor));
+// Preserve fixed offsets and estimated keys in all three archive formats.
+TEST(GPSFactor, Serialization) {
+  const auto model = noiseModel::Isotropic::Sigma(3, 0.25);
+  const Point3 gps{1, 2, 3}, arm{0.1, 0.2, 0.3};
+  auto check = [&](const auto& factor) {
+    EXPECT(equalsObj(factor));
+    EXPECT(equalsXML(factor));
+    EXPECT(equalsBinary(factor));
+  };
+  check(GPSFactor(0, gps, model));
+  check(GPSFactor(0, gps, arm, model));
+  check(GPSFactor(0, gps, 1, model));
+  check(GPSFactor2(0, gps, model));
+  check(GPSFactor2(0, gps, arm, model));
+  check(GPSFactor2(0, gps, 1, model));
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  check(GPSFactorArm(0, gps, arm, model));
+  check(GPSFactorArmCalib(0, 1, gps, model));
+  check(GPSFactor2Arm(0, gps, arm, model));
+  check(GPSFactor2ArmCalib(0, 1, gps, model));
+#endif
 }
 
 /* ************************************************************************* */
