@@ -19,10 +19,9 @@
 #include <gtsam/base/MatrixConstants.h>
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Rot3.h>
+#include <gtsam/geometry/SO2.h>
 #include <gtsam/geometry/Similarity2.h>
 #include <gtsam/slam/KarcherMeanFactor-inl.h>
-
-#include <complex>
 
 namespace gtsam {
 
@@ -197,40 +196,21 @@ Similarity2 Similarity2::Align(const Pose2Pairs& abPosePairs) {
   return internal::AlignGivenR(abPointPairs, aRb_estimate);
 }
 
-namespace {
-using Complex = std::complex<double>;
-
-// The matrix a * I + b * J, which multiplies like the complex number a + b * i.
-Matrix2 toMatrix(const Complex& z) {
-  return Matrix2{{z.real(), -z.imag()}, {z.imag(), z.real()}};
-}
-
-// phi2(z) = (exp(z) - 1 - z) / z^2 = 1/2! + z/3! + z^2/4! + ...
-Complex phi2(const Complex& z) {
-  if (std::norm(z) > 1e-2) return (std::exp(z) - 1.0 - z) / (z * z);
-  // Near zero the quotient amplifies roundoff, so sum the series up to z^8/10!.
-  Complex sum = 1.0;
-  for (int k = 10; k > 2; --k) sum = 1.0 + sum * z / static_cast<double>(k);
-  return 0.5 * sum;
-}
-
-// phi1(z) = (exp(z) - 1) / z = 1 + z/2! + z^2/3! + ...
-Complex phi1(const Complex& z) { return 1.0 + z * phi2(z); }
-
 // Right Jacobian of the exponential map, see doc/Jacobians.md.
-Matrix4 rightJacobian(const Vector4& xi) {
-  const Complex z(-xi[3], -xi[2]);
+static Matrix4 rightJacobian(const Vector4& xi) {
+  const so2::Coefficients coefficients =
+      so2::coefficients(so2::Complex(-xi[3], -xi[2]));
   const Matrix2 U{{-xi[1], xi[0]}, {xi[0], xi[1]}};
   Matrix4 J = I_4x4;
-  J.topLeftCorner<2, 2>() = toMatrix(phi1(z));
-  J.topRightCorner<2, 2>() = toMatrix(phi2(z)) * U;
+  J.topLeftCorner<2, 2>() = so2::toMatrix(coefficients.phi1);
+  J.topRightCorner<2, 2>() = so2::toMatrix(coefficients.phi2) * U;
   return J;
 }
-}  // namespace
 
 Matrix2 Similarity2::GetV(double theta, double lambda) {
   // V = exp(-λ) * phi1(θJ + λI), see https://ethaneade.com/lie_groups.pdf page 6
-  return toMatrix(exp(-lambda) * phi1({lambda, theta}));
+  const so2::Complex z(lambda, theta);
+  return so2::toMatrix(exp(-lambda) * so2::coefficients(z).phi1);
 }
 
 Vector4 Similarity2::Logmap(const Similarity2& S,
