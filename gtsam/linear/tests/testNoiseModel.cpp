@@ -926,6 +926,245 @@ TEST(NoiseModel, SmartCovariance )
 }
 
 /* ************************************************************************* */
+// Verifies that the smart constructors keep a correlation in any units, such as
+// seconds for clock states, whose variances are far below 1e-9.
+TEST(NoiseModel, SmartKeepsCorrelationInAnyUnits) {
+  const Vector2 v(1.0, -2.0);
+  for (const double correlation : {1e-6, 0.9, 0.999}) {
+    const Matrix2 covariance{{4.0, 2.0 * correlation},
+                             {2.0 * correlation, 1.0}};
+    const auto expected = Gaussian::Covariance(covariance, false);
+    for (const double unit1 : {1e-10, 1.0, 1e10}) {
+      for (const double unit2 : {1e-10, 1.0, 1e10}) {
+        const Matrix2 units = Vector2(unit1, unit2).asDiagonal();
+        const Matrix2 inverse = Vector2(1.0 / unit1, 1.0 / unit2).asDiagonal();
+        for (const auto& model :
+             {Gaussian::Covariance(units * covariance * units),
+              Gaussian::Information(inverse * expected->information() *
+                                    inverse),
+              Gaussian::SqrtInformation(expected->R() * inverse)}) {
+          EXPECT(assert_equal(expected->whiten(v), model->whiten(units * v)));
+        }
+      }
+    }
+  }
+}
+
+/* ************************************************************************* */
+// Verifies that correlations as small as round-off give a diagonal model.
+TEST(NoiseModel, SmartDropsNegligibleCorrelation) {
+  for (const double unit : {1e-10, 1.0, 1e10}) {
+    const Matrix2 M = unit * Matrix2{{4.0, 1e-12}, {1e-12, 1.0}};
+    for (const auto& model :
+         {Gaussian::Covariance(M), Gaussian::Information(M)}) {
+      EXPECT(std::dynamic_pointer_cast<Diagonal>(model) != nullptr);
+      EXPECT(!model->isConstrained());
+    }
+  }
+  const auto model = Gaussian::SqrtInformation(Matrix2{{4.0, 1e-12}, {0, 1}});
+  EXPECT(std::dynamic_pointer_cast<Diagonal>(model) != nullptr);
+}
+
+/* ************************************************************************* */
+// Verifies that a nearly diagonal square root stays dense if its other entry is
+// above 1e-9. Diagonal::Sigmas would reject the negative diagonal entry, and
+// turn the large one into a constraint.
+TEST(NoiseModel, SmartKeepsSignedAndLargeRoots) {
+  const Vector2 v(1.0, -1.0);
+  for (const Matrix2& R :
+       {Matrix2{{-2.0, 1e-6}, {0.0, 1e4}}, Matrix2{{2.0, 1e-3}, {0.0, 1e10}}}) {
+    const auto expected = Gaussian::SqrtInformation(R, false);
+    const auto actual = Gaussian::SqrtInformation(R);
+    EXPECT(!actual->isConstrained());
+    EXPECT(assert_equal(expected->whiten(v), actual->whiten(v)));
+  }
+}
+
+/* ************************************************************************* */
+// Verifies that a nearly perfect correlation keeps its accuracy in any units.
+// All numbers are powers of two, so that the covariance has no roundoff.
+TEST(NoiseModel, SmartKeepsNearlyPerfectCorrelation) {
+  const double tiny = std::ldexp(1.0, -21);  // unexplained part of sigma 1
+  const Matrix2 U{{tiny, 1.0}, {0.0, 1.0}};
+  const Matrix2 R{{1.0 / tiny, -1.0 / tiny}, {0.0, 1.0}};
+  for (const int exponent1 : {-33, 0, 33}) {
+    for (const int exponent2 : {-33, 0, 33}) {
+      const Vector2 units(std::ldexp(1.0, exponent1),
+                          std::ldexp(1.0, exponent2));
+      const Matrix2 scaledU = units.asDiagonal() * U;
+      const auto model = Gaussian::Covariance(scaledU * scaledU.transpose());
+      EXPECT(assert_equal(Matrix(R), Matrix(model->R() * units.asDiagonal())));
+    }
+  }
+}
+
+/* ************************************************************************* */
+// Verifies that perfectly correlated variables, whose covariance has no
+// inverse, keep their variances. In the last covariance, roundoff leaves a tiny
+// positive pivot instead of zero.
+TEST(NoiseModel, SmartDropsPerfectCorrelation) {
+  const Vector2 v(0.1, 0.7);
+  for (const Matrix& covariance :
+       {Matrix(Matrix2{{4.0, 2.0}, {2.0, 1.0}}), Matrix(Matrix3::Ones()),
+        Matrix(v * v.transpose())}) {
+    const SharedGaussian expected = Diagonal::Variances(covariance.diagonal());
+    const SharedGaussian actual = Gaussian::Covariance(covariance);
+    EXPECT(assert_equal(*expected, *actual));
+  }
+
+  // Without this simplification, a decomposition that fails gives NaN.
+  EXPECT(Gaussian::Covariance(Matrix3::Ones(), false)->R().hasNaN());
+
+  // For two variables, up to 2^-49 of a variance counts as roundoff.
+  for (const int exponent : {-50, -48}) {
+    const Matrix2 covariance{{1.0 + std::ldexp(1.0, exponent), 1.0},
+                             {1.0, 1.0}};
+    const auto model = Gaussian::Covariance(covariance);
+    const bool diagonal = std::dynamic_pointer_cast<Diagonal>(model) != nullptr;
+    EXPECT(diagonal == (exponent == -50));
+  }
+}
+
+/* ************************************************************************* */
+// Verifies that a singular covariance is recognized in any units, although its
+// last two variables are nearly equal. Together they explain the first one, but
+// that amplifies roundoff.
+TEST(NoiseModel, SmartDropsCombinedPerfectCorrelation) {
+  // The variables a + b, a and a + b / 1000, for independent a and b
+  const Matrix32 J{{1.0, 1.0}, {1.0, 0.0}, {1.0, 1e-3}};
+  for (const double unit1 : {1e-10, 1.0, 1e10}) {
+    for (const double unit2 : {1e-10, 1.0, 1e10}) {
+      const Matrix32 A = Vector3(unit1, unit2, 1.0).asDiagonal() * J;
+      const Matrix3 covariance = A * A.transpose();
+      const SharedGaussian expected =
+          Diagonal::Variances(covariance.diagonal());
+      EXPECT(assert_equal(*expected, *Gaussian::Covariance(covariance)));
+    }
+  }
+}
+
+/* ************************************************************************* */
+// Verifies that the information about a position survives if there is none
+// about the attitude, which comes first in the tangent space of a Pose3.
+TEST(NoiseModel, InformationOfPositionOnly) {
+  const Matrix3 sigma5cm = 0.0025 * Matrix3{{1.0, 0.5, 0.2},  //
+                                            {0.5, 1.0, 0.3},
+                                            {0.2, 0.3, 4.0}};
+  Matrix6 information = Matrix6::Zero();
+  information.bottomRightCorner<3, 3>() = sigma5cm.inverse();
+  const auto model = Gaussian::Information(information);
+  EXPECT(assert_equal(Matrix(information), model->information(), 1e-9));
+}
+
+/* ************************************************************************* */
+// Verifies that an information matrix with one measured direction, which is
+// singular, gives the whitened error of that direction in any units.
+TEST(NoiseModel, InformationOfOneDirection) {
+  const Vector3 direction(1.0, -0.3, 0.7), v(0.4, 2.0, -1.0);
+  for (const double unit1 : {1e-10, 1.0, 1e10}) {
+    for (const double unit2 : {1e-10, 1.0, 1e10}) {
+      const Vector3 units(unit1, unit2, 1.0);
+      const Vector3 h = direction.cwiseQuotient(units);
+      const auto model = Gaussian::Information(h * h.transpose());
+      EXPECT_DOUBLES_EQUAL(std::abs(direction.dot(v)),
+                           model->whiten(units.cwiseProduct(v)).norm(), 1e-7);
+    }
+  }
+}
+
+/* ************************************************************************* */
+// Verifies that singular matrices may be slightly indefinite in any units. The
+// first one is from the direction (sqrt(3), 1), rounded to six digits.
+TEST(NoiseModel, AcceptsRoundedSingularMatrices) {
+  for (const Matrix2& rounded : {Matrix2{{1.0, 0.577350}, {0.577350, 0.333333}},
+                                 Matrix2{{1.0, 1.00009}, {1.00009, 1.0}}}) {
+    for (const double unit1 : {1e-10, 1.0, 1e10}) {
+      for (const double unit2 : {1e-10, 1.0, 1e10}) {
+        const Matrix2 units = Vector2(unit1, unit2).asDiagonal();
+        const Matrix2 inverse = Vector2(1.0 / unit1, 1.0 / unit2).asDiagonal();
+        const Matrix2 M = units * rounded * units;
+        const Matrix information = Gaussian::Information(M)->information();
+        EXPECT(assert_equal(Matrix(rounded),
+                            Matrix(inverse * information * inverse), 1e-4));
+        const SharedGaussian variances = Diagonal::Variances(M.diagonal());
+        EXPECT(assert_equal(*variances, *Gaussian::Covariance(M)));
+      }
+    }
+  }
+}
+
+/* ************************************************************************* */
+// Verifies that a correlation above 1 is rejected in any units of its two
+// variables, also if both have hardly any information of their own.
+TEST(NoiseModel, RejectsIndefiniteMatrices) {
+  for (const Matrix2& indefinite : {Matrix2{{1.0, 1.00011}, {1.00011, 1.0}},
+                                    Matrix2{{1.0, 2.0}, {2.0, 1.0}}}) {
+    for (const double unit1 : {1e-10, 1.0, 1e10}) {
+      for (const double unit2 : {1e-10, 1.0, 1e10}) {
+        const Matrix2 units = Vector2(unit1, unit2).asDiagonal();
+        const Matrix2 M = units * indefinite * units;
+        CHECK_EXCEPTION(Gaussian::Information(M), std::invalid_argument);
+        CHECK_EXCEPTION(Gaussian::Covariance(M), std::invalid_argument);
+      }
+    }
+  }
+  const Matrix3 M{{1e-12, 0.1, 0.0}, {0.1, 1e-12, 0.0}, {0.0, 0.0, 1.0}};
+  CHECK_EXCEPTION(Gaussian::Information(M), std::invalid_argument);
+}
+
+/* ************************************************************************* */
+// Verifies that a diagonal entry can't be negative, or zero if the variable has
+// correlations. The units can only differ a little here, because Information()
+// takes such an entry for roundoff below 1e-9 of the other one. Covariance()
+// doesn't, because a variance close to zero would be a constraint.
+TEST(NoiseModel, RejectsNegativeDiagonal) {
+  for (const Matrix2& indefinite :
+       {Matrix2{{-1.0, 2.0}, {2.0, 1.0}}, Matrix2{{-1.0, 0.0}, {0.0, 1.0}},
+        Matrix2{{0.0, 1.0}, {1.0, 1.0}}}) {
+    for (const double unit1 : {1e-2, 1.0, 1e2}) {
+      for (const double unit2 : {1e-2, 1.0, 1e2}) {
+        const Matrix2 units = Vector2(unit1, unit2).asDiagonal();
+        const Matrix2 M = units * indefinite * units;
+        CHECK_EXCEPTION(Gaussian::Information(M), std::invalid_argument);
+        CHECK_EXCEPTION(Gaussian::Covariance(M), std::invalid_argument);
+      }
+    }
+  }
+  CHECK_EXCEPTION(Gaussian::Covariance(Matrix2{{1.0, 0.0}, {0.0, -1e-14}}),
+                  std::invalid_argument);
+}
+
+/* ************************************************************************* */
+// Verifies that the last two variables can have indefinite roundoff instead of
+// information, which marginalization leaves, for example. The other variables
+// keep their information in any units.
+TEST(NoiseModel, InformationWithRoundoff) {
+  const Vector4 v(1.0, 2.0, 3.0, 4.0);
+  for (const Matrix2& roundoff :
+       {Matrix2{{1e-14, 0.0}, {0.0, -1e-14}},      // no correlations
+        Matrix2{{0.0, 1e-14}, {1e-14, 1e-14}},     // zero, but correlated
+        Matrix2{{1e-14, 2e-14}, {2e-14, 1e-14}}})  // correlation above 1
+  {
+    for (const double correlation : {0.0, 0.5}) {
+      for (const double unit1 : {1.0, 1e10}) {
+        for (const double unit2 : {1.0, 1e10}) {
+          Matrix4 M = Matrix4::Zero();
+          M.topLeftCorner<2, 2>() = Matrix2{{1.0, correlation},  //
+                                            {correlation, 1.0}};
+          M.bottomRightCorner<2, 2>() = roundoff;
+          const Vector4 units(unit1, unit2, 1.0, 1.0);
+          M = units.asDiagonal() * M * units.asDiagonal();
+          const auto model = Gaussian::Information(M);
+          EXPECT_DOUBLES_EQUAL(
+              5.0 + 4.0 * correlation,
+              model->squaredMahalanobisDistance(v.cwiseQuotient(units)), 1e-9);
+        }
+      }
+    }
+  }
+}
+
+/* ************************************************************************* */
 TEST(NoiseModel, ScalarOrVector )
 {
   bool smart = true;

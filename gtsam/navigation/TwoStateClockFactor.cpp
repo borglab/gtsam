@@ -64,8 +64,7 @@ SharedNoiseModel oscillatorNoise(double deltaTime, double biasSpectralDensity,
   }
 
   // For Q = U*U^T with U upper triangular, U(0,1) = T*U(1,1)/2 and
-  // U(0,0)^2 = S_b*T + S_d*T^3/12. Form U^{-1} directly to avoid an
-  // absolute covariance threshold that would discard clock correlation.
+  // U(0,0)^2 = S_b*T + S_d*T^3/12. Form U^{-1} directly, without inverting Q.
   const double sqrtDeltaTime = std::sqrt(deltaTime);
   const double driftSigma = std::sqrt(driftSpectralDensity) * sqrtDeltaTime;
   const double biasSigma =

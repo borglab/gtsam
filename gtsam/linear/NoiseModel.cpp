@@ -16,11 +16,14 @@
  * @author Frank Dellaert
  */
 
+#include <gtsam/base/cholesky.h>
 #include <gtsam/base/timing.h>
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/linear/internal/ConstrainedQR.h>
 
 #include <Eigen/Cholesky>
+#include <Eigen/Eigenvalues>
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -46,28 +49,59 @@ void updateAb(MATRIX& Ab, int j, const Vector& a, const Vector& rd) {
 }
 
 /* ************************************************************************* */
-// check *above the diagonal* for non-zero entries
-std::optional<Vector> checkIfDiagonal(const Matrix& M) {
-  size_t m = M.rows(), n = M.cols();
-  assert(m > 0);
-  // check all non-diagonal entries
-  bool full = false;
-  size_t i, j;
-  for (i = 0; i < m; i++)
-    if (!full)
-      for (j = i + 1; j < n; j++)
-        if (std::abs(M(i, j)) > 1e-9) {
-          full = true;
-          break;
-        }
-  if (full) {
-    return {};
-  } else {
-    Vector diagonal(n);
-    for (j = 0; j < n; j++)
-      diagonal(j) = M(j, j);
-    return diagonal;
+// Check *above the diagonal* for entries that aren't negligible next to
+// scale(i, j). A fixed threshold would depend on the units of the variables:
+// clock states in seconds have covariances far below 1e-9.
+template <typename SCALE>
+static bool isDiagonal(const Matrix& M, const SCALE& scale) {
+  for (Eigen::Index i = 0; i < M.rows(); ++i) {
+    for (Eigen::Index j = i + 1; j < M.cols(); ++j) {
+      if (std::abs(M(i, j)) > 1e-9 * scale(i, j)) return false;
+    }
   }
+  return true;
+}
+
+/* ************************************************************************* */
+std::optional<Vector> checkIfDiagonal(const Matrix& M) {
+  assert(M.rows() > 0);
+  if ((M.diagonal().array() < 0.0).any()) return {};
+  const Vector scale = M.diagonal().cwiseSqrt();
+  if (!isDiagonal(M, [&](auto i, auto j) { return scale(i) * scale(j); }))
+    return {};
+  return M.diagonal();
+}
+
+/* ************************************************************************* */
+// Return an upper-triangular R with R'*R = M, where M can be singular. Throw if
+// M is indefinite by more than the two kinds of rounding errors below.
+static Matrix semidefiniteRoot(const Matrix& M, double negligible) {
+  // Scale the diagonal to 1, so that the units of the variables don't matter.
+  // Leave out variables whose diagonal entry is zero or negative.
+  const Vector scale = M.diagonal().cwiseMax(0.0).cwiseSqrt();
+  const Matrix units = scale * scale.transpose();
+  const Matrix scaled =
+      (units.array() > 0.0).select(M.array() / units.array(), 0.0);
+  const Eigen::SelfAdjointEigenSolver<Matrix> eigen(scaled);
+
+  // Rounding a singular matrix to six digits gives eigenvalues down to about
+  // -1e-5, so accept -1e-4. Lower ones, and the entries of variables left out,
+  // can only be roundoff of larger numbers. Their part of M is negligible then.
+  const Vector size =
+      (scale.asDiagonal() * eigen.eigenvectors()).colwise().squaredNorm();
+  const Vector part = eigen.eigenvalues().cwiseProduct(size);
+  if (!(units.array() > 0.0 || M.array().abs() <= negligible).all() ||
+      !(eigen.eigenvalues().array() >= -1e-4 || part.array() >= -negligible)
+           .all())
+    throw invalid_argument("Gaussian: matrix is not positive semidefinite");
+
+  // Decompose the closest semidefinite matrix. Unlike QR, this gives a positive
+  // diagonal, and zeros for directions without information.
+  Matrix R = eigen.eigenvectors() *
+             eigen.eigenvalues().cwiseMax(0.0).asDiagonal() *
+             eigen.eigenvectors().transpose();
+  choleskyCareful(R);
+  return Matrix(R.triangularView<Eigen::Upper>()) * scale.asDiagonal();
 }
 
 /* ************************************************************************* */
@@ -87,11 +121,14 @@ Gaussian::shared_ptr Gaussian::SqrtInformation(const Matrix& R, bool smart) {
   size_t m = R.rows(), n = R.cols();
   if (m != n)
     throw invalid_argument("Gaussian::SqrtInformation: R not square");
-  if (smart) {
-    std::optional<Vector> diagonal = checkIfDiagonal(R);
-    if (diagonal)
-      return Diagonal::Sigmas(diagonal->array().inverse(), true);
-  }
+  // An entry of R has the same units as the diagonal entry of its column.
+  // Diagonal::Sigmas rejects negative diagonal entries, and makes those above
+  // 1e8 constraints. So R also stays dense if any other entry is above 1e-9.
+  const auto scale = [&](auto, auto j) {
+    return std::min(1.0, std::abs(R(j, j)));
+  };
+  if (smart && isDiagonal(R, scale))
+    return Diagonal::Sigmas(R.diagonal().cwiseInverse(), true);
   // NOTE(frank): only reaches here if !(smart && diagonal)
   return std::make_shared<Gaussian>(R.rows(), R);
 }
@@ -107,9 +144,16 @@ Gaussian::shared_ptr Gaussian::Information(const Matrix& information, bool smart
   if (diagonal)
     return Diagonal::Precisions(*diagonal, true);
   else {
-    Eigen::LLT<Matrix> llt(information);
-    Matrix R = llt.matrixU();
-    return std::make_shared<Gaussian>(n, R);
+    // Cholesky stops at a variable without information, for example at the
+    // attitude if only the position of a pose is measured. Marginalization can
+    // leave negative roundoff there.
+    const Eigen::LLT<Matrix> llt(information);
+    if (llt.info() != Eigen::Success) {
+      const double negligible = 1e-9 * information.diagonal().maxCoeff();
+      return std::make_shared<Gaussian>(
+          n, semidefiniteRoot(information, negligible));
+    }
+    return std::make_shared<Gaussian>(n, Matrix(llt.matrixU()));
   }
 }
 
@@ -125,11 +169,31 @@ Gaussian::shared_ptr Gaussian::Covariance(const Matrix& covariance,
   if (variances)
     return Diagonal::Variances(*variances, true);
   else {
-    // NOTE: if cov = L'*L, then the square root information R can be found by
-    // QR, as L.inverse() = Q*R, with Q some rotation matrix. However, R has
-    // annoying sign flips with respect the simpler Information(inv(cov)),
-    // hence we choose the simpler path here:
-    return Information(covariance.inverse(), false);
+    // If covariance = U*U' with an upper-triangular U, then R = inv(U). In
+    // reverse order, U is the lower-triangular Cholesky factor. Unlike for
+    // inv(covariance), the units of the variables don't affect the accuracy.
+    const Eigen::LLT<Matrix> llt(covariance.reverse());
+    const bool failed = llt.info() != Eigen::Success;
+    if (failed) semidefiniteRoot(covariance, 0.0);  // throws if indefinite
+    Matrix R = Matrix::Identity(n, n);
+    llt.matrixL().solveInPlace(R);
+    R.reverseInPlace();
+
+    // The other variables explain all but 1 / (variance * precision) of each
+    // variance. If only roundoff is left, the covariance has no usable inverse,
+    // for example for an ImuFactor with one measurement and no integration
+    // covariance. Keep only the variances then.
+    const Vector variance = covariance.diagonal();
+    const Vector precision = R.colwise().squaredNorm();
+    const double roundoff = 4.0 * n * std::numeric_limits<double>::epsilon();
+    const bool singular =
+        failed ||
+        (roundoff * variance.array() * precision.array() >= 1.0).any();
+    if (smart && singular && (variance.array() > 0.0).all())
+      return Diagonal::Variances(variance, true);
+
+    if (failed) R.setConstant(std::numeric_limits<double>::quiet_NaN());
+    return std::make_shared<Gaussian>(n, R);
   }
 }
 
