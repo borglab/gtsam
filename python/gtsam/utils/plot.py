@@ -354,10 +354,10 @@ def plot_point3(
 
 
 def _marginal_covariances(marginals, keys):
-    """Return the covariance of each key, or None for each if there are no marginals."""
+    """Return the covariance of each key, and nothing if there are no marginals."""
     if marginals is None:
-        return [None] * len(keys)
-    return marginals.marginalCovariances(keys)
+        return {}
+    return marginals.marginalCovariances(gtsam.KeySet(list(keys)))
 
 
 def plot_3d_points(fignum,
@@ -391,12 +391,12 @@ def plot_3d_points(fignum,
             # I guess it's not a Point3
 
     # Plot points and covariance matrices
-    covariances = _marginal_covariances(marginals, list(points))
-    for point, covariance in zip(points.values(), covariances):
+    covariances = _marginal_covariances(marginals, points)
+    for key, point in points.items():
         plot_point3(fignum,
                     point,
                     linespec,
-                    covariance,
+                    covariances.get(key),
                     axis_labels=axis_labels)
 
     fig = plt.figure(fignum)
@@ -514,20 +514,20 @@ def plot_trajectory(
 
     # Plot 2D poses, if any
     poses = gtsam.utilities.allPose2s(values)
-    keys = poses.keys()
-    for key, covariance in zip(keys, _marginal_covariances(marginals, keys)):
+    covariances = _marginal_covariances(marginals, poses.keys())
+    for key in poses.keys():
         pose = poses.atPose2(key)
         plot_pose2_on_axes(axes,
                            pose,
-                           covariance=covariance,
+                           covariance=covariances.get(key),
                            axis_length=scale)
 
     # Then 3D poses, if any
     poses = gtsam.utilities.allPose3s(values)
-    keys = poses.keys()
-    for key, covariance in zip(keys, _marginal_covariances(marginals, keys)):
+    covariances = _marginal_covariances(marginals, poses.keys())
+    for key in poses.keys():
         pose = poses.atPose3(key)
-        plot_pose3_on_axes(axes, pose, P=covariance, axis_length=scale)
+        plot_pose3_on_axes(axes, pose, P=covariances.get(key), axis_length=scale)
 
     fig.suptitle(title)
     fig.canvas.manager.set_window_title(title.lower())
@@ -561,8 +561,9 @@ def plot_incremental_trajectory(fignum: int,
     poses = gtsam.utilities.allPose3s(values)
     keys = poses.keys()[start:]
 
-    for key, covariance in zip(keys, _marginal_covariances(marginals, keys)):
-        plot_pose3(fignum, poses.atPose3(key), scale, covariance)
+    covariances = _marginal_covariances(marginals, keys)
+    for key in keys:
+        plot_pose3(fignum, poses.atPose3(key), scale, covariances.get(key))
 
     # Update the plot space to encompass all plotted points
     axes.autoscale()

@@ -12,7 +12,6 @@ class vector {
 };
 typedef std::vector<double> vectordouble;
 typedef std::vector<gtsam::Vector> vectorVector;
-typedef std::vector<gtsam::Matrix> vectorMatrix;
 typedef std::vector<gtsam::AugmentedLagrangianSolverState> vectorAugmentedLagrangianSolverState;
 typedef std::vector<gtsam::AmbiguityEdge> vectorAmbiguityEdge;
 typedef std::vector<gtsam::Gal3> vectorGal3;
@@ -20,6 +19,12 @@ typedef std::vector<size_t> vectorsize_t;
 }
 
 namespace gtsam {
+class KeyMatrixMap {
+  KeyMatrixMap();
+  size_t size() const;
+  gtsam::Matrix at(gtsam::Key key) const;
+};
+
 class NavStateSequence {
   NavStateSequence();
   size_t size() const;

@@ -169,10 +169,10 @@ namespace gtsam {
      * Directions that hard constraints fix have zero variance. */
     Matrix marginalCovariance(Key key) const;
 
-    /** Return the marginal covariance matrices of all `queryKeys`, in their
-     * order. For many variables, this is much faster than one
-     * marginalCovariance query for each of them. */
-    std::vector<Matrix> marginalCovariances(const KeyVector& queryKeys) const;
+    /** Return the marginal covariance matrix of each of the `queryKeys`. For
+     * many variables, this is much faster than one marginalCovariance query
+     * for each of them. */
+    KeyMatrixMap marginalCovariances(const KeySet& queryKeys) const;
 
     /// Return the marginal information matrix using a specific elimination rule.
     Matrix marginalInformation(Key key, const Eliminate& eliminate) const {

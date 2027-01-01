@@ -28,7 +28,6 @@
 #include <Eigen/Cholesky>
 #include <algorithm>
 #include <memory>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -353,26 +352,24 @@ SymmetricBlockMatrix cliqueCovariance(
 
 /* ************************************************************************* */
 /**
- * Return the marginal covariance of each query key, in query order.
+ * Return the marginal covariance of each query key.
  *
  * The separator of a clique is part of its parent, so the covariance of a
  * clique follows from the one of its parent. One pass from the roots to the
  * leaves therefore answers all queries, in about the time of an elimination.
  */
 template <class BAYESTREE>
-std::vector<Matrix> marginalCovariances(const BAYESTREE& bayesTree,
-                                        const KeyVector& queryKeys) {
+KeyMatrixMap marginalCovariances(const BAYESTREE& bayesTree,
+                                 const KeySet& queryKeys) {
   using sharedClique = typename BAYESTREE::sharedClique;
 
   // Only visit cliques with query keys, and those between them and the roots.
   std::unordered_set<sharedClique> support;
-  // Where each query key is in the result. It can be there more than once.
-  std::unordered_multimap<Key, size_t> places;
-  places.reserve(queryKeys.size());
-  for (size_t i = 0; i < queryKeys.size(); ++i) {
-    sharedClique clique = bayesTree.clique(queryKeys[i]);
+  KeyMatrixMap result;
+  for (Key key : queryKeys) {
+    sharedClique clique = bayesTree.clique(key);
     while (clique && support.insert(clique).second) clique = clique->parent();
-    places.emplace(queryKeys[i], i);
+    result.emplace_hint(result.end(), key, Matrix());  // filled in below
   }
 
   // The stack keeps the covariance of a clique until its last child used it.
@@ -381,7 +378,6 @@ std::vector<Matrix> marginalCovariances(const BAYESTREE& bayesTree,
   for (const sharedClique& root : bayesTree.roots()) {
     if (support.count(root)) stack.emplace_back(root, nullptr);
   }
-  std::vector<Matrix> result(queryKeys.size());
   while (!stack.empty()) {
     const auto [clique, parentCovariance] = std::move(stack.back());
     stack.pop_back();
@@ -389,10 +385,8 @@ std::vector<Matrix> marginalCovariances(const BAYESTREE& bayesTree,
         cliqueCovariance(*clique, parentCovariance.get()));
     DenseIndex slot = 0;
     for (Key key : clique->conditional()->frontals()) {
-      const auto [first, last] = places.equal_range(key);
-      for (auto place = first; place != last; ++place) {
-        result[place->second] = covariance->diagonalBlock(slot);
-      }
+      const auto item = result.find(key);
+      if (item != result.end()) item->second = covariance->diagonalBlock(slot);
       ++slot;
     }
     for (const sharedClique& child : clique->children) {

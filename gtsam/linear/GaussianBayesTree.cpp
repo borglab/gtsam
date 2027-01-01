@@ -224,8 +224,8 @@ namespace gtsam {
   }
 
   /* ************************************************************************* */
-  std::vector<Matrix> GaussianBayesTree::marginalCovariances(
-      const KeyVector& queryKeys) const {
+  KeyMatrixMap GaussianBayesTree::marginalCovariances(
+      const KeySet& queryKeys) const {
     return internal::marginalCovariances(*this, queryKeys);
   }
 

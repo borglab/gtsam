@@ -153,8 +153,7 @@ Matrix Marginals::marginalCovariance(Key variable) const {
 }
 
 /* ************************************************************************* */
-std::vector<Matrix> Marginals::marginalCovariances(
-    const KeyVector& variables) const {
+KeyMatrixMap Marginals::marginalCovariances(const KeySet& variables) const {
   return bayesTree_.marginalCovariances(variables);
 }
 

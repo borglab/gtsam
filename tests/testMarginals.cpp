@@ -519,24 +519,23 @@ TEST(Marginals, covariancesOfManyVariables) {
   }
   graph.emplace_shared<BetweenFactor<Pose2>>(numPoses - 1, 0, step, poseNoise);
 
-  // Ask for some variables twice, and not in the order of their keys.
   const KeyVector keys = values.keys();
   const Matrix covariance =
       graph.linearize(values)->hessian(Ordering(keys)).first.inverse();
-  KeyVector query(keys.rbegin(), keys.rend());
-  query.insert(query.end(), {3, 100});
+  KeyMatrixMap expected;
+  DenseIndex offset = 0;
+  for (const Key key : keys) {
+    const DenseIndex dim = values.at(key).dim();
+    expected[key] = covariance.block(offset, offset, dim, dim);
+    offset += dim;
+  }
   const auto check = [&](const auto& source) {
-    const std::vector<Matrix> actual = source.marginalCovariances(query);
-    LONGS_EQUAL(query.size(), actual.size());
-    for (size_t i = 0; i < query.size(); ++i) {
-      DenseIndex offset = 0;
-      for (const Key key : keys) {
-        if (key == query[i]) break;
-        offset += values.at(key).dim();
+    for (const KeySet& query : {KeySet(keys), KeySet{3, 100, 200}}) {
+      const KeyMatrixMap actual = source.marginalCovariances(query);
+      LONGS_EQUAL(query.size(), actual.size());
+      for (const Key key : query) {
+        EXPECT(assert_equal(expected.at(key), actual.at(key), 1e-9));
       }
-      const DenseIndex dim = values.at(query[i]).dim();
-      EXPECT(assert_equal(Matrix(covariance.block(offset, offset, dim, dim)),
-                          actual[i], 1e-9));
     }
     EXPECT(source.marginalCovariances({}).empty());
     CHECK_EXCEPTION(source.marginalCovariances({3, 999}), std::out_of_range);
@@ -576,7 +575,7 @@ bool covariancesEqual(const Matrix4& expected,
   const auto equal = [&expected](const auto& source) {
     const JointMarginal forward = source.jointMarginalCovariance({0, 1});
     const JointMarginal backward = source.jointMarginalCovariance({1, 0});
-    const std::vector<Matrix> separate = source.marginalCovariances({0, 1});
+    const KeyMatrixMap separate = source.marginalCovariances({0, 1});
     bool result = true;
     for (const Key i : {0, 1}) {
       for (const Key j : {0, 1}) {
@@ -585,7 +584,7 @@ bool covariancesEqual(const Matrix4& expected,
         result &= assert_equal(block, backward.at(i, j), 1e-10);
         if (i == j) {
           result &= assert_equal(block, source.marginalCovariance(i), 1e-10);
-          result &= assert_equal(block, separate[i], 1e-10);
+          result &= assert_equal(block, separate.at(i), 1e-10);
         }
       }
     }

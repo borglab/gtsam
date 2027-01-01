@@ -124,10 +124,10 @@ class GTSAM_EXPORT Marginals {
    * constraints fix have zero variance. */
   Matrix marginalCovariance(Key variable) const;
 
-  /** Compute the marginal covariances of several variables, in the order of
-   * `variables`. For many variables, this is much faster than calling
-   * marginalCovariance for each of them. */
-  std::vector<Matrix> marginalCovariances(const KeyVector& variables) const;
+  /** Compute the marginal covariance of each of the `variables`. For many
+   * variables, this is much faster than calling marginalCovariance for each of
+   * them. */
+  KeyMatrixMap marginalCovariances(const KeySet& variables) const;
 
   /** Compute joint marginal covariance with blocks in `variables` order.
    * Directions that hard constraints fix have zero variance. */

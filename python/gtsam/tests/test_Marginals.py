@@ -104,10 +104,10 @@ class TestMarginals(GtsamTestCase):
         graph, values, (x1, _, x3, l1, _) = create_planar_slam_problem()
         marginals = gtsam.Marginals(graph, values)
 
-        keys = [x3, l1, x1]
-        covariances = marginals.marginalCovariances(keys)
-        self.assertEqual(len(covariances), len(keys))
-        for key, covariance in zip(keys, covariances):
+        keys = {x3, l1, x1}
+        covariances = marginals.marginalCovariances(gtsam.KeySet(keys))
+        self.assertEqual(set(covariances), keys)
+        for key, covariance in covariances.items():
             np.testing.assert_allclose(
                 covariance, marginals.marginalCovariance(key), atol=1e-8
             )

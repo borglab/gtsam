@@ -50,11 +50,7 @@ for i=1:result.size()
 end
 
 %% Ask for all covariances at once
-keys = gtsam.KeyVector;
+covariances = marginals.marginalCovariances(gtsam.KeySet(result.keys()));
 for i=1:result.size()
-    keys.push_back(i);
-end
-covariances = marginals.marginalCovariances(keys);
-for i=1:result.size()
-    gtsam.CHECK('marginalCovariances', norm(covariances.at(i - 1) - P{i}) < 1e-9);
+    gtsam.CHECK('marginalCovariances', norm(covariances.at(i) - P{i}) < 1e-9);
 end
