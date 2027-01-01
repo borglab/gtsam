@@ -146,7 +146,7 @@ GTSAM_EXPORT Matrix3 compose(const Matrix3& M, const SO3& R,
 GTSAM_EXPORT Matrix99 Dcompose(const SO3& R);
 
 /**
- * Opaque evaluation context at ω: caches Ω, Ω², θ, θ², nearZero/nearPi,
+ * Opaque evaluation context at ω: caches Ω, Ω², θ, θ², nearZero,
  * Lazily computes C, D, E, dA, dB, dC, dE on demand.
  * Math is based on Ethan Eade's elegant Lie group document, at
  * https://www.ethaneade.org/lie.pdf, and the Kernel idea in doc/Jacobians.md
@@ -182,15 +182,35 @@ protected:
 /// Math extends Ethan theme of elegant I + aW + bWW expressions.
 /// See https://www.ethaneade.org/lie.pdf expmap (82) and left Jacobian (83).
 struct GTSAM_EXPORT DexpFunctor : public ExpmapFunctor {
-  Vector3 omega;       ///< The rotation vector.
-  bool nearPi{false};  ///< Flag indicating if theta is near pi.
+  Vector3 omega;  ///< The rotation vector.
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /// @deprecated Check theta directly if an angular proximity test is needed.
+  bool nearPi{false};
+#endif
 
   /// Constructor with element of Lie algebra so(3)
   explicit DexpFunctor(const Vector3& omega);
 
-  /// Constructor with custom thresholds (advanced). The near-pi threshold only
-  /// sets the nearPi flag: all coefficients are stable up to pi.
-  explicit DexpFunctor(const Vector3& omega, double nearZeroThresholdSq, double nearPiThresholdSq);
+  /**
+   * Construct an evaluator with a custom small-angle cutoff.
+   * @param omega Rotation vector in radians.
+   * @param nearZeroThresholdSq Nonnegative squared angle in radians squared.
+   *        Use the Taylor series when omega.squaredNorm() is at most this value.
+   */
+  explicit DexpFunctor(const Vector3& omega, double nearZeroThresholdSq);
+
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  /**
+   * Construct an evaluator with the legacy nearPi flag.
+   * @param omega Rotation vector in radians.
+   * @param nearZeroThresholdSq Nonnegative small-angle cutoff in radians squared.
+   * @param nearPiThresholdSq Squared cutoff for nearPi only, in radians squared.
+   * @deprecated Use DexpFunctor(omega, nearZeroThresholdSq). The near-pi
+   *             threshold has no effect on the coefficients.
+   */
+  explicit DexpFunctor(const Vector3& omega, double nearZeroThresholdSq,
+                       double nearPiThresholdSq);
+#endif
 
   // Rodrigues kernel: R_[l/r](ω) = I + A(θ) Ω + B(θ) Ω² (left).
   Kernel Rodrigues() const&;

@@ -292,13 +292,6 @@ struct LocalV : public so3::DexpFunctor {
   double alpha{0}, beta{0}, mu{0}, nu{0};
   double P{0}, Q{0}, R{0};
 
-  explicit LocalV(const Vector3& omega, double lambda,
-                  double nearZeroThresholdSq, double nearPiThresholdSq)
-      : so3::DexpFunctor(omega, nearZeroThresholdSq, nearPiThresholdSq),
-        lambda(lambda) {
-    compute_();
-  }
-
   explicit LocalV(const Vector3& omega, double lambda)
       : so3::DexpFunctor(omega), lambda(lambda) {
     compute_();
