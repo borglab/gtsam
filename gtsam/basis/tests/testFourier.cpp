@@ -247,6 +247,7 @@ TEST(Basis, PseudoSpectral) {
 }
 
 //******************************************************************************
+// Bounds set the phase, and the derivative is taken with respect to x.
 TEST(FourierBasis, IntervalPhaseAndSlope) {
   const double a = 2.0, b = 12.0, x = 7.0;
   const double scale = 2.0 * std::acos(-1.0) / (b - a);
@@ -263,6 +264,7 @@ TEST(FourierBasis, IntervalPhaseAndSlope) {
 }
 
 //******************************************************************************
+// Endpoints share a phase, [0, 2 pi] is radians, equal bounds throw.
 TEST(FourierBasis, IntervalEndpointsAndRadians) {
   // Both ends of a shifted interval have phase zero.
   EXPECT(assert_equal(FourierBasis::CalculateWeights(5, 0.0),
