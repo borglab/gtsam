@@ -16,8 +16,14 @@
  */
 #pragma once
 
+#include <gtsam/base/Testable.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+#include <gtsam/base/MatrixSerialization.h>
+#include <boost/serialization/vector.hpp>
+#endif
 
 #include <vector>
 
@@ -40,6 +46,17 @@ class GTSAM_EXPORT RegistrationFactor : public NonlinearFactor {
     Point3 target;                              ///< Point in the target frame.
     Point3 source;                              ///< Point in the source frame.
     Matrix3 information = Matrix3::Identity();  ///< Weight in the target frame.
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+   private:
+    friend class boost::serialization::access;
+    template <class Archive>
+    void serialize(Archive& ar, const unsigned int /*version*/) {
+      ar & BOOST_SERIALIZATION_NVP(target);
+      ar & BOOST_SERIALIZATION_NVP(source);
+      ar & BOOST_SERIALIZATION_NVP(information);
+    }
+#endif
   };
 
   /// Ordered batch of matches.
@@ -93,6 +110,24 @@ class GTSAM_EXPORT RegistrationFactor : public NonlinearFactor {
 
   Pose3 relativePose(const Values& values,
                      OptionalJacobian<6, 6> Htarget = {}) const;
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+  // Only Boost may construct an empty factor while loading an archive.
+  RegistrationFactor() = default;
+
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive& ar, const unsigned int /*version*/) {
+    ar & boost::serialization::make_nvp(
+             "NonlinearFactor",
+             boost::serialization::base_object<NonlinearFactor>(*this));
+    ar & BOOST_SERIALIZATION_NVP(fixedTargetPose_);
+    ar & BOOST_SERIALIZATION_NVP(correspondences_);
+  }
+#endif
 };
+
+template <>
+struct traits<RegistrationFactor> : public Testable<RegistrationFactor> {};
 
 }  // namespace gtsam

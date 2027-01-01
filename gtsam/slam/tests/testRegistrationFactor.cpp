@@ -20,8 +20,16 @@
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
 #include <gtsam/slam/RegistrationFactor.h>
 
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+#include <gtsam/base/serializationTestHelpers.h>
+#endif
+
 #include <limits>
 #include <stdexcept>
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+BOOST_CLASS_EXPORT_GUID(gtsam::RegistrationFactor, "gtsam::RegistrationFactor")
+#endif
 
 using namespace gtsam;
 
@@ -254,11 +262,74 @@ TEST(RegistrationFactor, PsdRoundoff) {
 TEST(RegistrationFactor, Clone) {
   const RegistrationFactor factor(9, 2, matches());
   EXPECT(factor.equals(*factor.clone()));
+  EXPECT(assert_equal(factor, RegistrationFactor(9, 2, matches())));
+  const RegistrationFactor fixed(target, 2, matches());
+  EXPECT(fixed.equals(*fixed.clone()));
+  EXPECT(assert_equal(fixed, RegistrationFactor(target, 2, matches())));
+  EXPECT(!fixed.equals(factor));
+  EXPECT(!fixed.equals(RegistrationFactor(source, 2, matches())));
+  EXPECT(!fixed.equals(RegistrationFactor(target, 3, matches())));
   EXPECT(!factor.equals(RegistrationFactor(3, 4, matches())));
   auto changed = matches();
   changed[0].information *= 2;
   EXPECT(!factor.equals(RegistrationFactor(9, 2, changed)));
+  changed = matches();
+  changed[0].source.x() += 1.0;
+  EXPECT(!factor.equals(RegistrationFactor(9, 2, changed)));
+  changed = matches();
+  changed[0].target.x() += 1.0;
+  EXPECT(!fixed.equals(RegistrationFactor(target, 2, changed)));
+  changed.pop_back();
+  EXPECT(!fixed.equals(RegistrationFactor(target, 2, changed)));
 }
+
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+TEST(RegistrationFactor, Serialization) {
+  using namespace serializationTestHelpers;
+  Values values;
+  values.insert(9, target);
+  values.insert(2, source);
+
+  const RegistrationFactor binary(9, 2, matches());
+  const RegistrationFactor fixed(target, 2, matches());
+  // Direct round trips into valid factors avoid exposing a public empty
+  // constructor solely for serialization.
+  for (const auto* factor : {&binary, &fixed}) {
+    for (const auto mode : {0, 1, 2}) {
+      RegistrationFactor loaded(Pose3(), 1, matches());
+      if (mode == 0)
+        roundtrip(*factor, loaded);
+      else if (mode == 1)
+        roundtripXML(*factor, loaded);
+      else
+        roundtripBinary(*factor, loaded);
+      EXPECT(assert_equal(*factor, loaded));
+      EXPECT_DOUBLES_EQUAL(factor->error(values), loaded.error(values), 1e-10);
+      EXPECT(assert_equal(factor->linearize(values)->augmentedInformation(),
+                          loaded.linearize(values)->augmentedInformation(),
+                          1e-10));
+    }
+  }
+
+  // Polymorphic graph serialization exercises both arities, including
+  // construction of the factor through its NonlinearFactor pointer.
+  NonlinearFactorGraph graph;
+  graph.add(binary);
+  graph.add(fixed);
+  for (const auto mode : {0, 1, 2}) {
+    NonlinearFactorGraph loaded;
+    if (mode == 0)
+      roundtrip(graph, loaded);
+    else if (mode == 1)
+      roundtripXML(graph, loaded);
+    else
+      roundtripBinary(graph, loaded);
+    EXPECT(assert_equal(graph, loaded));
+    EXPECT_DOUBLES_EQUAL(graph.error(values), loaded.error(values), 1e-10);
+    EXPECT(assert_equal(*graph.linearize(values), *loaded.linearize(values)));
+  }
+}
+#endif
 
 // Reject invalid inputs at construction before they can corrupt a solve.
 TEST(RegistrationFactor, InvalidInputs) {
