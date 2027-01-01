@@ -45,18 +45,25 @@ struct GTSAM_EXPORT SfmData {
   /// @{
 
   /**
-   * @brief Parses a bundler output file and return result as SfmData instance.
-   * @param filename The name of the bundler file
-   * @param data SfM structure where the data is stored
-   * @return true if the parsing was successful, false otherwise
+   * @brief Parse a Bundler output file and return the result as SfmData.
+   * @param filename The name of the bundler file.
+   * @throws std::runtime_error if the file cannot be opened or a required
+   *         number cannot be read. Also thrown when the first row of
+   *         a camera rotation is all zeros, or a measurement camera index is
+   *         greater than or equal to the pose count.
+   * @return SfmData read from the file.
    */
   static SfmData FromBundlerFile(const std::string& filename);
 
   /**
    * @brief Parse a "Bundle Adjustment in the Large" (BAL) file and return
-   * result as SfmData instance.
+   * the result as SfmData.
    * @param filename The name of the BAL file.
-   * @return SfM structure where the data is stored.
+   * @throws std::runtime_error if the file cannot be opened or a required
+   *         number cannot be read. Also thrown when an observation
+   *         camera index is greater than or equal to the pose count, or its
+   *         point index is greater than or equal to the point count.
+   * @return SfmData read from the file.
    */
   static SfmData FromBalFile(const std::string& filename);
 
