@@ -146,6 +146,13 @@ class NavState {
   void serialize() const;
 };
 
+// Lets Python and MATLAB archive Values with these types, see base.i.
+#include <gtsam/base/GenericValue.h>
+template <T = {gtsam::imuBias::ConstantBias, gtsam::NavState}>
+virtual class GenericValue : gtsam::Value {
+  void serializable() const;
+};
+
 #include <gtsam/navigation/PreintegratedRotation.h>
 virtual class PreintegratedRotationParams {
   PreintegratedRotationParams();
