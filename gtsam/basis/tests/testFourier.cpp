@@ -286,6 +286,45 @@ TEST(FourierBasis, IntervalEndpointsAndRadians) {
 }
 
 //******************************************************************************
+// An even size ends on an unpaired cosine, whose derivative must be kept.
+TEST(FourierBasis, EvenSizeDerivativeWeights) {
+  const double a = 2.0, b = 12.0, x = 3.25;
+  const double scale = 2.0 * std::acos(-1.0) / (b - a);
+  const double theta = scale * (x - a);
+
+  const Matrix radians2{{0.0, -std::sin(theta)}};
+  const Matrix radians4{{0.0, -std::sin(theta), std::cos(theta),
+                         -2.0 * std::sin(2.0 * theta)}};
+  EXPECT(assert_equal(
+      radians2, Matrix(FourierBasis::DerivativeWeights(2, theta)), 1e-12));
+  EXPECT(assert_equal(
+      radians4, Matrix(FourierBasis::DerivativeWeights(4, theta)), 1e-12));
+  EXPECT(assert_equal(
+      Matrix(scale * radians2),
+      Matrix(FourierBasis::DerivativeWeights(2, x, a, b)), 1e-12));
+  EXPECT(assert_equal(
+      Matrix(scale * radians4),
+      Matrix(FourierBasis::DerivativeWeights(4, x, a, b)), 1e-12));
+  EXPECT_DOUBLES_EQUAL(-2.0 * std::acos(-1.0) / 5.0,
+                       FourierBasis::DerivativeWeights(4, x, a, b)(3), 1e-12);
+}
+
+//******************************************************************************
+// The matrix form needs odd N, where it agrees with the derivative weights.
+TEST(FourierBasis, DifferentiationMatrixNeedsOddSize) {
+  CHECK_EXCEPTION(FourierBasis::DifferentiationMatrix(2),
+                  std::invalid_argument);
+  CHECK_EXCEPTION(FourierBasis::DifferentiationMatrix(4),
+                  std::invalid_argument);
+
+  const double x = 0.7;
+  EXPECT(assert_equal(
+      Matrix(FourierBasis::CalculateWeights(5, x) *
+             FourierBasis::DifferentiationMatrix(5)),
+      Matrix(FourierBasis::DerivativeWeights(5, x)), 1e-12));
+}
+
+//******************************************************************************
 int main() {
   TestResult tr;
   return TestRegistry::runAllTests(tr);
