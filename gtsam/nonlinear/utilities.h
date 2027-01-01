@@ -105,6 +105,8 @@ Matrix extractPoint2(const Values& values) {
       result.row(j++) = key_value.second;
     }
   }
+  // Drop the rows reserved for vectors of another size
+  result.conservativeResize(j, 2);
   return result;
 }
 
@@ -125,6 +127,8 @@ Matrix extractPoint3(const Values& values) {
       result.row(j++) = key_value.second;
     }
   }
+  // Drop the rows reserved for vectors of another size
+  result.conservativeResize(j, 3);
   return result;
 }
 

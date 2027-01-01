@@ -42,6 +42,10 @@ TEST(Utilities, ExtractPoint2) {
 
   Matrix all_points = utilities::extractPoint2(values);
   EXPECT_LONGS_EQUAL(2, all_points.rows());
+
+  // A vector of another size does not add a row
+  values.insert<Vector>(L(2), Vector{{1.0, 2.0, 3.0}});
+  EXPECT(assert_equal(all_points, utilities::extractPoint2(values)));
 }
 
 /* ************************************************************************* */
@@ -55,6 +59,10 @@ TEST(Utilities, ExtractPoint3) {
 
   Matrix all_points = utilities::extractPoint3(values);
   EXPECT_LONGS_EQUAL(2, all_points.rows());
+
+  // A vector of another size does not add a row
+  values.insert<Vector>(L(2), Vector{{1.0, 2.0}});
+  EXPECT(assert_equal(all_points, utilities::extractPoint3(values)));
 }
 
 /* ************************************************************************* */
