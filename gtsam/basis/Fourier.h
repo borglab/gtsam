@@ -104,7 +104,8 @@ class FourierBasis : public Basis<FourierBasis> {
   static Weights DerivativeWeights(size_t N, double x) {
     Weights d = Weights::Zero(N);
     for (size_t i = 1; i < N; i += 2) {
-      const double k = static_cast<double>(i / 2 + 1);
+      const size_t harmonic = (i + 1) / 2;
+      const double k = static_cast<double>(harmonic);
       d[i] = -k * std::sin(k * x);
       if (i + 1 < N) d[i + 1] = k * std::cos(k * x);
     }
