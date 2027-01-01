@@ -548,8 +548,7 @@ class MeasurementFactor<Model, std::tuple<States...>,
       return NoiseModelFactor::linearize(values);
     if (!this->active(values)) return nullptr;
     auto matrix = assemble(values);
-    if (noise && !whitenAugmented(*noise, matrix.full()))
-      return NoiseModelFactor::linearize(values);
+    if (noise) noise->WhitenSystem(matrix.full());
     return std::make_shared<JacobianFactor>(this->keys_, std::move(matrix),
                                             nullptr);
   }

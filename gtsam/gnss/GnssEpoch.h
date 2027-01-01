@@ -127,9 +127,7 @@ sharedReferenceNoise(double refSigma, const Vector& targetSigmas,
 
 /// Robust noise that treats each scalar observation independently.
 class GTSAM_EXPORT IndependentRobust final : public noiseModel::Robust {
-  Vector rowWeights(const Vector& rhs) const;
-  friend GTSAM_EXPORT bool whitenAugmented(const noiseModel::Base& noise,
-                                           Eigen::Block<Matrix> augmented);
+  Vector rowWeights(const Eigen::Ref<const Vector>& rhs) const;
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
@@ -151,6 +149,8 @@ class GTSAM_EXPORT IndependentRobust final : public noiseModel::Robust {
   Vector whiten(const Vector& residual) const override;
   void whitenInPlace(Vector& residual) const override;
   void WhitenSystem(Vector& b) const override;
+  /// Whiten [A | b] and weight each observation independently.
+  void WhitenSystem(Eigen::Block<Matrix> Ab) const override;
   void WhitenSystem(std::vector<Matrix>& A, Vector& b) const override;
   void WhitenSystem(Matrix& A, Vector& b) const override;
   void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const override;
@@ -180,10 +180,8 @@ class GTSAM_EXPORT SharedClockRobust final : public noiseModel::Robust {
 
   Vector sigmas_;  // One per observation. A reference comes first.
 
-  Fit fit(const Vector& rhs) const;
-  Elimination elimination(const Vector& rhs) const;
-  friend GTSAM_EXPORT bool whitenAugmented(const noiseModel::Base& noise,
-                                           Eigen::Block<Matrix> augmented);
+  Fit fit(const Eigen::Ref<const Vector>& rhs) const;
+  Elimination elimination(const Eigen::Ref<const Vector>& rhs) const;
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
   friend class boost::serialization::access;
@@ -208,6 +206,8 @@ class GTSAM_EXPORT SharedClockRobust final : public noiseModel::Robust {
   Vector whiten(const Vector& residual) const override;
   void whitenInPlace(Vector& residual) const override;
   void WhitenSystem(Vector& b) const override;
+  /// Fit the shared clock from b and eliminate it from all columns of [A | b].
+  void WhitenSystem(Eigen::Block<Matrix> Ab) const override;
   void WhitenSystem(std::vector<Matrix>& A, Vector& b) const override;
   void WhitenSystem(Matrix& A, Vector& b) const override;
   void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const override;
@@ -220,7 +220,7 @@ GTSAM_EXPORT SharedNoiseModel
 independentNoise(const Vector& sigmas,
                  const noiseModel::mEstimator::Base::shared_ptr& robust);
 
-/// Whiten an augmented Jacobian [A | b] in place when supported.
+/// Forward to noise.WhitenSystem(augmented) and return true on success.
 GTSAM_EXPORT bool whitenAugmented(const noiseModel::Base& noise,
                                   Eigen::Block<Matrix> augmented);
 
