@@ -105,7 +105,7 @@ class TestMarginals(GtsamTestCase):
         marginals = gtsam.Marginals(graph, values)
 
         keys = {x3, l1, x1}
-        covariances = marginals.marginalCovariances(gtsam.KeySet(keys))
+        covariances = marginals.marginalCovariances(keys)
         self.assertEqual(set(covariances), keys)
         for key, covariance in covariances.items():
             np.testing.assert_allclose(

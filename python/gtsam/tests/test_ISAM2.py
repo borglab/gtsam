@@ -125,7 +125,7 @@ class TestISAM2(GtsamTestCase):
         isam.update(graph, values)
         marginals = gtsam.Marginals(isam.getFactorsUnsafe(), isam.getLinearizationPoint())
 
-        covariances = isam.marginalCovariances(gtsam.KeySet(keys))
+        covariances = isam.marginalCovariances(keys)
         self.assertEqual(set(covariances), set(keys))
         for key, covariance in covariances.items():
             np.testing.assert_allclose(

@@ -357,7 +357,7 @@ def _marginal_covariances(marginals, keys):
     """Return the covariance of each key, and nothing if there are no marginals."""
     if marginals is None:
         return {}
-    return marginals.marginalCovariances(gtsam.KeySet(list(keys)))
+    return marginals.marginalCovariances(list(keys))
 
 
 def plot_3d_points(fignum,
