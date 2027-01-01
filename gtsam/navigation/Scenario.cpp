@@ -172,6 +172,10 @@ DiscreteScenario DiscreteScenario::FromCSV(const string& csv_filepath) {
     }
   }
 
+  // Repeated names collapse in the map. Preserve the existing parsing of
+  // such headers when the field count is ambiguous.
+  const bool uniqueColumns = columnIndex.size() == static_cast<size_t>(index);
+
   // Temporary storage for data
   struct DataPoint {
     double t;
@@ -190,6 +194,12 @@ DiscreteScenario DiscreteScenario::FromCSV(const string& csv_filepath) {
     string value;
     while (getline(data_ss, value, ',')) {
       values.push_back(value);
+    }
+
+    // getline stops at a final comma without yielding the last empty field.
+    if (uniqueColumns && !data_line.empty() && data_line.back() == ',' &&
+        values.size() + 1 == columnIndex.size()) {
+      values.emplace_back();
     }
 
     if (values.size() != columnIndex.size()) {

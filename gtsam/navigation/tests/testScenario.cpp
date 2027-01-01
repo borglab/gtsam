@@ -25,6 +25,7 @@
 #include <fstream>
 #include <cstdio>
 #include <limits>
+#include <utility>
 
 using namespace std::placeholders;
 using namespace std;
@@ -499,6 +500,37 @@ TEST(DiscreteScenario, FromCSV_Correct) {
   const Pose3 expected_pose_mid = interpolate(pose0, pose1, 0.5);
   EXPECT(assert_equal(expected_pose_mid, scenario.pose(1.0), 1e-6));
 
+  // A blank final note counts as a column before LF and at end of file.
+  csv_file.open(csv_filepath, ios::binary | ios::trunc);
+  CHECK(csv_file.is_open());
+  csv_file << "t,p_x,p_y,p_z,q_w,q_x,q_y,q_z,v_x,v_y,v_z,w_x,w_y,w_z,"
+              "a_x,a_y,a_z,note\n"
+           << "100,0,0,0,1,0,0,0,1,0,0,0,0,0,0,1,0,\n"
+           << "102,2,2,0,1,0,0,0,1,2,0,0,0,0,0,1,3,";
+  csv_file.close();
+  CHECK(csv_file.good());
+
+  const auto annotated = DiscreteScenario::FromCSV(csv_filepath);
+  EXPECT_DOUBLES_EQUAL(2.0, annotated.duration(), 1e-12);
+  EXPECT(assert_equal(Point3(2, 2, 0), annotated.pose(2.0).translation()));
+  EXPECT(assert_equal(Vector3(0, 1, 3), annotated.acceleration_n(2.0)));
+
+  // Preserve a complete row with a trailing delimiter, including the
+  // existing handling of repeated names for ignored columns.
+  for (const auto& [columns, fields] :
+       {std::pair{"", ","}, std::pair{",note,note", ",x,"}}) {
+    csv_file.open(csv_filepath, ios::binary | ios::trunc);
+    CHECK(csv_file.is_open());
+    csv_file << "t,p_x,p_y,p_z,q_w,q_x,q_y,q_z,v_x,v_y,v_z,w_x,w_y,w_z,"
+                "a_x,a_y,a_z" << columns << "\n"
+             << "100,0,0,0,1,0,0,0,1,0,0,0,0,0,0,1,3"
+             << fields;
+    csv_file.close();
+    CHECK(csv_file.good());
+    const auto complete = DiscreteScenario::FromCSV(csv_filepath);
+    EXPECT(assert_equal(Vector3(0, 1, 3), complete.acceleration_n(0.0)));
+  }
+
   // Clean up
   remove(csv_filepath.c_str());
 }
@@ -522,6 +554,22 @@ TEST(DiscreteScenario, FromCSV_Exceptions) {
 
   CHECK_EXCEPTION(DiscreteScenario::FromCSV(malformed_filepath),
                    std::runtime_error);
+
+  // Reject a missing or empty acceleration, a note missing its delimiter,
+  // and a short row under repeated note headings.
+  for (const auto& [columns, fields] :
+       {std::pair{"", ""}, std::pair{"", ","}, std::pair{",note", ",0"},
+        std::pair{",note,note", ",0,"}}) {
+    malformed_file.open(malformed_filepath, ios::binary | ios::trunc);
+    CHECK(malformed_file.is_open());
+    malformed_file << "t,p_x,p_y,p_z,q_w,q_x,q_y,q_z,v_x,v_y,v_z,w_x,w_y,w_z,"
+                      "a_x,a_y,a_z" << columns << "\n"
+                   << "100,0,0,0,1,0,0,0,1,0,0,0,0,0,0,1" << fields;
+    malformed_file.close();
+    CHECK(malformed_file.good());
+    CHECK_EXCEPTION(DiscreteScenario::FromCSV(malformed_filepath),
+                    std::runtime_error);
+  }
 
   // Clean up
   remove(malformed_filepath.c_str());
