@@ -1055,6 +1055,12 @@ Matrix ISAM2::marginalCovariance(Key key) const {
 }
 
 /* ************************************************************************* */
+std::vector<Matrix> ISAM2::marginalCovariances(
+    const KeyVector& queryKeys) const {
+  return internal::marginalCovariances(*this, queryKeys);
+}
+
+/* ************************************************************************* */
 JointMarginal ISAM2::jointMarginalCovariance(
     const KeyVector& queryKeys) const {
   return internal::jointMarginalCovariance(*this, queryKeys,

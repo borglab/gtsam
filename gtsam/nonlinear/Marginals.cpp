@@ -153,6 +153,12 @@ Matrix Marginals::marginalCovariance(Key variable) const {
 }
 
 /* ************************************************************************* */
+std::vector<Matrix> Marginals::marginalCovariances(
+    const KeyVector& variables) const {
+  return bayesTree_.marginalCovariances(variables);
+}
+
+/* ************************************************************************* */
 JointMarginal Marginals::jointMarginalCovariance(
     const KeyVector& variables) const {
   return bayesTree_.jointMarginalCovariance(variables, eliminationFunction());

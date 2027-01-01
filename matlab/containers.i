@@ -12,6 +12,7 @@ class vector {
 };
 typedef std::vector<double> vectordouble;
 typedef std::vector<gtsam::Vector> vectorVector;
+typedef std::vector<gtsam::Matrix> vectorMatrix;
 typedef std::vector<gtsam::AugmentedLagrangianSolverState> vectorAugmentedLagrangianSolverState;
 typedef std::vector<gtsam::AmbiguityEdge> vectorAmbiguityEdge;
 typedef std::vector<gtsam::Gal3> vectorGal3;

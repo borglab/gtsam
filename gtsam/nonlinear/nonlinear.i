@@ -184,6 +184,8 @@ class Marginals {
   void print(string s = "Marginals: ", const gtsam::KeyFormatter& keyFormatter =
                                            gtsam::DefaultKeyFormatter) const;
   gtsam::Matrix marginalCovariance(gtsam::Key variable) const;
+  std::vector<gtsam::Matrix> marginalCovariances(
+      const gtsam::KeyVector& variables) const;
   gtsam::Matrix marginalInformation(gtsam::Key variable) const;
   gtsam::JointMarginal jointMarginalCovariance(
       const gtsam::KeyVector& variables) const;
@@ -726,6 +728,8 @@ class ISAM2 {
   VALUE calculateEstimate(gtsam::Key key) const;
   gtsam::Matrix marginalInformation(gtsam::Key key) const;
   gtsam::Matrix marginalCovariance(gtsam::Key key) const;
+  std::vector<gtsam::Matrix> marginalCovariances(
+      const gtsam::KeyVector& queryKeys) const;
   gtsam::JointMarginal jointMarginalCovariance(
       const gtsam::KeyVector& queryKeys) const;
   gtsam::JointMarginal jointMarginalInformation(

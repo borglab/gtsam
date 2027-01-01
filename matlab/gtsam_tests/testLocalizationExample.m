@@ -48,3 +48,13 @@ for i=1:result.size()
     gtsam.CHECK('pose_i.equals(groundTruth.pose(i)',pose_i.equals(groundTruth.atPose2(i),1e-4));
     P{i}=marginals.marginalCovariance(i);
 end
+
+%% Ask for all covariances at once
+keys = gtsam.KeyVector;
+for i=1:result.size()
+    keys.push_back(i);
+end
+covariances = marginals.marginalCovariances(keys);
+for i=1:result.size()
+    gtsam.CHECK('marginalCovariances', norm(covariances.at(i - 1) - P{i}) < 1e-9);
+end

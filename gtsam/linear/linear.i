@@ -991,6 +991,8 @@ virtual class GaussianBayesTree {
   double logDeterminant() const;
   gtsam::Matrix marginalInformation(gtsam::Key key) const;
   gtsam::Matrix marginalCovariance(gtsam::Key key) const;
+  std::vector<gtsam::Matrix> marginalCovariances(
+      const gtsam::KeyVector& queryKeys) const;
   gtsam::JointMarginal jointMarginalCovariance(
       const gtsam::KeyVector& queryKeys) const;
   gtsam::JointMarginal jointMarginalInformation(

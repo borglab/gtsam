@@ -290,6 +290,11 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
    * hard constraints fix have zero variance. */
   Matrix marginalCovariance(Key key) const;
 
+  /** Return the marginal covariance matrices of all `queryKeys`, in their
+   * order. For many variables, this is much faster than calling
+   * marginalCovariance for each of them. */
+  std::vector<Matrix> marginalCovariances(const KeyVector& queryKeys) const;
+
   /** Return joint marginal covariance with blocks in `queryKeys` order.
    * Directions that hard constraints fix have zero variance. */
   JointMarginal jointMarginalCovariance(const KeyVector& queryKeys) const;
