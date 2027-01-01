@@ -286,8 +286,8 @@ TEST(Pose2, LogmapDerivativeTangentNearZero) {
   EXPECT(assert_equal<Matrix3>(I_3x3, identity, 1e-12));
 }
 
-// Compares both Jacobians with their series on each side of the 1e-5 cutoff.
-TEST(Pose2, DerivativesNearSmallAngleCutoff) {
+// Compares both Jacobians with the first terms of their series.
+TEST(Pose2, DerivativesAtSmallAngles) {
   const double x = 50.0, y = 30.0;
   for (const double alpha : {-1.1e-5, -9e-6, 9e-6, 1.1e-5}) {
     const Vector3 xi{x, y, alpha};
@@ -307,6 +307,51 @@ TEST(Pose2, DerivativesNearSmallAngleCutoff) {
 }
 
 }  // namespace logmap_derivative
+/* ************************************************************************* */
+
+/* ************************************************************************* */
+namespace exponential_map {
+
+// Zero, tiny, and large angles, and angles on both sides of the series cutoff.
+constexpr double kAngles[] = {0.0,  1e-12, 1e-9, -1e-7, 1e-5,
+                              0.01, -0.49, 0.51, -1.5,  3.1};
+
+// Compares Expmap and its Jacobian with their series in the hat and adjoint
+// maps, which are accurate where numerical derivatives are not.
+TEST(Pose2, ExpmapSeries) {
+  for (const double theta : kAngles) {
+    const Vector3 xi(0.4, -0.5, theta);
+    const int numTerms = 50;
+    const Matrix3 ad = Pose2::adjointMap(xi);
+    Matrix3 term = I_3x3, expectedH = I_3x3;
+    for (int k = 2; k <= numTerms; ++k) {
+      term = -term * ad / k;
+      expectedH += term;
+    }
+
+    Matrix3 actualH;
+    const Pose2 actual = Pose2::Expmap(xi, actualH);
+    EXPECT(assert_equal(expm<Pose2>(xi, numTerms), actual, 1e-14));
+    EXPECT(assert_equal(expectedH, actualH, 1e-14));
+    EXPECT(assert_equal(expectedH, Pose2::ExpmapDerivative(xi), 1e-14));
+  }
+}
+
+// Checks that Logmap inverts Expmap, and that their Jacobians are inverses.
+TEST(Pose2, LogmapInvertsExpmap) {
+  for (const double theta : kAngles) {
+    const Vector3 xi(0.4, -0.5, theta);
+    Matrix3 Hxi, HT;
+    const Pose2 T = Pose2::Expmap(xi, Hxi);
+    EXPECT(assert_equal(xi, Pose2::Logmap(T, HT), 1e-14));
+    const Matrix3 identity = HT * Hxi;
+    EXPECT(assert_equal<Matrix3>(I_3x3, identity, 1e-14));
+    EXPECT(assert_equal(HT, Pose2::LogmapDerivative(xi), 1e-14));
+    EXPECT(assert_equal(HT, Pose2::LogmapDerivative(T), 1e-14));
+  }
+}
+
+}  // namespace exponential_map
 /* ************************************************************************* */
 
 /* ************************************************************************* */
