@@ -29,6 +29,7 @@
 #include <pybind11/eigen.h>
 
 #include <algorithm>
+#include <cstring>
 #include <type_traits>
 #include <utility>
 
@@ -164,7 +165,15 @@ struct DirectEigenCaster {
     constexpr int kFlags =
         std::is_const_v<CType> ? 0 : npy_api::NPY_ARRAY_WRITEABLE_;
     array values = createArray(value, value.data(), kFlags);
-    npy_api::get().PyArray_SetBaseObject_(values.ptr(), parent.inc_ref().ptr());
+    // For empty Eigen objects data() may be null, so NumPy allocates a
+    // writable array regardless of the flags passed to createArray.
+    if constexpr (std::is_const_v<CType>) {
+      array_proxy(values.ptr())->flags &= ~npy_api::NPY_ARRAY_WRITEABLE_;
+    }
+    if (npy_api::get().PyArray_SetBaseObject_(values.ptr(),
+                                             parent.inc_ref().ptr()) < 0) {
+      throw error_already_set();
+    }
     return values.release();
   }
 
@@ -202,12 +211,18 @@ struct DirectEigenCaster {
 template <typename Type>
 void copyToArray(const Type& value, handle target) {
   if (!isArrayOfDoubles(target)) return;
-  auto values = reinterpret_borrow<array_t<double>>(target);
+  auto values = reinterpret_borrow<array>(target);
   if (!values.writeable() || values.ndim() != 2) return;
-  auto A = values.template mutable_unchecked<2>();
-  if (A.shape(0) != value.rows() || A.shape(1) != value.cols()) return;
-  for (ssize_t j = 0; j < A.shape(1); ++j)
-    for (ssize_t i = 0; i < A.shape(0); ++i) A(i, j) = value(i, j);
+  if (values.shape(0) != value.rows() || values.shape(1) != value.cols()) return;
+  // NumPy permits byte strides and offsets that are not aligned for doubles.
+  auto* data = static_cast<char*>(values.mutable_data());
+  const auto* strides = values.strides();
+  for (ssize_t j = 0; j < value.cols(); ++j) {
+    for (ssize_t i = 0; i < value.rows(); ++i) {
+      std::memcpy(data + i * strides[0] + j * strides[1], &value(i, j),
+                  sizeof(double));
+    }
+  }
 }
 
 // The types of fixed size in the interface files. Any other size still works,

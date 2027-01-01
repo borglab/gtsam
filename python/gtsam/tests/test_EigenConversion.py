@@ -105,6 +105,13 @@ class TestEigenConversion(GtsamTestCase):
         with self.assertRaises(ValueError):
             translation[0] = 0.0
 
+    def test_empty_const_reference(self):
+        values = gtsam.VectorValues()
+        values.insert(0, np.empty(0))
+        result = values.at(0)
+        self.assertEqual(result.shape, (0,))
+        self.assertFalse(result.flags.writeable)
+
     def test_optional_jacobian(self):
         pose = gtsam.Pose3(gtsam.Rot3(self.rotation), self.vector)
         H_point = np.zeros((3, 3), order="F")
@@ -112,6 +119,10 @@ class TestEigenConversion(GtsamTestCase):
         actual = pose.transformFrom(self.vector, None, H_point)
         np.testing.assert_array_equal(actual, expected)
         np.testing.assert_array_equal(H_point, self.rotation)
+        H_unaligned = np.ndarray((3, 3), dtype=np.float64,
+                                 buffer=bytearray(H_point.nbytes + 1), offset=1)
+        pose.transformFrom(self.vector, None, H_unaligned)
+        np.testing.assert_array_equal(H_unaligned, self.rotation)
         H_pose = np.zeros((6, 12))[::2, ::2][:3]
         pose.transformFrom(self.vector, H_pose, H_point)
         np.testing.assert_array_equal(H_pose[:, 3:], self.rotation)
@@ -139,6 +150,11 @@ class TestEigenConversion(GtsamTestCase):
         H_velocity = np.zeros((9, 3))
         factor.evaluateError(*states, None, H_velocity)
         self.assertTrue(np.any(H_velocity))
+
+        unaligned = np.ndarray((9, 3), dtype=np.float64,
+                               buffer=bytearray(H_velocity.nbytes + 1), offset=1)
+        factor.evaluateError(*states, None, unaligned)
+        np.testing.assert_array_equal(unaligned, H_velocity)
 
         K = gtsam.Cal3_S2(500, 500, 0, 320, 240)
         noise = gtsam.noiseModel.Unit.Create(2)

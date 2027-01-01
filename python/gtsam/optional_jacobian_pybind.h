@@ -1,8 +1,20 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 #pragma once
 
 #include <gtsam/base/Matrix.h>
 #include <gtsam/base/OptionalJacobian.h>
 
+#include <cstring>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -35,7 +47,7 @@ class MutableEigenArgument {
     if (source.is_none()) return true;
     if (!isArrayOfDoubles(source)) return false;
 
-    const auto values = reinterpret_borrow<array_t<double>>(source);
+    const auto values = reinterpret_borrow<array>(source);
     if (!values.writeable() || values.ndim() != 2) return false;
 
     const ssize_t rows = values.shape(0);
@@ -48,9 +60,15 @@ class MutableEigenArgument {
     }
 
     matrix_.resize(rows, cols);
-    const auto A = values.template unchecked<2>();
+    // Avoid dereferencing an unaligned double in a NumPy view.
+    const auto* data = static_cast<const char*>(values.data());
+    const auto* strides = values.strides();
     for (ssize_t col = 0; col < cols; ++col) {
-      for (ssize_t row = 0; row < rows; ++row) matrix_(row, col) = A(row, col);
+      for (ssize_t row = 0; row < rows; ++row) {
+        std::memcpy(&matrix_(row, col),
+                    data + row * strides[0] + col * strides[1],
+                    sizeof(double));
+      }
     }
     array_ = reinterpret_borrow<object>(source);
     return true;
