@@ -45,11 +45,19 @@ namespace py = pybind11;
 
 {submodules}
 
-{declaration_module_def} {{
+// These two functions run once, when Python imports the module. Each is a chain
+// of up to a thousand calls, which takes Clang long to optimize.
+#ifdef __clang__
+#define GTSAM_PYTHON_RUNS_ONCE [[clang::optnone]]
+#else
+#define GTSAM_PYTHON_RUNS_ONCE
+#endif
+
+GTSAM_PYTHON_RUNS_ONCE {declaration_module_def} {{
 {wrapped_declarations}
 }}
 
-{binding_module_def} {{
+GTSAM_PYTHON_RUNS_ONCE {binding_module_def} {{
 // Specializations for STL classes
 #include "python/gtsam/specializations/{module_name}.h"
 
