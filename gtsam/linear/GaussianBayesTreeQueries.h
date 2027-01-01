@@ -28,6 +28,7 @@
 #include <Eigen/Cholesky>
 #include <algorithm>
 #include <memory>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -365,9 +366,13 @@ std::vector<Matrix> marginalCovariances(const BAYESTREE& bayesTree,
 
   // Only visit cliques with query keys, and those between them and the roots.
   std::unordered_set<sharedClique> support;
-  for (Key key : queryKeys) {
-    sharedClique clique = bayesTree.clique(key);
+  // Where each query key is in the result. It can be there more than once.
+  std::unordered_multimap<Key, size_t> places;
+  places.reserve(queryKeys.size());
+  for (size_t i = 0; i < queryKeys.size(); ++i) {
+    sharedClique clique = bayesTree.clique(queryKeys[i]);
     while (clique && support.insert(clique).second) clique = clique->parent();
+    places.emplace(queryKeys[i], i);
   }
 
   // The stack keeps the covariance of a clique until its last child used it.
@@ -376,7 +381,7 @@ std::vector<Matrix> marginalCovariances(const BAYESTREE& bayesTree,
   for (const sharedClique& root : bayesTree.roots()) {
     if (support.count(root)) stack.emplace_back(root, nullptr);
   }
-  FastMap<Key, Matrix> covariances;
+  std::vector<Matrix> result(queryKeys.size());
   while (!stack.empty()) {
     const auto [clique, parentCovariance] = std::move(stack.back());
     stack.pop_back();
@@ -384,16 +389,16 @@ std::vector<Matrix> marginalCovariances(const BAYESTREE& bayesTree,
         cliqueCovariance(*clique, parentCovariance.get()));
     DenseIndex slot = 0;
     for (Key key : clique->conditional()->frontals()) {
-      covariances[key] = covariance->diagonalBlock(slot++);
+      const auto [first, last] = places.equal_range(key);
+      for (auto place = first; place != last; ++place) {
+        result[place->second] = covariance->diagonalBlock(slot);
+      }
+      ++slot;
     }
     for (const sharedClique& child : clique->children) {
       if (support.count(child)) stack.emplace_back(child, covariance);
     }
   }
-
-  std::vector<Matrix> result;
-  result.reserve(queryKeys.size());
-  for (Key key : queryKeys) result.push_back(covariances.at(key));
   return result;
 }
 
