@@ -83,6 +83,7 @@ class SelectivePrior : public CountingPrior {
 };
 }  // namespace
 
+// Reuse unchanged linear factors only when caching is enabled.
 TEST(ISAM2, BatchRetainsUnchangedLinearization) {
   for (const bool useCache : {false, true}) {
     ISAM2Params params;
@@ -93,9 +94,9 @@ TEST(ISAM2, BatchRetainsUnchangedLinearization) {
     Values initial;
     std::vector<std::shared_ptr<CountingPrior>> priors;
     for (Key k = 0; k < 4; ++k) {
-      priors.push_back(std::make_shared<CountingPrior>(k, double(k)));
+      priors.push_back(std::make_shared<CountingPrior>(k, static_cast<double>(k)));
       factors.add(priors.back());
-      initial.insert(k, double(k) + 0.25);
+      initial.insert(k, static_cast<double>(k) + 0.25);
     }
     isam.update(factors, initial);
     const auto before = isam.cached()[0];
@@ -105,10 +106,11 @@ TEST(ISAM2, BatchRetainsUnchangedLinearization) {
     EXPECT_LONGS_EQUAL(calls + (useCache ? 0 : 1), priors[0]->calls);
     EXPECT((before == isam.cached()[0]) == useCache);
     for (Key k = 0; k < 4; ++k)
-      EXPECT_DOUBLES_EQUAL(double(k), isam.calculateEstimate<double>(k), 1e-9);
+      EXPECT_DOUBLES_EQUAL(static_cast<double>(k), isam.calculateEstimate<double>(k), 1e-9);
   }
 }
 
+// Refresh stale factors and avoid relinearizing newly added factors twice.
 TEST(ISAM2, BatchRefreshesRelinearizedAndUsesNewFactors) {
   ISAM2Params params;
   params.enableRelinearization = false;
@@ -141,6 +143,7 @@ TEST(ISAM2, BatchRefreshesRelinearizedAndUsesNewFactors) {
   EXPECT_DOUBLES_EQUAL(0.01, isam.calculateEstimate<double>(1), 1e-9);
 }
 
+// Clear removed cache entries and linearize new factors in reused slots.
 TEST(ISAM2, BatchRemovedAndReusedSlot) {
   for (bool reuse : {false, true}) {
     ISAM2Params params;
@@ -174,6 +177,7 @@ TEST(ISAM2, BatchRemovedAndReusedSlot) {
   }
 }
 
+// Refresh the cache when an existing smart factor gains a key.
 TEST(ISAM2, BatchGrowingSmartFactorInvalidatesCache) {
   ISAM2Params params;
   params.enableRelinearization = false;
@@ -292,6 +296,7 @@ TEST(ISAM2, BatchReweightsRobustFactorAfterMarginalization) {
          std::abs(oldA));
 }
 
+// Reevaluate an inactive factor when its linearization point changes.
 TEST(ISAM2, BatchInactiveFactorBecomesActive) {
   ISAM2Params params;
   params.enableRelinearization = false;
