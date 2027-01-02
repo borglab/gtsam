@@ -15,7 +15,8 @@ from typing import Any, Iterable, List, Union
 from pyparsing import ZeroOrMore  # type: ignore
 from pyparsing import Literal, Optional, Word, alphas
 
-from .annotations import (PYBIND_LAMBDA, UNSUPPORTED_ANNOTATION,
+from .annotations import (CALLABLE_ANNOTATIONS, RELEASE_GIL,
+                          UNSUPPORTED_ANNOTATION,
                           UNSUPPORTED_TEMPLATED_ANNOTATION)
 from .enum import Enum
 from .function import ArgumentList, ReturnType
@@ -41,7 +42,7 @@ class Method:
     """
     rule = (
         Optional(Template.rule("template"))  #
-        + Optional(PYBIND_LAMBDA("pybind_lambda"))  #
+        + CALLABLE_ANNOTATIONS  #
         + ReturnType.rule("return_type")  #
         + IDENT("name")  #
         + LPAREN  #
@@ -56,6 +57,7 @@ class Method:
         t.args_list,
         t.is_const,
         force_pybind_lambda=bool(t.pybind_lambda),
+        release_gil=bool(t.release_gil),
     ))
 
     def __init__(self,
@@ -65,13 +67,15 @@ class Method:
                  args: ArgumentList,
                  is_const: str,
                  parent: Union["Class", Any] = '',
-                 force_pybind_lambda: bool = False):
+                 force_pybind_lambda: bool = False,
+                 release_gil: bool = False):
         self.template = template
         self.name = name
         self.return_type = return_type
         self.args = args
         self.is_const = is_const
         self.force_pybind_lambda = force_pybind_lambda
+        self.release_gil = release_gil
 
         self.parent = parent
 
@@ -102,7 +106,7 @@ class StaticMethod:
     """
     rule = (
         Optional(Template.rule("template"))  #
-        + Optional(PYBIND_LAMBDA("pybind_lambda"))  #
+        + CALLABLE_ANNOTATIONS  #
         + STATIC  #
         + ReturnType.rule("return_type")  #
         + IDENT("name")  #
@@ -116,6 +120,7 @@ class StaticMethod:
         t.args_list,
         t.template,
         force_pybind_lambda=bool(t.pybind_lambda),
+        release_gil=bool(t.release_gil),
     ))
 
     def __init__(self,
@@ -124,12 +129,14 @@ class StaticMethod:
                  args: ArgumentList,
                  template: Union[Template, Any] = None,
                  parent: Union["Class", Any] = '',
-                 force_pybind_lambda: bool = False):
+                 force_pybind_lambda: bool = False,
+                 release_gil: bool = False):
         self.name = name
         self.return_type = return_type
         self.args = args
         self.template = template
         self.force_pybind_lambda = force_pybind_lambda
+        self.release_gil = release_gil
 
         self.parent = parent
 
@@ -148,13 +155,20 @@ class Constructor:
     """
     rule = (
         Optional(Template.rule("template"))  #
+        + Optional(RELEASE_GIL("release_gil"))  #
         + IDENT("name")  #
         + LPAREN  #
         + ArgumentList.rule("args_list")  #
         + RPAREN  #
         + SEMI_COLON  # BR
     ).set_parse_action(lambda s, loc, t: Constructor(
-        t.name, t.args_list, t.template, source=s, location=loc))
+        t.name,
+        t.args_list,
+        t.template,
+        source=s,
+        location=loc,
+        release_gil=bool(t.release_gil),
+    ))
 
     def __init__(self,
                  name: str,
@@ -162,10 +176,12 @@ class Constructor:
                  template: Union[Template, Any],
                  parent: Union["Class", Any] = '',
                  source: str = '',
-                 location: int = 0):
+                 location: int = 0,
+                 release_gil: bool = False):
         self.name = name
         self.args = args
         self.template = template
+        self.release_gil = release_gil
 
         self.parent = parent
         self.source = source

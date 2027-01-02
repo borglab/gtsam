@@ -9,6 +9,7 @@ and invoked during the wrapping by CMake.
 
 import argparse
 import sys
+from pathlib import Path
 
 from gtwrap.interface_parser import InterfaceParseError
 from gtwrap.pybind_wrapper import PybindWrapper
@@ -70,6 +71,8 @@ def main():
                             type=str,
                             default="",
                             help="The path to the Doxygen-generated XML documentation")
+    arg_parser.add_argument("--boost-export-namespace",
+                            help="Emit private Boost keys and implementations for this namespace")
     args = arg_parser.parse_args()
 
     top_module_namespaces = args.top_module_namespaces.split("::")
@@ -86,6 +89,7 @@ def main():
         ignore_classes=args.ignore,
         module_template=template_content,
         xml_source=args.xml_source,
+        boost_export_namespace=args.boost_export_namespace,
     )
 
     try:
@@ -96,6 +100,10 @@ def main():
             # Wrap the code and get back the cpp/cc code.
             sources = args.src.split(';')
             wrapper.wrap(sources, args.out)
+        for name, content in wrapper.boost_headers.items():
+            path = Path(args.out).with_name(name)
+            if not path.exists() or path.read_text(encoding="utf-8") != content:
+                path.write_text(content, encoding="utf-8")
     except InterfaceParseError as error:
         print(error, file=sys.stderr)
         return 1

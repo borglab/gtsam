@@ -1,4 +1,4 @@
-import os
+import re
 import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -10,54 +10,14 @@ class XMLDocParser:
     """
 
     def __init__(self):
-        # Memory for overloaded functions with identical parameter name sets
-        self._memory = {}
         # Verbosity is useful for investigating functions that cause problems for extract_docstring.
         # Set this to true to have useful information for debugging this class, as in the CLI
         # function at the bottom of this class.
         self._verbose = False
-        # Cache parsed XML trees to avoid re-parsing during recursive calls
+        # Cache parsed XML trees, because most classes have many methods
         self._parsed_xml_cache = {}
-
-    @staticmethod
-    def _without_template_args(name: str) -> str:
-        """Doxygen lists a template by its name alone, e.g. `at<Pose3>` as `at`."""
-        return name.partition('<')[0] if name.endswith('>') else name
-
-    def _get_class_xml_path(self, xml_folder: str,
-                            cpp_class: str) -> Path | None:
-        """Finds the XML file path for a given class name using the index."""
-        xml_folder_path = Path(xml_folder)
-        xml_index_file = xml_folder_path / "index.xml"
-
-        index_tree = self.parse_xml(xml_index_file)
-        if not index_tree:
-            self.print_if_verbose(
-                f"Index file {xml_index_file} was empty or failed to parse.")
-            return None
-
-        index_root = index_tree.getroot()
-        class_index = index_root.find(
-            f".//compound[@kind='class'][name='{cpp_class}']")
-        if class_index is None:
-            # Also check for structs
-            class_index = index_root.find(
-                f".//compound[@kind='struct'][name='{cpp_class}']")
-
-        if class_index is None:
-            self.print_if_verbose(
-                f"Class or Struct '{cpp_class}' not found in index file {xml_index_file}."
-            )
-            return None
-
-        refid = class_index.attrib.get('refid')
-        if not refid:
-            self.print_if_verbose(
-                f"Class or Struct '{cpp_class}' found in index, but has no refid."
-            )
-            return None
-
-        return xml_folder_path / f"{refid}.xml"
+        # Cache the XML files of all classes and namespaces in a folder
+        self._class_files_cache = {}
 
     def parse_xml(self, xml_file: Path | str):
         """
@@ -65,384 +25,297 @@ class XMLDocParser:
         Uses a cache to avoid re-parsing.
         If an error occurs, prints a warning and returns None.
         """
-        xml_file_path = Path(xml_file)
-        file_key = str(xml_file_path.resolve())
+        file_key = str(xml_file)
+        if file_key not in self._parsed_xml_cache:
+            tree = None
+            try:
+                tree = ET.parse(xml_file)
+            except FileNotFoundError:
+                print(f"Warning: XML file '{xml_file}' not found.")
+            except ET.ParseError:
+                print(f"Warning: Failed to parse XML file '{xml_file}'.")
+            self._parsed_xml_cache[file_key] = tree  # Also caches a failure
+        return self._parsed_xml_cache[file_key]
 
-        if file_key in self._parsed_xml_cache:
-            return self._parsed_xml_cache[file_key]
+    def _class_files(self, xml_folder: str) -> dict[str, str]:
+        """Return the XML files of all classes, structs and namespaces."""
+        if xml_folder not in self._class_files_cache:
+            index = self.parse_xml(Path(xml_folder) / "index.xml")
+            self._class_files_cache[xml_folder] = {
+                compound.findtext("name", "").replace(" ", ""):
+                str(Path(xml_folder) / f"{compound.get('refid')}.xml")
+                for compound in ([] if index is None else index.getroot())
+                if compound.get("kind") in ("class", "struct", "namespace")
+            }
+        return self._class_files_cache[xml_folder]
 
-        try:
-            tree = ET.parse(xml_file_path)
-            self._parsed_xml_cache[file_key] = tree
-            return tree
-        except FileNotFoundError:
-            print(f"Warning: XML file '{xml_file_path}' not found.")
-            self._parsed_xml_cache[file_key] = None  # Cache failure
-            return None
-        except ET.ParseError:
-            print(f"Warning: Failed to parse XML file '{xml_file_path}'.")
-            self._parsed_xml_cache[file_key] = None  # Cache failure
-            return None
+    def _parse_class(self, xml_file: str | None) -> ET.Element | None:
+        """Return the <compounddef> of an XML file."""
+        tree = self.parse_xml(xml_file) if xml_file else None
+        return None if tree is None else tree.find("compounddef")
 
-    def extract_docstring(self, xml_folder: str, cpp_class: str,
-                          cpp_method: str, method_args_names: 'list[str]'):
+    @staticmethod
+    def _split_template(name: str) -> tuple[str, list[str]]:
+        """Split e.g. `Map<Key, Box<int>>` into `Map` and [`Key`, `Box<int>`]."""
+        name = name.replace(" ", "")
+        if not name.endswith(">"):
+            return name, []
+        name, _, rest = name[:-1].partition("<")
+        args, depth = [""], 0
+        for character in rest:
+            depth += (character in "<(") - (character in ">)")
+            if character == "," and depth == 0:
+                args.append("")
+            else:
+                args[-1] += character
+        return name, args
+
+    def _find_class(self, xml_folder: str, name: str, namespace: str = ""):
         """
-        Extract the docstrings for a C++ class's method from the Doxygen-generated XML.
-        If not found in the specified class, searches parent classes recursively.
+        Find a class, struct or namespace.
+
+        Doxygen lists `Box<int>` as `Box`, and a typedef in its namespace.
 
         Args:
             xml_folder (str): The path to the folder that contains all of the Doxygen-generated XML.
-            cpp_class (str): The name of the C++ class that contains the function whose docstring is to be extracted.
-            cpp_method (str): The name of the C++ method whose docstring is to be extracted.
+            name (str): The C++ name.
+            namespace (str): The namespace in which C++ uses this name. Then looks there first, and in the ones around it.
+
+        Returns:
+            tuple[ET.Element | None, list[str]]: its <compounddef>, and the template arguments
+        """
+        files = self._class_files(xml_folder)
+        full_name = f"{namespace}::{name}" if namespace else name
+        template, args = self._split_template(full_name)
+        file = files.get(full_name.replace(" ", "")) or files.get(template)
+        if file:
+            compound = self._parse_class(file)
+            if compound is not None and compound.find("sectiondef") is None:
+                # Without members, it may just declare a specialization.
+                special = [
+                    files[special_name] for special_name in files
+                    if special_name.startswith(template + "<")
+                ]
+                if len(special) == 1:
+                    compound = self._parse_class(special[0])
+            return compound, args
+
+        scope, _, alias = template.rpartition("::")
+        compound = self._parse_class(files.get(scope))
+        if compound is not None:
+            cpp_type = self._child_text(
+                compound, "sectiondef/memberdef[@kind='typedef']"
+                f"[name='{alias}']/type")
+            if cpp_type not in ("", alias):
+                return self._find_class(xml_folder, cpp_type, scope)
+
+        if not namespace:
+            return None, []
+        return self._find_class(xml_folder, name,
+                                namespace.rpartition("::")[0])
+
+    def _with_bases(self, xml_folder: str, name: str) -> list[ET.Element]:
+        """Return the <compounddef> of a class, and then those of its bases."""
+        compounds = []
+        remaining = [(name, "")]
+        while remaining:
+            name, namespace = remaining.pop(0)
+            compound, args = self._find_class(xml_folder, name, namespace)
+            if compound is None:
+                self.print_if_verbose(f"Could not find the XML of '{name}'.")
+            elif compound not in compounds:
+                compounds.append(compound)
+                full_name = compound.findtext("compoundname", "")
+                namespace = self._split_template(full_name)[0].rpartition(
+                    "::")[0]
+                # A base can be a template parameter.
+                args = dict(zip(self._template_params(compound), args))
+                for base in map(self._text,
+                                compound.findall("basecompoundref")):
+                    remaining.append((args.get(base, base), namespace))
+        return compounds
+
+    @classmethod
+    def _child_text(cls, element: ET.Element, tag: str) -> str:
+        """Return the text of a child, or an empty string."""
+        child = element.find(tag)
+        return "" if child is None else cls._text(child)
+
+    @classmethod
+    def _template_params(cls, element: ET.Element) -> list[str]:
+        """Return the names of the template parameters of a class or function."""
+        return [
+            param.findtext("declname")
+            or cls._child_text(param, "type").split(" ")[-1]
+            for param in element.findall("templateparamlist/param")
+        ]
+
+    @staticmethod
+    def _param_name(param: ET.Element) -> str:
+        """Return the name of a function parameter."""
+        return param.findtext("declname") or param.findtext("defname", "")
+
+    @staticmethod
+    def _simplify_type(cpp_type: str) -> str:
+        """Remove what C++ and the interface file can write in different ways."""
+        cpp_type = re.sub(r"\b(typename|class|struct)\b", "", cpp_type).strip()
+        # Spaces, except in `const Key&`
+        cpp_type = re.sub(r"\s+(?=\W)|(?<=\W)\s+", "", cpp_type)
+        # Scopes, such as `gtsam::` or `Box<int>::`
+        return re.sub(r"(\w+(<[^<>]*>)?::)+(?=\w)", "", cpp_type)
+
+    def _class_name(self, compound: ET.Element) -> str:
+        """Return the name of a class without its scope and template."""
+        name = self._split_template(compound.findtext("compoundname", ""))[0]
+        return name.rpartition("::")[2]
+
+    def _fit(self, function: ET.Element, compound: ET.Element, cpp_class: str,
+             arg_names: list[str], arg_types: list[str], is_const: bool):
+        """
+        Check how well a documented function fits a wrapped one.
+
+        Returns:
+            tuple | None: larger for a better fit, and None if it can't be this function
+        """
+        params = function.findall("param")
+        omitted = params[len(arg_names):]
+        if len(arg_names) > len(params) or any(
+                param.find("defval") is None for param in omitted):
+            return None
+
+        # In its own functions, a class can leave out its template arguments.
+        class_name = self._class_name(compound)
+        cpp_class = self._simplify_type(cpp_class)
+        # These stand for any type.
+        template_params = (self._template_params(compound) +
+                           self._template_params(function))
+
+        similar_types = same_types = same_names = fixed_words = 0
+        for param, arg_name, arg_type in zip(params, arg_names, arg_types):
+            same_names += arg_name == self._param_name(param)
+            param_type = re.sub(
+                rf"\b{class_name}<[^<>]*>", class_name,
+                self._simplify_type(self._child_text(param, "type")))
+            arg_type = re.sub(rf"\b{re.escape(cpp_class)}(?!\w)", class_name,
+                              self._simplify_type(arg_type))
+            same_types += param_type == arg_type
+
+            # If C++ converts the argument, this can differ.
+            param_type, arg_type = (re.sub(r"\bconst |[&*]", "", cpp_type)
+                                    for cpp_type in (param_type, arg_type))
+            pattern = re.sub(
+                r"\w+", lambda word: ".+"
+                if word[0] in template_params else word[0],
+                re.escape(param_type))
+            if re.fullmatch(pattern, arg_type):
+                similar_types += 1
+                # C++ prefers `vector<T>` to `T`.
+                fixed_words += sum(word not in template_params
+                                   for word in re.findall(r"\w+", param_type))
+
+            # Doxygen doesn't list the copy constructor that C++ adds.
+            if (function.findtext("name") == class_name == arg_type !=
+                    param_type):
+                return None
+
+        return (similar_types, same_types, same_names, fixed_words,
+                -len(omitted), is_const == (function.get("const") == "yes"),
+                function.find("templateparamlist") is None)
+
+    def extract_docstring(self,
+                          xml_folder: str,
+                          cpp_class: str,
+                          cpp_method: str,
+                          method_args_names: list[str],
+                          method_args_types: list[str] | None = None,
+                          is_const: bool = False):
+        """
+        Extract the docstrings for a C++ class's method from the Doxygen-generated XML.
+        Also searches the base classes, and works for a function in a namespace.
+
+        Args:
+            xml_folder (str): The path to the folder that contains all of the Doxygen-generated XML.
+            cpp_class (str): The name of the C++ class or namespace that contains the function whose docstring is to be extracted.
+            cpp_method (str): The name of the C++ method whose docstring is to be extracted. Empty for a constructor.
             method_args_names (list): A list of the names of the cpp_method's parameters.
+            method_args_types (list): Their types. They select the overload.
+            is_const (bool): Whether the method is const.
         """
         self.print_if_verbose(
             f"--- Attempting to extract docs for {cpp_class}.{cpp_method} ---")
 
-        template_lookup = self._without_template_args(cpp_method) != cpp_method
-        return self._extract_docstring(xml_folder, cpp_class, cpp_method,
-                                       method_args_names, template_lookup)
-
-    def _extract_docstring(self, xml_folder, cpp_class, cpp_method,
-                           method_args_names, template_lookup):
-        xml_class_file = self._get_class_xml_path(xml_folder, cpp_class)
-        if not xml_class_file:
-            name = self._without_template_args(cpp_class)
-            if name != cpp_class:
-                xml_class_file = self._get_class_xml_path(xml_folder, name)
-                template_lookup = True
-        if not xml_class_file:
-            self.print_if_verbose(
-                f"Could not find XML file for class {cpp_class}.")
-            return ""  # Cannot proceed without the class file
-
-        # Parse the class XML file
-        class_tree = self.parse_xml(xml_class_file)
-        if not class_tree:
-            self.print_if_verbose(
-                f"Class file {xml_class_file} was empty or failed to parse.")
-            return ""
-
-        class_root = class_tree.getroot()
-
-        # --- Step 1: Search for the method definition directly within this class ---
-        maybe_member_defs = self.get_member_defs_from_root(
-            class_root, cpp_method)
-
-        # Filter member definitions which don't match the given argument names
-        member_defs, ignored_params = self.filter_member_defs(
-            maybe_member_defs, method_args_names, cpp_class,
-            cpp_method)  # Pass class/method for verbose printing
-
-        # A wrapper can expose just one overload. After dropping template
-        # arguments, XML order cannot tell us which overload was wrapped.
-        if template_lookup and len(member_defs) > 1:
-            return ""
-
-        # If we found matching definitions in *this* class
-        if member_defs:
-            # Find which member to get docs from, if there are multiple that match in name and args
-            documenting_index = self.determine_documenting_index(
-                cpp_class, cpp_method, method_args_names, member_defs)
-
-            # Ensure the index is valid (can happen with memory issues or complex inheritance/overload combos)
-            if documenting_index < len(member_defs):
+        name, template_args = self._split_template(cpp_method)
+        args_types = method_args_types or [""] * len(method_args_names)
+        compounds = self._with_bases(xml_folder, cpp_class)
+        if not name and compounds:
+            compounds = compounds[:1]
+            name = self._class_name(compounds[0])
+        fits = []
+        for position, compound in enumerate(compounds):
+            for function in compound.findall(
+                    "sectiondef/memberdef[@kind='function']"
+                    f"[name='{name}']"):
+                # Template arguments can only select a template.
+                if function.get("prot", "public") != "public" or (
+                        template_args
+                        and function.find("templateparamlist") is None):
+                    continue
+                fit = self._fit(function, compound, cpp_class,
+                                method_args_names, args_types, is_const)
                 self.print_if_verbose(
-                    f"Found direct documentation for {cpp_class}.{cpp_method}."
-                )
-                # Extract the docs for the function that matches cpp_class.cpp_method(*method_args_names).
-                return self.get_formatted_docstring(
-                    member_defs[documenting_index], ignored_params)
-            else:
-                self.print_if_verbose(
-                    f"Calculated documenting_index {documenting_index} is out of bounds for {cpp_class}.{cpp_method} (len={len(member_defs)})."
-                )
-                # Fall through to parent search, maybe the specific overload documented is in parent
+                    f"  {function.findtext('definition')}"
+                    f"{function.findtext('argsstring')}: {fit}")
+                if fit:
+                    # The class comes before its bases.
+                    fits.append(((*fit, -position), function))
 
-        # --- Step 2: If not found directly, search in parent classes ---
-        self.print_if_verbose(
-            f"No direct documentation found for {cpp_class}.{cpp_method} with matching args. Checking base classes..."
-        )
+        best = max((fit for fit, _ in fits), default=None)
+        docstrings = {
+            self._function_docstring(function, method_args_names)
+            for fit, function in fits if fit == best
+        }
+        # Without a best fit, it isn't clear which function C++ calls.
+        return docstrings.pop() if len(docstrings) == 1 else ""
 
-        # Find base classes from the current class's XML
-        compound_def = class_root.find("compounddef")
-        if compound_def is None:
-            self.print_if_verbose(
-                f"Could not find <compounddef> in {xml_class_file}")
-            return ""
+    def _function_docstring(self, function: ET.Element,
+                            args_names: list[str]) -> str:
+        """Format the docs of a function, with the parameter names of Python."""
+        params = [
+            self._param_name(param) for param in function.findall("param")
+        ]
+        return self.get_formatted_docstring(function,
+                                            params[len(args_names):],
+                                            dict(zip(params, args_names)))
 
-        base_refs = compound_def.findall("basecompoundref")
-        for base_ref in base_refs:
-            base_refid = base_ref.attrib.get("refid")
-            if not base_refid:
-                continue
+    def extract_class_docstring(self, xml_folder: str, cpp_class: str) -> str:
+        """Extract the docstring of a class."""
+        compound, _ = self._find_class(xml_folder, cpp_class)
+        return ("" if compound is None else self.get_formatted_docstring(
+            compound, []))
 
-            # We need the *name* of the base class to perform the recursive search correctly.
-            # Doxygen often uses the refid as the filename.
-            parent_xml_file = Path(xml_folder) / f"{base_refid}.xml"
-            parent_tree = self.parse_xml(parent_xml_file)
-            if not parent_tree:
-                self.print_if_verbose(
-                    f"Could not parse parent XML file {parent_xml_file} for refid {base_refid}."
-                )
-                continue
-
-            parent_root = parent_tree.getroot()
-            parent_compound_def = parent_root.find("compounddef")
-            if parent_compound_def is None:
-                self.print_if_verbose(
-                    f"Could not find <compounddef> in parent XML {parent_xml_file}."
-                )
-                continue
-
-            parent_name_element = parent_compound_def.find("compoundname")
-            if parent_name_element is None or not parent_name_element.text:
-                self.print_if_verbose(
-                    f"Could not find <compoundname> in parent XML {parent_xml_file}."
-                )
-                continue
-
-            parent_class_name = parent_name_element.text
-            self.print_if_verbose(
-                f"Recursively searching for {cpp_method} in base class: {parent_class_name} (refid: {base_refid})"
-            )
-
-            # Recursive call for the parent class
-            # Reset memory for the parent context? No, memory should track specific overloads globally.
-            parent_docstring = self._extract_docstring(
-                xml_folder, parent_class_name, cpp_method, method_args_names,
-                template_lookup)
-
-            if parent_docstring:
-                self.print_if_verbose(
-                    f"Found documentation for {cpp_method} in base class {parent_class_name}."
-                )
-                # NOTE: We return the docstring found in the parent. The _memory tracking in
-                # determine_documenting_index handles cases where the *same* overload
-                # signature (name+arg_names) appears multiple times across the hierarchy,
-                # ensuring we pick the 'next' available one based on previous calls.
-                return parent_docstring
-            else:
-                self.print_if_verbose(
-                    f"Method {cpp_method} not found or documented in base class {parent_class_name}."
-                )
-
-        # --- Step 3: If not found anywhere ---
-        self.print_if_verbose(
-            f"Method {cpp_method} with matching args not documented in {cpp_class} or any base classes."
-        )
+    def extract_variable_docstring(self, xml_folder: str, cpp_class: str,
+                                   name: str) -> str:
+        """Extract the docstring of a member variable of a class or its bases."""
+        for compound in self._with_bases(xml_folder, cpp_class):
+            variable = compound.find(
+                f"sectiondef/memberdef[@kind='variable'][name='{name}']")
+            if variable is not None:
+                return self.get_formatted_docstring(variable, [])
         return ""
 
-    def get_member_defs_from_root(self, class_root: ET.Element,
-                                  cpp_method: str) -> list[ET.Element]:
-        """Finds member definitions for a method name within a given class XML root."""
-        # Find the member(s) in cpp_class with the name of cpp_method
-        # Search within <sectiondef> elements which contain function definitions
-        name = self._without_template_args(cpp_method)
-        member_defs = class_root.findall(
-            f"compounddef/sectiondef[@kind='public-func']/memberdef[@kind='function'][name='{name}']"
-        )
-        member_defs.extend(
-            class_root.findall(
-                f"compounddef/sectiondef[@kind='public-static-func']/memberdef[@kind='function'][name='{name}']"
-            ))
-        # Add other kinds if necessary (e.g., protected-func, user-defined sections containing functions)
-        member_defs.extend(
-            class_root.findall(
-                f"compounddef/sectiondef[@kind='user-defined']/memberdef[@kind='function'][name='{name}']"
-            ))
-        # Search for typedefs too, if methods might be hidden behind them. Unlikely for funcs.
-
-        # Template arguments can only select a template, not another overload.
-        if name != cpp_method:
-            member_defs = [
-                member_def for member_def in member_defs
-                if member_def.find('templateparamlist') is not None
-            ]
-
-        return member_defs
-
-    def filter_member_defs(self, maybe_member_defs: list[ET.Element],
-                           method_args_names: list[str], cpp_class: str,
-                           cpp_method: str):
-        """
-        Remove member definitions which do not match the supplied argument names list.
-
-        Args:
-            maybe_member_defs (list): The list of all member definitions in the class which share the same name.
-            method_args_names (list): The list of argument names in the definition of the function whose documentation is desired.
-            cpp_class (str): The name of the class being investigated (for verbose output).
-            cpp_method (str): The name of the method being investigated (for verbose output).
-
-        Returns:
-            tuple[list, list]: (the filtered member definitions, parameters which should be ignored because they are optional)
-        """
-        member_defs = []
-        # Track ignored params per specific successful match
-        ignored_params = []
-
-        # Filter out the members which don't match the method_args_names
-        for maybe_member_def in maybe_member_defs:
-            # Ignored params for *this specific* potential match
-            current_ignored = []
-            args_string_elem = maybe_member_def.find('argsstring')
-            args_string_text = args_string_elem.text if args_string_elem is not None else "[no argsstring]"
-            self.print_if_verbose(
-                f"  Investigating potential match for {cpp_class}.{cpp_method}: "
-                f"argstring '{args_string_text}' (loc: {maybe_member_def.find('location').attrib.get('file', '?')}:{maybe_member_def.find('location').attrib.get('line', '?')})"
-            )
-            # Find the number of required parameters and the number of total parameters from the
-            # Doxygen XML for this member_def
-            params = maybe_member_def.findall("param")
-            num_tot_params = len(params)
-            # Calculate required params by subtracting the number of optional params (params where defval is
-            # set--defval means default value) from the number of total params
-            num_req_params = num_tot_params - sum([
-                1 if param.find("defval") is not None else 0
-                for param in params
-            ])
-
-            self.print_if_verbose(
-                f"    XML Params: Total={num_tot_params}, Required={num_req_params}. Provided args count: {len(method_args_names)}"
-            )
-
-            # If the number of parameters in method_args_names matches neither number, eliminate this member_def
-            # This is done because wrap generates a python wrapper function twice for every function with
-            # optional parameters: one with none of the optional parameters, and one with all of the optional
-            # parameters, required.
-            if len(method_args_names) != num_req_params and len(
-                    method_args_names) != num_tot_params:
-                self.print_if_verbose(
-                    f"    Parameter count mismatch. Skipping.")
-                continue
-
-            eliminate = False
-
-            # If the parameter names don't match, eliminate this member_def
-            # Ensure we don't try to access params beyond the XML list size
-            if len(method_args_names) > num_tot_params:
-                eliminate = True
-                self.print_if_verbose(
-                    f"    Provided args count ({len(method_args_names)}) > XML total params ({num_tot_params}). Skipping."
-                )
-            else:
-                for i, arg_name in enumerate(method_args_names):
-                    # Try to find the name of the parameter in the XML
-                    param_elem = params[i]
-                    # declname is the tag that usually contains the param name
-                    param_name_elem = param_elem.find("declname")
-                    # If we couldn't find the declname, try the defname (used uncommonly)
-                    if param_name_elem is None:
-                        param_name_elem = param_elem.find("defname")
-
-                    if param_name_elem is None or param_name_elem.text is None:
-                        # Can't find the name for this parameter. This may be an unreachable statement but
-                        # I don't want to rely on a <declname> or a <defname> always being defined inside a <param>.
-                        self.print_if_verbose(
-                            f"    Could not find XML name for parameter index {i}. Skipping."
-                        )
-                        eliminate = True
-                        break  # No point checking further params for this def
-
-                    xml_param_name = param_name_elem.text
-                    # Eliminate if any param name doesn't match the expected name
-                    if arg_name != xml_param_name:
-                        self.print_if_verbose(
-                            f"    Parameter name mismatch at index {i}: Provided='{arg_name}', XML='{xml_param_name}'. Skipping."
-                        )
-                        eliminate = True
-                        break  # No point checking further params for this def
-
-            if eliminate:
-                continue
-
-            # At this point, this member_def matches the required/total parameter count AND the names match up to method_args_names.
-            # This is a candidate function.
-            member_defs.append(maybe_member_def)
-            self.print_if_verbose(
-                "    Confirmed as candidate function by arg names and count.")
-
-            # If this matched based on the *total* number of parameters, there are no ignored optional parameters
-            # for *this specific call*. If it matched based on the *required* number, then the remaining
-            # parameters in the XML are the ones ignored *for this specific call*.
-            if len(method_args_names
-                   ) == num_req_params and num_req_params != num_tot_params:
-                self.print_if_verbose(
-                    f"    Matched on required params ({num_req_params}). Identifying ignored optional params..."
-                )
-                for i in range(num_req_params, num_tot_params):
-                    ignored_name_elem = params[i].find("declname")
-                    if ignored_name_elem is None:
-                        ignored_name_elem = params[i].find("defname")
-                    if ignored_name_elem is not None and ignored_name_elem.text:
-                        current_ignored.append(ignored_name_elem.text)
-                        self.print_if_verbose(
-                            f"      Ignoring optional param: {ignored_name_elem.text}"
-                        )
-                # The ignored_params list will contain those
-                # from the *last* successful match. This relies on determine_documenting_index
-                # picking correctly. A cleaner way would be to associate ignored_params *with* the member_def.
-                ignored_params = current_ignored  # Overwrite with ignored params from this match
-            else:
-                self.print_if_verbose(
-                    f"    Matched on total params ({num_tot_params}) or req==tot. No ignored optional params for this match."
-                )
-                # No ignored params if we matched the total count
-                ignored_params = []
-
-        return member_defs, ignored_params  # Return the list associated with the last match found
-
-    def determine_documenting_index(self, cpp_class: str, cpp_method: str,
-                                    method_args_names: list,
-                                    member_defs: list):
-        """
-        Determine which member definition to retrieve documentation from, if there are multiple.
-
-        Args:
-            cpp_class (str): The name of the C++ class that contains the function whose docstring is to be extracted.
-            cpp_method (str): The name of the C++ method whose docstring is to be extracted.
-            method_args_names (list): A list of the names of the cpp_method's parameters.
-            member_defs (list): All of the member definitions of cpp_class which match cpp_method in name
-                and whose arguments have the same names as method_args_names.
-
-        Returns:
-            int: The index indicating which member definition to document.
-        """
-        documenting_index = 0
-        num_matches = len(member_defs)
-
-        if num_matches <= 1:
-            return 0  # Trivial case
-
-        # If there are multiple member defs that survived filtering (e.g. same name, same arg *names*,
-        # but potentially different types, or defined in both parent and child),
-        # use memory to cycle through them.
-        function_key = f"{cpp_class}.{cpp_method}({','.join(method_args_names) if method_args_names else ''})"
-
-        # How many times have we *previously* returned a doc for this exact signature?
-        # Use -1 to start index at 0 after increment
-        times_documented = self._memory.get(function_key, -1)
-
-        # The index we should use *this time* is the number of times documented previously.
-        documenting_index = times_documented + 1
-
-        # Make sure the index is within the bounds of the *currently found* matches.
-        # If we've documented more times than there are current matches (e.g., due to complex
-        # inheritance/overload scenarios or issues in filtering), default to 0.
-        if documenting_index >= num_matches:
-            self.print_if_verbose(
-                f"    Memory index {documenting_index} >= num_matches {num_matches} for {function_key}. Wrapping to 0."
-            )
-            documenting_index = 0
-            self._memory[function_key] = 0  # Store the index we are returning
-        else:
-            # Store the index we are about to return, so the *next* call gets the subsequent one.
-            self._memory[function_key] = documenting_index
-
-        self.print_if_verbose(
-            f"  Multiple matches ({num_matches}) found for {function_key}. Using index {documenting_index} based on memory."
-        )
-        return documenting_index
+    def extract_enum_docstring(self,
+                               xml_folder: str,
+                               cpp_enum: str,
+                               enumerator: str = "") -> str:
+        """Extract the docstring of an enum or one of its values."""
+        scope, _, name = cpp_enum.rpartition("::")
+        path = f"sectiondef/memberdef[@kind='enum'][name='{name}']"
+        if enumerator:
+            path += f"/enumvalue[name='{enumerator}']"
+        compound, _ = self._find_class(xml_folder, scope)
+        element = None if compound is None else compound.find(path)
+        return ("" if element is None else self.get_formatted_docstring(
+            element, []))
 
     @classmethod
     def _text(cls, element: ET.Element) -> str:
@@ -452,19 +325,29 @@ class XMLDocParser:
         """
         if element.tag == 'sp':  # A space in a code block
             return ' '
-        if element.tag == 'parameterlist' or (element.tag == 'simplesect' and
-                                              element.get('kind') == 'return'):
+        kind = element.get('kind', '')
+        if element.tag == 'parameterlist' or (element.tag == 'simplesect'
+                                              and kind == 'return'):
             return ''
-        return (element.text or '') + ''.join(
+        if element.tag in ('itemizedlist', 'orderedlist'):
+            return ''.join(f'\n- {cls._text(item).strip()}'
+                           for item in element) + '\n'
+        text = (element.text or '') + ''.join(
             cls._text(child) + (child.tail or '') for child in element)
+        if element.tag == 'simplesect' and kind != 'par':  # Such as a note
+            return f'{kind.capitalize()}: {text.strip()}'
+        return text
 
-    def get_formatted_docstring(self, member_def: 'ET.Element',
-                                ignored_params: list):
+    def get_formatted_docstring(self,
+                                member_def: 'ET.Element',
+                                ignored_params: list,
+                                python_names: dict[str, str] | None = None):
         """Gets the formatted docstring for the supplied XML element representing a member definition.
 
         Args:
             member_def (xml.etree.ElementTree.Element): The member definition to document.
             ignored_params (list): The optional parameters which should be ignored *for this specific overload match*, if any.
+            python_names (dict): The names of the parameters in Python, if they have other names in C++.
 
         Returns:
             str: The formatted docstring. Returns empty string if member_def lacks documentation tags.
@@ -497,10 +380,10 @@ class XMLDocParser:
             # between, the last one also contains the parameters.
             has_detailed_para = False
             for element in list(detailed_description):
-                if element.tag == "para":
+                if element.tag == "para" or element.tag.startswith("sect"):
                     para_text = self._text(element).strip()
                     if para_text:
-                        detailed_content += para_text + " "
+                        detailed_content += para_text + "\n\n"
                         has_detailed_para = True
 
             if has_detailed_para:
@@ -533,6 +416,7 @@ class XMLDocParser:
                     ) if desc_elem is not None else 'No description provided'
 
                     if name not in ignored_params:
+                        name = (python_names or {}).get(name, name)
                         param_docs += f"{name}: {desc}\n"
                         self.print_if_verbose(f"      Param: {name} - {desc}")
                     else:

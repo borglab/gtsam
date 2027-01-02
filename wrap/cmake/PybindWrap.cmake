@@ -21,6 +21,17 @@ else()
   set(GTWRAP_PYTHON_DOCS_SOURCE "")
 endif()
 
+# Add private headers to the same command that wraps the selected interface.
+function(_gtwrap_boost_exports interface)
+  set(export_args "" PARENT_SCOPE)
+  set(export_outputs "" PARENT_SCOPE)
+  if(USE_BOOST_SERIALIZATION AND "${interface}" STREQUAL "${opts_BOOST_EXPORTS_FROM}")
+    get_filename_component(stem "${interface}" NAME_WLE)
+    set(export_args --boost-export-namespace "${opts_BOOST_EXPORT_NAMESPACE}" PARENT_SCOPE)
+    set(export_outputs "${stem}_boost_keys.h" "${stem}_boost_implement.h" PARENT_SCOPE)
+  endif()
+endfunction()
+
 # User-friendly Pybind11 wrapping and installing function. Builds a Pybind11
 # module from the provided interface_headers. For example, for the interface
 # header gtsam.h, this will build the wrap module 'gtsam_py.cc'.
@@ -38,6 +49,8 @@ endif()
 # libs: Libraries to link with.
 # dependencies: Dependencies which need to be built before the wrapper.
 # use_boost_serialization (optional): Flag indicating whether to include Boost.
+# BOOST_EXPORTS_FROM <interface> BOOST_EXPORT_NAMESPACE <namespace> (optional):
+#   Generate private key and implementation headers for this namespace.
 function(
   pybind_wrap
   target
@@ -50,7 +63,17 @@ function(
   libs
   dependencies)
   set(ExtraMacroArgs ${ARGN})
-  list(GET ExtraMacroArgs 0 USE_BOOST_SERIALIZATION)
+  set(USE_BOOST_SERIALIZATION OFF)
+  if(ARGC GREATER 9)
+    list(POP_FRONT ExtraMacroArgs USE_BOOST_SERIALIZATION)
+  endif()
+  cmake_parse_arguments(opts "" "BOOST_EXPORTS_FROM;BOOST_EXPORT_NAMESPACE" "" ${ExtraMacroArgs})
+  if(opts_KEYWORDS_MISSING_VALUES OR opts_BOOST_EXPORTS_FROM OR opts_BOOST_EXPORT_NAMESPACE)
+    if(opts_KEYWORDS_MISSING_VALUES OR NOT opts_BOOST_EXPORT_NAMESPACE OR
+       NOT opts_BOOST_EXPORTS_FROM IN_LIST interface_headers)
+      message(FATAL_ERROR "Provide BOOST_EXPORTS_FROM from interface_headers and BOOST_EXPORT_NAMESPACE")
+    endif()
+  endif()
   if(USE_BOOST_SERIALIZATION)
     set(_WRAP_BOOST_ARG "--use-boost-serialization")
   else(USE_BOOST_SERIALIZATION)
@@ -81,8 +104,10 @@ function(
     # the others don't need to be regenerated.
     # NOTE: We have to use `add_custom_command` so set the dependencies correctly.
     # https://stackoverflow.com/questions/40032593/cmake-does-not-rebuild-dependent-after-prerequisite-changes
+    _gtwrap_boost_exports("${interface_file}")
     add_custom_command(
       OUTPUT ${cpp_file}
+      BYPRODUCTS ${export_outputs}
       COMMAND
         ${CMAKE_COMMAND} -E env
         "PYTHONPATH=${GTWRAP_PACKAGE_DIR}${GTWRAP_PATH_SEPARATOR}$ENV{PYTHONPATH}"
@@ -90,8 +115,9 @@ function(
           --out "${cpp_file}"  --module_name ${module_name}
           --top_module_namespaces "${top_namespace}" --ignore ${ignore_classes}
           --template ${module_template} --is_submodule ${_WRAP_BOOST_ARG}
-          --xml_source "${GTWRAP_PYTHON_DOCS_SOURCE}"
-      DEPENDS "${interface_file}" ${module_template} "${module_name}/specializations/${interface}.h" "${module_name}/preamble/${interface}.h"
+          --xml_source "${GTWRAP_PYTHON_DOCS_SOURCE}" ${export_args}
+      DEPENDS "${PYBIND_WRAP_SCRIPT}" "${GTWRAP_PACKAGE_DIR}/gtwrap/pybind_wrapper.py"
+              "${interface_file}" ${module_template} "${module_name}/specializations/${interface}.h" "${module_name}/preamble/${interface}.h"
       VERBATIM)
 
   endforeach()
@@ -100,8 +126,10 @@ function(
   set(main_cpp_file "${main_interface_name}.cpp")
   list(PREPEND cpp_files ${main_cpp_file})
 
+  _gtwrap_boost_exports("${main_interface}")
   add_custom_command(
     OUTPUT ${main_cpp_file}
+    BYPRODUCTS ${export_outputs}
     COMMAND
       ${CMAKE_COMMAND} -E env
       "PYTHONPATH=${GTWRAP_PACKAGE_DIR}${GTWRAP_PATH_SEPARATOR}$ENV{PYTHONPATH}"
@@ -109,8 +137,9 @@ function(
       --out "${generated_cpp}" --module_name ${module_name}
       --top_module_namespaces "${top_namespace}" --ignore ${ignore_classes}
       --template ${module_template} ${_WRAP_BOOST_ARG}
-      --xml_source "${GTWRAP_PYTHON_DOCS_SOURCE}"
-    DEPENDS "${main_interface}" ${module_template} "${module_name}/specializations/${main_interface_name}.h" "${module_name}/specializations/${main_interface_name}.h"
+      --xml_source "${GTWRAP_PYTHON_DOCS_SOURCE}" ${export_args}
+    DEPENDS "${PYBIND_WRAP_SCRIPT}" "${GTWRAP_PACKAGE_DIR}/gtwrap/pybind_wrapper.py"
+              "${main_interface}" ${module_template} "${module_name}/specializations/${main_interface_name}.h" "${module_name}/specializations/${main_interface_name}.h"
     VERBATIM)
 
     add_custom_target(pybind_wrap_${module_name} DEPENDS ${cpp_files})

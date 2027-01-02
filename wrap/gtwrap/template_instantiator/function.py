@@ -51,7 +51,8 @@ class InstantiatedGlobalFunction(parser.GlobalFunction):
                          self.args,
                          self.template,
                          parent=self.parent,
-                         force_pybind_lambda=original.force_pybind_lambda)
+                         force_pybind_lambda=original.force_pybind_lambda,
+                         release_gil=original.release_gil)
 
     def to_cpp(self):
         """Generate the C++ code for wrapping."""

@@ -702,12 +702,17 @@ namespace py = pybind11;
                         top_module_namespaces=[''],
                         module_template=self.MINIMAL_MODULE_TEMPLATE,
                         xml_source=folder)
-                    content = wrapper.wrap_file(
-                        class_template + 'class Box { ' + method_template +
-                        'double at(double key) const; };',
-                        module_name='docstring_py')
-                    self.assertIn('py_arg<double>("key"), "")', content)
-                    self.assertNotIn('Read int.', content)
+                    for key, docstring in (
+                        ('double', ', "Read double."'),
+                        ('Key', ''),  # Could be both
+                    ):
+                        content = wrapper.wrap_file(
+                            class_template + 'class Box { ' + method_template +
+                            f'double at({key} key) const; }};',
+                            module_name='docstring_py')
+                        self.assertIn(f'py_arg<{key}>("key"){docstring})',
+                                      content)
+                        self.assertNotIn('Read int.', content)
 
     def test_docstring_keeps_spaces(self):
         """Code and links in the documentation keep the spaces around them."""
@@ -746,6 +751,19 @@ namespace py = pybind11;
             XMLDocParser().get_formatted_docstring(member, []),
             'Get a value.\n\nArgs:\nj: The key.\n\n'
             'Returns: The value.')
+
+    def test_docstring_keeps_layout(self):
+        """Paragraphs, lists and notes don't end up on the same line."""
+        member = ET.fromstring(
+            '<memberdef><detaileddescription><para>First.</para>'
+            '<para>Second:<itemizedlist>\n<listitem><para>one</para>\n'
+            '</listitem><listitem><para>two</para>\n</listitem>'
+            '</itemizedlist>\n</para>'
+            '<para><simplesect kind="note"><para>Third. </para>'
+            '</simplesect></para></detaileddescription></memberdef>')
+
+        self.assertEqual(XMLDocParser().get_formatted_docstring(member, []),
+                         'First.\n\nSecond:\n- one\n- two\n\nNote: Third.')
 
     def test_const_ref_return_policy(self):
         """Test that methods returning const T& emit reference_internal policy.

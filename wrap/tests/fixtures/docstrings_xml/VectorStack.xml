@@ -1,0 +1,28 @@
+<doxygen>
+  <compounddef kind="class">
+    <compoundname>shapes::Stack&lt; std::vector&lt; T &gt; &gt;</compoundname>
+    <templateparamlist>
+      <param>
+        <type>typename T</type>
+      </param>
+    </templateparamlist>
+    <sectiondef kind="public-func">
+      <memberdef kind="function" const="yes">
+        <type>int</type>
+        <name>count</name>
+        <briefdescription>
+          <para>Count the boxes.</para>
+        </briefdescription>
+      </memberdef>
+    </sectiondef>
+    <briefdescription>
+      <para>A stack of boxes.</para>
+    </briefdescription>
+    <listofallmembers>
+      <member>
+        <scope>shapes::Stack&lt; std::vector&lt; T &gt; &gt;</scope>
+        <name>count</name>
+      </member>
+    </listofallmembers>
+  </compounddef>
+</doxygen>
