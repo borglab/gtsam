@@ -123,9 +123,11 @@ class TransmitterRangeRate {
   TransmitterRangeRate(const gtsam::Point3& position);
   TransmitterRangeRate(const gtsam::Point3& position, const gtsam::Vector3& velocity,
                        double clockDrift = 0.0);
+  gtsam::gnss::TransmitterRangeRate withOrbitCorrections(double elapsed) const;
   const gtsam::Point3 position;
   const gtsam::Vector3 velocity;
   const double clockDrift;
+  const gtsam::Matrix6 partials;
 };
 
 class AtmosphericPseudorange {
@@ -630,6 +632,10 @@ virtual class DopplerPositionFactor : gtsam::NoiseModelFactor {
   const std::optional<gtsam::Pose3>& ecefTnav() const;
 
   void add(const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
+  void add(gtsam::Key transmitterDriftKey, const gtsam::gnss::TransmitterRangeRate& model,
+           double measured, double sigma = 1.0);
+  void add(gtsam::Key transmitterDriftKey, gtsam::Key orbitCorrectionsKey,
+           const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::TransmitterRangeRate>& epoch() const;
   gtsam::KeyVector observationKeys(size_t i) const;
   @pybind_lambda
@@ -651,6 +657,10 @@ virtual class DopplerPositionFactorArm : gtsam::NoiseModelFactor {
   const std::optional<gtsam::Pose3>& ecefTnav() const;
 
   void add(const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
+  void add(gtsam::Key transmitterDriftKey, const gtsam::gnss::TransmitterRangeRate& model,
+           double measured, double sigma = 1.0);
+  void add(gtsam::Key transmitterDriftKey, gtsam::Key orbitCorrectionsKey,
+           const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::TransmitterRangeRate>& epoch() const;
   gtsam::KeyVector observationKeys(size_t i) const;
   @pybind_lambda
@@ -671,6 +681,10 @@ virtual class SingleDifferenceDopplerPositionFactor : gtsam::NoiseModelFactor {
   const std::optional<gtsam::Pose3>& ecefTnav() const;
 
   void add(const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
+  void add(gtsam::Key transmitterDriftKey, const gtsam::gnss::TransmitterRangeRate& model,
+           double measured, double sigma = 1.0);
+  void add(gtsam::Key transmitterDriftKey, gtsam::Key orbitCorrectionsKey,
+           const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::TransmitterRangeRate>& epoch() const;
   gtsam::KeyVector observationKeys(size_t i) const;
   @pybind_lambda
@@ -692,6 +706,10 @@ virtual class SingleDifferenceDopplerPositionFactorArm : gtsam::NoiseModelFactor
   const std::optional<gtsam::Pose3>& ecefTnav() const;
 
   void add(const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
+  void add(gtsam::Key transmitterDriftKey, const gtsam::gnss::TransmitterRangeRate& model,
+           double measured, double sigma = 1.0);
+  void add(gtsam::Key transmitterDriftKey, gtsam::Key orbitCorrectionsKey,
+           const gtsam::gnss::TransmitterRangeRate& model, double measured, double sigma = 1.0);
   const gtsam::gnss::Epoch<gtsam::gnss::TransmitterRangeRate>& epoch() const;
   gtsam::KeyVector observationKeys(size_t i) const;
   @pybind_lambda

@@ -12,7 +12,7 @@ import pickle
 import unittest
 
 import numpy as np
-from gtsam.symbol_shorthand import D, P, V, X
+from gtsam.symbol_shorthand import D, O, P, T, V, X
 from gtsam.utils.test_case import GtsamTestCase
 
 import gtsam
@@ -30,6 +30,10 @@ VELOCITIES = np.array([[6800., 2400., 40.], [-6700., 4200., 0.],
                        [5200., -5000., 20.], [1000., 7400., -30.],
                        [0., 0., 0.]])
 
+# Keys of the transmitter clock and the orbit corrections, if they are unknown.
+UNKNOWN = [[], [T(1)], [T(2), O(2)], [T(3), O(3)], []]
+ORBIT_ERROR = np.array([900., -20., 60., -70., 80., 110.])
+
 
 def transmitter(i):
     """Transmitter i in Earth-centered, Earth-fixed coordinates."""
@@ -38,7 +42,7 @@ def transmitter(i):
                                      1e-9 * i)
 
 
-def make_factors(robust=None):
+def make_factors(robust=None, unknown=False):
     """Create every factor with observations of all transmitters."""
     arm = gnss.LeverArm(np.array([0.3, -0.1, 1.2]), np.array([0.1, 0., 0.4]))
     factors = [
@@ -50,7 +54,10 @@ def make_factors(robust=None):
     ]
     for factor in factors:
         for i in range(len(POSITIONS)):
-            factor.add(transmitter(i), 10. * i, 0.5)
+            keys, model = UNKNOWN[i] if unknown else [], transmitter(i)
+            if len(keys) == 2:
+                model = model.withOrbitCorrections(120.)
+            factor.add(*keys, model, 10. * i, 0.5)
     return factors
 
 
@@ -63,6 +70,10 @@ def make_values():
     values.insert(X(0), pose.translation())
     values.insert(V(0), np.array([21., -13., 2.]))
     values.insert(D(0), -4e-9)
+    for i, drift in ((1, 3e-7), (2, -2e-7), (3, 5e-8)):
+        values.insert(T(i), drift)
+    values.insert(O(2), ORBIT_ERROR)
+    values.insert(O(3), -0.5 * ORBIT_ERROR)
     return values
 
 
@@ -89,13 +100,32 @@ class TestDopplerPositionFactor(GtsamTestCase):
                                    expected[0] - np.array(expected[1:]),
                                    atol=1e-6)
 
+    def test_unknown_transmitters(self):
+        """Unknowns act like changes of the known transmitter state."""
+        values = make_values()
+        known = gtsam.DopplerPositionFactor(X(0), V(0), D(0), FRAME)
+        for i, keys in enumerate(UNKNOWN):
+            model = transmitter(i)
+            state = np.append(model.position, model.velocity)
+            drift = model.clockDrift
+            if keys:
+                drift += values.atDouble(keys[0])
+            if len(keys) == 2:
+                partials = model.withOrbitCorrections(120.).partials
+                state += partials @ values.atVector(keys[1])
+            known.add(gnss.TransmitterRangeRate(state[:3], state[3:], drift),
+                      10. * i, 0.5)
+        unknown = make_factors(unknown=True)[0]
+        np.testing.assert_allclose(unknown.unwhitenedError(values),
+                                   known.unwhitenedError(values), atol=1e-6)
+
     def test_jacobians(self):
         """Compare every linearization with a central difference."""
         values = make_values()
-        steps = {"d": 1e-9}  # The receiver clock drift is in s/s.
-        sizes = {"p": 6, "x": 3, "v": 3, "d": 1}
+        steps = {"d": 1e-9, "t": 1e-9}  # Clock drifts are in s/s.
+        sizes = {"p": 6, "x": 3, "v": 3, "d": 1, "t": 1, "o": 6}
         rng = np.random.default_rng(1)
-        for factor in make_factors():
+        for factor in make_factors() + make_factors(unknown=True):
             with self.subTest(type(factor).__name__):
                 ahead, behind = gtsam.VectorValues(), gtsam.VectorValues()
                 zero = gtsam.VectorValues()
@@ -113,18 +143,29 @@ class TestDopplerPositionFactor(GtsamTestCase):
                 np.testing.assert_allclose(actual, expected, atol=1e-5)
 
     def test_epoch(self):
-        """The stored observations rebuild a factor."""
-        factor = make_factors()[0]
+        """The stored observations and their keys rebuild a factor."""
+        factor = make_factors(unknown=True)[0]
         epoch = factor.epoch()
         rebuilt = gtsam.DopplerPositionFactor(X(0), V(0), D(0), FRAME)
         for i in range(epoch.size()):
-            rebuilt.add(epoch.model(i), epoch.measured(i), epoch.sigma(i))
+            self.assertEqual(factor.observationKeys(i), UNKNOWN[i])
+            rebuilt.add(*factor.observationKeys(i), epoch.model(i),
+                        epoch.measured(i), epoch.sigma(i))
         self.gtsamAssertEquals(rebuilt, factor)
 
-    def test_invalid_state(self):
-        """Reject a satellite whose orbit could not be computed."""
+    def test_mistakes(self):
+        """Report satellites without a finite state and wrong corrections."""
         with self.assertRaises(ValueError):
             gnss.TransmitterRangeRate(np.full(3, np.nan), np.zeros(3))
+        with self.assertRaises(ValueError):  # A tower has no orbit.
+            transmitter(4).withOrbitCorrections(0.)
+        factor = make_factors(unknown=True)[0]
+        with self.assertRaises(ValueError):  # No withOrbitCorrections().
+            factor.add(T(1), O(1), transmitter(1), 0.)
+        values = make_values()
+        values.update(O(2), np.zeros(3))  # Six corrections are needed.
+        with self.assertRaises(RuntimeError):
+            factor.unwhitenedError(values)
 
     @unittest.skipUnless(hasattr(gtsam.DopplerPositionFactor, "serialize"),
                          "Serialization not enabled")
@@ -133,7 +174,7 @@ class TestDopplerPositionFactor(GtsamTestCase):
         estimator = gtsam.noiseModel.mEstimator
         scalar = estimator.Base.ReweightScheme.Scalar
         for robust in (None, estimator.Huber.Create(1.345, scalar)):
-            for factor in make_factors(robust):
+            for factor in make_factors(robust, unknown=True):
                 with self.subTest(type(factor).__name__, robust=bool(robust)):
                     copy = pickle.loads(pickle.dumps(factor))
                     self.gtsamAssertEquals(copy, factor)

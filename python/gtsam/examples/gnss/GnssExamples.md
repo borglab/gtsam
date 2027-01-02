@@ -12,7 +12,7 @@ The [three-rover example](MultiRoverGnssExample.ipynb) uses [iSAM2](../../../../
 
 The [receiver bias example](GnssBiasExample.ipynb) estimates the offset between Galileo and GPS and the code bias of each GLONASS frequency channel. Satellites that share a bias share one correction key, both for a single receiver and for a rover near a known base.
 
-The [Iridium example](IridiumDopplerExample.ipynb) locates a static receiver from the recorded Doppler shifts of communication satellites in low Earth orbit.
+The [Iridium example](IridiumDopplerExample.ipynb) locates a static receiver from the recorded Doppler shifts of communication satellites in low Earth orbit. The [signals of opportunity example](SignalsOfOpportunityExample.ipynb) uses simulated satellites whose clocks wander, and whose orbits are only as good as two-line elements.
 
 The roadmap connects twelve raw-GNSS examples, the GPSFactor example, the factor and simulation guides, and the live CORS showcase. The factor-graph sketches come from the [GNSS tables](../../../../gtsam/gnss/gnss.md) and the receiver bias example, and the simulation cards show plots from the corresponding notebooks. Select Simulation to highlight the synthetic experiments, hover any node to trace connected paths, or click &#x2922; to enlarge its graph or plot. You can also open the <a href="/gnss-walkthrough/index.html">roadmap full screen</a>.
 

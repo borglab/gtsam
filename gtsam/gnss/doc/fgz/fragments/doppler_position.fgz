@@ -1,0 +1,23 @@
+fgz 1
+theme classic
+style node_size=9mm factor_size=3.5mm label_font=small
+
+# One epoch of Doppler shifts from two satellites. The clock drift of a satellite
+# belongs to the epoch, and the corrections of its orbit to the whole pass.
+x = X_0
+v = V_0
+d = D_k
+t1 = T_{1,k}
+o1 = O_1
+t2 = T_{2,k}
+o2 = O_2
+label = f_{\mathrm{Doppler}}
+variable x (0,0) color=blue!18
+variable v (3,0) color=blue!18
+variable d (6,0) color=orange!20
+variable t1 (-1.5,4) color=orange!20
+variable o1 (1.5,4) color=teal!20
+variable t2 (4.5,4) color=orange!20
+variable o2 (7.5,4) color=teal!20
+factor {x,v,d,t1,o1,t2,o2} (3,2) color=teal!75!black
+text label (4.25,1.75) font=scriptsize color=teal!75!black

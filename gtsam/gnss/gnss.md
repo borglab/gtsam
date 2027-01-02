@@ -228,9 +228,26 @@ factor = gtsam.DopplerPositionFactor(position_key, velocity_key, drift_key)
 factor.add(satellite, -wavelength * doppler, sigma)
 ```
 
-For GNSS satellites, `DopplerFactor` remains the better choice. At their distance, a meter of receiver position changes the range rate by only 0.15 mm/s, compared with up to 13 mm/s for a satellite in low Earth orbit.
+For GNSS satellites, `DopplerFactor` is usually enough. At their distance, a meter of receiver position changes the range rate by only 0.15 mm/s, compared with up to 13 mm/s for a satellite in low Earth orbit. If the graph also contains carrier phase, these factors estimate the velocity more accurately even then, because they have their own variable for the clock drift.
 
 See the [guide](doc/DopplerPositionFactors.ipynb) and the [Iridium example](../../python/gtsam/examples/gnss/IridiumDopplerExample.ipynb), which locates a receiver from recorded Doppler shifts.
+
+### Unknown transmitters
+
+Signals of opportunity come from transmitters whose clocks are unknown, and a satellite orbit from two-line elements (TLE) can be wrong by a kilometer or more.
+Keys before the model let the factor estimate both:
+
+```python
+satellite = satellite.withOrbitCorrections(elapsed)  # Seconds since the start of the pass.
+factor.add(transmitter_drift_key, pass_key, satellite, -wavelength * doppler, sigma)
+```
+
+The first key holds the clock drift of the transmitter in s/s, and the second one six corrections of its orbit in meters.
+Leave out the second key if the orbit is known, or both if the clock is known as well.
+The [signals of opportunity example](../../python/gtsam/examples/gnss/SignalsOfOpportunityExample.ipynb) uses them for satellites with rough orbits and wandering clocks.
+
+Use the `Differential` or `SatelliteDifference` factors for times of arrival and carrier phase from such transmitters.
+They estimate one correction in meters for each transmitter, but need its position.
 
 ## Inspecting a batch
 
@@ -292,7 +309,9 @@ An index at or beyond `epoch().size()` raises `std::out_of_range` in C++ or `Ind
 | Undifferenced (PPP) | `[ionosphere]` | `[ionosphere, ambiguity]` |
 | Explicit satellite correction | `[correction]` | `[correction, ambiguity]` |
 
-Doppler always returns an empty vector. When differencing satellites, observation zero is the reference even before any targets arrive.
+A Doppler position factor returns `[]`, `[transmitter drift]` or `[transmitter drift, orbit corrections]`, depending on the keys that `add()` received.
+The other Doppler factors always return an empty vector.
+When differencing satellites, observation zero is the reference even before any targets arrive.
 Double-difference carrier phase requires a distinct reference ambiguity. The examples use key 2 for the reference and repeat key 3 for two synthetic target observations. The factor has three observations, two residuals and three graph keys including the receiver.
 
 **C++**

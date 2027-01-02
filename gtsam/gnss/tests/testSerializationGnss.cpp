@@ -789,14 +789,16 @@ TEST(DifferentialPseudorangeFactor, DeserializeEmptyIntoNonEmpty) {
 }
 
 /* ************************************************************************* */
-// Keep the state of every transmitter and the receiver frame.
+// Keep the state and the corrections of every transmitter, any missing keys and
+// the receiver frame.
 TEST(DopplerPositionFactor, Serialization) {
   const auto check = [&](auto factor) {
-    factor.add(gnss::TransmitterRangeRate(kBase, Vector3::Zero(), -1e-9), 10.0,
-               0.5);
-    factor.add(gnss::TransmitterRangeRate(Point3(7e6, 0.0, 0.0),
-                                          Vector3(0.0, 0.0, 7500.0), 2e-9),
-               12.0, 0.7);
+    const gnss::TransmitterRangeRate tower(kBase, Vector3::Zero(), -1e-9);
+    const gnss::TransmitterRangeRate satellite(Point3(7e6, 0.0, 0.0),
+                                               Vector3(0.0, 0.0, 7500.0), 2e-9);
+    factor.add(tower, 10.0, 0.5);
+    factor.add(5, tower, 11.0, 0.6);
+    factor.add(6, 7, satellite.withOrbitCorrections(60.0), 12.0, 0.7);
     EXPECT(equalsObj(factor));
     EXPECT(equalsXML(factor));
     EXPECT(equalsBinary(factor));

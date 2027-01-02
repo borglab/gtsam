@@ -209,10 +209,11 @@ Both coefficients default to `1.0` (zenith and reference frequency), and only ca
 ### 1.5. `TransmitterRangeRate`
 
 `RangeRate` fixes the receiver position, which suits GNSS satellites because their range rate hardly depends on it.
-`TransmitterRangeRate` keeps the position $p$ variable, for satellites in low Earth orbit and transmitters on the ground:
+`TransmitterRangeRate` keeps the position $p$ variable, for satellites in low Earth orbit and transmitters on the ground.
+Such a transmitter may have an unknown clock and a roughly known orbit, so the model also accepts an unknown part $\delta$ of its clock drift and six orbit corrections $\theta$ in meters:
 
 $$
-h_D(p,v,\dot b_r)=\dot\rho(s,v_s,p,v)+c(\dot b_r-\dot b_s).
+h_D(p,v,\dot b_r,\delta,\theta)=\dot\rho(s+S\theta,v_s+\dot S\theta,p,v)+c(\dot b_r-\dot b_s-\delta).
 $$
 
 ```cpp
@@ -220,12 +221,15 @@ struct TransmitterRangeRate {
   Point3 position;    // s
   Vector3 velocity;   // v_s
   double clockDrift;  // ḃ_s
+  Matrix6 partials;   // S above Ṡ, zero without withOrbitCorrections()
 
   explicit TransmitterRangeRate(const Point3& position,
                                 const Vector3& velocity = Vector3::Zero(),
                                 double clockDrift = 0.0);
 
-  // h_D(p, v, ḃ_r)
+  TransmitterRangeRate withOrbitCorrections(double elapsed) const;
+
+  // h_D(p, v, ḃ_r). Another overload also takes δ and θ.
   double operator()(const Point3& receiver,                      // p
                     const Vector3& receiverVelocity,             // v
                     double receiverDrift,                        // ḃ_r
@@ -234,6 +238,19 @@ struct TransmitterRangeRate {
                     OptionalJacobian<1, 1> HreceiverDrift = {}) const; // ∂h_D/∂ḃ_r = c
 };
 ```
+
+`withOrbitCorrections()` describes the errors of a nearly circular orbit by $\theta=(l,a,e_1,e_2,i_1,i_2)$.
+While the satellite turns by the angle $u$ around the Earth, they move it by
+
+$$
+\begin{aligned}
+\text{along the track:}\quad&l-\tfrac32 a u-2e_1\sin u+2e_2\cos u,\\
+\text{radially:}\quad&a+e_1\cos u+e_2\sin u,\\
+\text{across the track:}\quad&i_1\cos u+i_2\sin u.
+\end{aligned}
+$$
+
+This solves the Clohessy-Wiltshire equations for the relative motion of two satellites, so $\theta$ stays constant during a pass.
 
 The range rate $\dot\rho$ comes from `geometricRangeRate`, which differentiates the range with respect to the reception time.
 The transmitter moves while the signal travels, so with the range gradients $g_s$ and $g_p$ at the transmitter and the receiver,
@@ -501,6 +518,11 @@ For example, three phase observations with (correction, ambiguity) pairs `(3, 4)
 `BatchKeySlots` stores each observation's offsets within those groups. `observationKeys(2)` looks up the current keys and returns `[3, 6]`.
 This lookup follows rekeying and stays valid when an earlier group grows. The returned vector owns its keys.
 
+A policy can make its last `optionalKeyCount` keys optional, as the Doppler position factors do for the clock drift and the orbit corrections of a transmitter.
+Internally, `omittedKey` takes the place of a key that `add()` left out. It has no graph column, and its variable is zero.
+
+Observation variables are doubles by default. A policy with a vector among them replaces the types `RowValues` and `RowDerivatives` with tuples, from which the batch takes the width of each column block.
+
 Observation policies derived from `EpochPolicyBase` inherit a generic key label and allow reuse within a role.
 Implement `rowKeyName(role)` to label printed keys and `checkKeys(first, next)` to restrict reuse after the first observation.
 For example, `DoubleDifferencePhasePolicy` checks that every target ambiguity differs from the reference ambiguity. It allows two targets to use the same key.
@@ -635,8 +657,8 @@ Start with the receiver keys in the selected variant’s column and append the a
 | [`UndifferencedCarrierPhase`](../CarrierPhaseFactor.h) | Estimate bias | `AtmosphericCarrierPhase` | $b_r,Z,I,N$ | `Point3` | `Pose3` |
 | [`Doppler`](../DopplerFactor.h) | Estimate two biases | `RangeRate` | $b_{k-1},b_k$ | `Vector3` | `Pose3`, `Vector3` |
 | [`SingleDifferenceDoppler`](../DopplerFactor.h) | Eliminate drift | `RangeRate` | None | `Vector3` | `Pose3`, `Vector3` |
-| [`DopplerPosition`](../DopplerFactor.h) | Estimate drift | `TransmitterRangeRate` | $\dot b_r$ | `Point3`, `Vector3` | `Pose3`, `Vector3` |
-| [`SingleDifferenceDopplerPosition`](../DopplerFactor.h) | Eliminate drift | `TransmitterRangeRate` | None | `Point3`, `Vector3` | `Pose3`, `Vector3` |
+| [`DopplerPosition`](../DopplerFactor.h) | Estimate drift | `TransmitterRangeRate` | $\dot b_r,[\delta],[\theta]$ | `Point3`, `Vector3` | `Pose3`, `Vector3` |
+| [`SingleDifferenceDopplerPosition`](../DopplerFactor.h) | Eliminate drift | `TransmitterRangeRate` | $[\delta],[\theta]$ | `Point3`, `Vector3` | `Pose3`, `Vector3` |
 | [`DoubleDifferencePseudorange`](../PseudorangeFactor.h) | Eliminate bias | `DifferencedPseudorange` | None | `Point3` | `Pose3` |
 | [`DoubleDifferenceCarrierPhase`](../CarrierPhaseFactor.h) | Eliminate bias | `DifferencedCarrierPhase` | $\Delta N_s$ | `Point3` | `Pose3` |
 | [`ReceiverDifferencePseudorange`](../PseudorangeFactor.h) | Estimate bias difference | `DifferencedPseudorange` | $\Delta b$ | `Point3` | `Pose3` |
@@ -645,6 +667,8 @@ Start with the receiver keys in the selected variant’s column and append the a
 | [`SatelliteDifferenceCarrierPhase`](../CarrierPhaseFactor.h) | Eliminate bias | `CarrierPhase` | $\delta_s,N_s$ | `Point3` | `Pose3` |
 | [`DifferentialPseudorange`](../PseudorangeFactor.h) | Estimate bias | `Pseudorange` | $b_r,\delta_s$ | `Point3` | `Pose3` |
 | [`DifferentialCarrierPhase`](../CarrierPhaseFactor.h) | Estimate bias | `CarrierPhase` | $b_r,\delta_s,N_s$ | `Point3` | `Pose3` |
+
+Brackets mark optional keys.
 
 The [GNSS factor tables](../gnss.md) link to runnable Python guides for constructing and adding observations to each factor family.
 
