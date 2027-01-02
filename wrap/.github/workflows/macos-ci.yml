@@ -18,7 +18,7 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          brew install cmake ninja
+          brew install cmake ninja eigen
 
       - name: Install uv and set the ${{ matrix.python-version }}
         uses: astral-sh/setup-uv@v6

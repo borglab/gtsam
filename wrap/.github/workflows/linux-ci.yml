@@ -19,7 +19,7 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get -y update
-          sudo apt install cmake
+          sudo apt install cmake libeigen3-dev
 
       - name: Install uv and set the ${{ matrix.python-version }}
         uses: astral-sh/setup-uv@v6

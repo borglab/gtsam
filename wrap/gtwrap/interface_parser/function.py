@@ -17,7 +17,8 @@ from pyparsing import Literal, Optional, ParseResults, DelimitedList
 from .annotations import PYBIND_LAMBDA
 from .template import Template
 from .tokens import (COMMA, DEFAULT_ARG, EQUAL, IDENT, LOPBRACK, LPAREN, PAIR,
-                     ROPBRACK, RPAREN, SEMI_COLON)
+                     RAW_POINTER, REF, ROPBRACK, RPAREN, SEMI_COLON,
+                     SHARED_POINTER)
 from .type import TemplatedType, Type
 
 
@@ -30,7 +31,7 @@ class Argument:
     void sayHello(/*`s` is the method argument with type `const string&`*/ const string& s);
     ```
     """
-    rule = ((Type.rule ^ TemplatedType.rule)("ctype")  #
+    rule = ((TemplatedType.rule | Type.rule)("ctype")  #
             + IDENT.copy().set_name("argument name")("name")  #
             + Optional(EQUAL + DEFAULT_ARG)("default")
             ).set_parse_action(lambda t: Argument(
@@ -115,9 +116,11 @@ class ReturnType:
         + COMMA  #
         + Type.rule("type2")  #
         + ROPBRACK  #
+        # A reference or pointer to a pair is a templated type instead.
+        + ~(REF | RAW_POINTER | SHARED_POINTER)  #
     )
-    rule = (_pair ^
-            (Type.rule ^ TemplatedType.rule)("type1")).set_parse_action(  # BR
+    rule = (_pair |
+            (TemplatedType.rule | Type.rule)("type1")).set_parse_action(  # BR
                 lambda t: ReturnType(t.type1, t.type2))
 
     def __init__(self, type1: Union[Type, TemplatedType], type2: Type):

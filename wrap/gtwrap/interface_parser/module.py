@@ -40,15 +40,15 @@ class Module:
 
     rule = (
         ZeroOrMore(ForwardDeclaration.rule  #
-                   ^ Include.rule  #
-                   ^ Class.rule  #
-                   ^ TypedefTemplateInstantiation.rule  #
-                   ^ GlobalFunction.rule  #
-                   ^ Enum.rule  #
-                   ^ Variable.rule  #
-                   ^ Namespace.rule  #
-                   ^ UNSUPPORTED_TEMPLATED_ANNOTATION  #
-                   ^ UNSUPPORTED_ANNOTATION  #
+                   | Include.rule  #
+                   | Class.rule  #
+                   | TypedefTemplateInstantiation.rule  #
+                   | GlobalFunction.rule  #
+                   | Enum.rule  #
+                   | Variable.rule  #
+                   | Namespace.rule  #
+                   | UNSUPPORTED_TEMPLATED_ANNOTATION  #
+                   | UNSUPPORTED_ANNOTATION  #
                    ).set_parse_action(lambda t: Namespace('', t.as_list())) +
         string_end)
 
@@ -64,9 +64,12 @@ class Module:
 
         context, token = begin_diagnostics(s, source_name)
         try:
-            return Module.rule.parse_string(s)[0]
-        except InterfaceParseError:
-            raise
+            try:
+                return Module.rule.parse_string(s)[0]
+            except InterfaceParseError:
+                # Syntax errors first: one can make a valid annotation look wrong.
+                Module.rule.try_parse(s.expandtabs(), 0)
+                raise
         except ParseBaseException as error:
             diagnostic = InterfaceParseError.from_failure(context, error)
             raise diagnostic from error
