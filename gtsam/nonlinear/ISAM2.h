@@ -369,9 +369,14 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
   void recalculate(const ISAM2UpdateParams& updateParams,
                    const KeySet& relinKeys, ISAM2Result* result);
 
-  // Do a batch step - reorder and relinearize all variables
+  // Reorder and re-eliminate the whole graph, refreshing stale factors.
   void recalculateBatch(const ISAM2UpdateParams& updateParams,
-                        KeySet* affectedKeysSet, ISAM2Result* result);
+                        const KeySet& relinKeys, KeySet* affectedKeysSet,
+                        ISAM2Result* result);
+
+  // Reuse valid cached linearizations during full-graph reordering.
+  void linearizeBatch(const KeySet& relinKeys,
+                      const FactorIndices& newFactorsIndices);
 
   /**
    * Relinearize factors internal to the affected region. Optionally collect
