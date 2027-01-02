@@ -90,6 +90,18 @@ PYBIND11_MODULE(GTWRAP_TEST_MODULE, m) {
     return *new Matrix(box.value);
   }, py::return_value_policy::take_ownership);
 
+#ifdef GTWRAP_TEST_DIRECT
+  // From now on, NumPy can't keep the object that a view belongs to.
+  m.def("break_views", []() {
+    py::detail::npy_api::get().PyArray_SetBaseObject_ = [](PyObject*,
+                                                           PyObject* base) {
+      Py_DECREF(base);
+      PyErr_SetString(PyExc_ValueError, "no base");
+      return -1;
+    };
+  });
+#endif
+
   // The first overload that fits has to be the same one.
   m.def("overload", [](const Eigen::Vector3d&) { return "Vector3"; });
   m.def("overload", [](const Eigen::VectorXd&) { return "VectorX"; });

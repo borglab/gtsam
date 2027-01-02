@@ -1,0 +1,219 @@
+<doxygen>
+  <compounddef kind="class">
+    <compoundname>shapes::Box</compoundname>
+    <basecompoundref>Parent</basecompoundref>
+    <templateparamlist>
+      <param>
+        <type>typename T</type>
+      </param>
+      <param>
+        <type>typename Parent</type>
+      </param>
+    </templateparamlist>
+    <sectiondef kind="public-type">
+      <memberdef kind="enum">
+        <type />
+        <name>Side</name>
+        <enumvalue>
+          <name>Left</name>
+          <briefdescription>
+            <para>The left one.</para>
+          </briefdescription>
+        </enumvalue>
+        <enumvalue>
+          <name>Right</name>
+        </enumvalue>
+        <briefdescription>
+          <para>A side of the box.</para>
+        </briefdescription>
+      </memberdef>
+    </sectiondef>
+    <sectiondef kind="private-attrib">
+      <memberdef kind="variable" prot="private">
+        <type>T</type>
+        <name>size_</name>
+      </memberdef>
+    </sectiondef>
+    <sectiondef kind="public-func">
+      <memberdef kind="function">
+        <type />
+        <name>Box</name>
+        <param>
+          <type>const T &amp;</type>
+          <declname>size</declname>
+        </param>
+        <briefdescription>
+          <para>Create a box.</para>
+        </briefdescription>
+      </memberdef>
+      <memberdef kind="function">
+        <type />
+        <name>Box</name>
+        <param>
+          <type>const std::string &amp;</type>
+          <declname>text</declname>
+        </param>
+        <briefdescription>
+          <para>Create a box for a text.</para>
+        </briefdescription>
+      </memberdef>
+      <memberdef kind="function">
+        <type>void</type>
+        <name>set</name>
+        <param>
+          <type>const T &amp;</type>
+          <declname>size</declname>
+        </param>
+        <briefdescription>
+          <para>Set the size.</para>
+        </briefdescription>
+      </memberdef>
+      <memberdef kind="function">
+        <type>void</type>
+        <name>set</name>
+        <param>
+          <type>const std::vector&lt; T &gt; &amp;</type>
+          <declname>sizes</declname>
+        </param>
+        <briefdescription>
+          <para>Set the size to the largest one.</para>
+        </briefdescription>
+      </memberdef>
+      <memberdef kind="function" const="yes">
+        <type>T</type>
+        <name>scaled</name>
+        <param>
+          <type>int</type>
+          <declname>factor</declname>
+        </param>
+        <briefdescription>
+          <para>Multiply the size by an integer.</para>
+        </briefdescription>
+      </memberdef>
+      <memberdef kind="function" const="yes">
+        <type>T</type>
+        <name>scaled</name>
+        <param>
+          <type>double</type>
+          <declname>factor</declname>
+        </param>
+        <param>
+          <type>double</type>
+          <declname>offset</declname>
+          <defval>0</defval>
+        </param>
+        <detaileddescription>
+          <para>Multiply the size by a fraction.</para>
+          <para><parameterlist kind="param"><parameteritem>
+<parameternamelist>
+<parametername>factor</parametername>
+</parameternamelist>
+<parameterdescription>
+<para>Any fraction. </para>
+</parameterdescription>
+</parameteritem>
+<parameteritem>
+<parameternamelist>
+<parametername>offset</parametername>
+</parameternamelist>
+<parameterdescription>
+<para>What to add. </para>
+</parameterdescription>
+</parameteritem>
+</parameterlist>
+<simplesect kind="return"><para>the new size </para>
+</simplesect>
+</para>
+        </detaileddescription>
+      </memberdef>
+      <memberdef kind="function" const="yes">
+        <type>bool</type>
+        <name>equals</name>
+        <param>
+          <type>const Box &amp;</type>
+          <declname>other</declname>
+        </param>
+        <briefdescription>
+          <para>Compare the sizes.</para>
+        </briefdescription>
+      </memberdef>
+    </sectiondef>
+    <detaileddescription>
+      <para>A box.</para>
+      <para>It has<itemizedlist>
+<listitem><para>a size, and</para>
+</listitem><listitem><para>a parent.</para>
+</listitem></itemizedlist>
+</para>
+      <para><simplesect kind="note"><para>The size can be any number. </para>
+</simplesect>
+</para>
+    </detaileddescription>
+    <inheritancegraph>
+      <node>
+        <label>Parent</label>
+      </node>
+      <node>
+        <label>shapes::Box&lt; T, Parent &gt;</label>
+        <link />
+        <childnode />
+      </node>
+    </inheritancegraph>
+    <collaborationgraph>
+      <node>
+        <label>Parent</label>
+      </node>
+      <node>
+        <label>shapes::Box&lt; T, Parent &gt;</label>
+        <link />
+        <childnode />
+      </node>
+    </collaborationgraph>
+    <listofallmembers>
+      <member>
+        <scope>shapes::Box</scope>
+        <name>Box</name>
+      </member>
+      <member>
+        <scope>shapes::Box</scope>
+        <name>Box</name>
+      </member>
+      <member>
+        <scope>shapes::Box</scope>
+        <name>equals</name>
+      </member>
+      <member>
+        <scope>shapes::Box</scope>
+        <name>Left</name>
+      </member>
+      <member>
+        <scope>shapes::Box</scope>
+        <name>Right</name>
+      </member>
+      <member>
+        <scope>shapes::Box</scope>
+        <name>scaled</name>
+      </member>
+      <member>
+        <scope>shapes::Box</scope>
+        <name>scaled</name>
+      </member>
+      <member>
+        <scope>shapes::Box</scope>
+        <name>set</name>
+      </member>
+      <member>
+        <scope>shapes::Box</scope>
+        <name>set</name>
+      </member>
+      <member>
+        <scope>shapes::Box</scope>
+        <name>Side</name>
+      </member>
+      <member prot="private">
+        <scope>shapes::Box</scope>
+        <name>size_</name>
+      </member>
+    </listofallmembers>
+  </compounddef>
+</doxygen>

@@ -1,0 +1,11 @@
+<doxygen>
+  <compounddef kind="class">
+    <compoundname>shapes::Stack</compoundname>
+    <templateparamlist>
+      <param>
+        <type>typename T</type>
+      </param>
+    </templateparamlist>
+    <listofallmembers />
+  </compounddef>
+</doxygen>

@@ -30,7 +30,8 @@ class InstantiatedConstructor(parser.Constructor):
         super().__init__(self.name,
                          self.args,
                          self.template,
-                         parent=self.parent)
+                         parent=self.parent,
+                         release_gil=original.release_gil)
 
     @classmethod
     def construct(cls, original: parser.Constructor, typenames: List[str],
@@ -44,6 +45,7 @@ class InstantiatedConstructor(parser.Constructor):
             args=parser.ArgumentList(instantiated_args),
             template=original.template,
             parent=parent,
+            release_gil=original.release_gil,
         )
         return InstantiatedConstructor(method,
                                        instantiations=method_instantiations)

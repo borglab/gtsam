@@ -1,0 +1,45 @@
+<doxygen>
+  <compounddef kind="namespace">
+    <compoundname>shapes</compoundname>
+    <sectiondef kind="enum">
+      <memberdef kind="enum">
+        <type />
+        <name>Color</name>
+        <enumvalue>
+          <name>Red</name>
+          <briefdescription>
+            <para>Like a tomato.</para>
+          </briefdescription>
+        </enumvalue>
+        <enumvalue>
+          <name>Green</name>
+        </enumvalue>
+        <briefdescription>
+          <para>The color of a shape.</para>
+        </briefdescription>
+      </memberdef>
+    </sectiondef>
+    <sectiondef kind="typedef">
+      <memberdef kind="typedef">
+        <type>Box&lt; int, Solid &gt;</type>
+        <name>IntBox</name>
+      </memberdef>
+    </sectiondef>
+    <sectiondef kind="func">
+      <memberdef kind="function">
+        <type>int</type>
+        <name>countSides</name>
+        <param>
+          <type>const IntBox &amp;</type>
+          <declname>box</declname>
+        </param>
+        <briefdescription>
+          <para>Count the sides of a box.</para>
+        </briefdescription>
+      </memberdef>
+    </sectiondef>
+    <briefdescription>
+      <para>All shapes.</para>
+    </briefdescription>
+  </compounddef>
+</doxygen>
