@@ -99,6 +99,19 @@ class TestMarginals(GtsamTestCase):
         np.testing.assert_allclose(joint.at(l1, x3), block(l1, x3), atol=1e-8)
         np.testing.assert_allclose(joint.at(x3, x3), block(x3, x3), atol=1e-8)
 
+    def test_marginal_covariances(self):
+        """One query for several variables should match one query for each."""
+        graph, values, (x1, _, x3, l1, _) = create_planar_slam_problem()
+        marginals = gtsam.Marginals(graph, values)
+
+        keys = {x3, l1, x1}
+        covariances = marginals.marginalCovariances(keys)
+        self.assertEqual(set(covariances), keys)
+        for key, covariance in covariances.items():
+            np.testing.assert_allclose(
+                covariance, marginals.marginalCovariance(key), atol=1e-8
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -118,6 +118,20 @@ class TestISAM2(GtsamTestCase):
             isam.marginalCovariance(x2), marginals.marginalCovariance(x2), atol=1e-8
         )
 
+    def test_marginal_covariances(self):
+        """One ISAM2 query for all variables should match batch Marginals."""
+        graph, values, keys = create_planar_slam_problem()
+        isam = gtsam.ISAM2()
+        isam.update(graph, values)
+        marginals = gtsam.Marginals(isam.getFactorsUnsafe(), isam.getLinearizationPoint())
+
+        covariances = isam.marginalCovariances(keys)
+        self.assertEqual(set(covariances), set(keys))
+        for key, covariance in covariances.items():
+            np.testing.assert_allclose(
+                covariance, marginals.marginalCovariance(key), atol=1e-8
+            )
+
     def test_joint_marginal_information_and_covariance(self):
         """ISAM2 joint marginal queries should match batch Marginals."""
         graph, values, (x1, _, x3, l1, _) = create_planar_slam_problem()

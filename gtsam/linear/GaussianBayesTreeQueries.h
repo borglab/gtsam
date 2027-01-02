@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <gtsam/base/SymmetricBlockMatrix.h>
 #include <gtsam/inference/Ordering.h>
 #include <gtsam/linear/GaussianBayesNet.h>
 #include <gtsam/linear/GaussianFactorGraph.h>
@@ -25,6 +26,11 @@
 #include <gtsam/linear/linearExceptions.h>
 
 #include <Eigen/Cholesky>
+#include <algorithm>
+#include <memory>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace gtsam {
 namespace internal {
@@ -292,6 +298,102 @@ JointMarginal jointMarginalCovariance(
         return jointMarginalFromMatrix(
             covarianceColumns(bayesNet, orderedKeys, dims), orderedKeys, dims);
       });
+}
+
+/* ************************************************************************* */
+/**
+ * Return the joint covariance of a clique, given the one of its parent, or
+ * nullptr for a root.
+ */
+template <class CLIQUE>
+SymmetricBlockMatrix cliqueCovariance(
+    const CLIQUE& clique, const SymmetricBlockMatrix* parentCovariance) {
+  const GaussianConditional& conditional = *clique.conditional();
+  std::vector<DenseIndex> dims;
+  for (auto key = conditional.begin(); key != conditional.end(); ++key) {
+    dims.push_back(conditional.getDim(key));
+  }
+
+  // The parent contains the whole separator, but maybe in another order.
+  SymmetricBlockMatrix separator(dims.begin() + conditional.nrFrontals(),
+                                 dims.end());
+  separator.setZero();
+  if (parentCovariance) {
+    std::vector<DenseIndex> slots;
+    for (Key key : clique.parent()->conditional()->keys()) {
+      const auto slot = std::find(conditional.beginParents(),
+                                  conditional.endParents(), key);
+      slots.push_back(slot == conditional.endParents()
+                          ? -1
+                          : slot - conditional.beginParents());
+    }
+    separator.updateFromMappedBlocks(*parentCovariance, slots);
+  }
+
+  // The frontal variables are inv(R) * (d + noise - S * separator).
+  const auto R = conditional.R().template triangularView<Eigen::Upper>();
+  const Matrix gain = R.solve(conditional.S());
+  const DenseIndex n1 = gain.rows(), n2 = gain.cols();
+  Matrix noise = Matrix::Identity(n1, n1);
+  if (const SharedDiagonal& model = conditional.get_model()) {
+    noise.diagonal() = model->sigmas();  // zero for hard constraints
+  }
+  R.solveInPlace(noise);
+
+  Matrix covariance(n1 + n2, n1 + n2);
+  covariance.bottomRightCorner(n2, n2) = separator.selfadjointView();
+  auto cross = covariance.topRightCorner(n1, n2);
+  cross.noalias() = -gain * covariance.bottomRightCorner(n2, n2);
+  auto frontals = covariance.topLeftCorner(n1, n1);
+  frontals.noalias() = noise * noise.transpose();
+  frontals.noalias() -= cross * gain.transpose();
+  return SymmetricBlockMatrix(dims, covariance);
+}
+
+/* ************************************************************************* */
+/**
+ * Return the marginal covariance of each query key.
+ *
+ * The separator of a clique is part of its parent, so the covariance of a
+ * clique follows from the one of its parent. One pass from the roots to the
+ * leaves therefore answers all queries, in about the time of an elimination.
+ */
+template <class BAYESTREE>
+KeyMatrixMap marginalCovariances(const BAYESTREE& bayesTree,
+                                 const KeySet& queryKeys) {
+  using sharedClique = typename BAYESTREE::sharedClique;
+
+  // Only visit cliques with query keys, and those between them and the roots.
+  std::unordered_set<sharedClique> support;
+  KeyMatrixMap result;
+  for (Key key : queryKeys) {
+    sharedClique clique = bayesTree.clique(key);
+    while (clique && support.insert(clique).second) clique = clique->parent();
+    result.emplace_hint(result.end(), key, Matrix());  // filled in below
+  }
+
+  // The stack keeps the covariance of a clique until its last child used it.
+  using sharedCovariance = std::shared_ptr<const SymmetricBlockMatrix>;
+  std::vector<std::pair<sharedClique, sharedCovariance>> stack;
+  for (const sharedClique& root : bayesTree.roots()) {
+    if (support.count(root)) stack.emplace_back(root, nullptr);
+  }
+  while (!stack.empty()) {
+    const auto [clique, parentCovariance] = std::move(stack.back());
+    stack.pop_back();
+    const auto covariance = std::make_shared<const SymmetricBlockMatrix>(
+        cliqueCovariance(*clique, parentCovariance.get()));
+    DenseIndex slot = 0;
+    for (Key key : clique->conditional()->frontals()) {
+      const auto item = result.find(key);
+      if (item != result.end()) item->second = covariance->diagonalBlock(slot);
+      ++slot;
+    }
+    for (const sharedClique& child : clique->children) {
+      if (support.count(child)) stack.emplace_back(child, covariance);
+    }
+  }
+  return result;
 }
 
 }  // namespace internal

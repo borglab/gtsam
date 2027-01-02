@@ -224,6 +224,12 @@ namespace gtsam {
   }
 
   /* ************************************************************************* */
+  KeyMatrixMap GaussianBayesTree::marginalCovariances(
+      const KeySet& queryKeys) const {
+    return internal::marginalCovariances(*this, queryKeys);
+  }
+
+  /* ************************************************************************* */
   JointMarginal GaussianBayesTree::jointMarginalInformation(
       const KeyVector& queryKeys) const {
     return jointMarginalInformation(queryKeys, EliminatePreferCholesky);

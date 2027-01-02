@@ -21,11 +21,16 @@
 #include <gtsam/inference/Key.h>
 #include <gtsam/base/SymmetricBlockMatrix.h>
 
+#include <map>
+
 namespace gtsam {
 
 class GaussianBayesTree;
 class ISAM2;
 class Marginals;
+
+/// A matrix for each variable, returned from marginalCovariances()
+using KeyMatrixMap = std::map<Key, Matrix>;
 
 /**
  * A class to store and access a joint marginal, returned from Gaussian and

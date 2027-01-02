@@ -19,6 +19,12 @@ typedef std::vector<size_t> vectorsize_t;
 }
 
 namespace gtsam {
+class KeyMatrixMap {
+  KeyMatrixMap();
+  size_t size() const;
+  gtsam::Matrix at(gtsam::Key key) const;
+};
+
 class NavStateSequence {
   NavStateSequence();
   size_t size() const;

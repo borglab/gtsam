@@ -425,6 +425,13 @@ TEST(GaussianBayesTree, separatorMarginalHandlesDeepChain) {
 
   const GaussianFactorGraph separatorMarginal = clique->separatorMarginal();
   LONGS_EQUAL(1, static_cast<long>(separatorMarginal.size()));
+
+  // Each variable adds a variance of one.
+  const KeyMatrixMap covariances =
+      bayesTree.marginalCovariances({0, kNumVariables - 1});
+  EXPECT_DOUBLES_EQUAL(1.0, covariances.at(0)(0, 0), 1e-9);
+  EXPECT_DOUBLES_EQUAL(kNumVariables,
+                       covariances.at(kNumVariables - 1)(0, 0), 1e-6);
 }
 
 /* ************************************************************************* */

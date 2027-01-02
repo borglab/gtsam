@@ -11,6 +11,9 @@
  * and saves one copy operation.
  */
 
+// Functions that take a KeySet also accept a Python list or set of keys.
+py::implicitly_convertible<py::iterable, gtsam::KeySet>();
+
 /*
  * Custom Pybind11 module for the Mersenne-Twister PRNG object
  * `std::mt19937_64`.

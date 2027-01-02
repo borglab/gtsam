@@ -488,6 +488,66 @@ TEST(Marginals, jointCovarianceMatchesFullHessianInverse) {
 }
 
 /* ************************************************************************* */
+// One query for many covariances gives the same as inverting the full system.
+TEST(Marginals, covariancesOfManyVariables) {
+  // Poses on a circle that see two points, and a pose without any connection to
+  // them, so that the Bayes tree has two roots.
+  constexpr size_t numPoses = 12;
+  const auto poseNoise = noiseModel::Diagonal::Sigmas(Vector3(0.2, 0.3, 0.1));
+  const auto pointNoise = noiseModel::Diagonal::Sigmas(Vector2(0.1, 0.4));
+  const Pose2 step(5, 0, 2 * M_PI / numPoses);
+  NonlinearFactorGraph graph;
+  Values values;
+  const auto addMeasurement = [&](Key pose, Key point) {
+    const Pose2& w_T_b = values.at<Pose2>(pose);
+    const Point2& w_P = values.at<Point2>(point);
+    graph.emplace_shared<BearingRangeFactor<Pose2, Point2>>(
+        pose, point, w_T_b.bearing(w_P), w_T_b.range(w_P), pointNoise);
+  };
+  values.insert(100, Point2(1, 9));
+  values.insert(101, Point2(-3, 12));
+  values.insert(200, Pose2(1, 2, 3));
+  graph.addPrior(200, values.at<Pose2>(200), poseNoise);
+  Pose2 pose;
+  graph.addPrior(0, pose, poseNoise);
+  for (Key key = 0; key < numPoses; ++key, pose = pose * step) {
+    values.insert(key, pose);
+    if (key > 0) {
+      graph.emplace_shared<BetweenFactor<Pose2>>(key - 1, key, step, poseNoise);
+    }
+    addMeasurement(key, 100 + key % 2);
+  }
+  graph.emplace_shared<BetweenFactor<Pose2>>(numPoses - 1, 0, step, poseNoise);
+
+  const KeyVector keys = values.keys();
+  const Matrix covariance =
+      graph.linearize(values)->hessian(Ordering(keys)).first.inverse();
+  KeyMatrixMap expected;
+  DenseIndex offset = 0;
+  for (const Key key : keys) {
+    const DenseIndex dim = values.at(key).dim();
+    expected[key] = covariance.block(offset, offset, dim, dim);
+    offset += dim;
+  }
+  const auto check = [&](const auto& source) {
+    for (const KeySet& query : {KeySet(keys), KeySet{3, 100, 200}}) {
+      const KeyMatrixMap actual = source.marginalCovariances(query);
+      LONGS_EQUAL(query.size(), actual.size());
+      for (const Key key : query) {
+        EXPECT(assert_equal(expected.at(key), actual.at(key), 1e-9));
+      }
+    }
+    EXPECT(source.marginalCovariances({}).empty());
+    CHECK_EXCEPTION(source.marginalCovariances({3, 999}), std::out_of_range);
+  };
+  check(Marginals(graph, values, Marginals::CHOLESKY));
+  check(Marginals(graph, values, Marginals::QR));
+  ISAM2 isam;
+  isam.update(graph, values);
+  check(isam);
+}
+
+/* ************************************************************************* */
 namespace marginals_hard_constraints {
 
 // Two points: a prior and a measurement with sigma 0.1 of the first, and the
@@ -515,6 +575,7 @@ bool covariancesEqual(const Matrix4& expected,
   const auto equal = [&expected](const auto& source) {
     const JointMarginal forward = source.jointMarginalCovariance({0, 1});
     const JointMarginal backward = source.jointMarginalCovariance({1, 0});
+    const KeyMatrixMap separate = source.marginalCovariances({0, 1});
     bool result = true;
     for (const Key i : {0, 1}) {
       for (const Key j : {0, 1}) {
@@ -523,6 +584,7 @@ bool covariancesEqual(const Matrix4& expected,
         result &= assert_equal(block, backward.at(i, j), 1e-10);
         if (i == j) {
           result &= assert_equal(block, source.marginalCovariance(i), 1e-10);
+          result &= assert_equal(block, separate.at(i), 1e-10);
         }
       }
     }
