@@ -26,6 +26,7 @@
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
 #include <array>
+#include <cassert>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -413,6 +414,8 @@ class NoiseModelFactorT
         values.at<ValueTypes>(this->keys_[I])...,
         JacobianFor<ValueTypes>(Eigen::Ref<Matrix>(system(I)))...);
     system(N).col(0) = b;
+    assert(system.full().allFinite() &&
+           "evaluateError left a non-finite residual or Jacobian entry");
     if (model && !model->isUnit()) model->WhitenSystem(system.full());
     return factor;
   }
@@ -446,7 +449,11 @@ class NoiseModelFactorT
    * For fixed dimensions, override with OptionalJacobian arguments instead.
    * Expose the other overloads with using Base::evaluateError and omit default
    * arguments on the override. Existing callers can still pass Matrix pointers
-   * or references. During linearization, the views refer to the final system.
+   * or references. During fixed-size linearization, the views refer to the
+   * final system. Write every requested coefficient, including structural
+   * zeros, on every return path. For example, call `H->setZero()` before
+   * filling only a few entries of a requested block. Debug builds check that
+   * the residual and all Jacobians are finite before whitening.
    *
    * If any of the optional Matrix reference arguments are specified, it should
    * compute both the function evaluation and its derivative(s) in the requested

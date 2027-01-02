@@ -70,10 +70,12 @@ JacobianFactor genericFactor(const SharedDiagonal& model = SharedDiagonal()) {
   return JacobianFactor(terms, kB, model);
 }
 
-// Direct assembly retains the fixed block widths and checks key count.
+// Direct assembly writes the entire system, including the right-hand side.
 TEST(FixedJacobianFactor, DirectAssembly) {
   Factor factor(kKeys);
-  EXPECT(factor.augmentedJacobian().isZero());
+#ifndef NDEBUG
+  EXPECT(factor.matrixObject().full().array().isNaN().all());
+#endif
   for (size_t i = 0; i < kJacobians.size(); ++i)
     factor.matrixObject()(i) = kJacobians[i];
   factor.matrixObject()(Factor::arity) = kB;

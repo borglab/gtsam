@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <memory>
 #include <type_traits>
 #include <utility>
@@ -211,8 +212,17 @@ struct FixedJacobianFactor : JacobianFactor {
                 "Fixed factor arity and dimensions must be positive");
 
   /**
-   * Construct a zero augmented system with the compile-time block dimensions.
-   * A factor can then write its derivatives directly into matrixObject().
+   * Allocate storage for direct assembly of the augmented system [A | b].
+   * Use this overload when computing Jacobians directly into the factor.
+   * If the blocks and right-hand side are already available, use the
+   * constructor below that takes them as arguments.
+   *
+   * The coefficients are uninitialized in Release and filled with quiet NaNs
+   * when assertions are enabled. Before using the factor, write every entry
+   * of each Jacobian block `matrixObject()(i)` in key order (zero-based) and
+   * the right-hand side `matrixObject()(arity)`. For partial writes or
+   * accumulation, call `matrixObject().full().setZero()` first, or clear just
+   * the affected blocks.
    *
    * @param keys One key per variable, in block order.
    * @param model Optional diagonal noise model with M rows.
@@ -222,7 +232,9 @@ struct FixedJacobianFactor : JacobianFactor {
   explicit FixedJacobianFactor(const KeyVector& keys,
                                const SharedDiagonal& model = {})
       : JacobianFactor(keys, VerticalBlockMatrix(dimensions, M, true), model) {
-    Ab_.matrix().setZero();
+#ifndef NDEBUG
+    Ab_.matrix().setConstant(std::numeric_limits<double>::quiet_NaN());
+#endif
   }
 
   /**
