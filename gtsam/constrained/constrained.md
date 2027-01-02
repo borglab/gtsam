@@ -49,6 +49,8 @@ It includes classes for representing constraints, building constrained problems,
   components are gauge-dependent. Extraction is shape-only, so compact D=1 Rot2
   and Vector2 blocks (both 2-by-1) require key-directed recovery when they
   appear in the same `Values` container.
+- [`QcqpProblem::certify`](https://github.com/borglab/gtsam/blob/develop/gtsam/constrained/QcqpProblem.h): Checks whether a local solution is a
+  global minimum without solving an SDP.
 
 D=1 QCQP vectors carry no homogenizing coordinate. Affine terms are stated
 directly: as linear and constant terms of a `QpCost`, as the linear term of a
@@ -59,6 +61,20 @@ The leading factor of `1/2` in row-space `QpCost` construction is intentional:
 it follows GTSAM's standard factor-error convention. To represent a QCQP
 objective written without the `1/2`, pass twice the row-space `Q` blocks to
 `QpCost`.
+
+`QcqpProblem::certify` takes a candidate for an equality-constrained vector
+QCQP, such as a Levenberg-Marquardt solution lifted with `insertQcqpValue`. It
+checks that the candidate is feasible, that some multipliers $\lambda$ make it a
+stationary point of the Lagrangian, and that the Lagrangian's Hessian
+$Q + 2\sum_m \lambda_m A_m$ is positive semidefinite. Together these prove that no
+feasible point has a lower cost. A failed check is inconclusive, and an SDP
+relaxation can then still give the answer. The constraint gradients must be
+independent. Those that `QcqpProblem(graph)` creates for Pose2, Rot3 and Pose3
+are not, and `certify` reports `RankDeficient` for them. The
+`QcqpCertificateFixture` in `tests/testQcqpProblem.cpp` states an independent set
+for Pose3, with the first pose fixed. Tighten the error tolerances of
+Levenberg-Marquardt first, say to 1e-9, because its defaults can stop before the
+gradient passes the stationarity check.
 
 The rotation conversion has two tracks. Rot2 at `D=1` uses the exact minimal
 lift $[\cos\theta,\sin\theta]^\top$ and supports a sign-pinning hard prior.

@@ -1086,6 +1086,32 @@ TEST(RiemannianStaircase, LeastSquaresMultipliersMatchClosedFormOnOneVariable) {
   EXPECT_DOUBLES_EQUAL(0.0, ls.totalResidual, 1e-9);
 }
 
+// Adding trace(X X') = 2, the sum of the two unit-norm constraints, makes the
+// constraint gradients dependent. The multipliers are then not unique, but
+// S = 0 still is, and the least-norm multipliers are orthogonal to the
+// dependency.
+TEST(RiemannianStaircase, LeastSquaresMultipliersAllowDependentConstraints) {
+  const Key key = 0;
+  QcqpProblem qcqp = OneVariableProblem(Matrix2{{2.0, -0.7}, {-0.7, 1.5}}, 1.0);
+  qcqp.addConstraint(QuadraticConstraint::Equal(key, Matrix(I_2x2), 2.0));
+
+  for (int k = 0; k < 10; ++k) {
+    Values Y;
+    Y.insert(key, Matrix(traits<Rot2>::QcqpValue<3>(Rot2(0.3 * k))));
+    const auto layout = RiemannianStaircaseOptimizer::Layout::From(Y);
+
+    const auto ls =
+        RiemannianStaircaseOptimizer::leastSquaresMultipliers(qcqp, layout, Y);
+    const auto S = RiemannianStaircaseOptimizer::buildCertificate(qcqp, layout,
+                                                                  ls.lambdaEq);
+    EXPECT_DOUBLES_EQUAL(0.0, Matrix(S).norm(), 1e-9);
+    EXPECT_DOUBLES_EQUAL(0.0, ls.totalResidual, 1e-9);
+    // The unit-norm constraints come first, and the trace is last.
+    EXPECT_DOUBLES_EQUAL(ls.lambdaEq[0](0) + ls.lambdaEq[1](0),
+                         ls.lambdaEq[3](0), 1e-9);
+  }
+}
+
 // At a converged point the least-squares multipliers reproduce what the
 // augmented-Lagrangian solver reports, since both satisfy the same
 // stationarity conditions.
