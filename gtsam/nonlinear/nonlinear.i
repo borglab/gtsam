@@ -60,8 +60,8 @@ virtual class NonlinearFactorGraph {
   void resize(size_t size);
   size_t nrFactors() const;
   const std::shared_ptr<gtsam::NonlinearFactor> at(size_t idx) const;
-  void push_back(const gtsam::NonlinearFactorGraph& factors);
   void push_back(gtsam::NonlinearFactor* factor);
+  void push_back(const gtsam::NonlinearFactorGraph& factors);
   void add(gtsam::NonlinearFactor* factor);
   bool exists(size_t idx) const;
   gtsam::KeySet keys() const;

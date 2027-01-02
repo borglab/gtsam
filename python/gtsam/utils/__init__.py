@@ -1,12 +1,6 @@
-import hashlib
-import json
 import os
 from pathlib import Path, PurePosixPath
 import sys
-import tempfile
-from urllib.error import URLError
-from urllib.parse import quote
-from urllib.request import urlopen
 
 _DATA_EXTENSIONS = ("", ".graph", ".txt", ".out", ".xml", ".g2o")
 
@@ -41,10 +35,24 @@ def _resolve_manifest_target(name: str, files: dict):
     return (normalized, dir_files) if dir_files else (None, [])
 
 
+def urlopen(url):
+    """Opens `url`. Imports urllib.request only now, because that takes long."""
+    from urllib import request
+    return request.urlopen(url)
+
+
 def _fetch_from_manifest(name: str, package_path: Path):
     manifest_path = package_path / "data_manifest.json"
     if not manifest_path.is_file():
         return None
+
+    # Not at the top, so that `import gtsam` does not wait for them.
+    import hashlib
+    import json
+    import tempfile
+    from urllib.error import URLError
+    from urllib.parse import quote
+
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     files = manifest.get("files", {})
     target_rel, needed = _resolve_manifest_target(name, files)

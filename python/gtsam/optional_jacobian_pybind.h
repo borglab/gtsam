@@ -1,12 +1,26 @@
-#pragma once
+/* ----------------------------------------------------------------------------
 
-#include <pybind11/eigen.h>
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
+#pragma once
 
 #include <gtsam/base/Matrix.h>
 #include <gtsam/base/OptionalJacobian.h>
 
-#include <memory>
+#include <cstring>
+#include <optional>
+#include <type_traits>
+#include <utility>
 #include <vector>
+
+#include "python/gtsam/eigen_pybind.h"
 
 /* gtsam::OptionalMatrixVecType is std::vector<gtsam::Matrix>*, an input/output
  * argument used by NoiseModelFactor::unwhitenedError and by CustomFactor's
@@ -26,21 +40,36 @@ PYBIND11_MAKE_OPAQUE(std::vector<gtsam::Matrix>); // JacobianVector
 namespace pybind11 {
 namespace detail {
 
+/// Copies `value` to an array that the caller passed for it, if the shape fits.
+template <typename Type>
+void copyToArray(const Type& value, handle target) {
+  if (!isArrayOfDoubles(target)) return;
+  auto values = reinterpret_borrow<array>(target);
+  if (!values.writeable() || values.ndim() != 2) return;
+  if (values.shape(0) != value.rows() || values.shape(1) != value.cols()) return;
+  // NumPy permits byte strides and offsets that are not aligned for doubles.
+  auto* data = static_cast<char*>(values.mutable_data());
+  const auto* strides = values.strides();
+  for (ssize_t j = 0; j < value.cols(); ++j) {
+    for (ssize_t i = 0; i < value.rows(); ++i) {
+      std::memcpy(data + i * strides[0] + j * strides[1], &value(i, j),
+                  sizeof(double));
+    }
+  }
+}
+
 template <typename MatrixType>
 class MutableEigenArgument {
  public:
   bool load(handle source) {
     if (source.is_none()) return true;
-    if (!isinstance<array>(source)) return false;
+    if (!isArrayOfDoubles(source)) return false;
 
-    array_ = reinterpret_borrow<array>(source);
-    if (!array_.writeable() || !array_.dtype().is(dtype::of<double>()) ||
-        array_.ndim() != 2) {
-      return false;
-    }
+    const auto values = reinterpret_borrow<array>(source);
+    if (!values.writeable() || values.ndim() != 2) return false;
 
-    const ssize_t rows = array_.shape(0);
-    const ssize_t cols = array_.shape(1);
+    const ssize_t rows = values.shape(0);
+    const ssize_t cols = values.shape(1);
     if constexpr (MatrixType::RowsAtCompileTime != Eigen::Dynamic) {
       if (rows != MatrixType::RowsAtCompileTime) return false;
     }
@@ -49,187 +78,80 @@ class MutableEigenArgument {
     }
 
     matrix_.resize(rows, cols);
-    copyFromPython();
-    has_value_ = true;
+    // Avoid dereferencing an unaligned double in a NumPy view.
+    const auto* data = static_cast<const char*>(values.data());
+    const auto* strides = values.strides();
+    for (ssize_t col = 0; col < cols; ++col) {
+      for (ssize_t row = 0; row < rows; ++row) {
+        std::memcpy(&matrix_(row, col),
+                    data + row * strides[0] + col * strides[1],
+                    sizeof(double));
+      }
+    }
+    array_ = reinterpret_borrow<object>(source);
     return true;
   }
 
   ~MutableEigenArgument() {
-    if (has_value_ && matrix_.rows() == array_.shape(0) &&
-        matrix_.cols() == array_.shape(1)) {
-      copyToPython();
-    }
+    if (hasValue()) copyToArray(matrix_, array_);
   }
 
-  bool hasValue() const { return has_value_; }
+  bool hasValue() const { return static_cast<bool>(array_); }
   MatrixType& matrix() { return matrix_; }
 
  private:
-  void copyFromPython() {
-    const buffer_info info = array_.request();
-    const auto* data = static_cast<const char*>(info.ptr);
-    for (ssize_t row = 0; row < info.shape[0]; ++row) {
-      for (ssize_t col = 0; col < info.shape[1]; ++col) {
-        matrix_(row, col) = *reinterpret_cast<const double*>(
-            data + row * info.strides[0] + col * info.strides[1]);
-      }
-    }
-  }
-
-  void copyToPython() {
-    const buffer_info info = array_.request();
-    auto* data = static_cast<char*>(info.ptr);
-    for (ssize_t row = 0; row < info.shape[0]; ++row) {
-      for (ssize_t col = 0; col < info.shape[1]; ++col) {
-        *reinterpret_cast<double*>(data + row * info.strides[0] +
-                                   col * info.strides[1]) = matrix_(row, col);
-      }
-    }
-  }
-
-  array array_;
+  object array_;  // not py::array, which would create an empty array
   MatrixType matrix_;
-  bool has_value_ = false;
 };
 
+/// A dynamic vector or matrix can also be an output argument: the array gets
+/// the result if C++ takes a pointer, which may be None, or a reference that is
+/// not const.
 template <typename EigenType>
-struct MutableEigenCaster {
+struct MutableEigenCaster : DirectEigenCaster<EigenType> {
   using Type = EigenType;
-  using Scalar = typename Type::Scalar;
-  using props = EigenProps<Type>;
+
+  template <typename T>
+  using cast_op_type =
+      conditional_t<std::is_same<T, const Type&>::value, const Type&,
+                    movable_cast_op_type<T>>;
 
   bool load(handle source, bool convert) {
-    if (source.is_none()) {
-      is_none_ = true;
-      return true;
-    }
-    if (!convert && !isinstance<array_t<Scalar>>(source)) return false;
-
-    auto buffer = array::ensure(source);
-    if (!buffer || buffer.ndim() < 1 || buffer.ndim() > 2) return false;
-
-    auto fits = props::conformable(buffer);
-    if (!fits) return false;
-
-    value_ = Type(fits.rows, fits.cols);
-    auto reference = reinterpret_steal<array>(eigen_ref_array<props>(value_));
-    if (buffer.ndim() == 1) {
-      reference = reference.squeeze();
-    } else if (reference.ndim() == 1) {
-      buffer = buffer.squeeze();
-    }
-
-    if (detail::npy_api::get().PyArray_CopyInto_(reference.ptr(),
-                                                  buffer.ptr()) < 0) {
-      PyErr_Clear();
-      return false;
-    }
-
-    if (isinstance<array>(source)) {
-      auto source_array = reinterpret_borrow<array>(source);
-      if (source_array.writeable() &&
-          source_array.dtype().is(dtype::of<Scalar>()) &&
-          source_array.ndim() == 2 && source_array.shape(0) == value_.rows() &&
-          source_array.shape(1) == value_.cols()) {
-        source_array_ = std::move(source_array);
-        write_back_ = true;
-      }
-    }
-    return true;
+    source_ = reinterpret_borrow<object>(source);
+    return source.is_none() ||
+           DirectEigenCaster<Type>::load(source, convert);
   }
 
   ~MutableEigenCaster() {
-    if (!write_back_ || value_.rows() != source_array_.shape(0) ||
-        value_.cols() != source_array_.shape(1)) {
-      return;
-    }
-    const buffer_info info = source_array_.request();
-    auto* data = static_cast<char*>(info.ptr);
-    for (ssize_t row = 0; row < info.shape[0]; ++row) {
-      for (ssize_t col = 0; col < info.shape[1]; ++col) {
-        *reinterpret_cast<Scalar*>(data + row * info.strides[0] +
-                                   col * info.strides[1]) = value_(row, col);
-      }
-    }
+    if (write_back_) copyToArray(this->value_, source_);
+  }
+
+  operator Type*() {
+    write_back_ = !source_.is_none();
+    return write_back_ ? &this->value_ : nullptr;
+  }
+  operator Type&() {
+    rejectNoneForValue();
+    write_back_ = true;
+    return this->value_;
+  }
+  operator const Type&() {
+    rejectNoneForValue();
+    return this->value_;
+  }
+  operator Type&&() && {
+    rejectNoneForValue();
+    return std::move(this->value_);
   }
 
  private:
-  template <typename CType>
-  static handle cast_impl(CType* source, return_value_policy policy,
-                          handle parent) {
-    if (!source) return none().release();
-    switch (policy) {
-      case return_value_policy::take_ownership:
-      case return_value_policy::automatic:
-        return eigen_encapsulate<props>(source);
-      case return_value_policy::move:
-        return eigen_encapsulate<props>(new CType(std::move(*source)));
-      case return_value_policy::copy:
-        return eigen_array_cast<props>(*source);
-      case return_value_policy::reference:
-      case return_value_policy::automatic_reference:
-        return eigen_ref_array<props>(*source);
-      case return_value_policy::reference_internal:
-        return eigen_ref_array<props>(*source, parent);
-      default:
-        throw cast_error("unhandled return_value_policy");
-    }
-  }
-
   void rejectNoneForValue() const {
-    if (is_none_) {
+    if (source_.is_none()) {
       throw cast_error("None is only valid for an optional Matrix pointer");
     }
   }
 
- public:
-  static handle cast(Type&& source, return_value_policy, handle parent) {
-    return cast_impl(&source, return_value_policy::move, parent);
-  }
-  static handle cast(const Type&& source, return_value_policy, handle parent) {
-    return cast_impl(&source, return_value_policy::move, parent);
-  }
-  static handle cast(Type& source, return_value_policy policy, handle parent) {
-    if (policy == return_value_policy::automatic ||
-        policy == return_value_policy::automatic_reference) {
-      policy = return_value_policy::copy;
-    }
-    return cast_impl(&source, policy, parent);
-  }
-  static handle cast(const Type& source, return_value_policy policy,
-                     handle parent) {
-    if (policy == return_value_policy::automatic ||
-        policy == return_value_policy::automatic_reference) {
-      policy = return_value_policy::copy;
-    }
-    return cast_impl(&source, policy, parent);
-  }
-  static handle cast(Type* source, return_value_policy policy, handle parent) {
-    return cast_impl(source, policy, parent);
-  }
-  static handle cast(const Type* source, return_value_policy policy,
-                     handle parent) {
-    return cast_impl(source, policy, parent);
-  }
-
-  static constexpr auto name = props::descriptor;
-
-  operator Type*() { return is_none_ ? nullptr : &value_; }
-  operator Type&() {
-    this->rejectNoneForValue();
-    return value_;
-  }
-  operator Type&&() && {
-    this->rejectNoneForValue();
-    return std::move(value_);
-  }
-  template <typename T>
-  using cast_op_type = movable_cast_op_type<T>;
-
- private:
-  Type value_;
-  array source_array_;
-  bool is_none_ = false;
+  object source_;
   bool write_back_ = false;
 };
 
@@ -248,14 +170,14 @@ struct type_caster<gtsam::OptionalJacobian<Rows, Cols>> {
   bool load(handle source, bool) {
     if (!argument_.load(source)) return false;
     if (argument_.hasValue()) {
-      value_ = std::make_unique<Type>(argument_.matrix());
+      value_.emplace(argument_.matrix());
     } else {
-      value_ = std::make_unique<Type>();
+      value_.emplace();
     }
     return true;
   }
 
-  operator Type*() { return value_.get(); }
+  operator Type*() { return &*value_; }
   operator Type&() { return *value_; }
 
   // OptionalJacobian is an input/output argument. Casting is only needed to
@@ -268,7 +190,7 @@ struct type_caster<gtsam::OptionalJacobian<Rows, Cols>> {
 
  private:
   MutableEigenArgument<Matrix> argument_;
-  std::unique_ptr<Type> value_;
+  std::optional<Type> value_;
 };
 
 }  // namespace detail

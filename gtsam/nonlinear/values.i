@@ -85,14 +85,18 @@ class Values {
   void insert(gtsam::Key j, const gtsam::Point2& point2);
   void insert(gtsam::Key j, const gtsam::Point3& point3);
   void insertPoint3(gtsam::Key j, const gtsam::Point3& point3);
+  // Common types first, because Python tries the functions in this order.
+  void insert(gtsam::Key j, const double& c);
+  void insert(gtsam::Key j, const gtsam::Pose3& pose3);
+  void insert(gtsam::Key j, const gtsam::Pose2& pose2);
+  void insert(gtsam::Key j, const gtsam::Rot3& rot3);
+  void insert(gtsam::Key j, const gtsam::NavState& nav_state);
+  void insert(gtsam::Key j, const gtsam::imuBias::ConstantBias& constant_bias);
   void insert(gtsam::Key j, const gtsam::Gal3& T);
   void insert(gtsam::Key j, const gtsam::Se23& T);
   void insert(gtsam::Key j, const gtsam::ExtendedPose3d& T);
-  void insert(gtsam::Key j, const gtsam::Pose2& pose2);
-  void insert(gtsam::Key j, const gtsam::Pose3& pose3);
   void insert(gtsam::Key j, const gtsam::Vector6& pose3tangent);
   void insert(gtsam::Key j, const gtsam::Rot2& rot2);
-  void insert(gtsam::Key j, const gtsam::Rot3& rot3);
   void insert(gtsam::Key j, const gtsam::Similarity2& similarity2);
   void insert(gtsam::Key j, const gtsam::Similarity3& similarity3);
   void insert(gtsam::Key j, const gtsam::SL4& H);
@@ -123,9 +127,6 @@ class Values {
   void insert(gtsam::Key j, const gtsam::PinholePose<gtsam::Cal3Fisheye>& camera);
   void insert(gtsam::Key j, const gtsam::PinholePose<gtsam::Cal3Unified>& camera);
   void insert(gtsam::Key j, const gtsam::SphericalCamera& camera);
-  void insert(gtsam::Key j, const gtsam::imuBias::ConstantBias& constant_bias);
-  void insert(gtsam::Key j, const gtsam::NavState& nav_state);
-  void insert(gtsam::Key j, const double& c);
   // MATLAB scalars also match the one-element Vector overload of insert().
   void insertDouble(gtsam::Key j, double c);
 
@@ -135,14 +136,18 @@ class Values {
   void update(gtsam::Key j, const gtsam::Matrix& matrix);
   void update(gtsam::Key j, const gtsam::Point2& point2);
   void update(gtsam::Key j, const gtsam::Point3& point3);
+  // Common types first, because Python tries the functions in this order.
+  void update(gtsam::Key j, const double& c);
+  void update(gtsam::Key j, const gtsam::Pose3& pose3);
+  void update(gtsam::Key j, const gtsam::Pose2& pose2);
+  void update(gtsam::Key j, const gtsam::Rot3& rot3);
+  void update(gtsam::Key j, const gtsam::NavState& nav_state);
+  void update(gtsam::Key j, const gtsam::imuBias::ConstantBias& constant_bias);
   void update(gtsam::Key j, const gtsam::Gal3& T);
   void update(gtsam::Key j, const gtsam::Se23& T);
   void update(gtsam::Key j, const gtsam::ExtendedPose3d& T);
-  void update(gtsam::Key j, const gtsam::Pose2& pose2);
-  void update(gtsam::Key j, const gtsam::Pose3& pose3);
   void update(gtsam::Key j, const gtsam::Vector6& pose3tangent);
   void update(gtsam::Key j, const gtsam::Rot2& rot2);
-  void update(gtsam::Key j, const gtsam::Rot3& rot3);
   void update(gtsam::Key j, const gtsam::Similarity2& similarity2);
   void update(gtsam::Key j, const gtsam::Similarity3& similarity3);
   void update(gtsam::Key j, const gtsam::SL4& H);
@@ -173,9 +178,6 @@ class Values {
   void update(gtsam::Key j, const gtsam::PinholePose<gtsam::Cal3Fisheye>& camera);
   void update(gtsam::Key j, const gtsam::PinholePose<gtsam::Cal3Unified>& camera);
   void update(gtsam::Key j, const gtsam::SphericalCamera& camera);
-  void update(gtsam::Key j, const gtsam::imuBias::ConstantBias& constant_bias);
-  void update(gtsam::Key j, const gtsam::NavState& nav_state);
-  void update(gtsam::Key j, const double& c);
 
   // The order is important: gtsam::Vector has to precede Point2/Point3 so `atVector`
   // can work for those fixed-size vectors.
@@ -183,14 +185,18 @@ class Values {
   void insert_or_assign(gtsam::Key j, const gtsam::Matrix& matrix);
   void insert_or_assign(gtsam::Key j, const gtsam::Point2& point2);
   void insert_or_assign(gtsam::Key j, const gtsam::Point3& point3);
+  // Common types first, because Python tries the functions in this order.
+  void insert_or_assign(gtsam::Key j, const double& c);
+  void insert_or_assign(gtsam::Key j, const gtsam::Pose3& pose3);
+  void insert_or_assign(gtsam::Key j, const gtsam::Pose2& pose2);
+  void insert_or_assign(gtsam::Key j, const gtsam::Rot3& rot3);
+  void insert_or_assign(gtsam::Key j, const gtsam::NavState& nav_state);
+  void insert_or_assign(gtsam::Key j, const gtsam::imuBias::ConstantBias& constant_bias);
   void insert_or_assign(gtsam::Key j, const gtsam::Gal3& T);
   void insert_or_assign(gtsam::Key j, const gtsam::Se23& T);
   void insert_or_assign(gtsam::Key j, const gtsam::ExtendedPose3d& T);
-  void insert_or_assign(gtsam::Key j, const gtsam::Pose2& pose2);
-  void insert_or_assign(gtsam::Key j, const gtsam::Pose3& pose3);
   void insert_or_assign(gtsam::Key j, const gtsam::Vector6& pose3tangent);
   void insert_or_assign(gtsam::Key j, const gtsam::Rot2& rot2);
-  void insert_or_assign(gtsam::Key j, const gtsam::Rot3& rot3);
   void insert_or_assign(gtsam::Key j, const gtsam::Similarity2& similarity2);
   void insert_or_assign(gtsam::Key j, const gtsam::Similarity3& similarity3);
   void insert_or_assign(gtsam::Key j, const gtsam::SL4& H);
@@ -221,9 +227,6 @@ class Values {
   void insert_or_assign(gtsam::Key j, const gtsam::PinholePose<gtsam::Cal3Fisheye>& camera);
   void insert_or_assign(gtsam::Key j, const gtsam::PinholePose<gtsam::Cal3Unified>& camera);
   void insert_or_assign(gtsam::Key j, const gtsam::SphericalCamera& camera);
-  void insert_or_assign(gtsam::Key j, const gtsam::imuBias::ConstantBias& constant_bias);
-  void insert_or_assign(gtsam::Key j, const gtsam::NavState& nav_state);
-  void insert_or_assign(gtsam::Key j, const double& c);
 
   template <T = {gtsam::Vector,
                  gtsam::Matrix,
