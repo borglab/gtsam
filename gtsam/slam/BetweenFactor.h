@@ -115,8 +115,9 @@ namespace gtsam {
     /// @{
 
     /// evaluate error, returns vector of errors size of tangent space
-    ErrorVector evaluateError(const T& p1, const T& p2,
-			OptionalMatrixType H1, OptionalMatrixType H2) const override {
+    ErrorVector evaluateError(
+        const T& p1, const T& p2, typename Base::template Jacobian<1> H1,
+        typename Base::template Jacobian<2> H2) const override {
       T hx = traits<T>::Between(p1, p2, H1, H2); // h(x)
       // manifold equivalent of h(x)-z -> log(z,h(x))
 #ifdef GTSAM_SLOW_BUT_CORRECT_BETWEENFACTOR

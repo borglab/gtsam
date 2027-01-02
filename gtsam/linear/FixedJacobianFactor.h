@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <memory>
 #include <type_traits>
 #include <utility>
@@ -46,25 +47,11 @@ struct DimensionAt<0, Default, First, Rest...>
 /** Compile-time residual and variable dimensions for a factor of any arity. */
 template <typename OutputVec, typename... ValueTypes>
 struct FixedSizeDimensions {
-  inline constexpr static size_t arity = sizeof...(ValueTypes);
   inline constexpr static int M = traits<OutputVec>::dimension;
-  inline constexpr static std::array<int, arity + 1> dimensions{
-      M, traits<ValueTypes>::dimension...};
-  template <size_t I>
-  inline constexpr static int N = dimensions.at(I + 1);
   inline constexpr static bool allFixed =
       M != Eigen::Dynamic &&
       ((traits<ValueTypes>::dimension != Eigen::Dynamic) && ...);
 };
-
-/** Check dynamic Jacobian blocks against their compile-time dimensions. */
-template <typename Dimensions, size_t... Is>
-bool dimensionsMatch(const std::vector<Matrix>& jacobians,
-                     std::index_sequence<Is...>) {
-  return ((jacobians[Is].rows() == Dimensions::M &&
-           jacobians[Is].cols() == Dimensions::template N<Is>) &&
-          ...);
-}
 
 }  // namespace internal
 
@@ -224,11 +211,30 @@ struct FixedJacobianFactor : JacobianFactor {
   static_assert(arity > 0 && M > 0 && ((Ns > 0) && ...),
                 "Fixed factor arity and dimensions must be positive");
 
-  /// Allocate a zero system for direct assembly through matrixObject().
-  explicit FixedJacobianFactor(const KeyVector& keys)
-      : JacobianFactor(keys, VerticalBlockMatrix(dimensions, M, true),
-                       nullptr) {
-    Ab_.matrix().setZero();
+  /**
+   * Allocate storage for direct assembly of the augmented system [A | b].
+   * Use this overload when computing Jacobians directly into the factor.
+   * If the blocks and right-hand side are already available, use the
+   * constructor below that takes them as arguments.
+   *
+   * The coefficients are uninitialized in Release and filled with quiet NaNs
+   * when assertions are enabled. Before using the factor, write every entry
+   * of each Jacobian block `matrixObject()(i)` in key order (zero-based) and
+   * the right-hand side `matrixObject()(arity)`. For partial writes or
+   * accumulation, call `matrixObject().full().setZero()` first, or clear just
+   * the affected blocks.
+   *
+   * @param keys One key per variable, in block order.
+   * @param model Optional diagonal noise model with M rows.
+   * @throws std::invalid_argument if the key count differs from the arity.
+   * @throws InvalidNoiseModel if the model dimension differs from M.
+   */
+  explicit FixedJacobianFactor(const KeyVector& keys,
+                               const SharedDiagonal& model = {})
+      : JacobianFactor(keys, VerticalBlockMatrix(dimensions, M, true), model) {
+#ifndef NDEBUG
+    Ab_.matrix().setConstant(std::numeric_limits<double>::quiet_NaN());
+#endif
   }
 
   /**
@@ -332,23 +338,4 @@ template <int M, int... Ns>
 struct traits<FixedJacobianFactor<M, Ns...>>
     : Testable<FixedJacobianFactor<M, Ns...>> {};
 
-namespace internal {
-
-/** Construct the fixed-size Jacobian factor for a dimension pack. */
-template <int M, int... Ns>
-struct FixedJacobianFactorFactory {
-  /// Whether every factor dimension is fixed at compile time.
-  inline constexpr static bool available =
-      M != Eigen::Dynamic && ((Ns != Eigen::Dynamic) && ...);
-
-  /// Construct a fixed-size factor behind the GaussianFactor interface.
-  static std::shared_ptr<GaussianFactor> create(
-      const KeyVector& keys, const std::vector<Matrix>& jacobians,
-      const Vector& b, const SharedDiagonal& model) {
-    return std::make_shared<FixedJacobianFactor<M, Ns...>>(keys, jacobians, b,
-                                                           model);
-  }
-};
-
-}  // namespace internal
 }  // namespace gtsam

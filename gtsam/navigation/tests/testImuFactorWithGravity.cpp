@@ -18,6 +18,7 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/TestableAssertions.h>
 #include <gtsam/base/numericalDerivative.h>
+#include <gtsam/linear/FixedJacobianFactor.h>
 #include <gtsam/navigation/CombinedImuFactor.h>  // for TEST_PIM's CombinedPIM
 #include <gtsam/navigation/ImuFactorWithGravity.h>
 #include <gtsam/nonlinear/LevenbergMarquardtOptimizer.h>
@@ -45,6 +46,19 @@ static const double deltaT = 1.0;
 static const Pose3 x2(Rot3::RzRyRx(M_PI / 12.0 + w, M_PI / 6.0, M_PI / 4.0),
     Point3(5.5, 1.0, 0));
 static const Vector3 v2(Vector3(0.5, 0.0, 0.0));
+
+// Compare all six whitened blocks and the right-hand side in factor key order.
+template <int GravityDim>
+bool matchesDirectLinearization(const NoiseModelFactor& factor,
+                                const Values& values) {
+  using Fixed = FixedJacobianFactor<9, 6, 3, 6, 3, 6, GravityDim>;
+  const auto direct =
+      std::dynamic_pointer_cast<Fixed>(factor.linearize(values));
+  const auto generic = factor.NoiseModelFactor::linearize(values);
+  return direct && direct->keys() == generic->keys() &&
+         assert_equal(generic->augmentedJacobian(), direct->augmentedJacobian(),
+                      1e-12);
+}
 } // namespace common
 /* ************************************************************************* */
 
@@ -84,6 +98,8 @@ TEST_PIM(ImuFactorWithGravity, DirectionJacobians) {
   ImuFactorWithGravityT<PIM, Unit3> lunar(X(1), V(1), X(2), V(2), B(1), G(0),
                                           pim, 1.62);
   EXPECT_CORRECT_FACTOR_JACOBIANS(lunar, values, 1e-7, 1e-3);
+  EXPECT(matchesDirectLinearization<2>(factor, values));
+  EXPECT(matchesDirectLinearization<2>(lunar, values));
 }
 
 /* ************************************************************************* */
@@ -107,6 +123,7 @@ TEST_PIM(ImuFactorWithGravity, VectorJacobians) {
   // Tilted direction and non-standard magnitude:
   values.insert(G(0), Point3(0.4, -0.6, -9.5));
   EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-7, 1e-3);
+  EXPECT(matchesDirectLinearization<3>(factor, values));
 }
 
 /* ************************************************************************* */

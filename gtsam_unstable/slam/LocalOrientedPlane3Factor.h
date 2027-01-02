@@ -104,9 +104,9 @@ public:
     * world frame.
     */
   Vector3 evaluateError(const Pose3& wTwi, const Pose3& wTwa,
-                        const OrientedPlane3& a_plane, OptionalMatrixType H1,
-                        OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override;
+                        const OrientedPlane3& a_plane,
+                        OptionalJacobian<3, 6> H1, OptionalJacobian<3, 6> H2,
+                        OptionalJacobian<3, 3> H3) const override;
 };
 
 }  // namespace gtsam

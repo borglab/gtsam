@@ -65,8 +65,8 @@ public:
 
   /** h(x)-z */
   Vector1 evaluateError(const Pose3& pose, const Point3& point,
-                        OptionalMatrixType H1,
-                        OptionalMatrixType H2) const override;
+                        OptionalJacobian<1, 6> H1,
+                        OptionalJacobian<1, 3> H2) const override;
 
   /** return the measured */
   inline double measured() const { return measured_; }

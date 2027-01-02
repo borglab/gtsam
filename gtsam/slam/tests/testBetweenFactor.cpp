@@ -174,8 +174,8 @@ class TestBinaryFactor : public NoiseModelFactorT<Vector2, Pose2, Point2> {
   bool active(const Values&) const override { return isActive_; }
 
   Vector2 evaluateError(const Pose2& pose, const Point2& point,
-                        OptionalMatrixType H1,
-                        OptionalMatrixType H2) const override {
+                        OptionalJacobian<2, 3> H1,
+                        OptionalJacobian<2, 2> H2) const override {
     if (H1) {
       *H1 = (Matrix23() << 1.0, 0.0, 0.0, 0.0, 1.0, 0.0).finished();
     }

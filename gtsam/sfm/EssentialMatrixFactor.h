@@ -178,8 +178,8 @@ class EssentialMatrixFactor2
    * @param d inverse depth d
    */
   Vector2 evaluateError(const EssentialMatrix& E, const double& d,
-                        OptionalMatrixType DE,
-                        OptionalMatrixType Dd) const override {
+                        OptionalJacobian<2, 5> DE,
+                        OptionalJacobian<2, 1> Dd) const override {
     // We have point x,y in image 1
     // Given a depth Z, the corresponding 3D point P1 = Z*(x,y,1) = (x,y,1)/d
     // We then convert to second camera by P2 = 1R2'*(P1-1T2)
@@ -200,7 +200,8 @@ class EssentialMatrixFactor2
     } else {
       // Calculate derivatives. TODO if slow: optimize with Mathematica
       //     3*2        3*3       3*3
-      Matrix D_1T2_dir, DdP2_rot, DP2_point;
+      Matrix32 D_1T2_dir;
+      Matrix3 DdP2_rot, DP2_point;
 
       Point3 _1T2 = E.direction().point3(D_1T2_dir);
       Point3 d1T2 = d * _1T2;
@@ -210,7 +211,7 @@ class EssentialMatrixFactor2
       pn = PinholeBase::Project(dP2, Dpn_dP2);
 
       if (DE) {
-        Matrix DdP2_E(3, 5);
+        Matrix35 DdP2_E;
         DdP2_E << DdP2_rot, -DP2_point * d * D_1T2_dir;  // (3*3), (3*3) * (3*2)
         *DE = f_ * Dpn_dP2 * DdP2_E;                     // (2*3) * (3*5)
       }
@@ -289,8 +290,8 @@ class EssentialMatrixFactor3 : public EssentialMatrixFactor2 {
    * @param d inverse depth d
    */
   Vector2 evaluateError(const EssentialMatrix& E, const double& d,
-                        OptionalMatrixType DE,
-                        OptionalMatrixType Dd) const override {
+                        OptionalJacobian<2, 5> DE,
+                        OptionalJacobian<2, 1> Dd) const override {
     if (!DE) {
       // Convert E from body to camera frame
       EssentialMatrix cameraE = cRb_ * E;
@@ -298,12 +299,10 @@ class EssentialMatrixFactor3 : public EssentialMatrixFactor2 {
       return Base::evaluateError(cameraE, d, OptionalNone, Dd);
     } else {
       // Version with derivatives
-      Matrix D_e_cameraE, D_cameraE_E;  // 2*5, 5*5
+      Matrix25 D_e_cameraE;
+      Matrix5 D_cameraE_E;
       EssentialMatrix cameraE = E.rotate(cRb_, D_cameraE_E);
-      // Using the pointer version of evaluateError since the Base class
-      // (EssentialMatrixFactor2) does not have the matrix reference version of
-      // evaluateError
-      Vector e = Base::evaluateError(cameraE, d, &D_e_cameraE, Dd);
+      const Vector2 e = Base::evaluateError(cameraE, d, D_e_cameraE, Dd);
       *DE = D_e_cameraE * D_cameraE_E;  // (2*5) * (5*5)
       return e;
     }
@@ -381,8 +380,8 @@ class EssentialMatrixFactor4
    * @return * Vector 1D vector of algebraic error
    */
   Vector1 evaluateError(const EssentialMatrix& E, const CALIBRATION& K,
-                        OptionalMatrixType HE,
-                        OptionalMatrixType HK) const override {
+                        typename Base::template Jacobian<1> HE,
+                        typename Base::template Jacobian<2> HK) const override {
     // converting from pixel coordinates to normalized coordinates cA and cB
     JacobianCalibration cA_H_K;  // dcA/dK
     JacobianCalibration cB_H_K;  // dcB/dK
@@ -483,10 +482,11 @@ class EssentialMatrixFactor5
    * @param H3 optional jacobian of error w.r.t Kb
    * @return * Vector 1D vector of algebraic error
    */
-  Vector1 evaluateError(const EssentialMatrix& E, const CALIBRATION& Ka,
-                        const CALIBRATION& Kb, OptionalMatrixType HE,
-                        OptionalMatrixType HKa,
-                        OptionalMatrixType HKb) const override {
+  Vector1 evaluateError(
+      const EssentialMatrix& E, const CALIBRATION& Ka, const CALIBRATION& Kb,
+      typename Base::template Jacobian<1> HE,
+      typename Base::template Jacobian<2> HKa,
+      typename Base::template Jacobian<3> HKb) const override {
     // converting from pixel coordinates to normalized coordinates cA and cB
     JacobianCalibration cA_H_Ka;  // dcA/dKa
     JacobianCalibration cB_H_Kb;  // dcB/dKb

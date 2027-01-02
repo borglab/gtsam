@@ -37,8 +37,8 @@ void OrientedPlane3Factor::print(const string& s,
 //***************************************************************************
 Vector3 OrientedPlane3Factor::evaluateError(const Pose3& pose,
                                             const OrientedPlane3& plane,
-                                            OptionalMatrixType H1,
-                                            OptionalMatrixType H2) const {
+                                            OptionalJacobian<3, 6> H1,
+                                            OptionalJacobian<3, 3> H2) const {
   Matrix36 predicted_H_pose;
   Matrix33 predicted_H_plane, error_H_predicted;
 

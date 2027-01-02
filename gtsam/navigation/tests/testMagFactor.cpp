@@ -22,11 +22,8 @@
 #include <gtsam/base/numericalDerivative.h>
 #include <gtsam/navigation/MagFactor.h>
 
-#include <GeographicLib/LocalCartesian.hpp>
-
 using namespace std;
 using namespace gtsam;
-using namespace GeographicLib;
 
 namespace {
 // Convert from Mag to ENU

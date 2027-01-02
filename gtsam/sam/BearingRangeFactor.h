@@ -83,9 +83,10 @@ class BearingRangeFactor
   }
 
   /// Evaluate the unwhitened bearing-range error and optional Jacobians.
-  ErrorVector evaluateError(const A1& a1, const A2& a2,
-                            OptionalMatrixType H1 = OptionalNone,
-                            OptionalMatrixType H2 = OptionalNone) const override {
+  ErrorVector evaluateError(
+      const A1& a1, const A2& a2,
+      typename Base::template Jacobian<1> H1 = OptionalNone,
+      typename Base::template Jacobian<2> H2 = OptionalNone) const override {
     constexpr int dimB = traits<B>::dimension;
     constexpr int dimR = traits<R>::dimension;
     constexpr int dim1 = traits<A1>::dimension;

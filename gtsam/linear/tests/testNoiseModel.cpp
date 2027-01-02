@@ -118,8 +118,7 @@ TEST(NoiseModel, AugmentedRobust) {
   EXPECT(checkSystem(*Robust::Create(asymmetric, noise),
                      weights.asDiagonal() * white));
   const auto mixed = Constrained::MixedSigmas(Vector3{2, 4, 0});
-  EXPECT(checkSystem(*Robust::Create(huber, mixed),
-                     Vector3{0.5, 0.5, 0.25}.asDiagonal() * white));
+  CHECK_EXCEPTION(Robust::Create(huber, mixed), std::invalid_argument);
 }
 
 // A downstream model can keep its existing overloads and inherit the fallback.
@@ -162,6 +161,42 @@ TEST(NoiseModel, AugmentedFallback) {
 
 }  // namespace augmented_whitening
 /* ************************************************************************* */
+// Both factories can produce a Constrained model with only soft rows.
+TEST(NoiseModel, RobustAcceptsSoftConstrainedRows) {
+  const auto huber = mEstimator::Huber::Create(1.0);
+  const SharedDiagonal smart = Diagonal::Sigmas(Vector2{1e-9, 2.});
+  const SharedDiagonal soft = Constrained::MixedSigmas(Vector2{1., 2.});
+  for (const auto& noise : {smart, soft}) {
+    CHECK(noise->isConstrained());
+    const Vector2 residual = noise->sigmas().cwiseProduct(Vector2{3., 4.});
+    const Vector2 expected = Vector2{3., 4.} / std::sqrt(5.);
+    const Robust direct(huber, noise);
+    EXPECT(assert_equal(expected, direct.whiten(residual), 1e-12));
+    const auto robust = Robust::Create(huber, noise);
+    EXPECT(assert_equal(expected, robust->whiten(residual), 1e-12));
+  }
+}
+
+// Robust weighting must never discard the hard-row mask.
+TEST(NoiseModel, RobustRejectsConstraints) {
+  const auto huber = mEstimator::Huber::Create(1.0);
+  const auto firstHard = Constrained::MixedSigmas(Vector2{0., 2.});
+  const auto lastHard = Constrained::MixedSigmas(Vector2{2., 0.});
+  const auto hard = Constrained::All(2);
+  for (const auto& noise : {firstHard, lastHard, hard}) {
+    CHECK_EXCEPTION(Robust(huber, noise), std::invalid_argument);
+    CHECK_EXCEPTION(Robust::Create(huber, noise), std::invalid_argument);
+  }
+  CHECK_EXCEPTION(Robust::Create(huber, nullptr), std::invalid_argument);
+  struct UnknownConstraint : augmented_whitening::CustomNoise {
+    bool isConstrained() const override { return true; }
+  };
+  CHECK_EXCEPTION(Robust::Create(huber, std::make_shared<UnknownConstraint>()),
+                  std::invalid_argument);
+  const auto soft = Diagonal::Sigmas(Vector2{2., 3.});
+  EXPECT(Robust::Create(huber, soft)->noise() == soft);
+}
+
 // Verifies sigmas for a correlated Gaussian square-root information matrix.
 TEST(NoiseModel, GaussianSigmasFromUpperTriangularInformation) {
   const Matrix22 sqrtInformation{{2.0, 1.0}, {0.0, 4.0}};

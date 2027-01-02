@@ -61,8 +61,8 @@ public:
 
   /** x1 + v*dt - x2 = 0, with optional derivatives */
   Vector1 evaluateError(const double& x1, const double& x2, const double& v,
-                        OptionalMatrixType H1, OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override {
+                        OptionalJacobian<1, 1> H1, OptionalJacobian<1, 1> H2,
+                        OptionalJacobian<1, 1> H3) const override {
     const size_t p = 1;
     if (H1) *H1 = Matrix::Identity(p,p);
     if (H2) *H2 = -Matrix::Identity(p,p);

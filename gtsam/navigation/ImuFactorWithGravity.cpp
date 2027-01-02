@@ -62,19 +62,21 @@ bool ImuFactorWithGravityT<PIM, GRAVITY>::equals(const NonlinearFactor& other,
 
 //------------------------------------------------------------------------------
 template <class PIM, class GRAVITY>
-Vector ImuFactorWithGravityT<PIM, GRAVITY>::evaluateError(const Pose3& pose_i,
-    const Vector3& vel_i, const Pose3& pose_j, const Vector3& vel_j,
-    const imuBias::ConstantBias& bias_i, const GRAVITY& gravity,
-    OptionalMatrixType H1, OptionalMatrixType H2, OptionalMatrixType H3,
-    OptionalMatrixType H4, OptionalMatrixType H5, OptionalMatrixType H6) const {
+Vector9 ImuFactorWithGravityT<PIM, GRAVITY>::evaluateError(
+    const Pose3& pose_i, const Vector3& vel_i, const Pose3& pose_j,
+    const Vector3& vel_j, const imuBias::ConstantBias& bias_i,
+    const GRAVITY& gravity, OptionalJacobian<9, 6> H1,
+    OptionalJacobian<9, 3> H2, OptionalJacobian<9, 6> H3,
+    OptionalJacobian<9, 3> H4, OptionalJacobian<9, 6> H5,
+    OptionalJacobian<9, traits<GRAVITY>::dimension> H6) const {
   typedef internal::GravityParametrization<GRAVITY> Parametrization;
   Eigen::Matrix<double, 3, Parametrization::dimension> D_gvec_gravity;
   const Vector3 n_gravity = Parametrization::vector(
       gravity, gravityMagnitude_, H6 ? &D_gvec_gravity : nullptr);
   Matrix93 D_r_gvec;
-  const Vector r = internal::preintegrationErrorAndJacobians(
-      pim_, pose_i, vel_i, pose_j, vel_j, bias_i, n_gravity, H1, H2, H3, H4,
-      H5, H6 ? &D_r_gvec : nullptr);
+  const Vector9 r = internal::preintegrationErrorAndJacobians(
+      pim_, pose_i, vel_i, pose_j, vel_j, bias_i, n_gravity, H1, H2, H3, H4, H5,
+      H6 ? &D_r_gvec : nullptr);
   if (H6) *H6 = D_r_gvec * D_gvec_gravity;
   return r;
 }
@@ -119,8 +121,9 @@ template <class PIM, class GRAVITY>
 Vector9 ImuFactor2WithGravityT<PIM, GRAVITY>::evaluateError(
     const NavState& state_i, const NavState& state_j,
     const imuBias::ConstantBias& bias_i, const GRAVITY& gravity,
-    OptionalMatrixType H1, OptionalMatrixType H2, OptionalMatrixType H3,
-    OptionalMatrixType H4) const {
+    OptionalJacobian<9, 9> H1, OptionalJacobian<9, 9> H2,
+    OptionalJacobian<9, 6> H3,
+    OptionalJacobian<9, traits<GRAVITY>::dimension> H4) const {
   typedef internal::GravityParametrization<GRAVITY> Parametrization;
   Eigen::Matrix<double, 3, Parametrization::dimension> D_gvec_gravity;
   const Vector3 n_gravity = Parametrization::vector(

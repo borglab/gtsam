@@ -119,9 +119,8 @@ public:
 
   /// Evaluate error h(x)-z and optionally derivatives
   Vector2 evaluateError(const Pose3& pose, const Vector3& landmark,
-                        OptionalMatrixType H1,
-                        OptionalMatrixType H2) const override {
-
+                        OptionalJacobian<2, 6> H1,
+                        OptionalJacobian<2, 3> H2) const override {
     if(H1) {
       (*H1) = numericalDerivative11<Vector, Pose3>(
           std::bind(&InvDepthFactorVariant3a::inverseDepthError, this,
@@ -248,10 +247,9 @@ public:
 
   /// Evaluate error h(x)-z and optionally derivatives
   Vector2 evaluateError(const Pose3& pose1, const Pose3& pose2,
-                        const Vector3& landmark, OptionalMatrixType H1,
-                        OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override {
-
+                        const Vector3& landmark, OptionalJacobian<2, 6> H1,
+                        OptionalJacobian<2, 6> H2,
+                        OptionalJacobian<2, 3> H3) const override {
     if(H1)
       (*H1) = numericalDerivative11<Vector, Pose3>(
           std::bind(&InvDepthFactorVariant3b::inverseDepthError, this,

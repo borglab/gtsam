@@ -83,8 +83,8 @@ class GTSAM_EXPORT BarometricFactor
 
     /// vector of errors
     Vector1 evaluateError(const Pose3& p, const double& b,
-                          OptionalMatrixType H,
-                          OptionalMatrixType H2) const override;
+                          OptionalJacobian<1, 6> H,
+                          OptionalJacobian<1, 1> H2) const override;
 
     inline const double& measurementIn() const { return nT_; }
 
