@@ -84,8 +84,8 @@ public:
 
   /** vector of errors */
   Vector5 evaluateError(const Pose3& p1, const Pose3& p2,
-                        OptionalMatrixType Hp1,
-                        OptionalMatrixType Hp2) const override;
+                        OptionalJacobian<5, 6> Hp1,
+                        OptionalJacobian<5, 6> Hp2) const override;
 
   /** return the measured */
   const EssentialMatrix& measured() const {

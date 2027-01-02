@@ -1466,6 +1466,33 @@ TEST_PIM(ImuFactor, CheckCovariance) {
 }
 
 /* ************************************************************************* */
+// Checks that a precise IMU keeps the correlation of position and velocity over
+// a short interval, where all covariances are far below 1e-9.
+TEST_PIM(ImuFactor, NoiseModelOfPreciseImu) {
+  auto params = testing::Params();
+  params->accelerometerCovariance = 2.5e-8 * I_3x3;  // 16 ug/sqrt(Hz)
+  params->gyroscopeCovariance = 7e-10 * I_3x3;       // 0.09 deg/sqrt(h)
+  params->integrationCovariance = Z_3x3;
+  PIM pim(params);
+  const Vector3 measuredAcc(0.1, 0.2, -9.8), measuredOmega(0.1, 0.0, 0.2);
+
+  // The covariance of a single measurement is singular, so its factor only
+  // keeps the variances.
+  pim.integrateMeasurement(measuredAcc, measuredOmega, 0.01);
+  const ImuFactorT<PIM> single(X(1), V(1), X(2), V(2), B(1), pim);
+  EXPECT(assert_equal(Vector(pim.residualCovariance().diagonal().cwiseSqrt()),
+                      single.noiseModel()->sigmas(), 1e-15));
+
+  for (int i = 1; i < 10; ++i)
+    pim.integrateMeasurement(measuredAcc, measuredOmega, 0.01);
+  const ImuFactorT<PIM> factor(X(1), V(1), X(2), V(2), B(1), pim);
+  const auto model =
+      std::dynamic_pointer_cast<noiseModel::Gaussian>(factor.noiseModel());
+  EXPECT(assert_equal(Matrix(1e9 * pim.residualCovariance()),
+                      Matrix(1e9 * model->covariance()), 1e-9));
+}
+
+/* ************************************************************************* */
 // Checks that comparing with another type of factor returns false.
 TEST(ImuFactor, EqualsOtherFactorType) {
   PreintegratedImuMeasurements pim(testing::Params());

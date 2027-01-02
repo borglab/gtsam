@@ -20,6 +20,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
 
 namespace gtsam {
 
@@ -36,9 +37,7 @@ Cal3::Cal3(const std::string& path) {
   const auto buffer = path + std::string("/calibration_info.txt");
   std::ifstream infile(buffer, std::ios::in);
 
-  if (infile && !infile.eof()) {
-    infile >> fx_ >> fy_ >> s_ >> u0_ >> v0_;
-  } else {
+  if (!(infile >> fx_ >> fy_ >> s_ >> u0_ >> v0_)) {
     throw std::runtime_error("Cal3: Unable to load the calibration");
   }
 

@@ -102,10 +102,13 @@ class GTSAM_EXPORT Cal3Bundler : public Cal3f {
                      OptionalJacobian<2, 2> Dp = {}) const;
 
   /**
-   * Convert a pixel coordinate to ideal coordinate xy
+   * Convert a pixel coordinate to ideal coordinate xy.
+   * The inverse follows the increasing radial branch from the optical axis.
    * @param pi point in image coordinates
    * @param Dcal optional 2*3 Jacobian wrpt Cal3Bundler parameters
    * @param Dp optional 2*2 Jacobian wrpt intrinsic coordinates
+   * @throws std::runtime_error if no solution is found on this branch
+   *         within the pixel tolerance.
    * @return point in intrinsic coordinates
    */
   Point2 calibrate(const Point2& pi, OptionalJacobian<2, 3> Dcal = {},

@@ -166,11 +166,7 @@ protected:
       Ab(size()).col(0) = traits<T>::Local(value, measured_);
     }
 
-    // Whiten the corresponding system, Ab already contains RHS
-    if (noiseModel_) {
-      Vector b = Ab(size()).col(0);  // need b to be valid for Robust noise models
-      noiseModel_->WhitenSystem(Ab.matrix(), b);
-    }
+    if (noiseModel_) noiseModel_->WhitenSystem(Ab.full());
 
     return factor;
   }

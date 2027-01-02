@@ -43,13 +43,13 @@ bool BarometricFactor::equals(const NonlinearFactor& expected,
 
 //***************************************************************************
 Vector1 BarometricFactor::evaluateError(const Pose3& p, const double& bias,
-                                        OptionalMatrixType H,
-                                        OptionalMatrixType H2) const {
-    Matrix tH;
-    Vector1 ret(p.translation(tH).z() + bias - nT_);
-    if (H) (*H) = tH.block<1, 6>(2, 0);
-    if (H2) (*H2) = Matrix{{1.0}};
-    return ret;
+                                        OptionalJacobian<1, 6> H,
+                                        OptionalJacobian<1, 1> H2) const {
+  Matrix36 Dtranslation;
+  const double altitude = p.translation(H ? &Dtranslation : nullptr).z();
+  if (H) *H = Dtranslation.row(2);
+  if (H2) H2->setIdentity();
+  return Vector1(altitude + bias - nT_);
 }
 
 }  // namespace gtsam

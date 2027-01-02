@@ -288,6 +288,11 @@ bool LevenbergMarquardtOptimizer::tryLambda(const GaussianFactorGraph& linear,
                << endl;
         }
       }
+      // Before the first accepted step there is no estimate to fall back on,
+      // and returning the initial values would look like a converged solution.
+      if (!systemSolvedSuccessfully && modifiedState->iterations == 0) {
+        throw IndeterminateSystemException(failedKey);
+      }
       return true;
     } else {
       return false;  // only case where we will keep trying

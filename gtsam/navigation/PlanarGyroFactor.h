@@ -201,7 +201,7 @@ class GTSAM_EXPORT PlanarGyroFactor
    * @return Vector3 err
    */
   Vector3 evaluateError(const Pose2& Pi, const Pose2& Pj, const double& bias,
-                        OptionalMatrixType H1, OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override;
+                        OptionalJacobian<3, 3> H1, OptionalJacobian<3, 3> H2,
+                        OptionalJacobian<3, 1> H3) const override;
 };
 }  // namespace gtsam

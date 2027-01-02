@@ -146,6 +146,13 @@ class NavState {
   void serialize() const;
 };
 
+// Lets Python and MATLAB archive Values with these types, see base.i.
+#include <gtsam/base/GenericValue.h>
+template <T = {gtsam::imuBias::ConstantBias, gtsam::NavState}>
+virtual class GenericValue : gtsam::Value {
+  void serializable() const;
+};
+
 #include <gtsam/navigation/PreintegratedRotation.h>
 virtual class PreintegratedRotationParams {
   PreintegratedRotationParams();
@@ -358,11 +365,11 @@ virtual class ImuFactor: gtsam::NoiseModelFactor {
       const gtsam::Vector3& vel_i,
       const gtsam::Pose3& pose_j, const gtsam::Vector3& vel_j,
       const gtsam::imuBias::ConstantBias& bias_i,
-      gtsam::OptionalMatrixType H1 = nullptr,
-      gtsam::OptionalMatrixType H2 = nullptr,
-      gtsam::OptionalMatrixType H3 = nullptr,
-      gtsam::OptionalMatrixType H4 = nullptr,
-      gtsam::OptionalMatrixType H5 = nullptr) const;
+      gtsam::OptionalJacobian<9, 6> H1 = nullptr,
+      gtsam::OptionalJacobian<9, 3> H2 = nullptr,
+      gtsam::OptionalJacobian<9, 6> H3 = nullptr,
+      gtsam::OptionalJacobian<9, 3> H4 = nullptr,
+      gtsam::OptionalJacobian<9, 6> H5 = nullptr) const;
 
   // enable serialization functionality
   void serialize() const;
@@ -382,9 +389,9 @@ virtual class ImuFactor2: gtsam::NoiseModelFactor {
   gtsam::Vector9 evaluateError(const gtsam::NavState& state_i,
                               const gtsam::NavState& state_j,
                               const gtsam::imuBias::ConstantBias& bias_i,
-                              gtsam::OptionalMatrixType H1 = nullptr,
-                              gtsam::OptionalMatrixType H2 = nullptr,
-                              gtsam::OptionalMatrixType H3 = nullptr) const;
+                              gtsam::OptionalJacobian<9, 9> H1 = nullptr,
+                              gtsam::OptionalJacobian<9, 9> H2 = nullptr,
+                              gtsam::OptionalJacobian<9, 6> H3 = nullptr) const;
 
   // enable serialization functionality
   void serialize() const;
@@ -433,9 +440,9 @@ virtual class GalileanImuFactor2: gtsam::NoiseModelFactor {
   gtsam::Vector9 evaluateError(
       const gtsam::NavState& state_i, const gtsam::NavState& state_j,
       const gtsam::imuBias::ConstantBias& bias_i,
-      gtsam::OptionalMatrixType H1 = nullptr,
-      gtsam::OptionalMatrixType H2 = nullptr,
-      gtsam::OptionalMatrixType H3 = nullptr) const;
+      gtsam::OptionalJacobian<9, 9> H1 = nullptr,
+      gtsam::OptionalJacobian<9, 9> H2 = nullptr,
+      gtsam::OptionalJacobian<9, 6> H3 = nullptr) const;
 
   // enable serialization functionality
   void serialize() const;
@@ -489,10 +496,10 @@ virtual class ImuFactor2WithGravityT : gtsam::NoiseModelFactor {
   gtsam::Vector9 evaluateError(const gtsam::NavState& state_i,
       const gtsam::NavState& state_j,
       const gtsam::imuBias::ConstantBias& bias_i, const GRAVITY& gravity,
-      gtsam::OptionalMatrixType H1 = nullptr,
-      gtsam::OptionalMatrixType H2 = nullptr,
-      gtsam::OptionalMatrixType H3 = nullptr,
-      gtsam::OptionalMatrixType H4 = nullptr) const;
+      gtsam::OptionalJacobian<9, 9> H1 = nullptr,
+      gtsam::OptionalJacobian<9, 9> H2 = nullptr,
+      gtsam::OptionalJacobian<9, 6> H3 = nullptr,
+      gtsam::This::Jacobian<4> H4 = nullptr) const;
 
   // enable serialization functionality
   void serialize() const;
@@ -980,42 +987,20 @@ virtual class NhcFactor : gtsam::NoiseModelFactor {
 
   NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
             const gtsam::Vector3& angularVelocity,
-            const gtsam::Vector3& leverArm, const gtsam::Rot3& rotation,
+            const gtsam::Pose3& body_P_vehicle,
             const gtsam::noiseModel::Base* model);
   NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
             const gtsam::Vector3& angularVelocity,
-            const gtsam::Vector3& leverArm, gtsam::Key pitchYawKey,
+            gtsam::Key vehicleFrameKey,
             const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            const gtsam::Vector3& leverArm, gtsam::Key pitchYawKey, const gtsam::Rot3& reference,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            gtsam::Key leverArmKey,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            gtsam::Key leverArmKey, const gtsam::Rot3& rotation,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            gtsam::Key leverArmKey, gtsam::Key pitchYawKey,
-            const gtsam::noiseModel::Base* model);
-  NhcFactor(gtsam::Key poseKey, gtsam::Key velocityKey,
-            const gtsam::Vector3& angularVelocity,
-            gtsam::Key leverArmKey, gtsam::Key pitchYawKey, const gtsam::Rot3& reference,
-            const gtsam::noiseModel::Base* model);
-
-  static gtsam::Rot3 MountRotation(
-      const gtsam::Vector2& mountPitchYawCorrection);
-  static gtsam::Rot3 MountRotation(
-      const gtsam::Vector2& mountPitchYawCorrection,
-      const gtsam::Rot3& mountRotation);
 
   // Standard Interface
   gtsam::Vector evaluateError(const gtsam::Pose3& pose,
                               const gtsam::Vector3& velocity) const;
+  gtsam::Vector evaluateError(const gtsam::Pose3& pose,
+                              const gtsam::Vector3& velocity,
+                              const gtsam::Pose3& body_P_vehicle) const;
+  const gtsam::Pose3& body_P_vehicle() const;
   const gtsam::Vector3& angularVelocity() const;
   const gtsam::Vector3& leverArm() const;
   const gtsam::Rot3& mountRotation() const;

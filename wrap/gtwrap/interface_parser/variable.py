@@ -32,7 +32,7 @@ class Variable:
     Vector3 kGravity;  // This is a global variable.
     ````
     """
-    rule = ((Type.rule ^ TemplatedType.rule)("ctype")  #
+    rule = ((TemplatedType.rule | Type.rule)("ctype")  #
             + IDENT("name")  #
             + Optional(EQUAL + DEFAULT_ARG)("default")  #
             + SEMI_COLON  #

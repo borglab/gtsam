@@ -124,6 +124,16 @@ add_custom_target(timing)
 
 # Implementations of this file's macros:
 
+# Disable optimization after applying configuration flags to speed up test builds.
+function(gtsam_apply_test_flags target)
+	gtsam_apply_build_flags(${target})
+	if(MSVC)
+		target_compile_options(${target} PRIVATE /Od)
+	else()
+		target_compile_options(${target} PRIVATE -O0)
+	endif()
+endfunction()
+
 macro(gtsamAddTestsGlob_impl groupName globPatterns excludedFiles linkLibraries)
 	#TODO(Varun) Building of tests should not depend on global gtsam flag
 	if(GTSAM_BUILD_TESTS)
@@ -172,8 +182,7 @@ macro(gtsamAddTestsGlob_impl groupName globPatterns excludedFiles linkLibraries)
 				add_executable(${script_name} ${script_src} ${script_headers})
 				target_link_libraries(${script_name} CppUnitLite ${linkLibraries})
 
-				# Apply user build flags from CMake cache variables:
-				gtsam_apply_build_flags(${script_name})
+				gtsam_apply_test_flags(${script_name})
 
 				# Add target dependencies
 				add_test(NAME ${script_name} COMMAND ${script_name})
@@ -221,8 +230,7 @@ macro(gtsamAddTestsGlob_impl groupName globPatterns excludedFiles linkLibraries)
 			add_executable(${target_name} "${script_srcs}" ${script_headers})
 			target_link_libraries(${target_name} CppUnitLite ${linkLibraries})
 
-			# Apply user build flags from CMake cache variables:
-			gtsam_apply_build_flags(${target_name})
+			gtsam_apply_test_flags(${target_name})
 
 			set_property(TARGET check_${groupName}_program PROPERTY FOLDER "Unit tests")
 

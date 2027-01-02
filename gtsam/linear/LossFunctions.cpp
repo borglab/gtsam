@@ -64,19 +64,19 @@ double GradShapeSquared(double csquared, double mu) { return csquared / mu; }
 /// Requires mu > 0; callers handle mu = 0 with the least-squares endpoint.
 double GradShape(double c, double mu) { return c / std::sqrt(mu); }
 
-template <class ForEachMatrix>
-void reweightImpl(const Base& model, Vector* error,
+// Compute weights before modifying any column, including the error itself.
+template <class Error, class ForEachMatrix>
+void reweightImpl(const Base& model, const Error& error,
                   ForEachMatrix&& forEachMatrix) {
   if (model.reweightScheme() == Base::Block) {
-    const double weight = model.sqrtWeight(error->norm());
-    forEachMatrix([weight](Matrix& matrix) { matrix *= weight; });
-    *error *= weight;
+    const double weight = model.sqrtWeight(error.norm());
+    forEachMatrix([weight](auto& matrix) { matrix *= weight; });
   } else {
-    const Vector weights = model.sqrtWeight(*error);
-    forEachMatrix([&weights](Matrix& matrix) {
+    const Vector weights = error.unaryExpr(
+        [&model](double value) { return model.sqrtWeight(value); });
+    forEachMatrix([&weights](auto& matrix) {
       matrix.array().colwise() *= weights.array();
     });
-    error->array() *= weights.array();
   }
 }
 }  // namespace
@@ -93,39 +93,47 @@ Vector Base::sqrtWeight(const Vector &error) const {
   return weight(error).cwiseSqrt();
 }
 
-// The following three functions re-weight block matrices and a vector
-// according to their weight implementation
+void Base::reweight(Eigen::Block<Matrix> Ab) const {
+  reweightImpl(*this, Ab.col(Ab.cols() - 1),
+               [&Ab](const auto& apply) { apply(Ab); });
+}
 
 void Base::reweight(Vector& error) const {
-  reweightImpl(*this, &error, [](const auto&) {});
+  reweightImpl(*this, error, [&error](const auto& apply) { apply(error); });
 }
 
 // Reweight n block matrices with one error vector
 void Base::reweight(vector<Matrix>& A, Vector& error) const {
-  reweightImpl(*this, &error, [&A](const auto& apply) {
+  reweightImpl(*this, error, [&A, &error](const auto& apply) {
     for (Matrix& matrix : A) apply(matrix);
+    apply(error);
   });
 }
 
 // Reweight one block matrix with one error vector
 void Base::reweight(Matrix& A, Vector& error) const {
-  reweightImpl(*this, &error, [&A](const auto& apply) { apply(A); });
+  reweightImpl(*this, error, [&A, &error](const auto& apply) {
+    apply(A);
+    apply(error);
+  });
 }
 
 // Reweight two block matrices with one error vector
 void Base::reweight(Matrix& A1, Matrix& A2, Vector& error) const {
-  reweightImpl(*this, &error, [&A1, &A2](const auto& apply) {
+  reweightImpl(*this, error, [&A1, &A2, &error](const auto& apply) {
     apply(A1);
     apply(A2);
+    apply(error);
   });
 }
 
 // Reweight three block matrices with one error vector
 void Base::reweight(Matrix& A1, Matrix& A2, Matrix& A3, Vector& error) const {
-  reweightImpl(*this, &error, [&A1, &A2, &A3](const auto& apply) {
+  reweightImpl(*this, error, [&A1, &A2, &A3, &error](const auto& apply) {
     apply(A1);
     apply(A2);
     apply(A3);
+    apply(error);
   });
 }
 

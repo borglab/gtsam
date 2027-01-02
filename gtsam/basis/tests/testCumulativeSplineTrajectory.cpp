@@ -9,9 +9,11 @@
 #include <gtsam/basis/CardinalSplineBasis.h>
 #include <gtsam/basis/CumulativeSplineTrajectory.h>
 #include <gtsam/basis/IrwinHall.h>
+#include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/nonlinear/Values.h>
+#include <gtsam/nonlinear/expressionTesting.h>
 
 using namespace gtsam;
 
@@ -159,6 +161,90 @@ TEST(CumulativeSplineTrajectory, ConstantValueSampling) {
   const Vector6 tangentRate = model.sampleTrajectoryDerivative(3.5);
   EXPECT_LONGS_EQUAL(6, tangentRate.size());
   EXPECT(tangentRate.allFinite());
+}
+
+// Verifies a robot that drives 1 m, turns left 90 degrees in place, and drives
+// 1 m ends at (1, 1), with or without a sample window. Adding the increments
+// before applying a single exponential would end at (1.273, 1.273) instead.
+TEST(CumulativeSplineTrajectory, Pose2TurnInPlace) {
+  CumulativeSplineTrajectory<Pose2> model;
+  model.addControlPoint(Pose2(0, 0, 0));
+  model.addControlPoint(Pose2(1, 0, 0));
+  model.addControlPoint(Pose2(1, 0, M_PI_2));
+  model.addControlPoint(Pose2(1, 1, M_PI_2));
+
+  // The last increment starts at time 3 and the cubic kernel has length 3, so
+  // every increment is complete at time 6.
+  const Pose2 expected(1, 1, M_PI_2);
+  EXPECT(assert_equal(expected, model.sampleTrajectory(6.0), kTolerance));
+  EXPECT(assert_equal(expected, model.sampleTrajectory(6.0, 5.0, 6.0),
+                      kTolerance));
+}
+
+// Verifies each weighted increment is applied as its own exponential, in order.
+TEST(CumulativeSplineTrajectory, Pose3Product) {
+  const KernelBase& kernel = kernels::IrwinHallCDF2;
+  const Values values;
+  const auto path = posePath();
+  CumulativeSplineTrajectory<Pose3> model(1.0, kernel, path);
+
+  for (int tick = 0; tick < 70; ++tick) {
+    const double time = tick / 10.0;
+    Pose3 expected = path.front().value(values);
+    for (size_t index = 1; index < path.size(); ++index) {
+      const Vector6 increment = Pose3::Logmap(
+          path[index - 1].value(values).between(path[index].value(values)));
+      const double weight =
+          kernel.evaluateDerivative(0, time - static_cast<double>(index), {});
+      expected = expected * Pose3::Expmap(weight * increment);
+    }
+    EXPECT(assert_equal(expected, model.sampleTrajectory(time), kTolerance));
+  }
+}
+
+// Verifies a rotating trajectory reaches the first and last control points.
+TEST(CumulativeSplineTrajectory, Pose3Bounds) {
+  const KernelBase& kernel = kernels::IrwinHallCDF2;
+  const Values values;
+  const auto path = posePath();
+  CumulativeSplineTrajectory<Pose3> model(1.0, kernel, path);
+
+  const double endTime =
+      static_cast<double>(path.size() - 1) + kernel.getLength();
+  EXPECT(assert_equal(path.front().value(values), model.sampleTrajectory(0.0),
+                      kTolerance));
+  EXPECT(assert_equal(path.back().value(values),
+                      model.sampleTrajectory(endTime), kTolerance));
+}
+
+// Verifies a window that starts after completed rotations matches the full
+// expression. Increments left out of the window must not change the sample.
+TEST(CumulativeSplineTrajectory, Pose3WindowTruncation) {
+  CumulativeSplineTrajectory<Pose3> model(1.0, kernels::IrwinHallCDF2,
+                                          posePath());
+
+  for (int tick = 50; tick < 60; ++tick) {
+    const double time = tick / 10.0;
+    EXPECT(assert_equal(model.sampleTrajectory(time),
+                        model.sampleTrajectory(time, 5.0, 6.0), kTolerance));
+  }
+}
+
+// Verifies the sample Jacobians for keyed control points and a keyed time.
+TEST(CumulativeSplineTrajectory, Pose3Jacobians) {
+  Values values;
+  CumulativeSplineTrajectory<Pose3> model;
+  const auto path = posePath();
+  for (size_t index = 0; index < path.size(); ++index) {
+    const Key poseKey = Symbol('x', index);
+    model.addControlPoint(Pose3_(poseKey));
+    values.insert(poseKey, path[index].value(Values()));
+  }
+  const Key timestampKey = Symbol('t', 0);
+  values.insert(timestampKey, 3.5);
+
+  const Pose3_ sample = model.sampleTrajectory(Double_(timestampKey));
+  EXPECT_CORRECT_EXPRESSION_JACOBIANS(sample, values, 1e-5, 1e-7);
 }
 
 bool derivativesMatch(double density) {

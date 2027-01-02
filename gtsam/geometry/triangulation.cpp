@@ -147,14 +147,21 @@ Point3 triangulateLOST(const std::vector<Pose3>& poses,
   return A_Qr.solve(b);
 }
 
+namespace {
+// Create 3D point from homogeneous coordinates. If the rays are exactly
+// parallel, the point can be at infinity and its distance is undetermined.
+Point3 pointFromHomogeneous(const Vector4& v) {
+  if (v[3] == 0.0) throw TriangulationUnderconstrainedException();
+  return Point3(v.head<3>() / v[3]);
+}
+}  // namespace
+
 Point3 triangulateDLT(
     const std::vector<Matrix34, Eigen::aligned_allocator<Matrix34>>&
         projection_matrices,
     const Point2Vector& measurements, double rank_tol) {
-  Vector4 v =
-      triangulateHomogeneousDLT(projection_matrices, measurements, rank_tol);
-  // Create 3D point from homogeneous coordinates
-  return Point3(v.head<3>() / v[3]);
+  return pointFromHomogeneous(
+      triangulateHomogeneousDLT(projection_matrices, measurements, rank_tol));
 }
 
 Point3 triangulateDLT(
@@ -162,10 +169,8 @@ Point3 triangulateDLT(
         projection_matrices,
     const std::vector<Unit3>& measurements, double rank_tol) {
   // contrary to previous triangulateDLT, this is now taking Unit3 inputs
-  Vector4 v =
-      triangulateHomogeneousDLT(projection_matrices, measurements, rank_tol);
-  // Create 3D point from homogeneous coordinates
-  return Point3(v.head<3>() / v[3]);
+  return pointFromHomogeneous(
+      triangulateHomogeneousDLT(projection_matrices, measurements, rank_tol));
 }
 
 /**
@@ -190,9 +195,12 @@ Point3 optimize(const NonlinearFactorGraph& graph, const Values& values,
   params.linearSolverType = NonlinearOptimizerParams::MULTIFRONTAL_CHOLESKY;
 
   LevenbergMarquardtOptimizer optimizer(graph, values, params);
-  Values result = optimizer.optimize();
-
-  return result.at<Point3>(landmarkKey);
+  try {
+    return optimizer.optimize().at<Point3>(landmarkKey);
+  } catch (const IndeterminateSystemException&) {
+    // For example, if the rays meet in a camera center.
+    throw TriangulationUnderconstrainedException();
+  }
 }
 
 }  // namespace gtsam

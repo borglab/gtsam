@@ -174,8 +174,7 @@ TEST(GaussMarkovFactor, correlatedDiscreteNoise) {
 }
 
 // Regression: a small correlated covariance keeps its correlation, although
-// its cross-covariance (about 5e-10) is below the threshold for treating a
-// covariance as diagonal.
+// its cross-covariance is only about 5e-10.
 TEST(GaussMarkovFactor, smallCorrelatedDiscreteNoise) {
   const Vector2 tau(10.0, 10.0);
   const Matrix2 continuous{{1e-6, 5e-7}, {5e-7, 1e-6}};
@@ -199,6 +198,17 @@ TEST(GaussMarkovFactor, diagonalDiscreteNoise) {
   const auto diagonal =
       std::dynamic_pointer_cast<noiseModel::Diagonal>(factor.noiseModel());
   EXPECT(diagonal != nullptr);
+}
+
+// A square root with a large entry isn't a constraint, so it is accepted.
+TEST(GaussMarkovFactor, largeSquareRoot) {
+  const Matrix2 R{{2.0, 1e-3}, {0.0, 1e10}};
+  const Matrix expected =
+      discreteCovariance(0.1, Vector2(10.0, 10.0),
+                         noiseModel::Gaussian::SqrtInformation(R, false));
+  const Matrix actual = discreteCovariance(
+      0.1, Vector2(10.0, 10.0), noiseModel::Gaussian::SqrtInformation(R));
+  EXPECT(assert_equal(expected, actual, 1e-12));
 }
 
 // A non-positive interval, a time constant of the wrong size, a zero,

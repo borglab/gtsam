@@ -67,47 +67,34 @@ TEST(GnssMeasurementBatch, RequiresCurrentVersion) {
   check(DopplerFactorArm());
   check(SingleDifferenceDopplerFactor());
   check(SingleDifferenceDopplerFactorArm());
+  check(DopplerPositionFactor());
+  check(DopplerPositionFactorArm());
+  check(SingleDifferenceDopplerPositionFactor());
+  check(SingleDifferenceDopplerPositionFactorArm());
 }
 
 /* ************************************************************************* */
-// GPS lever-arm factors: verify the measurement (nT_) and lever arm (bL_)
-// survive an obj/XML/binary serialization round-trip.
-TEST(GPSFactorArm, Serialization) {
-  SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-  GPSFactorArm factor(0, Point3(1.0, 2.0, 3.0), Point3(0.1, 0.2, 0.3), model);
-  EXPECT(equalsObj(factor));
-  EXPECT(equalsXML(factor));
-  EXPECT(equalsBinary(factor));
-}
-
-/* ************************************************************************* */
-// Preserves the pose and antenna calibration keys.
-TEST(GPSFactorArmCalib, Serialization) {
-  SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-  GPSFactorArmCalib factor(0, 1, Point3(1.0, 2.0, 3.0), model);
-  EXPECT(equalsObj(factor));
-  EXPECT(equalsXML(factor));
-  EXPECT(equalsBinary(factor));
-}
-
-/* ************************************************************************* */
-// Preserves the known antenna offset on a navigation state.
-TEST(GPSFactor2Arm, Serialization) {
-  SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-  GPSFactor2Arm factor(0, Point3(1.0, 2.0, 3.0), Point3(0.1, 0.2, 0.3), model);
-  EXPECT(equalsObj(factor));
-  EXPECT(equalsXML(factor));
-  EXPECT(equalsBinary(factor));
-}
-
-/* ************************************************************************* */
-// Preserves the navigation state and antenna calibration keys.
-TEST(GPSFactor2ArmCalib, Serialization) {
-  SharedNoiseModel model = noiseModel::Isotropic::Sigma(3, 0.25);
-  GPSFactor2ArmCalib factor(0, 1, Point3(1.0, 2.0, 3.0), model);
-  EXPECT(equalsObj(factor));
-  EXPECT(equalsXML(factor));
-  EXPECT(equalsBinary(factor));
+// Preserve fixed offsets and estimated keys in all three archive formats.
+TEST(GPSFactor, Serialization) {
+  const auto model = noiseModel::Isotropic::Sigma(3, 0.25);
+  const Point3 gps{1, 2, 3}, arm{0.1, 0.2, 0.3};
+  auto check = [&](const auto& factor) {
+    EXPECT(equalsObj(factor));
+    EXPECT(equalsXML(factor));
+    EXPECT(equalsBinary(factor));
+  };
+  check(GPSFactor(0, gps, model));
+  check(GPSFactor(0, gps, arm, model));
+  check(GPSFactor(0, gps, 1, model));
+  check(GPSFactor2(0, gps, model));
+  check(GPSFactor2(0, gps, arm, model));
+  check(GPSFactor2(0, gps, 1, model));
+#ifdef GTSAM_ALLOW_DEPRECATED_SINCE_V43
+  check(GPSFactorArm(0, gps, arm, model));
+  check(GPSFactorArmCalib(0, 1, gps, model));
+  check(GPSFactor2Arm(0, gps, arm, model));
+  check(GPSFactor2ArmCalib(0, 1, gps, model));
+#endif
 }
 
 /* ************************************************************************* */
@@ -799,6 +786,26 @@ TEST(DifferentialPseudorangeFactor, DeserializeEmptyIntoNonEmpty) {
   loaded.add(2, model, 2.5e7, 0.5);
   EXPECT_LONGS_EQUAL(1, loaded.epoch().size());
   EXPECT_LONGS_EQUAL(3, loaded.size());
+}
+
+/* ************************************************************************* */
+// Keep the state of every transmitter and the receiver frame.
+TEST(DopplerPositionFactor, Serialization) {
+  const auto check = [&](auto factor) {
+    factor.add(gnss::TransmitterRangeRate(kBase, Vector3::Zero(), -1e-9), 10.0,
+               0.5);
+    factor.add(gnss::TransmitterRangeRate(Point3(7e6, 0.0, 0.0),
+                                          Vector3(0.0, 0.0, 7500.0), 2e-9),
+               12.0, 0.7);
+    EXPECT(equalsObj(factor));
+    EXPECT(equalsXML(factor));
+    EXPECT(equalsBinary(factor));
+  };
+  const Pose3 nav(Rot3::RzRyRx(0.1, -0.2, 0.3), kBase);
+  check(DopplerPositionFactor(0, 1, 2, nav));
+  check(DopplerPositionFactorArm(0, 1, 2, kArm));
+  check(SingleDifferenceDopplerPositionFactor(0, 1));
+  check(SingleDifferenceDopplerPositionFactorArm(0, 1, kArm, nav));
 }
 
 /* ************************************************************************* */

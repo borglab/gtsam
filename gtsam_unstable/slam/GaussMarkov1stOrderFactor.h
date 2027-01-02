@@ -99,10 +99,9 @@ public:
   /** implement functions needed to derive from Factor */
 
   /** vector of errors */
-  ErrorVector evaluateError(const VALUE& p1, const VALUE& p2,
-                            OptionalMatrixType H1,
-                            OptionalMatrixType H2) const override {
-
+  ErrorVector evaluateError(
+      const VALUE& p1, const VALUE& p2, typename Base::template Jacobian<1> H1,
+      typename Base::template Jacobian<2> H2) const override {
     Vector v1( traits<VALUE>::Logmap(p1) );
     Vector v2( traits<VALUE>::Logmap(p2) );
 
@@ -176,14 +175,7 @@ private:
             (rate != 0.0 ? -std::expm1(-rate * delta_t) / rate : delta_t);
       }
     }
-    // Take the structure from the continuous model, not from the size of the
-    // entries: Q_d(i, j) is zero exactly where Q(i, j) is, whereas the smart
-    // constructor drops off-diagonal entries below an absolute 1e-9, which
-    // discards the correlation of a small Q.
-    if (std::dynamic_pointer_cast<noiseModel::Diagonal>(model)) {
-      return noiseModel::Diagonal::Variances(discrete.diagonal());
-    }
-    return noiseModel::Gaussian::Covariance(discrete, false);
+    return noiseModel::Gaussian::Covariance(discrete);
   }
 
 }; // \class GaussMarkov1stOrderFactor

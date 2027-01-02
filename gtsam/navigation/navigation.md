@@ -88,24 +88,31 @@ They differ in what they measure and which inputs they estimate:
 |---|---|---|
 | [`BodyVelocityFactor`](doc/BodyVelocityFactor.ipynb) | velocity; the noise model says which components | |
 | [`BodyVelocityFactorCalib`](doc/BodyVelocityFactor.ipynb) | the same | sensor pose and scale |
-| `NhcFactor` | zero lateral and vertical velocity | optional lever arm, mounting pitch and yaw, or both |
+| `NhcFactor` | zero lateral and vertical velocity | fixed or estimated vehicle frame |
 
-Pass a body-frame `Vector3` or its key for the lever arm. For the mounting,
-pass a fixed `Rot3` or a key for a `Vector2` correction in radians, ordered
-as pitch and yaw. An optional reference rotation follows the correction key.
-The effective rotation is `reference * Rz(yaw) * Ry(pitch)`.
+### Vehicle constraint frame calibration
 
-```python
-graph.add(gtsam.NhcFactor(x, v, omega, arm_key, pitch_yaw_key, reference, noise))
+The vehicle frame is a `Pose3` in body coordinates: its translation is the
+lever arm and its rotation defines the constraint axes.
+
+```cpp
+const gtsam::Pose3 body_P_vehicle(mountRotation, leverArm);
+graph.add(gtsam::NhcFactor(x, v, omega, body_P_vehicle, noise));  // Fixed
+
+initial.insert(key, body_P_vehicle);
+graph.add(gtsam::NhcFactor(x, v, omega, key, noise));  // Estimated
 ```
 
-The NHC archive format changed. Factors saved by earlier
-`develop` builds may need to be rebuilt from the original measurements and
-calibration parameters.
+Reuse one key for constant calibration, or connect per-epoch Pose3 keys
+with `BetweenFactor<Pose3>` for a random walk. NHC alone cannot observe all
+six degrees of freedom (e.g., roll about the forward axis). Use priors or
+independent measurements for poorly constrained components. A prior with
+nonzero sigmas does not fix components exactly.
 
-Reuse the same `arm_key` across epochs to estimate one fixed lever arm.
-For aligned body and vehicle frames, yaw alone constrains only the longitudinal
-offset. Roll motion also constrains the lateral and vertical offsets.
+The frame convention matches `BodyVelocityFactorCalib`; share a key only
+when both factors refer to the same physical frame. The fixed lever-arm and
+rotation constructor remains available; the old split estimation constructors
+are replaced by the keyed Pose3 constructor. Old NHC archives must be rebuilt.
 
 ### Magnetic Field Integration
 

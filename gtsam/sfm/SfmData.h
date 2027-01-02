@@ -45,18 +45,25 @@ struct GTSAM_EXPORT SfmData {
   /// @{
 
   /**
-   * @brief Parses a bundler output file and return result as SfmData instance.
-   * @param filename The name of the bundler file
-   * @param data SfM structure where the data is stored
-   * @return true if the parsing was successful, false otherwise
+   * @brief Parse a Bundler output file and return the result as SfmData.
+   * @param filename The name of the bundler file.
+   * @throws std::runtime_error if the file cannot be opened or a required
+   *         number cannot be read. Also thrown when the first row of
+   *         a camera rotation is all zeros, or a measurement camera index is
+   *         greater than or equal to the pose count.
+   * @return SfmData read from the file.
    */
   static SfmData FromBundlerFile(const std::string& filename);
 
   /**
    * @brief Parse a "Bundle Adjustment in the Large" (BAL) file and return
-   * result as SfmData instance.
+   * the result as SfmData.
    * @param filename The name of the BAL file.
-   * @return SfM structure where the data is stored.
+   * @throws std::runtime_error if the file cannot be opened or a required
+   *         number cannot be read. Also thrown when an observation
+   *         camera index is greater than or equal to the pose count, or its
+   *         point index is greater than or equal to the point count.
+   * @return SfmData read from the file.
    */
   static SfmData FromBalFile(const std::string& filename);
 
@@ -104,6 +111,8 @@ struct GTSAM_EXPORT SfmData {
    * @param model a noise model for projection errors
    * @param fixedCamera which camera to fix, if any (use std::nullopt if none)
    * @param fixedPoint which point to fix, if any (use std::nullopt if none)
+   * @throws std::out_of_range if a selected camera or point does not exist,
+   *         including index zero in an empty collection.
    * @return NonlinearFactorGraph
    */
   NonlinearFactorGraph sfmFactorGraph(
@@ -156,7 +165,8 @@ GTSAM_EXPORT SfmData readBal(const std::string& filename);
  * from a SfmData structure
  * @param filename The name of the BAL file to write
  * @param data SfM structure where the data is stored
- * @return true if the parsing was successful, false otherwise
+ * @return true if writing and closing the file succeeded, false otherwise.
+ *         A failed write can leave a partial file.
  */
 GTSAM_EXPORT bool writeBAL(const std::string& filename, const SfmData& data);
 
@@ -170,7 +180,8 @@ GTSAM_EXPORT bool writeBAL(const std::string& filename, const SfmData& data);
  * either Pose3 or PinholeCamera<Cal3Bundler> for the cameras, and should be
  * Point3 for the 3D points). Note: assumes that the keys are "i" for pose i
  * and "Symbol::('p',j)" for landmark j.
- * @return true if the parsing was successful, false otherwise
+ * @return true if writing and closing the file succeeded, false otherwise.
+ *         A failed write can leave a partial file.
  */
 GTSAM_EXPORT bool writeBALfromValues(const std::string& filename,
                                      const SfmData& data, const Values& values);

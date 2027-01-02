@@ -96,9 +96,9 @@ namespace gtsam {
     /** implement functions needed to derive from Factor */
 
     /** vector of errors */
-    ErrorVector evaluateError(const POSE& p1, const POSE& p2,
-                              OptionalMatrixType H1,
-                              OptionalMatrixType H2) const override {
+    ErrorVector evaluateError(
+        const POSE& p1, const POSE& p2, typename Base::template Jacobian<1> H1,
+        typename Base::template Jacobian<2> H2) const override {
       if(body_P_sensor_) {
         POSE hx;
         if(H1 || H2) {

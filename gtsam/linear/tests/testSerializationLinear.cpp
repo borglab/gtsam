@@ -438,7 +438,9 @@ TEST(Serialization, class_derived_from_fixed_size_factor) {
     double weight = 2.0;
   };
   GaussianFactorGraph graph;
-  graph.push_back(std::make_shared<Weighted>(KeyVector{0}));
+  auto factor = std::make_shared<Weighted>(KeyVector{0});
+  factor->matrixObject().full().setZero();
+  graph.push_back(factor);
   CHECK_EXCEPTION(serialize(graph), boost::archive::archive_exception);
 }
 

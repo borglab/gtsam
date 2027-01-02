@@ -99,8 +99,8 @@ class PoseToPointFactor
    */
   ErrorVector evaluateError(
       const POSE& w_T_b, const POINT& w_P,
-      OptionalMatrixType H1,
-      OptionalMatrixType H2) const override {
+      typename Base::template Jacobian<1> H1,
+      typename Base::template Jacobian<2> H2) const override {
     return w_T_b.transformTo(w_P, H1, H2) - measured_;
   }
 

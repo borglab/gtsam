@@ -115,15 +115,17 @@ def sat_pos_clk(ephs: Dict[int, List[dict]], prn: int, t_rx: float, pr_approx: f
     gtsam.gnss.geometricRange applies the first-order Sagnac Earth-rotation
     correction internally.
     """
+    # The pseudorange gives the transmission time on the satellite clock.
     t_tx = t_rx - pr_approx / C_LIGHT
     eph = min(ephs[prn], key=lambda e: abs(t_tx - e["toe"]))
 
-    # Clock bias (with relativistic term)
     dt_c = t_tx - eph["toc"]
     if dt_c > 302400: dt_c -= 604800
     elif dt_c < -302400: dt_c += 604800
+    clk = eph["af0"] + eph["af1"] * dt_c + eph["af2"] * dt_c * dt_c
 
-    tk = t_tx - eph["toe"]
+    # The orbit depends on GPS time, so remove the satellite clock bias.
+    tk = t_tx - clk - eph["toe"]
     if tk > 302400: tk -= 604800
     elif tk < -302400: tk += 604800
 
@@ -152,8 +154,7 @@ def sat_pos_clk(ephs: Dict[int, List[dict]], prn: int, t_rx: float, pr_approx: f
         y_orb * si,
     ])
     dt_rel = -4.442807633e-10 * eph["e"] * eph["sqrtA"] * sinE
-    clk = eph["af0"] + eph["af1"] * dt_c + eph["af2"] * dt_c * dt_c + dt_rel - eph["tgd"]
-    return pos_tx, clk
+    return pos_tx, clk + dt_rel - eph["tgd"]
 
 
 def parse_rinex_obs(path: str, max_epochs: int = 25) -> Tuple[np.ndarray, Dict[float, Dict[int, Dict[str, float]]]]:

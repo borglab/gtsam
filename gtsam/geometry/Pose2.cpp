@@ -18,9 +18,9 @@
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/concepts.h>
 #include <gtsam/geometry/Pose2.h>
+#include <gtsam/geometry/SO2.h>
 #include <gtsam/geometry/concepts.h>
 
-#include <cassert>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -81,36 +81,41 @@ bool Pose2::equals(const Pose2& q, double tol) const {
 }
 
 /* ************************************************************************* */
+// The right Jacobian J of Expmap, for which exp(xi + d) ~ exp(xi) * exp(J * d),
+// is [phi1(-z) phi2(-z)*i*u; 0 1] in complex form, with z = i*theta and
+// u = x + i*y. See doc/Jacobians.md and Chirikjian11book2, pg. 36. The argument
+// holds the coefficients of z, which are the conjugates of those of -z. For the
+// inverse coefficients, the result is the inverse of J.
+static Matrix3 rightJacobian(const so2::Coefficients& coefficients,
+                             const Vector3& xi) {
+  const so2::Complex a = std::conj(coefficients.phi1);
+  const so2::Complex b =
+      std::conj(coefficients.phi2) * so2::Complex(-xi[1], xi[0]);
+  Matrix3 J;  // GCC compiles this to faster code than Matrix3{{...}, ...}
+  J << a.real(), -a.imag(), b.real(),  //
+      a.imag(), a.real(), b.imag(),    //
+      0.0, 0.0, 1.0;
+  return J;
+}
+
+/* ************************************************************************* */
 Pose2 Pose2::Expmap(const Vector3& xi, OptionalJacobian<3, 3> H) {
-  assert(xi.size() == 3);
-  if (H) *H = Pose2::ExpmapDerivative(xi);
-  const Point2 v(xi(0),xi(1));
-  const double w = xi(2);
-  if (std::abs(w) < 1e-10)
-    return Pose2(xi[0], xi[1], xi[2]);
-  else {
-    const Rot2 R(Rot2::fromAngle(w));
-    const Point2 v_ortho = Rot2::fromCosSin(0., 1.) * v; // points towards rot center
-    const Point2 t = (v_ortho - R.rotate(v_ortho)) / w;
-    return Pose2(R, t);
-  }
+  const Rot2 R = Rot2::fromAngle(xi[2]);
+  const so2::Coefficients coefficients = so2::coefficients(xi[2], R.c(), R.s());
+  if (H) *H = rightJacobian(coefficients, xi);
+  return Pose2(R, so2::toMatrix(coefficients.phi1) * xi.head<2>());
 }
 
 /* ************************************************************************* */
 Vector3 Pose2::Logmap(const Pose2& p, OptionalJacobian<3, 3> H) {
-  if (H) *H = Pose2::LogmapDerivative(p);
   const Rot2& R = p.r();
-  const Point2& t = p.t();
-  double w = R.theta();
-  if (std::abs(w) < 1e-10)
-    return Vector3(t.x(), t.y(), w);
-  else {
-    double c_1 = R.c()-1.0, s = R.s();
-    double det = c_1*c_1 + s*s;
-    Point2 p = Rot2::fromCosSin(0., 1.) * (R.unrotate(t) - t);
-    Point2 v = (w/det) * p;
-    return Vector3(v.x(), v.y(), w);
-  }
+  const double theta = R.theta();
+  const so2::Coefficients inverse =
+      so2::inverseCoefficients(theta, R.c(), R.s());
+  Vector3 xi;
+  xi << so2::toMatrix(inverse.phi1) * p.t(), theta;
+  if (H) *H = rightJacobian(inverse, xi);
+  return xi;
 }
 
 /* ************************************************************************* */
@@ -163,59 +168,23 @@ Matrix3 Pose2::adjointMap(const Vector3& v) {
 }
 
 /* ************************************************************************* */
-Matrix3 Pose2::ExpmapDerivative(const Vector3& v) {
-  double alpha = v[2];
-  Matrix3 J;
-  if (std::abs(alpha) > 1e-5) {
-    // Chirikjian11book2, pg. 36
-    // ExpmapDerivative is the right Jacobian J_r: exp(v+dv) is approximated
-    // by exp(v)*exp(J_r(v)*dv). See Chirikjian11book2, pg. 36.
-    // cos(alpha)-1 is written with the half angle to avoid cancellation.
-    double sinHalfAlpha = sin(0.5*alpha);
-    double sZalpha = sin(alpha)/alpha;
-    double c_1Zalpha = -2*sinHalfAlpha*sinHalfAlpha/alpha;
-    double v1Zalpha = v[0]/alpha, v2Zalpha = v[1]/alpha;
-    J << sZalpha, -c_1Zalpha, v1Zalpha + v2Zalpha*c_1Zalpha - v1Zalpha*sZalpha,
-         c_1Zalpha, sZalpha, -v1Zalpha*c_1Zalpha + v2Zalpha - v2Zalpha*sZalpha,
-         0, 0, 1;
-  }
-  else {
-    // Thanks to Krunal: Apply L'Hospital rule to several times to
-    // compute the limits when alpha -> 0, plus the first-order terms in alpha
-    J << 1, 0.5*alpha, -0.5*v[1] + v[0]*alpha/6,
-        -0.5*alpha, 1, 0.5*v[0] + v[1]*alpha/6,
-        0, 0, 1;
-  }
-
-  return J;
+Matrix3 Pose2::ExpmapDerivative(const Vector3& xi) {
+  const double theta = xi[2];
+  return rightJacobian(so2::coefficients(theta, cos(theta), sin(theta)), xi);
 }
 
 /* ************************************************************************* */
-Matrix3 Pose2::LogmapDerivative(const Vector3& v) {
-  double alpha = v[2];
-  Matrix3 J;
-  if (std::abs(alpha) > 1e-5) {
-    double alphaInv = 1/alpha;
-    // Same as 0.5*sin(alpha)/(1-cos(alpha)), which loses precision as alpha -> 0.
-    double halfCotHalfAlpha = 0.5/tan(0.5*alpha);
-    double v1 = v[0], v2 = v[1];
-
-    J << alpha*halfCotHalfAlpha, -0.5*alpha, v1*alphaInv - v1*halfCotHalfAlpha + 0.5*v2,
-         0.5*alpha, alpha*halfCotHalfAlpha,  v2*alphaInv - 0.5*v1 - v2*halfCotHalfAlpha,
-         0, 0, 1;
-  }
-  else {
-    // Limits when alpha -> 0, plus the first-order terms in alpha
-    J << 1, -0.5*alpha, 0.5*v[1] + v[0]*alpha/12,
-        0.5*alpha, 1, -0.5*v[0] + v[1]*alpha/12,
-        0, 0, 1;
-  }
-  return J;
+Matrix3 Pose2::LogmapDerivative(const Vector3& xi) {
+  const double theta = xi[2];
+  return rightJacobian(so2::inverseCoefficients(theta, cos(theta), sin(theta)),
+                       xi);
 }
 
 /* ************************************************************************* */
 Matrix3 Pose2::LogmapDerivative(const Pose2& pose) {
-  return LogmapDerivative(Logmap(pose));
+  Matrix3 J;
+  Logmap(pose, J);
+  return J;
 }
 
 /* ************************************************************************* */

@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /*
  * AllDiff.cpp
  * @brief General "all-different" constraint
@@ -14,9 +25,7 @@
 namespace gtsam {
 
 /* ************************************************************************* */
-AllDiff::AllDiff(const DiscreteKeys& dkeys) : Constraint(dkeys.indices()) {
-  for (const DiscreteKey& dkey : dkeys) cardinalities_.insert(dkey);
-}
+AllDiff::AllDiff(const DiscreteKeys& dkeys) : Constraint(dkeys) {}
 
 /* ************************************************************************* */
 void AllDiff::print(const std::string& s, const KeyFormatter& formatter) const {

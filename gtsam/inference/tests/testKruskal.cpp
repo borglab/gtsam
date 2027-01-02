@@ -27,6 +27,7 @@
 
 #include <list>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 gtsam::GaussianFactorGraph makeTestGaussianFactorGraph() {
@@ -95,6 +96,32 @@ TEST(kruskal, NonlinearFactorGraph) {
   EXPECT(mstEdgeIndices[0] == 0);
   EXPECT(mstEdgeIndices[1] == 1);
   EXPECT(mstEdgeIndices[2] == 2);
+}
+
+/* ************************************************************************* */
+// Removed factors leave nulls, which are ignored and keep their slot.
+TEST(kruskal, RemovedFactors) {
+  using namespace gtsam;
+
+  auto g = makeTestGaussianFactorGraph();
+  g.remove(0);
+  const auto weights = std::vector<double>(g.size(), 1.0);
+  const std::vector<size_t> expected{1, 2, 3};
+  EXPECT(utils::kruskal(g, weights) == expected);
+}
+
+/* ************************************************************************* */
+// Without keys, there is no edge to select.
+TEST(kruskal, NoKeys) {
+  using namespace gtsam;
+
+  GaussianFactorGraph g;
+  EXPECT(utils::kruskal(g, {}).empty());
+
+  g.push_back(std::make_shared<JacobianFactor>());  // No keys
+  g.push_back(GaussianFactor::shared_ptr());
+  EXPECT(utils::kruskal(g, {0.0, 0.0}).empty());
+  CHECK_EXCEPTION(utils::kruskal(g, {0.0}), std::runtime_error);
 }
 
 /* ************************************************************************* */

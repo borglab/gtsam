@@ -76,9 +76,10 @@ struct BearingFactor
   }
 
   /// Evaluate the unwhitened bearing error and optional Jacobians.
-  ErrorVector evaluateError(const A1& a1, const A2& a2,
-                            OptionalMatrixType H1 = OptionalNone,
-                            OptionalMatrixType H2 = OptionalNone) const override {
+  ErrorVector evaluateError(
+      const A1& a1, const A2& a2,
+      typename Base::template Jacobian<1> H1 = OptionalNone,
+      typename Base::template Jacobian<2> H2 = OptionalNone) const override {
     const T predicted = Bearing<A1, A2>()(a1, a2, H1, H2);
     return -traits<T>::Local(predicted, measured_);
   }

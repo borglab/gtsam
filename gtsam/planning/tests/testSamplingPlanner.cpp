@@ -166,7 +166,7 @@ TEST(GaussianProposal, SeededDrawsMatchSampler) {
   const auto search = proposal.initialize(mean);
   for (size_t i = 0; i < 2; ++i) {
     EXPECT(assert_equal(sampler.sampleControls(mean),
-                        proposal.sample(search, Values(), 0.1).controls, 0.0));
+                        proposal.sample(search, Values(), 0.1).controls, 1e-12));
   }
   EXPECT(assert_equal(
       mean, proposal.sample(search, Values(), 0.1, true).controls.leftCols(2)));

@@ -82,6 +82,7 @@ TEST(PreintegrationParams, LegacySecondOrderFlagSerialization) {
 
   PreintegrationParams output;
   roundtrip(input, output);
+  EXPECT(input.equals(output, 1e-9));
   EXPECT(output.getUse2ndOrderCoriolis());
 
   PreintegrationParams semanticallyEquivalent = input;
@@ -89,6 +90,31 @@ TEST(PreintegrationParams, LegacySecondOrderFlagSerialization) {
   EXPECT(input.equals(semanticallyEquivalent, 1e-9));
 }
 #endif
+
+/* ************************************************************************* */
+// The optional rotation rate must be reconstructed, overwritten, and cleared.
+TEST(PreintegratedRotationParams, OmegaCoriolisSerialization) {
+  const PreintegratedRotationParams populated(
+      I_3x3, Vector3{1e-5, -2e-5, 7e-5});
+  const PreintegratedRotationParams empty;
+
+  auto checkRoundtrip = [&](auto transfer) {
+    PreintegratedRotationParams output;
+    transfer(populated, output);
+    EXPECT(populated.equals(output));
+
+    output.omegaCoriolis = Vector3{0.1, 0.2, 0.3};
+    transfer(populated, output);
+    EXPECT(populated.equals(output));
+
+    transfer(empty, output);
+    EXPECT(empty.equals(output));
+  };
+
+  checkRoundtrip(roundtrip<PreintegratedRotationParams>);
+  checkRoundtrip(roundtripXML<PreintegratedRotationParams>);
+  checkRoundtrip(roundtripBinary<PreintegratedRotationParams>);
+}
 
 /* ************************************************************************* */
 // Verifies the IMU factor-error mode participates in equality and archives.
@@ -510,28 +536,13 @@ TEST(NhcFactor, Serialization) {
 }
 
 /* ************************************************************************* */
-// Both calibration slots and the reference rotation survive serialization.
+// The keyed frame preserves its calibration key in all archives.
 TEST(NhcFactor, CalibrationSerialization) {
-  SharedNoiseModel model = noiseModel::Isotropic::Sigma(2, 0.25);
-  NhcFactor f(0, 1, Vector3(0.01, -0.02, 0.05), 2, 3,
-              Rot3::Rx(M_PI / 2.0), model);
+  NhcFactor f(0, 1, Vector3(0.01, -0.02, 0.05), Key(2),
+              noiseModel::Isotropic::Sigma(2, 0.25));
   EXPECT(equalsObj(f));
   EXPECT(equalsXML(f));
   EXPECT(equalsBinary(f));
-}
-
-/* ************************************************************************* */
-// Each optional calibration slot also survives serialization on its own.
-TEST(NhcFactor, SingleCalibrationSerialization) {
-  SharedNoiseModel model = noiseModel::Isotropic::Sigma(2, 0.25);
-  const Vector3 omega(0.01, -0.02, 0.05), arm(-1.3, 0.1, 0.2);
-  const Rot3 mount = Rot3::Rx(M_PI / 2.0);
-  for (const auto& factor : {NhcFactor(0, 1, omega, 2, mount, model),
-                             NhcFactor(0, 1, omega, arm, 2, mount, model)}) {
-    EXPECT(equalsObj(factor));
-    EXPECT(equalsXML(factor));
-    EXPECT(equalsBinary(factor));
-  }
 }
 
 /* ************************************************************************* */

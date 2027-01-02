@@ -274,8 +274,8 @@ class AHRSFactorT
 
   /// vector of errors
   Vector3 evaluateError(const Rot3& Ri, const Rot3& Rj, const Vector3& bias,
-                        OptionalMatrixType H1, OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override {
+                        OptionalJacobian<3, 3> H1, OptionalJacobian<3, 3> H2,
+                        OptionalJacobian<3, 3> H3) const override {
     Matrix3 D_predict_Ri, D_predict_bias;
     const Rot3 predictedRj = internal::predictAhrs(
         pim_, Ri, bias, H1 ? &D_predict_Ri : nullptr,

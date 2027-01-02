@@ -23,18 +23,15 @@
 
 #include <gtsam/base/Manifold.h>
 #include <gtsam/base/Matrix.h>
-#include <gtsam/base/SymmetricBlockMatrix.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/base/Vector.h>
 #include <gtsam/base/VectorConstants.h>
 #include <gtsam/base/concepts.h>
-#include <gtsam/base/timing.h>
 #include <gtsam/base/types.h>
 #include <gtsam/geometry/PinholeCamera.h>
 #include <gtsam/geometry/Point2.h>
 #include <gtsam/geometry/Point3.h>
 #include <gtsam/geometry/Pose3.h>
-#include <gtsam/linear/FixedJacobianFactor.h>
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
@@ -43,10 +40,8 @@
 #include <boost/serialization/nvp.hpp>
 #endif
 #include <iostream>
-#include <stdexcept>
 #include <string>
 #include <type_traits>
-#include <vector>
 
 namespace boost {
 namespace serialization {
@@ -144,9 +139,10 @@ class GeneralSFMFactor
   }
 
   /** h(x)-z */
-  ErrorVector evaluateError(const CAMERA& camera, const LANDMARK& point,
-                            OptionalMatrixType H1,
-                            OptionalMatrixType H2) const override {
+  ErrorVector evaluateError(
+      const CAMERA& camera, const LANDMARK& point,
+      typename Base::template Jacobian<1> H1,
+      typename Base::template Jacobian<2> H2) const override {
     try {
       const Measurement predicted = camera.project2(point, H1, H2);
       if constexpr (internal::HasLocalJacobians<Measurement>::value &&
@@ -167,79 +163,20 @@ class GeneralSFMFactor
       if (H1) *H1 = JacobianC::Zero();
       if (H2) *H2 = JacobianL::Zero();
       // TODO Print the exception via logging
-      return Vector::Zero(ZDim);
-    }
-  }
-
-  /**
-   * Error function with Eigen::Ref for zero-malloc linearization.
-   * Writes Jacobians directly into the provided matrix blocks.
-   */
-  ErrorVector evaluateError(const CAMERA& camera, const LANDMARK& point,
-                            Eigen::Ref<Matrix> H1,
-                            Eigen::Ref<Matrix> H2) const {
-    try {
-      const Measurement predicted = camera.project2(point, H1, H2);
-      if constexpr (internal::HasLocalJacobians<Measurement>::value &&
-                    !std::is_base_of_v<
-                        vector_space_tag,
-                        typename traits<Measurement>::structure_category>) {
-        typename traits<Measurement>::ChartJacobian::Jacobian Hlocal;
-        const ErrorVector error =
-            traits<Measurement>::Local(measured_, predicted, {}, Hlocal);
-        // Fixed-size temporaries keep this overload allocation-free.
-        const JacobianC Dcamera = Hlocal * H1;
-        const JacobianL Dlandmark = Hlocal * H2;
-        H1 = Dcamera;
-        H2 = Dlandmark;
-        return error;
-      }
-      return traits<Measurement>::Local(measured_, predicted);
-    } catch (CheiralityException& e [[maybe_unused]]) {
-      H1.setZero();
-      H2.setZero();
       return ErrorVector::Zero();
     }
   }
 
-  /** Linearize using fixed-size Jacobians. */
-  std::shared_ptr<GaussianFactor> linearize(
-      const Values& values) const override {
-    if (!this->active(values)) return std::shared_ptr<JacobianFactor>();
-
-    const Key key1 = this->key1(), key2 = this->key2();
-    JacobianC Dcamera;
-    JacobianL Dlandmark;
-    ErrorVector b = -evaluateError(
-        values.at<CAMERA>(key1), values.at<LANDMARK>(key2), Dcamera, Dlandmark);
-
-    const SharedNoiseModel& noiseModel = this->noiseModel();
-    if (noiseModel && static_cast<size_t>(ZDim) != noiseModel->dim()) {
-      throw std::invalid_argument(
-          "NoiseModelFactor: NoiseModel has dimension " +
-          std::to_string(noiseModel->dim()) + " instead of " +
-          std::to_string(ZDim) + ".");
-    }
-
-    if (noiseModel && !noiseModel->isUnit()) {
-      Matrix dynamicCamera = Dcamera, dynamicLandmark = Dlandmark;
-      Vector dynamicB = b;
-      noiseModel->WhitenSystem(dynamicCamera, dynamicLandmark, dynamicB);
-      Dcamera = dynamicCamera;
-      Dlandmark = dynamicLandmark;
-      b = dynamicB;
-    }
-
-    SharedDiagonal linearModel;
-    if (noiseModel && noiseModel->isConstrained()) {
-      const auto constrained =
-          std::static_pointer_cast<noiseModel::Constrained>(noiseModel);
-      linearModel = constrained->unit();
-    }
-
-    return std::make_shared<FixedJacobianFactor<ZDim, DimC, DimL>>(
-        KeyVector{key1, key2}, std::vector<Matrix>{Dcamera, Dlandmark}, b,
-        linearModel);
+  /**
+   * Accept writable Eigen blocks as in GTSAM 4.3. Making this a template
+   * lets the non-template overload win for fixed-size matrix arguments.
+   */
+  template <typename = void>
+  ErrorVector evaluateError(const CAMERA& camera, const LANDMARK& point,
+                            Eigen::Ref<Matrix> H1,
+                            Eigen::Ref<Matrix> H2) const {
+    return evaluateError(camera, point, OptionalJacobian<ZDim, DimC>(H1),
+                         OptionalJacobian<ZDim, DimL>(H2));
   }
 
   /** return the measured */
@@ -330,9 +267,10 @@ class GeneralSFMFactor2
 
   /** h(x)-z */
   Vector2 evaluateError(const Pose3& pose3, const Point3& point,
-                        const CALIBRATION& calib, OptionalMatrixType H1,
-                        OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override {
+                        const CALIBRATION& calib,
+                        typename Base::template Jacobian<1> H1,
+                        typename Base::template Jacobian<2> H2,
+                        typename Base::template Jacobian<3> H3) const override {
     try {
       Camera camera(pose3, calib);
       return camera.project(point, H1, H2, H3) - measured_;

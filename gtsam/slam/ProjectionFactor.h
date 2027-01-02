@@ -139,12 +139,12 @@ namespace gtsam {
 
     /// Evaluate error h(x)-z and optionally derivatives
     Vector2 evaluateError(const Pose3& pose, const Point3& point,
-                          OptionalMatrixType H1,
-                          OptionalMatrixType H2) const override {
+                          OptionalJacobian<2, 6> H1,
+                          OptionalJacobian<2, 3> H2) const override {
       try {
         if(body_P_sensor_) {
           if(H1) {
-            gtsam::Matrix H0;
+            Matrix6 H0;
             PinholeCamera<CALIBRATION> camera(pose.compose(*body_P_sensor_, H0), *K_);
             Point2 reprojectionError(camera.project(point, H1, H2, {}) - measured_);
             *H1 = *H1 * H0;
@@ -158,8 +158,8 @@ namespace gtsam {
           return camera.project(point, H1, H2, {}) - measured_;
         }
       } catch( CheiralityException& e) {
-        if (H1) *H1 = Matrix::Zero(2,6);
-        if (H2) *H2 = Matrix::Zero(2,3);
+        if (H1) H1->setZero();
+        if (H2) H2->setZero();
         if (verboseCheirality_)
           std::cout << e.what() << ": Landmark "<< DefaultKeyFormatter(this->key2()) <<
               " moved behind camera " << DefaultKeyFormatter(this->key1()) << std::endl;

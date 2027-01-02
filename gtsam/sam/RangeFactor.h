@@ -62,9 +62,10 @@ class RangeFactor
   const T& measured() const { return measured_; }
 
   /// Evaluate the unwhitened range error and optional Jacobians.
-  ErrorVector evaluateError(const A1& a1, const A2& a2,
-                            OptionalMatrixType H1 = OptionalNone,
-                            OptionalMatrixType H2 = OptionalNone) const override {
+  ErrorVector evaluateError(
+      const A1& a1, const A2& a2,
+      typename Base::template Jacobian<1> H1 = OptionalNone,
+      typename Base::template Jacobian<2> H2 = OptionalNone) const override {
     const T predicted = Range<A1, A2>()(a1, a2, H1, H2);
     return -traits<T>::Local(predicted, measured_);
   }
@@ -143,10 +144,11 @@ class RangeFactorWithTransform
   const T& measured() const { return measured_; }
 
   /// Evaluate the unwhitened range error and optional Jacobians.
-  ErrorVector evaluateError(const A1& a1, const A2& a2,
-                            OptionalMatrixType H1 = OptionalNone,
-                            OptionalMatrixType H2 = OptionalNone) const override {
-    Matrix HposeCompose;
+  ErrorVector evaluateError(
+      const A1& a1, const A2& a2,
+      typename Base::template Jacobian<1> H1 = OptionalNone,
+      typename Base::template Jacobian<2> H2 = OptionalNone) const override {
+    typename MakeJacobian<A1, A1>::type HposeCompose;
     const A1 nav_T_sensor =
         a1.compose(body_T_sensor_, H1 ? &HposeCompose : nullptr);
     const T predicted = Range<A1, A2>()(nav_T_sensor, a2, H1, H2);
@@ -154,8 +156,7 @@ class RangeFactorWithTransform
     return -traits<T>::Local(predicted, measured_);
   }
 
-  // An evaluateError overload to accept matrices (Matrix&) and pass it to the
-  // OptionalMatrixType evaluateError overload
+  /// Matrix-reference overload for evaluateError.
   Vector evaluateError(const A1& a1, const A2& a2, Matrix& H1,
                        Matrix& H2) const {
     return evaluateError(a1, a2, &H1, &H2);
@@ -240,11 +241,12 @@ class RangeFactorWithTransformBias
   const T& measured() const { return measured_; }
 
   /// Evaluate the unwhitened range error and optional Jacobians.
-  ErrorVector evaluateError(const A1& a1, const A2& a2, const T& bias,
-                            OptionalMatrixType H1 = OptionalNone,
-                            OptionalMatrixType H2 = OptionalNone,
-                            OptionalMatrixType H3 = OptionalNone) const override {
-    Matrix HposeCompose;
+  ErrorVector evaluateError(
+      const A1& a1, const A2& a2, const T& bias,
+      typename Base::template Jacobian<1> H1 = OptionalNone,
+      typename Base::template Jacobian<2> H2 = OptionalNone,
+      typename Base::template Jacobian<3> H3 = OptionalNone) const override {
+    typename MakeJacobian<A1, A1>::type HposeCompose;
     const A1 nav_T_sensor =
         a1.compose(body_T_sensor_, H1 ? &HposeCompose : nullptr);
     const T predictedRange = Range<A1, A2>()(nav_T_sensor, a2, H1, H2);

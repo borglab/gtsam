@@ -33,8 +33,8 @@ namespace gtsam {
 template<class T, class P>
 P transform_point(
     const T& trans, const P& global,
-    OptionalMatrixType Dtrans,
-    OptionalMatrixType Dglobal) {
+    typename MakeOptionalJacobian<P, T>::type Dtrans,
+    typename MakeOptionalJacobian<P, P>::type Dglobal) {
   return trans.transformFrom(global, Dtrans, Dglobal);
 }
 
@@ -106,11 +106,12 @@ public:
     return std::static_pointer_cast<NonlinearFactor>(
         NonlinearFactor::shared_ptr(new This(*this))); }
 
-  /** Combined cost and derivative function using boost::optional */
-  ErrorVector evaluateError(const Point& _global, const Transform& trans,
-                            const Point& local, OptionalMatrixType Dforeign,
-                            OptionalMatrixType Dtrans,
-                            OptionalMatrixType Dlocal) const override {
+  /// Compute the residual and requested Jacobian blocks.
+  ErrorVector evaluateError(
+      const Point& _global, const Transform& trans, const Point& local,
+      typename Base::template Jacobian<1> Dforeign,
+      typename Base::template Jacobian<2> Dtrans,
+      typename Base::template Jacobian<3> Dlocal) const override {
     Point newlocal = transform_point<Transform,Point>(trans, _global, Dtrans, Dforeign);
     if (Dlocal) {
       *Dlocal = -1* Matrix::Identity(traits<Point>::dimension, traits<Point>::dimension);

@@ -104,6 +104,7 @@ class GTSAM_EXPORT PCGSolver : public IterativeSolver {
 
   /**
    * Optimize from zero and return convergence diagnostics and phase timings.
+   * The variables are ordered with COLAMD.
    * Residual history is collected when collectResidualHistory is true.
    *
    * @param gfg Gaussian factor graph defining the normal equations.

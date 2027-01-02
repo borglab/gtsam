@@ -23,6 +23,7 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/geometry/Rot2.h>
 #include <gtsam/geometry/Rot3.h>
+#include <gtsam/geometry/Similarity2.h>
 #include <gtsam/geometry/Similarity3.h>
 #include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/FixedJacobianFactor.h>
@@ -132,6 +133,18 @@ TEST(BetweenFactor, Pose3Jacobians) {
 
 #ifdef GTSAM_SLOW_BUT_CORRECT_BETWEENFACTOR
 /* ************************************************************************* */
+// Verifies both Jacobians for planar similarities at a nonzero residual.
+TEST(BetweenFactor, Similarity2Jacobians) {
+  const Similarity2 measured(Rot2::fromAngle(0.3), Point2(1, 2), 1.2);
+  BetweenFactor<Similarity2> factor(1, 2, measured,
+                                    noiseModel::Isotropic::Sigma(4, 0.1));
+
+  Values values;
+  values.insert(1, Similarity2(Rot2::fromAngle(0.4), Point2(-1, 0.5), 0.8));
+  values.insert(2, Similarity2(Rot2::fromAngle(-0.3), Point2(1, 1), 1.1));
+  EXPECT_CORRECT_FACTOR_JACOBIANS(factor, values, 1e-7, 1e-5);
+}
+
 // Verifies both Jacobians for similarity transforms at a nonzero residual.
 TEST(BetweenFactor, Similarity3Jacobians) {
   const Similarity3 measured(Rot3::RzRyRx(0.1, 0.2, 0.3), Point3(1, 2, 3), 1.2);
@@ -161,8 +174,8 @@ class TestBinaryFactor : public NoiseModelFactorT<Vector2, Pose2, Point2> {
   bool active(const Values&) const override { return isActive_; }
 
   Vector2 evaluateError(const Pose2& pose, const Point2& point,
-                        OptionalMatrixType H1,
-                        OptionalMatrixType H2) const override {
+                        OptionalJacobian<2, 3> H1,
+                        OptionalJacobian<2, 2> H2) const override {
     if (H1) {
       *H1 = (Matrix23() << 1.0, 0.0, 0.0, 0.0, 1.0, 0.0).finished();
     }

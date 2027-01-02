@@ -69,11 +69,9 @@ public:
         gtsam::NonlinearFactor::shared_ptr(new Reconstruction(*this))); }
 
   /** \f$ log((g_k\exp(h\xi_k))^{-1}g_{k+1}) = 0 \f$, with optional derivatives */
-  Vector6 evaluateError(const Pose3& gk1, const Pose3& gk,
-                        const Vector6& xik, OptionalMatrixType H1,
-                        OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override {
-
+  Vector6 evaluateError(const Pose3& gk1, const Pose3& gk, const Vector6& xik,
+                        OptionalJacobian<6, 6> H1, OptionalJacobian<6, 6> H2,
+                        OptionalJacobian<6, 6> H3) const override {
     Matrix6 D_exphxi_xi;
     Pose3 exphxi = Pose3::Expmap(h_ * xik, H3 ? &D_exphxi_xi : 0);
 
@@ -95,7 +93,6 @@ public:
 
     return error;
   }
-
 };
 
 /**
@@ -142,10 +139,9 @@ public:
    *       pk_1 = CT_TLN(-h*xi_k_1)*Inertia*xi_k_1
    * */
   Vector6 evaluateError(const Vector6& xik, const Vector6& xik_1,
-                        const Pose3& gk, OptionalMatrixType H1,
-                        OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override {
-
+                        const Pose3& gk, OptionalJacobian<6, 6> H1,
+                        OptionalJacobian<6, 6> H2,
+                        OptionalJacobian<6, 6> H3) const override {
     Vector muk = Inertia_*xik;
     Vector muk_1 = Inertia_*xik_1;
 

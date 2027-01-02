@@ -19,6 +19,7 @@
 #include <gtsam/base/MatrixConstants.h>
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Rot3.h>
+#include <gtsam/geometry/SO2.h>
 #include <gtsam/geometry/Similarity2.h>
 #include <gtsam/slam/KarcherMeanFactor-inl.h>
 
@@ -195,64 +196,41 @@ Similarity2 Similarity2::Align(const Pose2Pairs& abPosePairs) {
   return internal::AlignGivenR(abPointPairs, aRb_estimate);
 }
 
-Matrix2 Similarity2::GetV(double theta, double lambda) {
-  // Derivation from https://ethaneade.com/lie_groups.pdf page 6
-  const double lambda2 = lambda * lambda, theta2 = theta * theta;
-
-  // SE(2) or near-SE(2) case  (|λ| tiny)
-  if (std::abs(lambda) < 1e-9) {
-    double A, B;
-    if (theta2 > 1e-9) {
-      A = sin(theta) / theta;
-      B = (1 - cos(theta)) / theta2;
-    }
-    else {                    // θ ≈ 0  →  series
-      A = 1.0 - theta2 / 6.0;
-      B = 0.5 - theta2 / 24.0;
-    }
-    return Matrix2{{A, -theta * B}, {theta * B, A}};
-  }
-
-  // general Sim(2) case
-  const double d2 = lambda2 + theta2;
-  if (d2 < 1e-15)               // both tiny → identity
-    return Matrix2::Identity();
-
-  // rotation scalars (unchanged)
-  double A, B, C;
-  if (theta2 > 1e-9) {
-    A = sin(theta) / theta;
-    B = (1 - cos(theta)) / theta2;
-    C = (1 - A) / theta2;
-  } else {  // θ series
-    A = 1.0 - theta2 / 6.0;
-    B = 0.5 - theta2 / 24.0;
-    C = 1.0 / 6.0 - theta2 / 120.0;
-  }
-
-  const double alpha = lambda2 / (lambda2 + theta2);
-  const double s_inv = exp(-lambda);
-  const double X = alpha * (1 - s_inv) / lambda + (1 - alpha) * (A - lambda * B);
-  const double Y = alpha * (s_inv - 1 + lambda) / lambda2 + (1 - alpha) * (B - lambda * C);
-
-  return Matrix2{{X, -theta * Y}, {theta * Y, X}};
+// Right Jacobian of the exponential map, see doc/Jacobians.md.
+static Matrix4 rightJacobian(const Vector4& xi) {
+  const so2::Coefficients coefficients =
+      so2::coefficients(so2::Complex(-xi[3], -xi[2]));
+  const Matrix2 U{{-xi[1], xi[0]}, {xi[0], xi[1]}};
+  Matrix4 J = I_4x4;
+  J.topLeftCorner<2, 2>() = so2::toMatrix(coefficients.phi1);
+  J.topRightCorner<2, 2>() = so2::toMatrix(coefficients.phi2) * U;
+  return J;
 }
 
-Vector4 Similarity2::Logmap(const Similarity2& S) {
+Matrix2 Similarity2::GetV(double theta, double lambda) {
+  // V = exp(-λ) * phi1(θJ + λI), see https://ethaneade.com/lie_groups.pdf page 6
+  const so2::Complex z(lambda, theta);
+  return so2::toMatrix(exp(-lambda) * so2::coefficients(z).phi1);
+}
+
+Vector4 Similarity2::Logmap(const Similarity2& S,
+                            OptionalJacobian<4, 4> Hs) {
   const Vector1 w = Rot2::Logmap(S.R_);
   const double lambda = log(S.s_);
   // In Expmap, t = V * u -> in Logmap, u = V^{-1} * t
   Vector4 result;
   result << GetV(w[0], lambda).inverse() * S.t_, w, lambda;
+  if (Hs) *Hs = rightJacobian(result).inverse();
   return result;
 }
 
-Similarity2 Similarity2::Expmap(const Vector4& v) {
+Similarity2 Similarity2::Expmap(const Vector4& v, OptionalJacobian<4, 4> Hv) {
   const Vector2 u = v.head<2>();
   const double theta = v[2];
   const double lambda = v[3];
-  const Matrix2 V = GetV(theta, lambda);
-  return Similarity2(Rot2::Expmap(v.segment<1>(2)), V * u, exp(lambda));
+  if (Hv) *Hv = rightJacobian(v);
+  return Similarity2(Rot2::Expmap(v.segment<1>(2)), GetV(theta, lambda) * u,
+                     exp(lambda));
 }
 
 Matrix4 Similarity2::AdjointMap() const {

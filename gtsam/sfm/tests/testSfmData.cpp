@@ -21,6 +21,15 @@
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/sfm/SfmData.h>
 
+#ifdef __linux__
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+
+#include <fstream>
+#endif
+
+#include <stdexcept>
+
 using namespace std;
 using namespace gtsam;
 
@@ -60,6 +69,46 @@ TEST(dataSet, Balbianello) {
   // Get initial estimate
   Values values = initialCamerasAndPointsEstimate(sfmData);
   EXPECT_LONGS_EQUAL(549, values.size());  // regression
+}
+
+/* ************************************************************************* */
+// Gauge priors must anchor the chosen camera and point at their own values.
+TEST(SfmData, SelectedGaugePriors) {
+  // No observations, so the graph contains only the gauge priors.
+  SfmData data;
+  data.cameras.emplace_back();
+  const Pose3 pose(Rot3(), Point3(1, 0, 0));
+  data.cameras.emplace_back(pose, Cal3Bundler(2, 0, 0));
+  data.tracks.emplace_back(Point3(0, 0, 1));
+  data.tracks.emplace_back(Point3(0, 1, 2));
+  data.tracks.emplace_back(Point3(1, 2, 3));
+
+  const auto model = noiseModel::Isotropic::Sigma(2, 1.0);
+  const auto graph = data.sfmFactorGraph(model, 1, 2);
+  const Values values = initialCamerasAndPointsEstimate(data);
+  CHECK(graph.size() == 2);
+  const auto camera = graph.at<NoiseModelFactor>(0);
+  const auto point = graph.at<NoiseModelFactor>(1);
+  CHECK(camera && point && camera->noiseModel() && point->noiseModel());
+  EXPECT(camera->noiseModel()->isConstrained());
+  EXPECT(point->noiseModel()->isConstrained());
+  EXPECT(camera->keys().at(0) == 1);
+  EXPECT(point->keys().at(0) == P(2));
+  EXPECT_DOUBLES_EQUAL(0.0, camera->error(values), 1e-12);
+  EXPECT_DOUBLES_EQUAL(0.0, point->error(values), 1e-12);
+
+  EXPECT(data.sfmFactorGraph(model, std::nullopt, std::nullopt).empty());
+  CHECK_EXCEPTION(data.sfmFactorGraph(model, 2, std::nullopt),
+                  std::out_of_range);
+  CHECK_EXCEPTION(data.sfmFactorGraph(model, std::nullopt, 3),
+                  std::out_of_range);
+
+  const SfmData empty;
+  EXPECT(empty.sfmFactorGraph(model, std::nullopt, std::nullopt).empty());
+  CHECK_EXCEPTION(empty.sfmFactorGraph(model, 0, std::nullopt),
+                  std::out_of_range);
+  CHECK_EXCEPTION(empty.sfmFactorGraph(model, std::nullopt, 0),
+                  std::out_of_range);
 }
 
 /* ************************************************************************* */
@@ -111,6 +160,30 @@ TEST(dataSet, gtsam2openGL) {
   Pose3 expected = gtsam2openGL(poseGTSAM);
   EXPECT(assert_equal(expected, actual));
 }
+
+/* ************************************************************************* */
+#ifdef __linux__
+// The full device opens normally but rejects writes, including the BAL header.
+TEST(dataSet, writeBALReportsWriteFailure) {
+  constexpr const char* path = "/dev/full";
+  struct stat device {};
+  if (lstat(path, &device) != 0 || !S_ISCHR(device.st_mode) ||
+      major(device.st_rdev) != 1 || minor(device.st_rdev) != 7)
+    return;
+
+  // Confirm a successful open so the existing open check cannot pass this test.
+  std::ofstream output(path);
+  CHECK(output.is_open());
+  output.close();
+
+  SfmData data;
+  data.addCamera(SfmCamera(Pose3(), Cal3Bundler(500, 0, 0)));
+  Values values;
+  values.insert(0, Pose3());
+  EXPECT(!writeBAL(path, data));
+  EXPECT(!writeBALfromValues(path, data, values));
+}
+#endif
 
 /* ************************************************************************* */
 TEST(dataSet, writeBAL_Dubrovnik) {
@@ -178,7 +251,7 @@ TEST(dataSet, writeBALfromValues_Dubrovnik) {
 
   // Write values and readData to a file
   const string filenameToWrite = createRewrittenFileName(filenameToRead);
-  writeBALfromValues(filenameToWrite, readData, values);
+  CHECK(writeBALfromValues(filenameToWrite, readData, values));
 
   // Read the file we wrote
   SfmData writtenData = SfmData::FromBalFile(filenameToWrite);

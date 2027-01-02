@@ -86,6 +86,23 @@ Vector SOn::Vee(const Matrix& X) {
 }
 
 template <>
+SOn SOn::ChartAtOrigin::Retract(const Vector& xi) {
+  const Matrix X = Hat(xi / 2.0);
+  const size_t n = AmbientDim(xi.size());
+  const auto I = Eigen::MatrixXd::Identity(n, n);
+  // https://pdfs.semanticscholar.org/6165/0347b2ccac34b5f423081d1ce4dbc4d09475.pdf
+  return SOn((I + X) * (I - X).inverse());
+}
+
+template <>
+Vector SOn::ChartAtOrigin::Local(const SOn& R) {
+  const size_t n = R.rows();
+  const auto I = Eigen::MatrixXd::Identity(n, n);
+  const Matrix X = (I - R.matrix()) * (I + R.matrix()).inverse();
+  return -2 * Vee(X);
+}
+
+template <>
 SOn LieGroup<SOn, Eigen::Dynamic>::compose(const SOn& g, DynamicJacobian H1,
                                            DynamicJacobian H2) const {
   if (H1) *H1 = g.inverse().AdjointMap();

@@ -48,6 +48,9 @@ struct EpochPolicyBase {
   static constexpr size_t rowKeyCount = RowKeys;
   static constexpr bool rowDependentSharedJacobian = false;
 
+  /// Length of the ECEF antenna state. Six holds position, then velocity.
+  static constexpr int antennaDimension = 3;
+
   /// Label for custom policies without named observation keys.
   static constexpr const char* rowKeyName(size_t) { return "key"; }
 
@@ -231,8 +234,11 @@ class MeasurementFactor<Model, std::tuple<States...>,
   }
 
   using SharedKeys = std::array<Key, widths.size()>;
+  using Antenna = Eigen::Matrix<double, Policy::antennaDimension, 1>;
+  using AntennaGradient = Eigen::Matrix<double, 1, Policy::antennaDimension>;
   using ReceiverJacobians =
-      std::tuple<Eigen::Matrix<double, 3, traits<States>::dimension>...>;
+      std::tuple<Eigen::Matrix<double, Policy::antennaDimension,
+                               traits<States>::dimension>...>;
 
   MeasurementFactor() = default;
 
@@ -286,8 +292,9 @@ class MeasurementFactor<Model, std::tuple<States...>,
   }
 #endif
 
-  /// Evaluate the ECEF antenna position or velocity and its state derivatives.
-  virtual Vector3 antennaState(const States&... states,
+  /// Evaluate the ECEF antenna position or velocity, or both in that order,
+  /// and its state derivatives.
+  virtual Antenna antennaState(const States&... states,
                                ReceiverJacobians* H) const = 0;
 
   RowKeys rowKeyArray(size_t row) const {
@@ -541,8 +548,7 @@ class MeasurementFactor<Model, std::tuple<States...>,
       return NoiseModelFactor::linearize(values);
     if (!this->active(values)) return nullptr;
     auto matrix = assemble(values);
-    if (noise && !whitenAugmented(*noise, matrix.full()))
-      return NoiseModelFactor::linearize(values);
+    if (noise) noise->WhitenSystem(matrix.full());
     return std::make_shared<JacobianFactor>(this->keys_, std::move(matrix),
                                             nullptr);
   }
@@ -602,11 +608,11 @@ class MeasurementFactor<Model, std::tuple<States...>,
         values,
         [&](const States&... states, const SharedScalars&... sharedScalars) {
           ReceiverJacobians receiver;
-          const Vector3 antenna = antennaState(states..., &receiver);
+          const Antenna antenna = antennaState(states..., &receiver);
           const auto [shared, sharedDerivatives] =
               policy_.sharedValues(sharedScalars...);
           for (Eigen::Index i = 0; i < n; ++i) {
-            Matrix13 gradient;
+            AntennaGradient gradient;
             std::array<Matrix1, rowKeyCount> derivatives;
             b(i, 0) = -rowResidual(i, antenna, shared, &gradient, &values,
                                    &derivatives);
@@ -645,8 +651,8 @@ class MeasurementFactor<Model, std::tuple<States...>,
 
   template <class SharedValue>
   double rowResidual(
-      size_t index, const Vector3& antenna, const SharedValue& shared,
-      Matrix13* H, const Values* values = nullptr,
+      size_t index, const Antenna& antenna, const SharedValue& shared,
+      AntennaGradient* H, const Values* values = nullptr,
       std::array<Matrix1, rowKeyCount>* derivatives = nullptr) const {
     std::array<double, rowKeyCount> scalars;
     if constexpr (rowKeyCount != 0) {
@@ -904,7 +910,35 @@ class VelocityMeasurementFactor
   }
 };
 
-/// ECEF antenna velocity from body rotation, velocity and a lever arm.
+/// ECEF antenna position and velocity from a receiver position and velocity.
+template <class Model,
+          class SharedScalars = typename EpochPolicy<Model>::SharedScalars,
+          class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
+class PositionVelocityMeasurementFactor
+    : public MeasurementFactor<Model, std::tuple<Point3, Vector3>,
+                               SharedScalars, Policy, Rows> {
+ protected:
+  using Base = MeasurementFactor<Model, std::tuple<Point3, Vector3>,
+                                 SharedScalars, Policy, Rows>;
+  using Base::Base;
+  using typename Base::ReceiverJacobians;
+
+  Vector6 antennaState(const Point3& position, const Vector3& velocity,
+                       ReceiverJacobians* H) const override {
+    const Pose3 ecef_T_nav = this->ecef_T_nav_.value_or(Pose3());
+    const Matrix3 rotation = ecef_T_nav.rotation().matrix();
+    if (H) {
+      std::get<0>(*H) << rotation, Z_3x3;
+      std::get<1>(*H) << Z_3x3, rotation;
+    }
+    Vector6 antenna;
+    antenna << ecef_T_nav.transformFrom(position), rotation * velocity;
+    return antenna;
+  }
+};
+
+/// ECEF antenna velocity from body rotation, velocity and a lever arm. Policies
+/// with a six-element antenna state receive the antenna position as well.
 template <class Model,
           class SharedScalars = typename EpochPolicy<Model>::SharedScalars,
           class Policy = EpochPolicy<Model>, class Rows = IndependentRows>
@@ -930,8 +964,31 @@ class PoseVelocityMeasurementFactor
                                 const Policy& policy = {})
       : Base(keys, ecef_T_nav, robust, policy), arm_(arm) {}
 
-  Vector3 antennaState(const Pose3& pose, const Vector3& velocity,
-                       ReceiverJacobians* H) const override {
+  typename Base::Antenna antennaState(const Pose3& pose,
+                                      const Vector3& velocity,
+                                      ReceiverJacobians* H) const override {
+    if constexpr (Policy::antennaDimension == 3) {
+      return antennaVelocity(pose, velocity, H);
+    } else {
+      const Pose3 ecef_T_nav = this->ecef_T_nav_.value_or(Pose3());
+      Matrix36 Dposition;
+      VelocityJacobians Dvelocity;
+      Vector6 antenna;
+      antenna << ecef_T_nav.transformFrom(arm_(pose, H ? &Dposition : nullptr)),
+          antennaVelocity(pose, velocity, H ? &Dvelocity : nullptr);
+      if (H) {
+        std::get<0>(*H) << ecef_T_nav.rotation().matrix() * Dposition,
+            std::get<0>(Dvelocity);
+        std::get<1>(*H) << Z_3x3, std::get<1>(Dvelocity);
+      }
+      return antenna;
+    }
+  }
+
+  using VelocityJacobians = std::tuple<Matrix36, Matrix3>;
+
+  Vector3 antennaVelocity(const Pose3& pose, const Vector3& velocity,
+                          VelocityJacobians* H) const {
     OptionalJacobian<3, 6> Dpose(H ? &std::get<0>(*H) : nullptr);
     const Vector3 antenna = arm_(pose, velocity, Dpose.cols<3>(0));
     if (H) Dpose->rightCols<3>().setZero();

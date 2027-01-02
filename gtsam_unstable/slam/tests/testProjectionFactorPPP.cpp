@@ -81,6 +81,25 @@ TEST( ProjectionFactorPPP, ConstructorWithTransform) {
   TestProjectionFactor factor(measurement, model, poseKey, transformKey, pointKey, K);
 }
 
+// Requesting one view must not read or write either missing block.
+TEST(ProjectionFactorPPP, PartialJacobians) {
+  const TestProjectionFactor factor(Point2(323.0, 240.0), model, X(1), T(1),
+                                    L(1), K);
+  const Pose3 pose(Rot3(), Point3(0, 0, -6)), transform;
+  const Point3 point(0.2, 0.3, 0.1);
+  Matrix26 A, B;
+  Matrix23 C;
+  factor.evaluateError(pose, transform, point, A, B, C);
+  Matrix only;
+  factor.evaluateError(pose, transform, point, &only, nullptr, nullptr);
+  EXPECT(assert_equal(A, only));
+  factor.evaluateError(pose, transform, point, nullptr, &only, nullptr);
+  EXPECT(assert_equal(B, only));
+  factor.evaluateError(pose, transform, point, nullptr, nullptr, &only);
+  EXPECT(assert_equal(C, only));
+}
+
+// Linearizing all three variables produces the expected augmented system.
 TEST(ProjectionFactorPPP, TernaryLinearization) {
   const TestProjectionFactor factor(Point2(323.0, 240.0), model, X(1), T(1),
                                     L(1), K);

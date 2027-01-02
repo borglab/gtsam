@@ -151,6 +151,9 @@ class GTSAM_EXPORT Base {
   /** square root version of the weight function */
   Vector sqrtWeight(const Vector &error) const;
 
+  /// Reweight every column of a whitened [A | b] using its final column.
+  void reweight(Eigen::Block<Matrix> Ab) const;
+
   /** reweight block matrices and a vector according to their weight
    * implementation */
   void reweight(Vector &error) const;

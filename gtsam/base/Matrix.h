@@ -273,6 +273,12 @@ GTSAM_EXPORT Vector backSubstituteLower(const Matrix& L, const Vector& b,
 
 namespace internal {
 
+/**
+ * Extract the left null space block used by smart factors from the full SVD.
+ * Use the leading size-by-size block of U and skip the first A.cols() columns.
+ */
+GTSAM_EXPORT Matrix svdLeftNullspace(const Matrix& A, DenseIndex size);
+
 /** Solve the block upper-triangular system R*x = d - S*parents. */
 template <class RDerived, class SDerived, class DDerived, class ParentsDerived>
 void solveUpperConditional(const Eigen::MatrixBase<RDerived>& R,

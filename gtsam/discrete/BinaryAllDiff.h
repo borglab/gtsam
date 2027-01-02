@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /*
  * BinaryAllDiff.h
  * @brief Binary "all-different" constraint
@@ -18,14 +29,10 @@ namespace gtsam {
  * Returns 1 if values for two keys are different, 0 otherwise.
  */
 class BinaryAllDiff : public Constraint {
-  size_t cardinality0_, cardinality1_;  /// cardinality
-
  public:
   /// Construct a constraint on two discrete keys.
   BinaryAllDiff(const DiscreteKey& key1, const DiscreteKey& key2)
-      : Constraint(key1.first, key2.first),
-        cardinality0_(key1.second),
-        cardinality1_(key2.second) {}
+      : Constraint(DiscreteKeys{key1, key2}) {}
 
   /// Print the constraint.
   void print(
@@ -41,8 +48,8 @@ class BinaryAllDiff : public Constraint {
       return false;
     else {
       const BinaryAllDiff& f(static_cast<const BinaryAllDiff&>(other));
-      return (cardinality0_ == f.cardinality0_) &&
-             (cardinality1_ == f.cardinality1_);
+      return cardinality(keys_[0]) == f.cardinality(f.keys_[0]) &&
+             cardinality(keys_[1]) == f.cardinality(f.keys_[1]);
     }
   }
 
@@ -53,12 +60,11 @@ class BinaryAllDiff : public Constraint {
 
   /// Convert into a decisiontree
   DecisionTreeFactor toDecisionTreeFactor() const override {
-    DiscreteKeys keys;
-    keys.push_back(DiscreteKey(keys_[0], cardinality0_));
-    keys.push_back(DiscreteKey(keys_[1], cardinality1_));
+    const DiscreteKeys keys{{keys_[0], cardinality(keys_[0])},
+                            {keys_[1], cardinality(keys_[1])}};
     std::vector<double> table;
-    for (size_t i1 = 0; i1 < cardinality0_; i1++)
-      for (size_t i2 = 0; i2 < cardinality1_; i2++) table.push_back(i1 != i2);
+    for (size_t i1 = 0; i1 < keys[0].second; i1++)
+      for (size_t i2 = 0; i2 < keys[1].second; i2++) table.push_back(i1 != i2);
     DecisionTreeFactor converted(keys, table);
     return converted;
   }

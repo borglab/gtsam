@@ -121,6 +121,16 @@ namespace gtsam {
         return loss(squaredMahalanobisDistance(v));
       }
 
+      /**
+       * Whiten an augmented linear system [A | b] in place.
+       * The final column contains the right-hand side.
+       * Robust models determine their weights from that column.
+       * All WhitenSystem overloads must give mathematically equivalent results
+       * for the same system, regardless of how A and b are partitioned.
+       * The default delegates to the separate matrix and vector overload.
+       */
+      virtual void WhitenSystem(Eigen::Block<Matrix> Ab) const;
+
       virtual void WhitenSystem(std::vector<Matrix>& A, Vector& b) const = 0;
       virtual void WhitenSystem(Matrix& A, Vector& b) const = 0;
       virtual void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const = 0;
@@ -231,15 +241,30 @@ namespace gtsam {
 
       /**
        * A Gaussian noise model created by specifying an information matrix.
-       * @param M The information matrix
+       * @param M The information matrix. It can be singular, for example if
+       * only the position of a pose is measured. The model then has no
+       * covariance: covariance(), sigmas() and unwhiten() need the inverse of
+       * R, so don't use them.
        * @param smart check if can be simplified to derived class
+       * @throws std::invalid_argument if M is indefinite, except for rounding
+       * errors. With the diagonal scaled to 1, eigenvalues between -1e-4 and 0
+       * count as zero. That is enough for input with six digits, and it changes
+       * M(i, j) by at most 1e-4 * sqrt(M(i, i) * M(j, j)). Below 1e-9 of the
+       * largest diagonal entry, M can be indefinite, because marginalization
+       * leaves such roundoff for variables without information.
        */
       static shared_ptr Information(const Matrix& M, bool smart = true);
 
       /**
        * A Gaussian noise model created by specifying a covariance matrix.
-       * @param covariance The square covariance Matrix
-       * @param smart check if can be simplified to derived class
+       * @param covariance The square covariance Matrix. Variances of zero
+       * aren't supported, and give infinite or NaN values.
+       * @param smart check if can be simplified to derived class. A singular
+       * covariance has no inverse, so this keeps only its variances, if all of
+       * them are positive. A covariance also counts as singular if the other
+       * variables explain a variance up to roundoff, 4 * n * epsilon of it.
+       * @throws std::invalid_argument if it is indefinite. Eigenvalues between
+       * -1e-4 and 0 count as zero, as in Information().
        */
       static shared_ptr Covariance(const Matrix& covariance, bool smart = true);
 
@@ -267,9 +292,8 @@ namespace gtsam {
        */
       virtual void WhitenInPlace(Eigen::Block<Matrix> H) const;
 
-      /**
-       * Whiten a system, in place as well
-       */
+      /// Whiten all columns of [A | b] with the same Gaussian transform.
+      void WhitenSystem(Eigen::Block<Matrix> Ab) const override;
       void WhitenSystem(std::vector<Matrix>& A, Vector& b) const override;
       void WhitenSystem(Matrix& A, Vector& b) const override;
       void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const override;
@@ -434,10 +458,11 @@ namespace gtsam {
     /**
      * A Constrained constrained model is a specialization of Diagonal which allows
      * some or all of the sigmas to be zero, forcing the error to be zero there.
-     * All other Gaussian models are guaranteed to have a non-singular square-root
-     * information matrix, but this class is specifically equipped to deal with
-     * singular noise models, specifically: whiten will return zero on those
-     * components that have zero sigma *and* zero error, unchanged otherwise.
+     * All other Gaussian models have a non-singular square-root information
+     * matrix, unless they were created from a singular information matrix. This
+     * class is specifically equipped to deal with singular covariances: whiten
+     * will return zero on those components that have zero sigma *and* zero
+     * error, unchanged otherwise.
      *
      * While a hard constraint may seem to be a case in which there is infinite error,
      * we do not ever produce an error value of infinity to allow for constraints
@@ -760,17 +785,26 @@ namespace gtsam {
       typedef mEstimator::Base RobustModel;
       typedef noiseModel::Base NoiseModel;
 
-      const RobustModel::shared_ptr robust_; ///< robust error function used
-      const NoiseModel::shared_ptr noise_;   ///< noise model used
+      RobustModel::shared_ptr robust_; ///< robust error function used
+      NoiseModel::shared_ptr noise_;   ///< noise model used
 
     public:
 
       /// Default Constructor for serialization
       Robust() {}
 
-      /// Constructor
+      /**
+       * Apply a robust estimator to a whitened measurement.
+       * @param robust M-estimator used for reweighting.
+       * @param noise Inner noise model with only soft measurement rows.
+       * A Constrained model is valid if every row is soft, as can occur when
+       * Diagonal::Sigmas selects it for small positive standard deviations.
+       * Put hard constraints in a separate factor to preserve their row mask.
+       * @throws std::invalid_argument if noise is null, contains a hard row,
+       * or reports constraints without exposing the Constrained row mask.
+       */
       Robust(const RobustModel::shared_ptr robust, const NoiseModel::shared_ptr noise)
-      : Base(noise->dim()), robust_(robust), noise_(noise) {}
+          : Base(checkedDimension(noise)), robust_(robust), noise_(noise) {}
 
       /// Destructor
       ~Robust() override {}
@@ -816,6 +850,8 @@ namespace gtsam {
 
       // These are really robust iterated re-weighting support functions
       virtual void WhitenSystem(Vector& b) const;
+      /// Whiten [A | b] before computing robust weights from its final column.
+      void WhitenSystem(Eigen::Block<Matrix> Ab) const override;
       void WhitenSystem(std::vector<Matrix>& A, Vector& b) const override;
       void WhitenSystem(Matrix& A, Vector& b) const override;
       void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const override;
@@ -824,23 +860,29 @@ namespace gtsam {
       Vector unweightedWhiten(const Vector& v) const override;
       double weight(const Vector& v) const override;
 
+      /// Construct a robust model with the same restrictions as the constructor.
       static shared_ptr Create(
         const RobustModel::shared_ptr &robust, const NoiseModel::shared_ptr noise);
 
     private:
+      static size_t checkedDimension(const NoiseModel::shared_ptr& noise);
+
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
       /** Serialization function */
       friend class boost::serialization::access;
       template<class ARCHIVE>
       void serialize(ARCHIVE & ar, const unsigned int /*version*/) {
         ar & BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-        ar & boost::serialization::make_nvp("robust_", const_cast<RobustModel::shared_ptr&>(robust_));
-        ar & boost::serialization::make_nvp("noise_", const_cast<NoiseModel::shared_ptr&>(noise_));
+        ar & boost::serialization::make_nvp("robust_", robust_);
+        ar & boost::serialization::make_nvp("noise_", noise_);
+        if constexpr (ARCHIVE::is_loading::value) checkedDimension(noise_);
       }
 #endif
     };
 
-    // Helper function
+    /// Return the diagonal of a covariance or information matrix if none of its
+    /// entries is negative and none of its correlations is above 1e-9, whatever
+    /// the units of its variables.
     GTSAM_EXPORT std::optional<Vector> checkIfDiagonal(const Matrix& M);
 
     /// Create

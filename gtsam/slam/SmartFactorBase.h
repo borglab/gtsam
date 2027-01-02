@@ -326,7 +326,7 @@ protected:
 
   /**
    * SVD version that produces smaller Jacobian matrices by doing an SVD
-   * decomposition on E, and returning the left nulkl-space of E.
+   * decomposition on E, and returning the left null space of E.
    * See JacobianFactorSVD for more documentation.
    * */
   template<class POINT>
@@ -336,12 +336,7 @@ protected:
     Matrix E;
     computeJacobians(Fs, E, b, cameras, point);
 
-    static const int N = FixedDimension<POINT>::value; // 2 (Unit3) or 3 (Point3)
-
-    // Do SVD on A.
-    Eigen::JacobiSVD<Matrix> svd(E, Eigen::ComputeFullU);
-    size_t m = this->keys_.size();
-    Enull = svd.matrixU().block(0, N, ZDim * m, ZDim * m - N); // last ZDim*m-N columns
+    Enull = internal::svdLeftNullspace(E, ZDim * this->keys_.size());
   }
 
   /// Linearize to a Hessianfactor.

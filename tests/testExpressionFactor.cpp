@@ -95,6 +95,20 @@ TEST(ExpressionFactor, Model) {
 }
 
 /* ************************************************************************* */
+// The signed RHS gives the same asymmetric weights as a separate prior.
+TEST(ExpressionFactor, AugmentedRobust) {
+  using namespace leaf;
+  const auto loss = noiseModel::mEstimator::AsymmetricCauchy::Create(
+      1.0, noiseModel::mEstimator::Base::Scalar);
+  const auto noise = noiseModel::Robust::Create(
+      loss, noiseModel::Diagonal::Sigmas(Vector2{2, 3}));
+  const Point2 measured{1, 11};
+  const PriorFactor<Point2> prior(2, measured, noise);
+  const ExpressionFactor<Point2> factor(noise, measured, p);
+  EXPECT(assert_equal(*prior.linearize(values), *factor.linearize(values)));
+}
+
+/* ************************************************************************* */
 // Test leaf expression with constrained noise model.
 TEST(ExpressionFactor, Constrained) {
   using namespace leaf;

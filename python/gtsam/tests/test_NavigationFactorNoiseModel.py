@@ -11,6 +11,7 @@ interface (noiseModel, whitenedError) in Python.
 
 # pylint: disable=invalid-name, no-name-in-module, no-member
 
+import pickle
 import unittest
 
 import numpy as np
@@ -30,6 +31,28 @@ class TestNavigationFactorNoiseModel(GtsamTestCase):
 
         self.assertIsInstance(factor, gtsam.NoiseModelFactor)
         np.testing.assert_allclose(factor.noiseModel().sigmas(), sigmas)
+
+    def test_gps_lever_arm(self):
+        """Both state types accept a fixed offset or an estimated Point3."""
+        pose = gtsam.Pose3(gtsam.Rot3.Yaw(0.5), np.array([2., 3., 4.]))
+        arm = np.array([0.4, -0.2, 1.])
+        measurement = pose.transformFrom(arm)
+        noise = gtsam.noiseModel.Isotropic.Sigma(3, 0.1)
+        key = gtsam.symbol('l', 2**40 + 1)
+        for cls, state in [(gtsam.GPSFactor, pose),
+                           (gtsam.GPSFactor2, gtsam.NavState(pose, np.ones(3)))]:
+            fixed = cls(X(0), measurement, arm, noise)
+            keyed = cls(X(0), measurement, key, noise)
+            values = gtsam.Values()
+            values.insert(X(0), state)
+            values.insert(key, arm)
+            np.testing.assert_allclose(fixed.leverArm(), arm)
+            np.testing.assert_allclose(fixed.evaluateError(state), np.zeros(3), atol=1e-12)
+            np.testing.assert_allclose(keyed.evaluateError(state, arm),
+                                       keyed.unwhitenedError(values), atol=1e-12)
+            self.assertEqual(list(keyed.keys()), [X(0), key])
+            if hasattr(keyed, "serialize"):
+                self.gtsamAssertEquals(pickle.loads(pickle.dumps(keyed)), keyed)
 
     def test_gps_factor_whitened_error(self):
         """Unit noise, so the whitened residual is the raw residual."""

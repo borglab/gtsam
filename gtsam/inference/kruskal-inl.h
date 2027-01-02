@@ -70,6 +70,7 @@ std::vector<size_t> kruskal(const FactorGraph<FACTOR> &fg,
   // Create a vector to hold MST indices.
   const size_t n = variableIndex.size();
   std::vector<size_t> treeIndices;
+  if (n == 0) return treeIndices;
   treeIndices.reserve(n - 1);
 
   // Initialize disjoint-set forest to keep track of merged Keys.
@@ -80,8 +81,8 @@ std::vector<size_t> kruskal(const FactorGraph<FACTOR> &fg,
   for (const size_t index : sortedIndices) {
     const auto factor = fg[index];
 
-    // Ignore non-binary edges.
-    if (factor->size() != 2) continue;
+    // Ignore null factors and non-binary edges.
+    if (!factor || factor->size() != 2) continue;
 
     // Find the representatives of the sets for both the Keys in the binary
     // factor.

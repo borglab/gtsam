@@ -73,7 +73,9 @@ class GTSAM_EXPORT Event {
 
   /// Returns inverse retraction
   inline Vector4 localCoordinates(const Event& q) const {
-    return Vector4::Zero();  // TODO(frank) implement!
+    const Vector3 displacement = q.location_ - location_;
+    return Vector4{q.time_ - time_, displacement.x(), displacement.y(),
+                   displacement.z()};
   }
 };
 

@@ -67,8 +67,8 @@ class TranslationFactor : public NoiseModelFactorT<Vector3, Point3, Point3> {
    * @return * Vector
    */
   Vector3 evaluateError(const Point3& Ta, const Point3& Tb,
-                        OptionalMatrixType H1,
-                        OptionalMatrixType H2) const override {
+                        OptionalJacobian<3, 3> H1,
+                        OptionalJacobian<3, 3> H2) const override {
     const Point3 dir = Tb - Ta;
     Matrix33 H_predicted_dir;
     const Point3 predicted =
@@ -132,9 +132,9 @@ class BilinearAngleTranslationFactor
    * @return * Vector
    */
   Vector3 evaluateError(const Point3& Ta, const Point3& Tb,
-                        const Vector1& scale, OptionalMatrixType H1,
-                        OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override {
+                        const Vector1& scale, OptionalJacobian<3, 3> H1,
+                        OptionalJacobian<3, 3> H2,
+                        OptionalJacobian<3, 1> H3) const override {
     // Ideally we should use a positive real valued scalar datatype for scale.
     const double abs_scale = std::abs(scale[0]);
     const Point3 predicted = (Tb - Ta) * abs_scale;

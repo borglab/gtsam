@@ -78,6 +78,26 @@ calls follow the interface-file list passed to `pybind_wrap`, so an interface
 which declares a base class must still precede interfaces declaring its derived
 classes.
 
+### NumPy arrays and Eigen
+
+To convert an Eigen vector or matrix, pybind11 creates two or three NumPy
+arrays. For small ones, that often takes longer than the wrapped function
+itself. `pybind_eigen.h` copies the numbers directly instead. To use it, include
+it in the template, and list the types of your interface:
+
+```cpp
+#include <gtwrap/pybind_eigen.h>
+
+GTWRAP_DIRECT_EIGEN_CASTER(Eigen::Vector3d);
+GTWRAP_DIRECT_EIGEN_CASTER(Eigen::MatrixXd);
+GTWRAP_DIRECT_EIGEN_CASTER(Eigen::Matrix<double, 6, 1>);
+```
+
+If `wrap` is a folder of your project, as in GTSAM, include
+`wrap/pybind_eigen.h`. Functions still accept the same arguments and return
+equal arrays. This works for vectors and matrices of `double`. All other types
+still use the conversion of pybind11.
+
 ## Documentation
 
 Documentation for wrapping C++ code can be found [here](https://github.com/borglab/wrap/blob/master/DOCS.md), including the [pybind callable-adapter annotation](https://github.com/borglab/wrap/blob/master/DOCS.md#pybind-callable-adapters).

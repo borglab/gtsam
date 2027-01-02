@@ -554,6 +554,12 @@ Matrix inverse_square_root(const Matrix& A) {
 }
 
 /* ************************************************************************* */
+Matrix internal::svdLeftNullspace(const Matrix& A, DenseIndex size) {
+  Eigen::JacobiSVD<Matrix> svd(A, Eigen::ComputeFullU);
+  return svd.matrixU().block(0, A.cols(), size, size - A.cols());
+}
+
+/* ************************************************************************* */
 void svd(const Matrix& A, Matrix& U, Vector& S, Matrix& V) {
   Eigen::JacobiSVD<Matrix> svd(A, Eigen::ComputeThinU | Eigen::ComputeThinV);
   U = svd.matrixU();

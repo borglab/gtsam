@@ -147,8 +147,8 @@ class SelfCalibrationFactor
 
   /// 2-vector essential-matrix deviation; Jacobians are 2x1 each.
   Vector2 evaluateError(const double& fi, const double& fj,
-                        OptionalMatrixType H1 = nullptr,
-                        OptionalMatrixType H2 = nullptr) const override {
+                        OptionalJacobian<2, 1> H1 = nullptr,
+                        OptionalJacobian<2, 1> H2 = nullptr) const override {
     // Floor the focal magnitude so a (near-)zero focal can't divide to inf/NaN; for any
     // realistic focal this is identical to the raw input.
     constexpr double kMinFocal = 1e-6;
@@ -179,12 +179,10 @@ class SelfCalibrationFactor
     const double r1 = (fj2 - K1) / fj2;
 
     if (H1) {
-      H1->resize(2, 1);
       (*H1)(0, 0) = 2.0 * (1.0 - r0) / fi0;
       (*H1)(1, 0) = (2.0 * fi0 / fj2) * (b(1) * dj - b(0) * nj) / (dj * dj);
     }
     if (H2) {
-      H2->resize(2, 1);
       (*H2)(0, 0) = (2.0 * fj0 / fi2) * (a(2) * di - a(0) * ni) / (di * di);
       (*H2)(1, 0) = 2.0 * (1.0 - r1) / fj0;
     }

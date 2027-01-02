@@ -19,7 +19,6 @@
 #include <gtsam/slam/GeneralSFMFactor.h>
 #include <gtsam/sam/RangeFactor.h>
 #include <gtsam/geometry/Cal3_S2.h>
-#include <gtsam/geometry/Rot2.h>
 #include <gtsam/geometry/PinholeCamera.h>
 #include <gtsam/constrained/NonlinearEquality.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
@@ -438,7 +437,29 @@ TEST(GeneralSFMFactor, CalibratedCameraPoseRange) {
 }
 
 /* ************************************************************************* */
-// Frank created these tests after switching to a custom LinearizedFactor
+// Eigen block expressions write both Jacobians into the caller's storage.
+TEST(GeneralSFMFactor, EigenBlockJacobians) {
+  const GeneralCamera camera(Pose3::Identity());
+  const Point3 point(1, 2, 4);
+  const Projection factor(Point2(3, -1), sigma1, X(1), L(1));
+  Matrix Hcamera, Hpoint;
+  const Vector2 expected =
+      factor.evaluateError(camera, point, &Hcamera, &Hpoint);
+
+  // Leave a guard row above and below the two rows of the Jacobian.
+  Matrix storage = Matrix::Constant(4, 14, -1.);
+  auto H = storage.middleRows(1, 2);
+  const Vector2 actual =
+      factor.evaluateError(camera, point, H.leftCols(11), H.rightCols(3));
+  EXPECT(assert_equal(expected, actual));
+  EXPECT(assert_equal(Hcamera, Matrix(H.leftCols(11))));
+  EXPECT(assert_equal(Hpoint, Matrix(H.rightCols(3))));
+  EXPECT(storage.row(0).isConstant(-1.));
+  EXPECT(storage.row(3).isConstant(-1.));
+}
+
+/* ************************************************************************* */
+// Direct assembly preserves the generic linearization and constrained rows.
 TEST(GeneralSFMFactor, FixedJacobianFactor) {
   Point2 measurement(3., -1.);
 
@@ -455,12 +476,15 @@ TEST(GeneralSFMFactor, FixedJacobianFactor) {
   {
     // Create various noise-models to test all cases
     using namespace noiseModel;
-    Rot2 R = Rot2::fromAngle(0.3);
-    Matrix2 cov = R.matrix() * R.matrix().transpose();
+    const Matrix2 cov{{1.1, 0.3}, {0.3, 0.9}};
     const auto robust = Robust::Create(
         mEstimator::Huber::Create(1.345), Isotropic::Sigma(2, 0.5));
+    const auto scalar = Robust::Create(
+        mEstimator::AsymmetricCauchy::Create(0.5, mEstimator::Base::Scalar),
+        Gaussian::Covariance(cov));
     models = {SharedNoiseModel(), Unit::Create(2), Isotropic::Sigma(2, 0.5),
-              Constrained::All(2), Gaussian::Covariance(cov), robust};
+              Constrained::All(2), Constrained::MixedSigmas(Vector2{0.0, 2.0}),
+              Gaussian::Covariance(cov), robust, scalar};
   }
 
   // Now loop over all these noise models

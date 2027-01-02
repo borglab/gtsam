@@ -240,8 +240,9 @@ template <class PIM>
 Vector9 ImuFactorT<PIM>::evaluateError(
     const Pose3& pose_i, const Vector3& vel_i, const Pose3& pose_j,
     const Vector3& vel_j, const imuBias::ConstantBias& bias_i,
-    OptionalMatrixType H1, OptionalMatrixType H2, OptionalMatrixType H3,
-    OptionalMatrixType H4, OptionalMatrixType H5) const {
+    OptionalJacobian<9, 6> H1, OptionalJacobian<9, 3> H2,
+    OptionalJacobian<9, 6> H3, OptionalJacobian<9, 3> H4,
+    OptionalJacobian<9, 6> H5) const {
   return internal::preintegrationErrorAndJacobians(
       pim_, pose_i, vel_i, pose_j, vel_j, bias_i, H1, H2, H3, H4, H5);
 }
@@ -276,10 +277,11 @@ bool ImuFactor2T<PIM>::equals(const NonlinearFactor& other, double tol) const {
 //------------------------------------------------------------------------------
 template <class PIM>
 Vector9 ImuFactor2T<PIM>::evaluateError(const NavState& state_i,
-    const NavState& state_j,
-    const imuBias::ConstantBias& bias_i, //
-    OptionalMatrixType H1, OptionalMatrixType H2,
-    OptionalMatrixType H3) const {
+                                        const NavState& state_j,
+                                        const imuBias::ConstantBias& bias_i,  //
+                                        OptionalJacobian<9, 9> H1,
+                                        OptionalJacobian<9, 9> H2,
+                                        OptionalJacobian<9, 6> H3) const {
   return internal::preintegrationError(pim_, state_i, state_j, bias_i, H1, H2,
                                        H3);
 }

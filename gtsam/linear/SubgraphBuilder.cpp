@@ -244,7 +244,7 @@ vector<size_t> SubgraphBuilder::unary(const GaussianFactorGraph &gfg) const {
   vector<size_t> unaryFactorIndices;
   size_t index = 0;
   for (const auto &factor : gfg) {
-    if (factor->size() == 1) {
+    if (factor && factor->size() == 1) {
       unaryFactorIndices.push_back(index);
     }
     index++;
@@ -261,7 +261,7 @@ vector<size_t> SubgraphBuilder::natural_chain(
   std::set<Key> starts;
   for (size_t index = 0; index < gfg.size(); ++index) {
     const auto& factor = gfg[index];
-    if (factor->size() != 2) continue;
+    if (!factor || factor->size() != 2) continue;
     const auto [lower, upper] = std::minmax(factor->keys()[0], factor->keys()[1]);
     if (upper - lower == 1 && starts.insert(lower).second) {
       chainFactorIndices.push_back(index);
@@ -273,9 +273,10 @@ vector<size_t> SubgraphBuilder::natural_chain(
 /****************************************************************/
 vector<size_t> SubgraphBuilder::bfs(const GaussianFactorGraph &gfg) const {
   const VariableIndex variableIndex(gfg);
-  // A leading constant has no key from which to start the traversal.
-  const auto first = std::find_if(gfg.begin(), gfg.end(),
-                                  [](const auto& f) { return !f->empty(); });
+  // A leading null or constant has no key from which to start the traversal.
+  const auto first =
+      std::find_if(gfg.begin(), gfg.end(),
+                   [](const auto& f) { return f && !f->empty(); });
   const Key seed = (*first)->front();
 
   const size_t n = variableIndex.size();
@@ -351,9 +352,11 @@ Subgraph SubgraphBuilder::operator()(const GaussianFactorGraph &gfg) const {
     weights[index] = 0.0;
   }
 
-  // Constants contribute to the objective but cannot increase the budget.
-  const size_t keyed = std::count_if(gfg.begin(), gfg.end(),
-                                      [](const auto& f) { return !f->empty(); });
+  // Constants contribute to the objective but, like nulls, cannot increase the
+  // budget.
+  const size_t keyed =
+      std::count_if(gfg.begin(), gfg.end(),
+                    [](const auto& f) { return f && !f->empty(); });
   const size_t requested = n * p.augmentationFactor;
   const size_t numExtraEdges = std::min(requested, (keyed - tree.size()) / 2);
   const auto offTree = sample(weights, numExtraEdges);
@@ -371,10 +374,8 @@ SubgraphBuilder::Weights SubgraphBuilder::weights(
   weight.reserve(m);
 
   for (const GaussianFactor::shared_ptr &gf : gfg) {
-    if (!gf) {
-      throw std::invalid_argument("SubgraphBuilder received a null factor");
-    }
-    if (gf->empty()) {
+    // Null and constant factors keep their slot but are never selected.
+    if (!gf || gf->empty()) {
       weight.push_back(0.0);
       continue;
     }

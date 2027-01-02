@@ -16,6 +16,7 @@ For raw observations, choose the observable and the variables you want to estima
 | Code or phase observations from one receiver | [Standalone positioning](#1-standalone-positioning) with `PseudorangeFactor` or `CarrierPhaseFactor` |
 | Also estimate atmospheric delays for precise point positioning (PPP) | [Undifferenced factors](doc/UndifferencedGnssFactors.ipynb) with a shared wet delay and a slant ionosphere key per satellite |
 | Estimate velocity from range rates | [Doppler](#2-velocity-from-doppler) with two clock bias keys, or `SingleDifferenceDopplerFactor` to eliminate clock drift |
+| Estimate position from range rates | [Doppler position factors](#4-position-from-doppler) for satellites in low Earth orbit and transmitters on the ground |
 | Combine receivers or estimate satellite corrections | [Differential positioning](#3-differential-positioning) using the choices below |
 
 **Build each batch before using it.** The constructor and all calls to `add()` form one construction step.
@@ -54,18 +55,43 @@ Satellite positions and velocities, fixed base positions, and the nominal receiv
 | Body pose | `PseudorangeFactorArm(x, c, arm)` | `PseudorangeFactorArm(x, c, arm, ecef_T_nav)` |
 | Antenna velocity | `DopplerFactor(v, c0, c1, dt)` | `DopplerFactor(v, c0, c1, dt, ecef_T_nav)` |
 | Body pose and velocity | `DopplerFactorArm(x, v, c0, c1, arm, dt)` | `DopplerFactorArm(x, v, c0, c1, arm, dt, ecef_T_nav)` |
+| Antenna position and velocity | `DopplerPositionFactor(p, v, d)` | `DopplerPositionFactor(p, v, d, ecef_T_nav)` |
 
 An `Arm` factor uses a body pose (`Pose3`) to compute the antenna position $p = t + Rb$ in the receiver state frame.
 Construct `gnss::LeverArm(b)` in C++ or `gtsam.gnss.LeverArm(b)` in Python and MATLAB with the body-frame offset $b$ in meters.
+In Python, you can also pass the offset itself, such as `[0.5, 0.0, 1.2]`. Doppler factors then assume that the body doesn't rotate.
 For a rotating body, use `LeverArm(b, omega)` with body-frame angular velocity in rad/s.
 The same arm can serve [code and phase factors](doc/UndifferencedGnssFactors.ipynb) and [Doppler observations](doc/DopplerFactors.ipynb) in different frames at an epoch. Construct a new arm whenever the angular velocity changes.
 
 To migrate a local-frame call, replace `LeverArm(b, omega, ecef_T_nav)` with `LeverArm(b, omega)` and pass `ecef_T_nav` to the factor as shown above.
 Read the transform with `factor.ecefTnav()` and the antenna geometry with `factor.arm()`.
+The raw GNSS factors no longer have the `evaluateError` method of GTSAM 4.3.0. Collect the variables in a `Values` object and call `unwhitenedError(values)` instead.
 GNSS measurement factors read only the [current archive format](doc/GnssArchitecture.md#saved-batches).
 Keep the original observations so you can rebuild a graph if a Boost archive or Python pickle uses an older format.
 
 See [Inspecting a batch](#inspecting-a-batch) for examples of reweighting and looking up the keys of an observation.
+
+(gnss-corrections)=
+### Corrections to apply first
+
+The factors model the geometric range on a rotating Earth, clocks and ambiguities.
+Only the PPP factors also model the ionosphere and the wet troposphere.
+No factor models the other effects in this table, so correct the input first if your application needs it.
+
+| Effect | Size | What to correct |
+| --- | --- | --- |
+| [Ionosphere](https://gssc.esa.int/navipedia/index.php/Ionospheric_Delay), unless you use the PPP factors | Up to tens of meters | Code and phase, with opposite signs |
+| [Relativity in eccentric orbits](https://gssc.esa.int/navipedia/index.php/Relativistic_Clock_Correction) | 14 m at an eccentricity of 0.02 (GPS), 65 m at 0.075 (QZSS) | Satellite clock bias, except for GLONASS, whose navigation message includes it |
+| [Hydrostatic troposphere](https://gssc.esa.int/navipedia/index.php/Tropospheric_Delay) | 2.3 m at the zenith, 13 m at an elevation of 10° | Code and phase |
+| [Instrumental delay](https://gssc.esa.int/navipedia/index.php/Instrumental_Delay) of the satellite | Up to several meters | Satellite clock bias, for code on a single frequency |
+| [Satellite antenna offset](https://gssc.esa.int/navipedia/index.php/Satellite_Antenna_Phase_Centre) | About 1 to 3 m | Precise orbits, which refer to the center of mass |
+| [Wet troposphere](https://gssc.esa.int/navipedia/index.php/Tropospheric_Delay), unless you use the PPP factors | Up to 40 cm at the zenith | Code and phase |
+| [Solid Earth tides](https://gssc.esa.int/navipedia/index.php/Solid_Tides) | Up to 30 cm | Code and phase, or the position estimated at each epoch |
+| [Phase wind-up](https://gssc.esa.int/navipedia/index.php/Carrier_Phase_Wind-up_Effect) | One cycle per turn of an antenna | Phase |
+| [Receiver antenna](https://gssc.esa.int/navipedia/index.php/Receiver_Antenna_Phase_Centre) | Centimeters | Lever arm, or code and phase |
+| [Gravitational delay](https://gssc.esa.int/navipedia/index.php/Relativistic_Path_Range_Effect) | Less than 2 cm | Code and phase |
+
+Differences to a nearby base station cancel most of them, but not the effect of two different antennas.
 
 (gnss-standalone)=
 ## 1. Standalone positioning
@@ -182,6 +208,29 @@ A single satellite gives zero residual rows (`dim() == 0`).
 Every carrier-phase family estimates one ambiguity in cycles per signal or tracking arc.
 For known-base factors, those ambiguities represent between-receiver differences, and `DoubleDifference` contributes $\lambda_{\mathrm{ref}} N_{\mathrm{ref}} - \lambda_{\mathrm{target}} N_{\mathrm{target}}$ per target row.
 For integer ambiguity resolution and complete multi-epoch graphs, see [AmbiguityGraph](doc/AmbiguityGraph.ipynb), the [RTK and PPP example](../../python/gtsam/examples/gnss/RtkAndPppExample.ipynb), the [multi-epoch ambiguity tracking example](../../python/gtsam/examples/gnss/GnssAmbiguityTrackingExample.ipynb) (comparing all four Table 3 families with temporal links and a cycle slip), and the [GNSS hybrid ambiguity example](../../python/gtsam/examples/gnss/GnssHybridAmbiguityExample.ipynb).
+
+(gnss-doppler-position)=
+## 4. Position from Doppler
+
+Doppler shifts of satellites in low Earth orbit or of transmitters on the ground can locate a receiver, because they depend on its position.
+The Doppler position factors take transmitters with a known position, velocity and clock drift, and connect to both the receiver position and its velocity.
+
+![Factor graphs for standalone and single-difference Doppler with an unknown position.](doc/fgz/table-4-position-from-doppler.svg)
+
+| Model | Doppler | Clock treatment |
+| --- | --- | --- |
+| Standalone | `DopplerPositionFactor` | Supply a key for the receiver clock drift in s/s, as in `TwoStateClockFactorScalar`. |
+| Single difference (FDOA) | `SingleDifferenceDopplerPositionFactor` | Eliminate receiver clock drift by differencing transmitters. |
+
+```python
+satellite = gtsam.gnss.TransmitterRangeRate(position, velocity, clock_drift)
+factor = gtsam.DopplerPositionFactor(position_key, velocity_key, drift_key)
+factor.add(satellite, -wavelength * doppler, sigma)
+```
+
+For GNSS satellites, `DopplerFactor` remains the better choice. At their distance, a meter of receiver position changes the range rate by only 0.15 mm/s, compared with up to 13 mm/s for a satellite in low Earth orbit.
+
+See the [guide](doc/DopplerPositionFactors.ipynb) and the [Iridium example](../../python/gtsam/examples/gnss/IridiumDopplerExample.ipynb), which locates a receiver from recorded Doppler shifts.
 
 ## Inspecting a batch
 
@@ -312,6 +361,7 @@ thresholds = gtsam.ISAM2ThresholdMap()
 for symbol, threshold in {
     "x": [1e-3, 1e-3, 1e-3],     # position (m)
     "b": [1e-3 / gnss.C_LIGHT],  # clock bias (s), equal to 1 mm
+    "d": [1e-3 / gnss.C_LIGHT],  # clock drift (s/s), equal to 1 mm/s
     "n": [5e-3],                 # ambiguity (cycles), about 1 mm for GPS L1
 }.items():
     thresholds.insert((symbol, np.array(threshold)))
@@ -326,15 +376,23 @@ The map needs an entry for every symbol in the graph.
 These values suit carrier phase. For code alone, 1 cm and `0.01 / gnss.C_LIGHT` are small enough.
 Without robust weights the default works for clocks and ambiguities, because the measurements depend on them linearly.
 
-Read clocks with `calculateBestEstimate()`.
-`calculateEstimate()` leaves out changes below 0.001 in any unit, so older clock biases can lag behind.
+### Past epochs in iSAM2
+
+`calculateEstimate()` only passes on changes of at least `wildfireThreshold`, which defaults to 0.001 in the unit of each variable.
+A clock bias hardly ever changes by a millisecond, so past epochs can keep old values, and that includes their positions.
+In simulations with pseudoranges, past positions were off by up to 3 m, whereas the newest epoch was exact.
+Read past epochs with `calculateBestEstimate()` instead.
+For an `IncrementalFixedLagSmoother`, call `smoother.getISAM2().calculateBestEstimate()`.
 
 ### Clock priors for Doppler alone
 
 `DopplerFactor` determines changes of the clock bias but not the bias itself.
 In a graph without code or carrier phase, the prior on the first bias does not influence the velocity, so give it a small standard deviation such as 1 ns.
 With 10 µs or more, Cholesky factorization can reject the clock as undetermined.
-Gauss-Newton and iSAM2 then throw an exception, but Levenberg-Marquardt returns the initial estimate, because its default damping has almost no effect on a variable in seconds.
+All optimizers then throw an exception.
+The default damping of Levenberg-Marquardt does not prevent this, because it has almost no effect on a variable in seconds.
+If the prior has to stay weak, use `params.setDiagonalDamping(True)`, which scales the damping to each variable.
+The same happens in a graph with code if Doppler connects some epochs without code only to each other.
 `SingleDifferenceDopplerFactor` needs no clock.
 
 ### Graduated non-convexity
