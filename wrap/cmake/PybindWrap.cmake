@@ -117,6 +117,11 @@ function(
 
   pybind11_add_module(${target} "${cpp_files}")
 
+  # Let the template include gtwrap/pybind_eigen.h if wrap is installed.
+  if(GTWRAP_INCLUDE_DIR)
+    target_include_directories(${target} PRIVATE "${GTWRAP_INCLUDE_DIR}")
+  endif()
+
   if(APPLE)
     # `type_info` objects will become "weak private external" if the templated
     # class is initialized implicitly even if we explicitly export them with

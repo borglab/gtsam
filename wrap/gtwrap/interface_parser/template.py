@@ -41,7 +41,7 @@ class Template:
             + Optional(  #
                 EQUAL  #
                 + LBRACE  #
-                + ((DelimitedList(TemplatedType.rule ^ Typename.rule)
+                + ((DelimitedList(TemplatedType.rule | Typename.rule)
                     ("instantiations")))  #
                 + RBRACE  #
             )).set_parse_action(lambda t: Template.TypenameAndInstantiations(

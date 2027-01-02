@@ -271,6 +271,12 @@ class TestInterfaceParser(unittest.TestCase):
         self.assertEqual("Test", return_type.type2.typename.name)
         self.assertTrue(return_type.type2.is_shared_ptr)
 
+        # A reference to a pair is a templated type instead
+        return_type = ReturnType.rule.parse_string("std::pair<char, int>&")[0]
+        self.assertEqual("pair", return_type.type1.typename.name)
+        self.assertTrue(return_type.type1.is_ref)
+        self.assertFalse(return_type.type2)
+
     def test_method(self):
         """Test for a class method."""
         ret = Method.rule.parse_string("int f();")[0]
