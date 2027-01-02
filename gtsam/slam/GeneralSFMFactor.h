@@ -167,6 +167,18 @@ class GeneralSFMFactor
     }
   }
 
+  /**
+   * Accept writable Eigen blocks as in GTSAM 4.3. Making this a template
+   * lets the non-template overload win for fixed-size matrix arguments.
+   */
+  template <typename = void>
+  ErrorVector evaluateError(const CAMERA& camera, const LANDMARK& point,
+                            Eigen::Ref<Matrix> H1,
+                            Eigen::Ref<Matrix> H2) const {
+    return evaluateError(camera, point, OptionalJacobian<ZDim, DimC>(H1),
+                         OptionalJacobian<ZDim, DimL>(H2));
+  }
+
   /** return the measured */
   inline const Measurement measured() const { return measured_; }
 
