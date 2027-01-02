@@ -67,8 +67,6 @@ using gtsam::symbol_shorthand::L;
 using std::cout;
 using std::endl;
 
-#define LINESIZE 81920
-
 namespace gtsam {
 
 /* ************************************************************************* */
@@ -140,7 +138,8 @@ static void parseLines(const std::string &filename, Parser<T> parse) {
   std::string tag;
   while (is >> tag) {
     parse(is, tag); // ignore return value
-    is.ignore(LINESIZE, '\n');
+    // Skip the rest of the line, however long it is.
+    is.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
   }
 }
 

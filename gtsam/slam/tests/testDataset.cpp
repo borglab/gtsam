@@ -1220,6 +1220,26 @@ TEST(dataSet, readG2oRejectsMalformedEdge) {
                   std::runtime_error);
 }
 
+// A long comment is a single line: no record is read from its tail, and the
+// record on the next line is kept.
+TEST(dataSet, readG2oSkipsLongComments) {
+  Values expected;
+  expected.insert(1, Pose2(2, 3, 4));
+
+  // The reader once skipped at most 81920 characters after the tag. That limit
+  // ends just before the tail of the first comment, among the blanks of the
+  // second, and with the newline of the third.
+  const string tail = "VERTEX2 0 0 0 0";
+  for (const string& comment :
+       {"# " + string(81919, 'x') + tail, "# " + string(2000000, ' ') + tail,
+        "# " + string(81918, 'x')}) {
+    const auto [graph, values] =
+        readG2o(writeFile(comment + "\nVERTEX2 1 2 3 4"));
+    EXPECT_LONGS_EQUAL(0, graph->size());
+    EXPECT(assert_equal(expected, *values));
+  }
+}
+
 }  // namespace skipped_lines_2d
 
 /* ************************************************************************* */
