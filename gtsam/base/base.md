@@ -66,6 +66,7 @@ These are used in Jacobian and Hessian factors:
 ## Serialization Support
 - [serialization.h](serialization.h) - Convenience functions for serializing data structures via boost.serialization
 - [std_optional_serialization.h](std_optional_serialization.h) - Serialization support for std::optional types
+- [textSerialization.h](textSerialization.h) - The text functions of serialization.h only, which compile faster
 
 ## Memory Management and Performance
 - [utilities.h](utilities.h) - General utility functions, memory management helpers, and common operations

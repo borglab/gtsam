@@ -221,12 +221,11 @@ namespace gtsam {
          * @param HwTb jacobian
          * @param Hlandmark jacobian
          */
-        Vector2 evaluateError(
-            const Pose2& wTb,
-            const Point3& landmark,
-            OptionalMatrixType HwTb,
-            OptionalMatrixType Hlandmark) const override {
-            return predict(landmark, wTb, bTc_, calib_, Hlandmark, HwTb, {}, {}) - measured_;
+        Vector2 evaluateError(const Pose2& wTb, const Point3& landmark,
+                              OptionalJacobian<2, 3> HwTb,
+                              OptionalJacobian<2, 3> Hlandmark) const override {
+          return predict(landmark, wTb, bTc_, calib_, Hlandmark, HwTb, {}, {}) -
+                 measured_;
         }
 
     private:
@@ -285,14 +284,12 @@ namespace gtsam {
          * @param HbTc offset jacobian
          * @param Hcalib calibration jacobian
          */
-        Vector2 evaluateError(
-            const Pose2& wTb,
-            const Pose3& bTc,
-            const Cal3DS2& calib,
-            OptionalMatrixType HwTb,
-            OptionalMatrixType HbTc,
-            OptionalMatrixType Hcalib) const override {
-            return predict(landmark_, wTb, bTc, calib, {}, HwTb, HbTc, Hcalib) - measured_;
+        Vector2 evaluateError(const Pose2& wTb, const Pose3& bTc,
+                              const Cal3DS2& calib, OptionalJacobian<2, 3> HwTb,
+                              OptionalJacobian<2, 6> HbTc,
+                              OptionalJacobian<2, 9> Hcalib) const override {
+          return predict(landmark_, wTb, bTc, calib, {}, HwTb, HbTc, Hcalib) -
+                 measured_;
         }
 
     private:

@@ -286,7 +286,7 @@ namespace so3 {
     const gtsam::Vector3 omega;
 
     DexpFunctor(const gtsam::Vector3& omega);
-    DexpFunctor(const gtsam::Vector3& omega, double nearZeroThresholdSq, double nearPiThresholdSq);
+    DexpFunctor(const gtsam::Vector3& omega, double nearZeroThresholdSq);
 
     // Kernels
     @pybind_lambda
@@ -1538,5 +1538,16 @@ typedef gtsam::BearingRange<gtsam::Pose3, gtsam::Point3, gtsam::Unit3, double>
     BearingRange3D;
 typedef gtsam::BearingRange<gtsam::Pose3, gtsam::Pose3, gtsam::Unit3, double>
     BearingRangePose3;
+
+// Lets Python and MATLAB archive Values with these types, see base.i.
+#include <gtsam/base/GenericValue.h>
+template <T = {gtsam::Point2, gtsam::Point3, gtsam::StereoPoint2, gtsam::Rot2,
+               gtsam::Rot3, gtsam::Pose2, gtsam::Pose3, gtsam::SO3, gtsam::SO4,
+               gtsam::SOn, gtsam::SL4, gtsam::Unit3, gtsam::EssentialMatrix,
+               gtsam::Similarity2, gtsam::Similarity3, gtsam::Gal3, gtsam::Se23,
+               gtsam::ExtendedPose3d}>
+virtual class GenericValue : gtsam::Value {
+  void serializable() const;
+};
 
 }  // namespace gtsam

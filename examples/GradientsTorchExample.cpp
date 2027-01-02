@@ -120,8 +120,8 @@ class NeuralOdometryFactor : public NoiseModelFactorT<Vector2, Point2, Point2> {
 
   // Compute the raw factor residual and its two position Jacobians.
   Vector2 evaluateError(const Point2& first, const Point2& second,
-                        OptionalMatrixType firstJacobian,
-                        OptionalMatrixType secondJacobian) const override {
+                        OptionalJacobian<2, 2> firstJacobian,
+                        OptionalJacobian<2, 2> secondJacobian) const override {
     if (firstJacobian) *firstJacobian = -Matrix2::Identity();
     if (secondJacobian) *secondJacobian = Matrix2::Identity();
     // Return the raw factor residual; GTSAM applies the noise model.

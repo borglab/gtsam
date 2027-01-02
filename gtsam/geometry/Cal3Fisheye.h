@@ -126,10 +126,13 @@ class GTSAM_EXPORT Cal3Fisheye : public Cal3 {
 
   /**
    * Convert (distorted) image coordinates [u;v] to intrinsic coordinates [x_i,
-   * y_i]
+   * y_i].
+   * The inverse follows the increasing radial branch from the optical axis.
    * @param p point in image coordinates
    * @param Dcal optional 2*9 Jacobian wrpt intrinsic parameters
    * @param Dp optional 2*2 Jacobian wrpt intrinsic coordinates (xi, yi)
+   * @throws std::runtime_error if no solution is found on this branch
+   *         within the pixel tolerance.
    * @return point in intrinsic coordinates
    */
   Point2 calibrate(const Point2& p, OptionalJacobian<2, 9> Dcal = {},

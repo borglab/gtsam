@@ -15,7 +15,7 @@ Author: Duy Nguyen Ta, Fan Jiang, Matthew Sklar, Varun Agrawal, and Frank Dellae
 from typing import List, Sequence, Union
 
 from pyparsing import ParseResults  # type: ignore
-from pyparsing import Forward, Optional, Or, DelimitedList
+from pyparsing import Forward, Optional, DelimitedList
 
 from .tokens import (BASIC_TYPES, CONST, IDENT, LOPBRACK, RAW_POINTER, REF,
                      ROPBRACK, SHARED_POINTER)
@@ -152,7 +152,7 @@ class BasicType:
     ```
     """
 
-    rule = (Or(BASIC_TYPES)("typename")).set_parse_action(lambda t: BasicType(t))
+    rule = BASIC_TYPES("typename").set_parse_action(lambda t: BasicType(t))
 
     def __init__(self, t: ParseResults):
         self.typename = Typename.from_parse_result(t)
@@ -278,7 +278,7 @@ class TemplatedType:
         + Typename.rule("typename")  #
         + (
             LOPBRACK  #
-            + DelimitedList(Type.rule ^ rule, ",")("template_params")  #
+            + DelimitedList(rule | Type.rule, ",")("template_params")  #
             + ROPBRACK)  #
         + Optional(
             SHARED_POINTER("is_shared_ptr") | RAW_POINTER("is_ptr")

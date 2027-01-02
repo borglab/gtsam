@@ -107,8 +107,8 @@ class GTSAM_EXPORT TwoStateClockFactor
   /// Return the current clock state minus the predicted clock state.
   Vector2 evaluateError(const Vector2& previousClock,
                         const Vector2& currentClock,
-                        OptionalMatrixType Hprevious,
-                        OptionalMatrixType Hcurrent) const override;
+                        OptionalJacobian<2, 2> Hprevious,
+                        OptionalJacobian<2, 2> Hcurrent) const override;
 
   /// Make a copy of the factor.
   NonlinearFactor::shared_ptr clone() const override;
@@ -225,10 +225,10 @@ class GTSAM_EXPORT TwoStateClockFactorScalar
   /// Return the residual in [bias, drift] order.
   Vector2 evaluateError(const double& previousBias, const double& previousDrift,
                         const double& currentBias, const double& currentDrift,
-                        OptionalMatrixType HpreviousBias,
-                        OptionalMatrixType HpreviousDrift,
-                        OptionalMatrixType HcurrentBias,
-                        OptionalMatrixType HcurrentDrift) const override;
+                        OptionalJacobian<2, 1> HpreviousBias,
+                        OptionalJacobian<2, 1> HpreviousDrift,
+                        OptionalJacobian<2, 1> HcurrentBias,
+                        OptionalJacobian<2, 1> HcurrentDrift) const override;
 
   /// Make a copy of the factor.
   NonlinearFactor::shared_ptr clone() const override;

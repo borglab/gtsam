@@ -121,6 +121,16 @@ namespace gtsam {
         return loss(squaredMahalanobisDistance(v));
       }
 
+      /**
+       * Whiten an augmented linear system [A | b] in place.
+       * The final column contains the right-hand side.
+       * Robust models determine their weights from that column.
+       * All WhitenSystem overloads must give mathematically equivalent results
+       * for the same system, regardless of how A and b are partitioned.
+       * The default delegates to the separate matrix and vector overload.
+       */
+      virtual void WhitenSystem(Eigen::Block<Matrix> Ab) const;
+
       virtual void WhitenSystem(std::vector<Matrix>& A, Vector& b) const = 0;
       virtual void WhitenSystem(Matrix& A, Vector& b) const = 0;
       virtual void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const = 0;
@@ -282,9 +292,8 @@ namespace gtsam {
        */
       virtual void WhitenInPlace(Eigen::Block<Matrix> H) const;
 
-      /**
-       * Whiten a system, in place as well
-       */
+      /// Whiten all columns of [A | b] with the same Gaussian transform.
+      void WhitenSystem(Eigen::Block<Matrix> Ab) const override;
       void WhitenSystem(std::vector<Matrix>& A, Vector& b) const override;
       void WhitenSystem(Matrix& A, Vector& b) const override;
       void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const override;
@@ -776,17 +785,26 @@ namespace gtsam {
       typedef mEstimator::Base RobustModel;
       typedef noiseModel::Base NoiseModel;
 
-      const RobustModel::shared_ptr robust_; ///< robust error function used
-      const NoiseModel::shared_ptr noise_;   ///< noise model used
+      RobustModel::shared_ptr robust_; ///< robust error function used
+      NoiseModel::shared_ptr noise_;   ///< noise model used
 
     public:
 
       /// Default Constructor for serialization
       Robust() {}
 
-      /// Constructor
+      /**
+       * Apply a robust estimator to a whitened measurement.
+       * @param robust M-estimator used for reweighting.
+       * @param noise Inner noise model with only soft measurement rows.
+       * A Constrained model is valid if every row is soft, as can occur when
+       * Diagonal::Sigmas selects it for small positive standard deviations.
+       * Put hard constraints in a separate factor to preserve their row mask.
+       * @throws std::invalid_argument if noise is null, contains a hard row,
+       * or reports constraints without exposing the Constrained row mask.
+       */
       Robust(const RobustModel::shared_ptr robust, const NoiseModel::shared_ptr noise)
-      : Base(noise->dim()), robust_(robust), noise_(noise) {}
+          : Base(checkedDimension(noise)), robust_(robust), noise_(noise) {}
 
       /// Destructor
       ~Robust() override {}
@@ -832,6 +850,8 @@ namespace gtsam {
 
       // These are really robust iterated re-weighting support functions
       virtual void WhitenSystem(Vector& b) const;
+      /// Whiten [A | b] before computing robust weights from its final column.
+      void WhitenSystem(Eigen::Block<Matrix> Ab) const override;
       void WhitenSystem(std::vector<Matrix>& A, Vector& b) const override;
       void WhitenSystem(Matrix& A, Vector& b) const override;
       void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const override;
@@ -840,18 +860,22 @@ namespace gtsam {
       Vector unweightedWhiten(const Vector& v) const override;
       double weight(const Vector& v) const override;
 
+      /// Construct a robust model with the same restrictions as the constructor.
       static shared_ptr Create(
         const RobustModel::shared_ptr &robust, const NoiseModel::shared_ptr noise);
 
     private:
+      static size_t checkedDimension(const NoiseModel::shared_ptr& noise);
+
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
       /** Serialization function */
       friend class boost::serialization::access;
       template<class ARCHIVE>
       void serialize(ARCHIVE & ar, const unsigned int /*version*/) {
         ar & BOOST_SERIALIZATION_BASE_OBJECT_NVP(Base);
-        ar & boost::serialization::make_nvp("robust_", const_cast<RobustModel::shared_ptr&>(robust_));
-        ar & boost::serialization::make_nvp("noise_", const_cast<NoiseModel::shared_ptr&>(noise_));
+        ar & boost::serialization::make_nvp("robust_", robust_);
+        ar & boost::serialization::make_nvp("noise_", noise_);
+        if constexpr (ARCHIVE::is_loading::value) checkedDimension(noise_);
       }
 #endif
     };

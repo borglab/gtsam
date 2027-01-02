@@ -304,14 +304,14 @@ class Class:
         Rule for all the members within a class.
         """
         rule = ZeroOrMore(DunderMethod.rule  #
-                          ^ Constructor.rule  #
-                          ^ Method.rule  #
-                          ^ StaticMethod.rule  #
-                          ^ Variable.rule  #
-                          ^ Operator.rule  #
-                          ^ Enum.rule  #
-                          ^ UNSUPPORTED_TEMPLATED_ANNOTATION  #
-                          ^ UNSUPPORTED_ANNOTATION  #
+                          | Constructor.rule  #
+                          | Method.rule  #
+                          | StaticMethod.rule  #
+                          | Variable.rule  #
+                          | Operator.rule  #
+                          | Enum.rule  #
+                          | UNSUPPORTED_TEMPLATED_ANNOTATION  #
+                          | UNSUPPORTED_ANNOTATION  #
                           ).set_parse_action(lambda t: Class.Members(t.as_list()))
 
         def __init__(self, members: List[Union[Constructor, Method,
@@ -340,7 +340,7 @@ class Class:
                 elif isinstance(m, Enum):
                     self.enums.append(m)
 
-    _parent = COLON + (TemplatedType.rule ^ Typename.rule)("parent_class")
+    _parent = COLON + (TemplatedType.rule | Typename.rule)("parent_class")
     rule = (
         Optional(Template.rule("template"))  #
         + Optional(VIRTUAL("is_virtual"))  #

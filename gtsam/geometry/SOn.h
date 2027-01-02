@@ -367,6 +367,19 @@ GTSAM_EXPORT
 Vector SOn::Vee(const Matrix& X);
 
 /*
+ * Specialize the chart as well, so that only SOn.cpp compiles the inverse of a
+ * dynamic matrix, which takes long.
+ */
+
+template <>
+GTSAM_EXPORT
+SOn SOn::ChartAtOrigin::Retract(const Vector& xi);
+
+template <>
+GTSAM_EXPORT
+Vector SOn::ChartAtOrigin::Local(const SOn& R);
+
+/*
  * Specialize dynamic compose and between, because the derivative is unknowable
  * by the LieGroup implementations, who return a fixed-size matrix for H2.
  */

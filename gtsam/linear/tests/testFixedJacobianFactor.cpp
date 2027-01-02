@@ -17,6 +17,7 @@
 #include <CppUnitLite/TestHarness.h>
 #include <gtsam/base/Testable.h>
 #include <gtsam/linear/FixedJacobianFactor.h>
+#include <gtsam/linear/linearExceptions.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 
 #include <algorithm>
@@ -69,16 +70,22 @@ JacobianFactor genericFactor(const SharedDiagonal& model = SharedDiagonal()) {
   return JacobianFactor(terms, kB, model);
 }
 
-// Direct assembly retains the fixed block widths and checks key count.
+// Direct assembly writes the entire system, including the right-hand side.
 TEST(FixedJacobianFactor, DirectAssembly) {
   Factor factor(kKeys);
-  EXPECT(factor.augmentedJacobian().isZero());
+#ifndef NDEBUG
+  EXPECT(factor.matrixObject().full().array().isNaN().all());
+#endif
   for (size_t i = 0; i < kJacobians.size(); ++i)
     factor.matrixObject()(i) = kJacobians[i];
   factor.matrixObject()(Factor::arity) = kB;
   EXPECT(assert_equal(fixedFactor().augmentedJacobian(),
                       factor.augmentedJacobian()));
   CHECK_EXCEPTION(Factor(KeyVector{kKey1}), std::invalid_argument);
+  const auto model = noiseModel::Constrained::MixedSigmas(Vector2{0.0, 2.0});
+  const Factor constrained(kKeys, model);
+  EXPECT(constrained.get_model() == model);
+  CHECK_EXCEPTION(Factor(kKeys, noiseModel::Unit::Create(1)), InvalidNoiseModel);
 }
 
 // Verifies arbitrary-arity residual and diagonal kernels match the generic
@@ -103,6 +110,29 @@ TEST(FixedJacobianFactor, QuaternaryResidualAndDiagonalMatchGeneric) {
     actualBase.hessianDiagonalAdd(actualDiagonal);
     EXPECT(assert_equal(expectedDiagonal, actualDiagonal, 1e-12));
   }
+}
+
+// Each update whitens all blocks and the RHS once, leaving the factor intact.
+TEST(FixedJacobianFactor, WeightedHessian) {
+  const auto model = noiseModel::Diagonal::Sigmas(Vector2{0.5, 2.0});
+  const Factor factor = fixedFactor(model);
+  const Matrix original = factor.augmentedJacobianUnweighted();
+  Matrix whitened = original;
+  whitened.row(0) *= 2.0;
+  whitened.row(1) *= 0.5;
+
+  SymmetricBlockMatrix info(std::vector<size_t>{1, 2, 1, 2, 1});
+  info.setZero();
+  factor.updateHessian(kKeys, &info);
+  factor.updateHessian(kKeys, &info);
+  const Matrix expected = 2.0 * whitened.transpose() * whitened;
+  EXPECT(assert_equal(expected, Matrix(info.selfadjointView()), 1e-12));
+  EXPECT(assert_equal(original, factor.augmentedJacobianUnweighted()));
+  EXPECT(factor.get_model() == model);
+
+  const auto mixed = noiseModel::Constrained::MixedSigmas(Vector2{0.0, 2.0});
+  CHECK_EXCEPTION(fixedFactor(mixed).updateHessian(kKeys, &info),
+                  std::invalid_argument);
 }
 
 // Verifies every pairwise Hessian block for all quaternary key orderings.
@@ -149,9 +179,10 @@ class QuaternaryVectorFactor
       : Base(model, kKey1, kKey2, kKey3, kKey4) {}
 
   Vector2 evaluateError(const Vector1& x1, const Vector2& x2, const Vector1& x3,
-                        const Vector2& x4, Matrix* H1 = nullptr,
-                        Matrix* H2 = nullptr, Matrix* H3 = nullptr,
-                        Matrix* H4 = nullptr) const override {
+                        const Vector2& x4, OptionalJacobian<2, 1> H1 = nullptr,
+                        OptionalJacobian<2, 2> H2 = nullptr,
+                        OptionalJacobian<2, 1> H3 = nullptr,
+                        OptionalJacobian<2, 2> H4 = nullptr) const override {
     if (H1) *H1 = kA1;
     if (H2) *H2 = kA2;
     if (H3) *H3 = kA3;
@@ -166,7 +197,8 @@ class UnaryVectorFactor : public NoiseModelFactorT<Vector2, Vector2> {
 
   UnaryVectorFactor(const SharedNoiseModel& model) : Base(model, kKey1) {}
 
-  Vector2 evaluateError(const Vector2& x, Matrix* H = nullptr) const override {
+  Vector2 evaluateError(const Vector2& x,
+                        OptionalJacobian<2, 2> H = nullptr) const override {
     if (H) *H = kA2;
     return kA2 * x - kB;
   }
@@ -200,6 +232,21 @@ TEST(FixedJacobianFactor, UnaryNonlinearLinearization) {
                       Matrix(wholeInfo.selfadjointView()), 1e-12));
   EXPECT(assert_equal(Matrix(expectedInfo.selfadjointView()),
                       Matrix(rangedInfo.selfadjointView()), 1e-12));
+}
+
+// Partial requests can skip a block and omit the remaining suffix.
+TEST(FixedJacobianFactor, PartialFixedBlocks) {
+  const QuaternaryVectorFactor factor(noiseModel::Unit::Create(2));
+  const QuaternaryVectorFactor::Base& base = factor;
+  const Vector1 a{0.5};
+  const Vector2 b{-0.25, 1.5};
+  Vector2 first, third;
+  const Vector2 expected = factor.evaluateError(a, b, a, b);
+  EXPECT(assert_equal(expected, base.evaluateError(a, b, a, b, first)));
+  EXPECT(assert_equal(kA1, first));
+  EXPECT(assert_equal(expected,
+                      base.evaluateError(a, b, a, b, &first, nullptr, third)));
+  EXPECT(assert_equal(kA3, third));
 }
 
 // Verifies fixed-output quaternary nonlinear factors select the fixed path.

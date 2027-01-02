@@ -99,10 +99,9 @@ public:
   /** implement functions needed to derive from Factor */
 
   /** vector of errors */
-  ErrorVector evaluateError(const VALUE& p1, const VALUE& p2,
-                            OptionalMatrixType H1,
-                            OptionalMatrixType H2) const override {
-
+  ErrorVector evaluateError(
+      const VALUE& p1, const VALUE& p2, typename Base::template Jacobian<1> H1,
+      typename Base::template Jacobian<2> H2) const override {
     Vector v1( traits<VALUE>::Logmap(p1) );
     Vector v2( traits<VALUE>::Logmap(p2) );
 

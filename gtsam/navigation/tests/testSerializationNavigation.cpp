@@ -82,6 +82,7 @@ TEST(PreintegrationParams, LegacySecondOrderFlagSerialization) {
 
   PreintegrationParams output;
   roundtrip(input, output);
+  EXPECT(input.equals(output, 1e-9));
   EXPECT(output.getUse2ndOrderCoriolis());
 
   PreintegrationParams semanticallyEquivalent = input;
@@ -89,6 +90,31 @@ TEST(PreintegrationParams, LegacySecondOrderFlagSerialization) {
   EXPECT(input.equals(semanticallyEquivalent, 1e-9));
 }
 #endif
+
+/* ************************************************************************* */
+// The optional rotation rate must be reconstructed, overwritten, and cleared.
+TEST(PreintegratedRotationParams, OmegaCoriolisSerialization) {
+  const PreintegratedRotationParams populated(
+      I_3x3, Vector3{1e-5, -2e-5, 7e-5});
+  const PreintegratedRotationParams empty;
+
+  auto checkRoundtrip = [&](auto transfer) {
+    PreintegratedRotationParams output;
+    transfer(populated, output);
+    EXPECT(populated.equals(output));
+
+    output.omegaCoriolis = Vector3{0.1, 0.2, 0.3};
+    transfer(populated, output);
+    EXPECT(populated.equals(output));
+
+    transfer(empty, output);
+    EXPECT(empty.equals(output));
+  };
+
+  checkRoundtrip(roundtrip<PreintegratedRotationParams>);
+  checkRoundtrip(roundtripXML<PreintegratedRotationParams>);
+  checkRoundtrip(roundtripBinary<PreintegratedRotationParams>);
+}
 
 /* ************************************************************************* */
 // Verifies the IMU factor-error mode participates in equality and archives.

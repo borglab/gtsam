@@ -142,7 +142,12 @@ struct GTSAM_EXPORT PreintegratedRotationParams {
     bool omegaCoriolisFlag = omegaCoriolis.has_value();
     ar & boost::serialization::make_nvp("omegaCoriolisFlag", omegaCoriolisFlag);
     if (omegaCoriolisFlag) {
-      ar & BOOST_SERIALIZATION_NVP(*omegaCoriolis);
+      if constexpr (ARCHIVE::is_loading::value) {
+        omegaCoriolis.emplace();
+      }
+      ar & boost::serialization::make_nvp("omegaCoriolis", *omegaCoriolis);
+    } else if constexpr (ARCHIVE::is_loading::value) {
+      omegaCoriolis.reset();
     }
   }
 #endif

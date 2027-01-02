@@ -119,9 +119,8 @@ public:
 
   /// Evaluate error h(x)-z and optionally derivatives
   Vector2 evaluateError(const Pose3& pose, const Vector3& landmark,
-                        OptionalMatrixType H1,
-                        OptionalMatrixType H2) const override {
-
+                        OptionalJacobian<2, 6> H1,
+                        OptionalJacobian<2, 3> H2) const override {
     if (H1) {
       (*H1) = numericalDerivative11<Vector, Pose3>(
           std::bind(&InvDepthFactorVariant2::inverseDepthError, this,

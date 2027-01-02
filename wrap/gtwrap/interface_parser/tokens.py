@@ -11,12 +11,11 @@ Author: Duy Nguyen Ta, Fan Jiang, Matthew Sklar, Varun Agrawal, and Frank Dellae
 """
 
 from pyparsing import Or  # type: ignore
-from pyparsing import (Keyword, Literal, OneOrMore, QuotedString, Suppress,
-                       Word, alphanums, alphas, nested_expr, nums,
-                       original_text_for, printables)
+from pyparsing import (Keyword, Literal, OneOrMore, QuotedString, Regex,
+                       Suppress, Word, nested_expr, original_text_for, printables)
 
 # rule for identifiers (e.g. variable names)
-IDENT = Word(alphas + '_', alphanums + '_') ^ Word(nums)
+IDENT = Regex(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]+")
 
 RAW_POINTER, SHARED_POINTER, REF = map(Literal, "@*&")
 
@@ -64,7 +63,7 @@ BASIC_TYPE_NAMES = [
     "double",
     "float",
 ]
-BASIC_TYPES = map(Keyword, BASIC_TYPE_NAMES)
+BASIC_TYPES = Regex(r"(?:" + "|".join(BASIC_TYPE_NAMES) + r")(?![A-Za-z0-9_$])")
 
 OPERATOR = Or(
     map(

@@ -129,8 +129,8 @@ public:
 
   /** h(x)-z */
   Vector3 evaluateError(const Pose3& pose, const Point3& point,
-                        OptionalMatrixType H1,
-                        OptionalMatrixType H2) const override {
+                        OptionalJacobian<3, 6> H1,
+                        OptionalJacobian<3, 3> H2) const override {
     try {
       if(body_P_sensor_) {
         if(H1) {

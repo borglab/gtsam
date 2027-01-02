@@ -163,8 +163,8 @@ public:
    * @param bias (unknown) 3D bias
    */
   Vector3 evaluateError(const Point3& nM, const Point3& bias,
-                        OptionalMatrixType H1,
-                        OptionalMatrixType H2) const override {
+                        OptionalJacobian<3, 3> H1,
+                        OptionalJacobian<3, 3> H2) const override {
     // measured bM = nRb� * nM + b, where b is unknown bias
     Point3 hx = bRn_.rotate(nM, OptionalNone, H1) + bias;
     if (H2)
@@ -210,22 +210,18 @@ public:
    * @param bias (unknown) 3D bias
    */
   Vector3 evaluateError(const double& scale, const Unit3& direction,
-      const Point3& bias, OptionalMatrixType H1,
-      OptionalMatrixType H2, OptionalMatrixType H3) const override {
-    // measured bM = nRb� * nM + b, where b is unknown bias
-    Unit3 rotated = bRn_.rotate(direction, OptionalNone, H2);
-    Point3 hx = scale * rotated.point3() + bias;
-    if (H1)
-      *H1 = rotated.point3();
-    if (H2) // H2 is 2*2, but we need 3*2
-    {
-      Matrix H;
-      rotated.point3(H);
-      *H2 = scale * H * (*H2);
-    }
-    if (H3)
-      *H3 = I_3x3;
-    return (hx - measured_);
+                        const Point3& bias, OptionalJacobian<3, 1> H1,
+                        OptionalJacobian<3, 2> H2,
+                        OptionalJacobian<3, 3> H3) const override {
+    Matrix2 Drotate;
+    const Unit3 rotated =
+        bRn_.rotate(direction, {}, H2 ? &Drotate : nullptr);
+    Matrix32 Dpoint;
+    const Point3 field = rotated.point3(H2 ? &Dpoint : nullptr);
+    if (H1) *H1 = field;
+    if (H2) *H2 = scale * Dpoint * Drotate;
+    if (H3) *H3 = I_3x3;
+    return scale * field + bias - measured_;
   }
 };
 

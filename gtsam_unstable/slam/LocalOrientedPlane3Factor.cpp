@@ -35,9 +35,8 @@ void LocalOrientedPlane3Factor::print(const string& s,
 //***************************************************************************
 Vector3 LocalOrientedPlane3Factor::evaluateError(
     const Pose3& wTwi, const Pose3& wTwa, const OrientedPlane3& a_plane,
-    OptionalMatrixType H1, OptionalMatrixType H2,
-    OptionalMatrixType H3) const {
-
+    OptionalJacobian<3, 6> H1, OptionalJacobian<3, 6> H2,
+    OptionalJacobian<3, 3> H3) const {
   Matrix66 aTai_H_wTwa, aTai_H_wTwi;
   Matrix36 predicted_H_aTai;
   Matrix33 predicted_H_plane, error_H_predicted;

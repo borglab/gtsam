@@ -67,10 +67,9 @@ bool BodyVelocityFactor::equals(const NonlinearFactor& expected,
          body_P_sensor_.equals(other->body_P_sensor_, tol);
 }
 
-Vector3 BodyVelocityFactor::evaluateError(const Pose3& pose,
-                                          const Vector3& velocity,
-                                          OptionalMatrixType H_pose,
-                                          OptionalMatrixType H_velocity) const {
+Vector3 BodyVelocityFactor::evaluateError(
+    const Pose3& pose, const Vector3& velocity, OptionalJacobian<3, 6> H_pose,
+    OptionalJacobian<3, 3> H_velocity) const {
   return VelocityAtFrame(pose, velocity, angularVelocity_, body_P_sensor_,
                          H_pose, H_velocity) -
          measured_;
@@ -108,9 +107,9 @@ bool BodyVelocityFactorCalib::equals(const NonlinearFactor& expected,
 
 Vector3 BodyVelocityFactorCalib::evaluateError(
     const Pose3& pose, const Vector3& velocity, const Pose3& body_P_sensor,
-    const double& scale, OptionalMatrixType H_pose,
-    OptionalMatrixType H_velocity, OptionalMatrixType H_body_P_sensor,
-    OptionalMatrixType H_scale) const {
+    const double& scale, OptionalJacobian<3, 6> H_pose,
+    OptionalJacobian<3, 3> H_velocity, OptionalJacobian<3, 6> H_body_P_sensor,
+    OptionalJacobian<3, 1> H_scale) const {
   const Vector3 predicted = VelocityAtFrame(
       pose, velocity, angularVelocity_, body_P_sensor, H_pose, H_velocity,
       H_body_P_sensor);

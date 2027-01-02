@@ -126,26 +126,24 @@ namespace gtsam {
 
     /// Evaluate error h(x)-z and optionally derivatives
     Vector2 evaluateError(const Pose3& pose, const Pose3& transform,
-                          const Point3& point, OptionalMatrixType H1,
-                          OptionalMatrixType H2,
-                          OptionalMatrixType H3) const override {
+                          const Point3& point, OptionalJacobian<2, 6> H1,
+                          OptionalJacobian<2, 6> H2,
+                          OptionalJacobian<2, 3> H3) const override {
       try {
-          if(H1 || H2 || H3) {
-            Matrix H0, H02;
-            Matrix26 Dpose;
-            PinholeCamera<CALIBRATION> camera(pose.compose(transform, H0, H02), *K_);
-            Point2 reprojectionError(camera.project(point, Dpose, H3, {}) - measured_);
-            if (H1) *H1 = Dpose * H0;
-            if (H2) *H2 = Dpose * H02;
-            return reprojectionError;
-          } else {
-            PinholeCamera<CALIBRATION> camera(pose.compose(transform), *K_);
-            return camera.project(point, H1, H3, {}) - measured_;
-          }
+        Matrix6 Dpose, Dtransform;
+        const Pose3 sensor = pose.compose(transform, H1 ? &Dpose : nullptr,
+                                          H2 ? &Dtransform : nullptr);
+        const PinholeCamera<CALIBRATION> camera(sensor, *K_);
+        Matrix26 Dproject;
+        const Point2 error = camera.project(
+            point, H1 || H2 ? &Dproject : nullptr, H3, {}) - measured_;
+        if (H1) *H1 = Dproject * Dpose;
+        if (H2) *H2 = Dproject * Dtransform;
+        return error;
       } catch( CheiralityException& e) {
-        if (H1) *H1 = Matrix::Zero(2,6);
-        if (H2) *H2 = Matrix::Zero(2,6);
-        if (H3) *H3 = Matrix::Zero(2,3);
+        if (H1) H1->setZero();
+        if (H2) H2->setZero();
+        if (H3) H3->setZero();
         if (verboseCheirality_)
             std::cout << e.what() << ": Landmark "
                       << DefaultKeyFormatter(this->key3())

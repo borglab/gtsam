@@ -7,23 +7,9 @@ namespace gtsam {
 
 // Headers needed by classes separated from the original module.
 #include <gtsam/geometry/Pose2.h>
-#include <gtsam/navigation/AHRSFactor.h>
-#include <gtsam/navigation/AttitudeFactor.h>
-#include <gtsam/navigation/BarometricFactor.h>
-#include <gtsam/navigation/CombinedImuFactor.h>
-#include <gtsam/navigation/CombinedImuFactorWithGravity.h>
-#include <gtsam/navigation/ConstantVelocityFactor.h>
-#include <gtsam/navigation/GalileanImuFactor.h>
 #include <gtsam/navigation/ImuBias.h>
-#include <gtsam/navigation/ImuFactor.h>
-#include <gtsam/navigation/ImuFactorWithGravity.h>
-#include <gtsam/navigation/MagFactor.h>
-#include <gtsam/navigation/MagPoseFactor.h>
 #include <gtsam/navigation/NavState.h>
-#include <gtsam/navigation/PreintegratedRotation.h>
 #include <gtsam/navigation/PreintegrationParams.h>
-#include <gtsam/navigation/Scenario.h>
-#include <gtsam/navigation/ScenarioRunner.h>
 // ---------------------------------------------------------------------------
 // EKF classes
 #include <gtsam/geometry/Gal3.h>

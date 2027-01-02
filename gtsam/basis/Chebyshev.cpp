@@ -58,7 +58,8 @@ Weights Chebyshev1Basis::DerivativeWeights(size_t N, double x, double a,
   for (size_t n = 1; n < N; n++) {
     weights(n) = n * Ux(n - 1);
   }
-  return weights;
+  // Chain rule for the scaling from [a, b] to [-1, 1]
+  return weights * (2.0 / (b - a));
 }
 
 Weights Chebyshev2Basis::CalculateWeights(size_t N, double x, double a,
@@ -92,7 +93,8 @@ Weights Chebyshev2Basis::DerivativeWeights(size_t N, double x, double a,
   for (size_t n = 0; n < N; n++) {
     weights(n) = ((n + 1) * Tx(n + 1) - x * Ux(n)) / (x * x - 1);
   }
-  return weights;
+  // Chain rule for the scaling from [a, b] to [-1, 1]
+  return weights * (2.0 / (b - a));
 }
 
 }  // namespace gtsam

@@ -182,6 +182,21 @@ TEST(Chebyshev1, Derivative2) {
 }
 
 //******************************************************************************
+double proxy1Interval(double x) {
+  return Chebyshev1Basis::EvaluationFunctor(N, x, 0, 10)(Vector(f));
+}
+
+// The derivative is taken with respect to x on [a, b], not on [-1, 1].
+TEST(Chebyshev1, DerivativeInterval) {
+  const double x = 3.0;
+  const Weights D = Chebyshev1Basis::DerivativeWeights(N, x, 0, 10);
+
+  const Matrix1 numeric_dTdx =
+      numericalDerivative11<double, double>(proxy1Interval, x);
+  EXPECT_DOUBLES_EQUAL(numeric_dTdx(0, 0), (D * f)(0), 1e-8);
+}
+
+//******************************************************************************
 TEST(Chebyshev2, Derivative) {
   Vector c(N);
   c << 12, 6, 2;
@@ -211,7 +226,7 @@ TEST(Chebyshev2, Derivative) {
   x = 10;
   D = Chebyshev2Basis::DerivativeWeights(N, x, 0, 20);
   // regression
-  EXPECT_DOUBLES_EQUAL(12, (D * c)(0), 1e-9);
+  EXPECT_DOUBLES_EQUAL(1.2, (D * c)(0), 1e-9);
 }
 
 //******************************************************************************
@@ -228,6 +243,21 @@ TEST(Chebyshev2, Derivative2) {
   // regression
   EXPECT_DOUBLES_EQUAL(4, numeric_dTdx(0, 0), 1e-9);
   EXPECT_DOUBLES_EQUAL(4, (D * f)(0), 1e-9);
+}
+
+//******************************************************************************
+double proxy2Interval(double x) {
+  return Chebyshev2Basis::EvaluationFunctor(N, x, 0, 10)(Vector(f));
+}
+
+// The derivative is taken with respect to x on [a, b], not on [-1, 1].
+TEST(Chebyshev2, DerivativeInterval) {
+  const double x = 3.0;
+  const Weights D = Chebyshev2Basis::DerivativeWeights(N, x, 0, 10);
+
+  const Matrix1 numeric_dTdx =
+      numericalDerivative11<double, double>(proxy2Interval, x);
+  EXPECT_DOUBLES_EQUAL(numeric_dTdx(0, 0), (D * f)(0), 1e-8);
 }
 
 //******************************************************************************

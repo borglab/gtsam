@@ -67,15 +67,15 @@ class Namespace:
         + LBRACE  #
         + ZeroOrMore(  # BR
             ForwardDeclaration.rule  #
-            ^ Include.rule  #
-            ^ Class.rule  #
-            ^ TypedefTemplateInstantiation.rule  #
-            ^ GlobalFunction.rule  #
-            ^ Enum.rule  #
-            ^ Variable.rule  #
-            ^ rule  #
-            ^ UNSUPPORTED_TEMPLATED_ANNOTATION  #
-            ^ UNSUPPORTED_ANNOTATION  #
+            | Include.rule  #
+            | Class.rule  #
+            | TypedefTemplateInstantiation.rule  #
+            | GlobalFunction.rule  #
+            | Enum.rule  #
+            | Variable.rule  #
+            | rule  #
+            | UNSUPPORTED_TEMPLATED_ANNOTATION  #
+            | UNSUPPORTED_ANNOTATION  #
         )("content")  # BR
         + RBRACE  #
     ).set_parse_action(lambda t: Namespace.from_parse_result(t))

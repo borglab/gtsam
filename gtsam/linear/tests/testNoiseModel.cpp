@@ -42,6 +42,161 @@ static const Matrix kCovariance = I_3x3 * kVariance;
 static const Vector3 kSigmas(kSigma, kSigma, kSigma);
 
 /* ************************************************************************* */
+namespace augmented_whitening {
+
+Matrix34 systemMatrix() {
+  return Matrix34{{1, 2, 3, -6}, {4, 5, 6, 16}, {7, 8, 9, 0}};
+}
+
+// Compare all partitions of a three-column Jacobian, including a strided view.
+template <class Model>
+bool checkSystem(const Model& model, const Matrix& expected) {
+  const Matrix34 input = systemMatrix();
+  Matrix storage = Matrix::Constant(5, 7, 42.0);
+  Matrix padded = storage;
+  padded.block(1, 2, 3, 4) = expected;
+  auto Ab = storage.block(1, 2, 3, 4);
+  Ab = input;
+  const noiseModel::Base* base = &model;
+  base->WhitenSystem(Ab);
+  if (!assert_equal(padded, storage, 1e-12)) return false;
+
+  Matrix contiguous = input;
+  model.WhitenSystem(contiguous.block(0, 0, 3, 4));
+  if (!assert_equal(expected, contiguous, 1e-12)) return false;
+
+  Matrix A = input.leftCols(3);
+  Vector b = input.col(3);
+  base->WhitenSystem(A, b);
+  Ab << A, b;
+  if (!assert_equal(expected, Ab, 1e-12)) return false;
+
+  vector<Matrix> blocks{input.leftCols(1), input.middleCols(1, 2)};
+  b = input.col(3);
+  model.WhitenSystem(blocks, b);
+  Ab << blocks[0], blocks[1], b;
+  if (!assert_equal(expected, Ab, 1e-12)) return false;
+
+  Matrix first = input.col(0), rest = input.middleCols(1, 2);
+  b = input.col(3);
+  model.WhitenSystem(first, rest, b);
+  Ab << first, rest, b;
+  if (!assert_equal(expected, Ab, 1e-12)) return false;
+
+  first = input.col(0);
+  Matrix second = input.col(1), third = input.col(2);
+  b = input.col(3);
+  model.WhitenSystem(first, second, third, b);
+  Ab << first, second, third, b;
+  return assert_equal(expected, Ab, 1e-12);
+}
+
+// Gaussian transforms act on every column and leave hard constraints intact.
+TEST(NoiseModel, AugmentedGaussian) {
+  const Matrix34 input = systemMatrix();
+  const Matrix3 root{{2, -1, 0.5}, {0, 3, 1}, {0, 0, 4}};
+  EXPECT(checkSystem(*Unit::Create(3), input));
+  EXPECT(checkSystem(*Isotropic::Sigma(3, 2), input / 2));
+  EXPECT(checkSystem(*Diagonal::Sigmas(Vector3{2, 4, 0.5}),
+                     Vector3{0.5, 0.25, 2}.asDiagonal() * input));
+  EXPECT(checkSystem(*Gaussian::SqrtInformation(root), root * input));
+  EXPECT(checkSystem(*Constrained::MixedSigmas(Vector3{0, 4, 0.5}),
+                     Vector3{1, 0.25, 2}.asDiagonal() * input));
+  EXPECT(checkSystem(*Constrained::All(3), input));
+}
+
+// The whitened RHS is (-3, 4, 0). Its norm is five and only +4 is downweighted
+// by the asymmetric scalar loss.
+TEST(NoiseModel, AugmentedRobust) {
+  const auto noise = Diagonal::Sigmas(Vector3{2, 4, 0.5});
+  const Matrix34 white{{0.5, 1, 1.5, -3}, {1, 1.25, 1.5, 4}, {14, 16, 18, 0}};
+  const auto huber = mEstimator::Huber::Create(1.25);
+  EXPECT(checkSystem(*Robust::Create(huber, noise), 0.5 * white));
+  const auto asymmetric =
+      mEstimator::AsymmetricCauchy::Create(2, mEstimator::Base::Scalar);
+  const Vector3 weights{1, 1 / sqrt(5.0), 1};
+  EXPECT(checkSystem(*Robust::Create(asymmetric, noise),
+                     weights.asDiagonal() * white));
+  const auto mixed = Constrained::MixedSigmas(Vector3{2, 4, 0});
+  CHECK_EXCEPTION(Robust::Create(huber, mixed), std::invalid_argument);
+}
+
+// A downstream model can keep its existing overloads and inherit the fallback.
+class CustomNoise : public noiseModel::Base {
+ public:
+  CustomNoise() : Base(3) {}
+  using Base::WhitenSystem;
+  void print(const string&) const override {}
+  bool equals(const Base& other, double) const override { return this == &other; }
+  Vector whiten(const Vector& v) const override { return 2 * v; }
+  Vector unwhiten(const Vector& v) const override { return v / 2; }
+  Matrix Whiten(const Matrix& A) const override { return 2 * A; }
+  void WhitenSystem(vector<Matrix>& blocks, Vector& b) const override {
+    for (auto& A : blocks) A *= 2;
+    b *= 2;
+  }
+  void WhitenSystem(Matrix& A, Vector& b) const override {
+    A *= 2;
+    b *= 2;
+  }
+  void WhitenSystem(Matrix& A, Matrix& B, Vector& b) const override {
+    WhitenSystem(A, b);
+    B *= 2;
+  }
+  void WhitenSystem(Matrix& A, Matrix& B, Matrix& C, Vector& b) const override {
+    WhitenSystem(A, B, b);
+    C *= 2;
+  }
+};
+
+// The default implementation writes both outputs back into the original view.
+TEST(NoiseModel, AugmentedFallback) {
+  const auto custom = std::make_shared<CustomNoise>();
+  EXPECT(checkSystem(*custom, 2 * systemMatrix()));
+  const auto loss = mEstimator::Huber::Create(8, mEstimator::Base::Scalar);
+  const Vector3 weights{sqrt(8.0 / 12), 0.5, 1};
+  EXPECT(checkSystem(*Robust::Create(loss, custom),
+                     weights.asDiagonal() * (2 * systemMatrix())));
+}
+
+}  // namespace augmented_whitening
+/* ************************************************************************* */
+// Both factories can produce a Constrained model with only soft rows.
+TEST(NoiseModel, RobustAcceptsSoftConstrainedRows) {
+  const auto huber = mEstimator::Huber::Create(1.0);
+  const SharedDiagonal smart = Diagonal::Sigmas(Vector2{1e-9, 2.});
+  const SharedDiagonal soft = Constrained::MixedSigmas(Vector2{1., 2.});
+  for (const auto& noise : {smart, soft}) {
+    CHECK(noise->isConstrained());
+    const Vector2 residual = noise->sigmas().cwiseProduct(Vector2{3., 4.});
+    const Vector2 expected = Vector2{3., 4.} / std::sqrt(5.);
+    const Robust direct(huber, noise);
+    EXPECT(assert_equal(expected, direct.whiten(residual), 1e-12));
+    const auto robust = Robust::Create(huber, noise);
+    EXPECT(assert_equal(expected, robust->whiten(residual), 1e-12));
+  }
+}
+
+// Robust weighting must never discard the hard-row mask.
+TEST(NoiseModel, RobustRejectsConstraints) {
+  const auto huber = mEstimator::Huber::Create(1.0);
+  const auto firstHard = Constrained::MixedSigmas(Vector2{0., 2.});
+  const auto lastHard = Constrained::MixedSigmas(Vector2{2., 0.});
+  const auto hard = Constrained::All(2);
+  for (const auto& noise : {firstHard, lastHard, hard}) {
+    CHECK_EXCEPTION(Robust(huber, noise), std::invalid_argument);
+    CHECK_EXCEPTION(Robust::Create(huber, noise), std::invalid_argument);
+  }
+  CHECK_EXCEPTION(Robust::Create(huber, nullptr), std::invalid_argument);
+  struct UnknownConstraint : augmented_whitening::CustomNoise {
+    bool isConstrained() const override { return true; }
+  };
+  CHECK_EXCEPTION(Robust::Create(huber, std::make_shared<UnknownConstraint>()),
+                  std::invalid_argument);
+  const auto soft = Diagonal::Sigmas(Vector2{2., 3.});
+  EXPECT(Robust::Create(huber, soft)->noise() == soft);
+}
+
 // Verifies sigmas for a correlated Gaussian square-root information matrix.
 TEST(NoiseModel, GaussianSigmasFromUpperTriangularInformation) {
   const Matrix22 sqrtInformation{{2.0, 1.0}, {0.0, 4.0}};

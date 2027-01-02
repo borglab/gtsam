@@ -97,9 +97,9 @@ public:
 
   /// Evaluate error h(x)-z and optionally derivatives
   Vector2 evaluateError(const POSE& pose, const Vector5& point,
-                        const INVDEPTH& invDepth, OptionalMatrixType H1,
-                        OptionalMatrixType H2,
-                        OptionalMatrixType H3) const override {
+                        const INVDEPTH& invDepth, OptionalJacobian<2, 6> H1,
+                        OptionalJacobian<2, 5> H2,
+                        OptionalJacobian<2, 1> H3) const override {
     try {
       InvDepthCamera3<Cal3_S2> camera(pose, K_);
       return camera.project(point, invDepth, H1, H2, H3) - measured_;

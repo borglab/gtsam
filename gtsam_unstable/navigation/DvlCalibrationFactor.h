@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 /// @file DvlCalibrationFactor.h
 /// Bottom-track DVL extrinsic calibration from known body motion.
 #pragma once
@@ -26,7 +37,8 @@ class GTSAM_UNSTABLE_EXPORT DvlCalibrationFactor
                        const Vector3& measured, const SharedNoiseModel& model);
 
   /// Predicted minus measured velocity, with optional 3-by-6 pose Jacobian.
-  Vector3 evaluateError(const Pose3& mount, OptionalMatrixType H) const override;
+  Vector3 evaluateError(const Pose3& mount,
+                        OptionalJacobian<3, 6> H) const override;
 };
 
 }  // namespace gtsam
