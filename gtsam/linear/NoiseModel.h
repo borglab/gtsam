@@ -121,6 +121,16 @@ namespace gtsam {
         return loss(squaredMahalanobisDistance(v));
       }
 
+      /**
+       * Whiten an augmented linear system [A | b] in place.
+       * The final column contains the right-hand side.
+       * Robust models determine their weights from that column.
+       * All WhitenSystem overloads must give mathematically equivalent results
+       * for the same system, regardless of how A and b are partitioned.
+       * The default delegates to the separate matrix and vector overload.
+       */
+      virtual void WhitenSystem(Eigen::Block<Matrix> Ab) const;
+
       virtual void WhitenSystem(std::vector<Matrix>& A, Vector& b) const = 0;
       virtual void WhitenSystem(Matrix& A, Vector& b) const = 0;
       virtual void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const = 0;
@@ -282,9 +292,8 @@ namespace gtsam {
        */
       virtual void WhitenInPlace(Eigen::Block<Matrix> H) const;
 
-      /**
-       * Whiten a system, in place as well
-       */
+      /// Whiten all columns of [A | b] with the same Gaussian transform.
+      void WhitenSystem(Eigen::Block<Matrix> Ab) const override;
       void WhitenSystem(std::vector<Matrix>& A, Vector& b) const override;
       void WhitenSystem(Matrix& A, Vector& b) const override;
       void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const override;
@@ -832,6 +841,8 @@ namespace gtsam {
 
       // These are really robust iterated re-weighting support functions
       virtual void WhitenSystem(Vector& b) const;
+      /// Whiten [A | b] before computing robust weights from its final column.
+      void WhitenSystem(Eigen::Block<Matrix> Ab) const override;
       void WhitenSystem(std::vector<Matrix>& A, Vector& b) const override;
       void WhitenSystem(Matrix& A, Vector& b) const override;
       void WhitenSystem(Matrix& A1, Matrix& A2, Vector& b) const override;

@@ -105,6 +105,16 @@ static Matrix semidefiniteRoot(const Matrix& M, double negligible) {
 }
 
 /* ************************************************************************* */
+void Base::WhitenSystem(Eigen::Block<Matrix> Ab) const {
+  const Eigen::Index n = Ab.cols() - 1;
+  Matrix A = Ab.leftCols(n);
+  Vector b = Ab.col(n);
+  WhitenSystem(A, b);
+  Ab.leftCols(n) = A;
+  Ab.col(n) = b;
+}
+
+/* ************************************************************************* */
 Vector Base::sigmas() const {
   throw runtime_error("Base::sigmas: sigmas() not implemented for this noise model");
 }
@@ -282,6 +292,10 @@ SharedDiagonal Gaussian::QR(Matrix& Ab) const {
   return noiseModel::Unit::Create(maxRank);
 }
 
+void Gaussian::WhitenSystem(Eigen::Block<Matrix> Ab) const {
+  WhitenInPlace(Ab);
+}
+
 void Gaussian::WhitenSystem(vector<Matrix>& A, Vector& b) const {
   for(Matrix& Aj: A) { WhitenInPlace(Aj); }
   whitenInPlace(b);
@@ -417,7 +431,7 @@ void Diagonal::WhitenInPlace(Matrix& H) const {
 }
 
 void Diagonal::WhitenInPlace(Eigen::Block<Matrix> H) const {
-  H = invsigmas().asDiagonal() * H;
+  H.array().colwise() *= invsigmas().array();
 }
 
 void Diagonal::whitenInPlace(Eigen::Block<Vector>& v) const {
@@ -745,6 +759,12 @@ double Robust::loss(const Vector& v) const {
 void Robust::WhitenSystem(Vector& b) const {
   noise_->whitenInPlace(b);
   robust_->reweight(b);
+}
+
+void Robust::WhitenSystem(Eigen::Block<Matrix> Ab) const {
+  // Robust weights depend on the signed RHS in whitened units.
+  noise_->WhitenSystem(Ab);
+  robust_->reweight(Ab);
 }
 
 void Robust::WhitenSystem(vector<Matrix>& A, Vector& b) const {

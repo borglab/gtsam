@@ -586,6 +586,47 @@ TEST(SharedReferenceGaussian, PreservesDoubleDifferenceLinearizations) {
   }
 }
 
+// Shared references, independent observations and fitted clocks must all give
+// the same rows for an augmented view and separate Jacobian blocks.
+TEST(GnssCommon, AugmentedWhitening) {
+  const Vector3 sigmas{0.5, 2, 1};
+  const Matrix input{{1, 2, 3, -2}, {4, 5, 6, 12}, {7, 8, 9, 0.5}};
+  const auto check = [&](const auto& model) {
+    Matrix A = input.leftCols(3);
+    Vector b = input.col(3);
+    model.WhitenSystem(A, b);
+    Matrix expected(3, 4);
+    expected << A, b;
+
+    std::vector<Matrix> blocks{input.leftCols(1), input.middleCols(1, 2)};
+    b = input.col(3);
+    model.WhitenSystem(blocks, b);
+    Matrix separate(3, 4);
+    separate << blocks[0], blocks[1], b;
+    EXPECT(assert_equal(expected, separate, 1e-12));
+
+    Matrix storage = Matrix::Zero(5, 6);
+    auto Ab = storage.block(1, 1, 3, 4);
+    Ab = input;
+    model.WhitenSystem(Ab);
+    EXPECT(assert_equal(expected, Ab, 1e-12));
+    Ab = input;
+    EXPECT(gnss::whitenAugmented(model, Ab));
+    EXPECT(assert_equal(expected, Ab, 1e-12));
+  };
+
+  const auto correlated =
+      std::make_shared<gnss::SharedReferenceGaussian>(1.5, sigmas);
+  check(*correlated);
+  for (auto scheme : {noiseModel::mEstimator::Base::Block,
+                      noiseModel::mEstimator::Base::Scalar}) {
+    const auto loss = noiseModel::mEstimator::AsymmetricCauchy::Create(1, scheme);
+    check(noiseModel::Robust(loss, correlated));
+    check(gnss::IndependentRobust(loss, noiseModel::Diagonal::Sigmas(sigmas)));
+    check(gnss::SharedClockRobust(loss, correlated, Vector4{1.5, 0.5, 2, 1}));
+  }
+}
+
 // The example in #3038: nine satellites agree and one is 10 sigmas off. A block
 // weight scales all ten alike. Here the nine keep full weight, and the outlier
 // moves the clock by k / 9 only.

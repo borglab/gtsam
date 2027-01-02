@@ -282,13 +282,10 @@ struct FixedJacobianFactor : JacobianFactor {
             "FixedJacobianFactor::updateHessian: cannot update information "
             "with constrained noise model");
       }
-      std::vector<Matrix> whitenedJacobians;
-      whitenedJacobians.reserve(arity);
-      for (auto variable = begin(); variable != end(); ++variable) {
-        whitenedJacobians.push_back(model->Whiten(getA(variable)));
-      }
-      const FixedJacobianFactor whitenedFactor(keys_, whitenedJacobians,
-                                               model->whiten(getb()));
+      FixedJacobianFactor whitenedFactor(*this);
+      model->WhitenSystem(whitenedFactor.matrixObject().full());
+      // Clear the model on the copy so the next call uses the fixed kernels.
+      whitenedFactor.get_model().reset();
       whitenedFactor.updateHessian(infoKeys, info);
       return;
     }

@@ -260,7 +260,7 @@ SharedNoiseModel sharedReferenceNoise(
   return robust ? noiseModel::Robust::Create(robust, noise) : noise;
 }
 
-Vector IndependentRobust::rowWeights(const Vector& rhs) const {
+Vector IndependentRobust::rowWeights(const Eigen::Ref<const Vector>& rhs) const {
   return rhs.unaryExpr([&](double value) {
     return robust_->sqrtWeight(robustArgument(*robust_, value));
   });
@@ -294,6 +294,13 @@ void IndependentRobust::whitenInPlace(Vector& residual) const {
 void IndependentRobust::WhitenSystem(Vector& b) const {
   noise_->whitenInPlace(b);
   b.array() *= rowWeights(b).array();
+}
+
+void IndependentRobust::WhitenSystem(Eigen::Block<Matrix> Ab) const {
+  noise_->WhitenSystem(Ab);
+  // A block estimator sees one scalar block per observation.
+  const Vector weights = rowWeights(Ab.col(Ab.cols() - 1));
+  Ab.array().colwise() *= weights.array();
 }
 
 void IndependentRobust::WhitenSystem(std::vector<Matrix>& A, Vector& b) const {
@@ -380,7 +387,8 @@ SharedClockRobust::SharedClockRobust(
   }
 }
 
-SharedClockRobust::Fit SharedClockRobust::fit(const Vector& rhs) const {
+SharedClockRobust::Fit SharedClockRobust::fit(
+    const Eigen::Ref<const Vector>& rhs) const {
   const Vector v = sigmas_.cwiseInverse();
   // Recover observations relative to a zero reference.
   Vector observed = Vector::Zero(v.size());
@@ -450,7 +458,7 @@ SharedClockRobust::Fit SharedClockRobust::fit(const Vector& rhs) const {
 }
 
 SharedClockRobust::Elimination SharedClockRobust::elimination(
-    const Vector& rhs) const {
+    const Eigen::Ref<const Vector>& rhs) const {
   return Elimination(sigmas_, fit(rhs).weights);
 }
 
@@ -481,6 +489,12 @@ void SharedClockRobust::whitenInPlace(Vector& residual) const {
 }
 
 void SharedClockRobust::WhitenSystem(Vector& b) const { elimination(b)(b); }
+
+void SharedClockRobust::WhitenSystem(Eigen::Block<Matrix> Ab) const {
+  // Fit the clock once from the unwhitened differences before changing any row.
+  const Elimination eliminate = elimination(Ab.col(Ab.cols() - 1));
+  eliminate(Ab);
+}
 
 void SharedClockRobust::WhitenSystem(std::vector<Matrix>& A, Vector& b) const {
   const Elimination eliminate = elimination(b);
@@ -521,33 +535,7 @@ SharedNoiseModel independentNoise(
 
 bool whitenAugmented(const noiseModel::Base& noise,
                      Eigen::Block<Matrix> augmented) {
-  if (const auto* gaussian = dynamic_cast<const noiseModel::Gaussian*>(&noise)) {
-    gaussian->WhitenInPlace(augmented);
-    return true;
-  }
-  if (const auto* shared = dynamic_cast<const SharedClockRobust*>(&noise)) {
-    const Vector rhs = augmented.col(augmented.cols() - 1);
-    shared->elimination(rhs)(augmented);
-    return true;
-  }
-  const auto* robust = dynamic_cast<const noiseModel::Robust*>(&noise);
-  if (!robust) return false;
-  const auto* inner =
-      dynamic_cast<const noiseModel::Gaussian*>(robust->noise().get());
-  if (!inner || inner->isConstrained()) return false;
-  inner->WhitenInPlace(augmented);
-  const Vector rhs = augmented.col(augmented.cols() - 1);
-  if (const auto* independent =
-          dynamic_cast<const IndependentRobust*>(robust)) {
-    augmented.array().colwise() *= independent->rowWeights(rhs).array();
-    return true;
-  }
-  const auto& estimator = *robust->robust();
-  if (estimator.reweightScheme() == noiseModel::mEstimator::Base::Block) {
-    augmented *= estimator.sqrtWeight(rhs.norm());
-  } else {
-    augmented.array().colwise() *= estimator.sqrtWeight(rhs).array();
-  }
+  noise.WhitenSystem(augmented);
   return true;
 }
 

@@ -46,7 +46,6 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
-#include <vector>
 
 namespace boost {
 namespace serialization {
@@ -202,16 +201,17 @@ class GeneralSFMFactor
     }
   }
 
-  /** Linearize using fixed-size Jacobians. */
+  /// Assemble and whiten directly in the fixed-size linear factor.
   std::shared_ptr<GaussianFactor> linearize(
       const Values& values) const override {
     if (!this->active(values)) return std::shared_ptr<JacobianFactor>();
 
-    const Key key1 = this->key1(), key2 = this->key2();
-    JacobianC Dcamera;
-    JacobianL Dlandmark;
-    ErrorVector b = -evaluateError(
-        values.at<CAMERA>(key1), values.at<LANDMARK>(key2), Dcamera, Dlandmark);
+    using LinearFactor = FixedJacobianFactor<ZDim, DimC, DimL>;
+    auto factor = std::make_shared<LinearFactor>(this->keys());
+    auto& Ab = factor->matrixObject();
+    const auto& camera = values.at<CAMERA>(this->key1());
+    const auto& point = values.at<LANDMARK>(this->key2());
+    Ab(2).col(0) = -evaluateError(camera, point, Ab(0), Ab(1));
 
     const SharedNoiseModel& noiseModel = this->noiseModel();
     if (noiseModel && static_cast<size_t>(ZDim) != noiseModel->dim()) {
@@ -222,24 +222,16 @@ class GeneralSFMFactor
     }
 
     if (noiseModel && !noiseModel->isUnit()) {
-      Matrix dynamicCamera = Dcamera, dynamicLandmark = Dlandmark;
-      Vector dynamicB = b;
-      noiseModel->WhitenSystem(dynamicCamera, dynamicLandmark, dynamicB);
-      Dcamera = dynamicCamera;
-      Dlandmark = dynamicLandmark;
-      b = dynamicB;
+      noiseModel->WhitenSystem(Ab.full());
     }
 
-    SharedDiagonal linearModel;
     if (noiseModel && noiseModel->isConstrained()) {
       const auto constrained =
           std::static_pointer_cast<noiseModel::Constrained>(noiseModel);
-      linearModel = constrained->unit();
+      factor->get_model() = constrained->unit();
     }
 
-    return std::make_shared<FixedJacobianFactor<ZDim, DimC, DimL>>(
-        KeyVector{key1, key2}, std::vector<Matrix>{Dcamera, Dlandmark}, b,
-        linearModel);
+    return factor;
   }
 
   /** return the measured */
