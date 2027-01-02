@@ -40,6 +40,24 @@ PYBIND11_MAKE_OPAQUE(std::vector<gtsam::Matrix>); // JacobianVector
 namespace pybind11 {
 namespace detail {
 
+/// Copies `value` to an array that the caller passed for it, if the shape fits.
+template <typename Type>
+void copyToArray(const Type& value, handle target) {
+  if (!isArrayOfDoubles(target)) return;
+  auto values = reinterpret_borrow<array>(target);
+  if (!values.writeable() || values.ndim() != 2) return;
+  if (values.shape(0) != value.rows() || values.shape(1) != value.cols()) return;
+  // NumPy permits byte strides and offsets that are not aligned for doubles.
+  auto* data = static_cast<char*>(values.mutable_data());
+  const auto* strides = values.strides();
+  for (ssize_t j = 0; j < value.cols(); ++j) {
+    for (ssize_t i = 0; i < value.rows(); ++i) {
+      std::memcpy(data + i * strides[0] + j * strides[1], &value(i, j),
+                  sizeof(double));
+    }
+  }
+}
+
 template <typename MatrixType>
 class MutableEigenArgument {
  public:
