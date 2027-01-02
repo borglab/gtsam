@@ -241,9 +241,9 @@ class CombinedImuFactorExample(PreintegrationExample):
         if compute_covariances:
             # Calculate and print marginal covariances
             marginals = gtsam.Marginals(graph, result)
-            print("Covariance on bias:\n",
-                  marginals.marginalCovariance(BIAS_KEY))
             for i in range(num_poses):
+                print("Covariance on bias {}:\n{}\n".format(
+                    i, marginals.marginalCovariance(B(i))))
                 print("Covariance on pose {}:\n{}\n".format(
                     i, marginals.marginalCovariance(X(i))))
                 print("Covariance on vel {}:\n{}\n".format(
