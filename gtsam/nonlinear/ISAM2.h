@@ -370,8 +370,7 @@ class GTSAM_EXPORT ISAM2 : public BayesTree<ISAM2Clique> {
                         ISAM2Result* result);
 
   // Reuse valid cached linearizations during full-graph reordering.
-  void linearizeBatch(const ISAM2UpdateParams& updateParams,
-                      const KeySet& relinKeys,
+  void linearizeBatch(const KeySet& relinKeys,
                       const FactorIndices& newFactorsIndices);
 
   /**

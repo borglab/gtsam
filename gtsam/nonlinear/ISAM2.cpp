@@ -287,7 +287,7 @@ void ISAM2::recalculateBatch(const ISAM2UpdateParams& updateParams,
   gttoc(ordering);
 
   gttic(linearize);
-  linearizeBatch(updateParams, relinKeys, result->newFactorsIndices);
+  linearizeBatch(relinKeys, result->newFactorsIndices);
   gttoc(linearize);
 
   gttic(eliminate);
@@ -504,10 +504,12 @@ void ISAM2::linearizeAll() {
 }
 
 /* ************************************************************************* */
-void ISAM2::linearizeBatch(const ISAM2UpdateParams& updateParams,
-                           const KeySet& relinKeys,
+void ISAM2::linearizeBatch(const KeySet& relinKeys,
                            const FactorIndices& newFactorsIndices) {
-  if (!params_.cacheLinearizedFactors) {
+  // If every linearization point moved and there are no new factors, there
+  // is nothing to gain from checking individual cache entries.
+  if (!params_.cacheLinearizedFactors ||
+      (newFactorsIndices.empty() && relinKeys.size() == theta_.size())) {
     linearizeAll();
     return;
   }
@@ -517,8 +519,16 @@ void ISAM2::linearizeBatch(const ISAM2UpdateParams& updateParams,
   // indices are cleared by pushBackFactors(), and reused slots hold the new
   // factor's linearization, not that of their previous occupant.
   assert(linearFactors_.size() == nonlinearFactors_.size());
-  std::vector<bool> isNew(nonlinearFactors_.size(), false);
-  for (const auto index : newFactorsIndices) isNew.at(index) = true;
+  // Use the existing variable-to-factor index instead of inspecting every
+  // factor's keys, especially when only a small subset was relinearized.
+  std::vector<bool> stale(nonlinearFactors_.size(), false);
+  for (Key key : relinKeys) {
+    const auto it = variableIndex_.find(key);
+    if (it != variableIndex_.end()) {
+      for (const auto index : it->second) stale[index] = true;
+    }
+  }
+  for (const auto index : newFactorsIndices) stale[index] = false;
 
   NonlinearFactorGraph dirty;
   FactorIndices dirtyIndices;
@@ -530,17 +540,11 @@ void ISAM2::linearizeBatch(const ISAM2UpdateParams& updateParams,
       continue;
     }
 
-    // Smart factors may have been augmented in place, explicitly signaled
-    // by newAffectedKeys. Robust factors on fixed variables use the current
-    // estimate's delta for their weights, even when theta did not change.
-    const bool changed =
-        updateParams.newAffectedKeys &&
-        updateParams.newAffectedKeys->find(i) != updateParams.newAffectedKeys->end();
+    // Smart factor cache entries have already been invalidated by update().
+    // Robust factors on fixed variables use the estimate's delta for their
+    // weights, even when theta did not change.
     const bool reweighted = !fixed.empty() && internal::asRobustOn(fixed, factor);
-    const bool stale = !isNew[i] &&
-        std::any_of(factor->begin(), factor->end(),
-                    [&](Key key) { return relinKeys.exists(key); });
-    if (!linearFactors_[i] || changed || reweighted || stale) {
+    if (!linearFactors_[i] || reweighted || stale[i]) {
       dirty.push_back(factor);
       dirtyIndices.push_back(i);
     }
@@ -661,6 +665,14 @@ ISAM2Result ISAM2::update(const NonlinearFactorGraph& newFactors,
                              result.newFactorsIndices, &linearFactors_);
   update.augmentVariableIndex(newFactors, result.newFactorsIndices,
                               &variableIndex_);
+
+  // Existing smart factors whose keys were extended must be relinearized
+  // regardless of whether recalculate() takes the incremental or batch path.
+  if (updateParams.newAffectedKeys) {
+    for (const auto& factorAddedKeys : *updateParams.newAffectedKeys) {
+      linearFactors_.at(factorAddedKeys.first).reset();
+    }
+  }
 
   // 8. Check whether adaptive reorder should force a batch recalculation.
   // If fill-in has grown past the threshold, mark all keys so that

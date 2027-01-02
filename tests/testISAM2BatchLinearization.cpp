@@ -12,6 +12,8 @@
 #include <gtsam/nonlinear/PriorFactor.h>
 #include <gtsam/slam/BetweenFactor.h>
 
+#include <cmath>
+
 using namespace gtsam;
 
 namespace {
@@ -199,6 +201,97 @@ TEST(ISAM2, BatchGrowingSmartFactorInvalidatesCache) {
   EXPECT_DOUBLES_EQUAL(1.0, isam.calculateEstimate<double>(1), 1e-9);
 }
 
+// An augmented smart factor may first be handled by an incremental update.
+// Its cached linearization must remain valid in a subsequent batch reorder.
+TEST(ISAM2, IncrementalSmartFactorThenBatchReorder) {
+  ISAM2Params params;
+  params.enableRelinearization = false;
+  InspectableISAM2 isam(params);
+  NonlinearFactorGraph factors;
+  Values initial;
+  auto growing = std::make_shared<GrowingSum>(0, 3.0);
+  factors.add(growing);
+  KeyVector keys;
+  // Independent priors keep the augmentation below the batch threshold.
+  for (Key k = 0; k < 10; ++k) {
+    factors.addPrior(k, 0.0, unit);
+    initial.insert(k, 0.0);
+    keys.push_back(k);
+  }
+  const auto index = isam.update(factors, initial).newFactorsIndices.front();
+  const size_t before = growing->calls;
+  growing->add(1);
+  ISAM2UpdateParams update;
+  update.newAffectedKeys = FastMap<FactorIndex, KeySet>();
+  (*update.newAffectedKeys)[index].insert(1);
+  EXPECT(!isam.update({}, {}, update).batchReorderTriggered);
+  EXPECT_LONGS_EQUAL(before + 1, growing->calls);
+  EXPECT(isam.cached()[index]->keys() == growing->keys());
+  EXPECT_DOUBLES_EQUAL(1.0, isam.calculateEstimate<double>(0), 1e-9);
+  EXPECT_DOUBLES_EQUAL(1.0, isam.calculateEstimate<double>(1), 1e-9);
+
+  const auto cached = isam.cached()[index];
+  update = ISAM2UpdateParams();
+  update.extraReelimKeys = FastList<Key>(keys.begin(), keys.end());
+  EXPECT(isam.update({}, {}, update).batchReorderTriggered);
+  EXPECT_LONGS_EQUAL(before + 1, growing->calls);
+  EXPECT(isam.cached()[index] == cached);
+  EXPECT_DOUBLES_EQUAL(1.0, isam.calculateEstimate<double>(0), 1e-9);
+  EXPECT_DOUBLES_EQUAL(1.0, isam.calculateEstimate<double>(1), 1e-9);
+}
+
+// Fixed linearization points do not imply fixed robust weights.
+TEST(ISAM2, BatchReweightsRobustFactorAfterMarginalization) {
+  ISAM2Params params;
+  params.enableRelinearization = false;
+  const auto huber = noiseModel::Robust::Create(
+      noiseModel::mEstimator::Huber::Create(1.345), unit);
+  const auto strong = noiseModel::Isotropic::Sigma(1, 0.1);
+  InspectableISAM2 cached(params);
+  params.cacheLinearizedFactors = false;
+  InspectableISAM2 uncached(params);
+
+  NonlinearFactorGraph graph;
+  graph.addPrior(0, 0.0, unit);
+  graph.emplace_shared<BetweenFactor<double>>(0, 1, 0.0, unit);
+  graph.addPrior(1, 0.0, huber);
+  Values values;
+  values.insert(0, 0.0);
+  values.insert(1, 0.0);
+  ISAM2UpdateParams update;
+  update.constrainedKeys = FastMap<Key, int>();
+  (*update.constrainedKeys)[0] = 0;
+  (*update.constrainedKeys)[1] = 1;
+  const auto index = cached.update(graph, values, update).newFactorsIndices.at(2);
+  uncached.update(graph, values, update);
+  cached.marginalizeLeaves(FastList<Key>{0});
+  uncached.marginalizeLeaves(FastList<Key>{0});
+  EXPECT(cached.getFixedVariables().exists(1));
+  EXPECT(uncached.getFixedVariables().exists(1));
+
+  NonlinearFactorGraph shift;
+  shift.addPrior(1, 8.0, strong);
+  EXPECT(cached.update(shift, {}, batch({1})).batchReorderTriggered);
+  EXPECT(uncached.update(shift, {}, batch({1})).batchReorderTriggered);
+  EXPECT(cached.calculateEstimate<double>(1) > 1.345);
+  uncached.calculateEstimate();
+  const auto old = cached.cached()[index];
+  const double oldA = old->jacobian().first(0, 0);
+  for (int i = 0; i < 3; ++i) {
+    EXPECT(cached.update({}, {}, batch({1})).batchReorderTriggered);
+    EXPECT(uncached.update({}, {}, batch({1})).batchReorderTriggered);
+    EXPECT(assert_equal(uncached.calculateEstimate(), cached.calculateEstimate(),
+                        1e-8));
+    EXPECT(assert_equal(uncached.marginalCovariance(1),
+                        cached.marginalCovariance(1), 1e-8));
+    EXPECT(cached.cached()[index]->equals(*uncached.cached()[index], 1e-8));
+    EXPECT(cached.cached()[index] != old);
+  }
+  // The robust row is downweighted after the estimate moves away from zero.
+  EXPECT(std::abs(cached.cached()[index]->jacobian().first(0, 0)) <
+         std::abs(oldA));
+}
+
 TEST(ISAM2, BatchInactiveFactorBecomesActive) {
   ISAM2Params params;
   params.enableRelinearization = false;
@@ -257,8 +350,10 @@ TEST(ISAM2, BatchCachedAndUncachedPose3Parity) {
         EXPECT(a.batchReorderTriggered && b.batchReorderTriggered);
         EXPECT(assert_equal(uncached.calculateEstimate(),cached.calculateEstimate(),1e-8));
         EXPECT(assert_equal(uncached.getLinearizationPoint(),cached.getLinearizationPoint(),1e-8));
-        EXPECT_DOUBLES_EQUAL(uncached.marginalCovariance(k).norm(),
-                             cached.marginalCovariance(k).norm(),1e-8);
+        for (Key key : keys) {
+          EXPECT(assert_equal(uncached.marginalCovariance(key),
+                              cached.marginalCovariance(key), 1e-8));
+        }
       }
     }
   }
