@@ -45,14 +45,23 @@ RegistrationFactor::Correspondences checked(
         !W.allFinite()) {
       throw std::invalid_argument("RegistrationFactor requires finite matches");
     }
-    if (!W.isApprox(W.transpose(), 1e-12)) {
-      throw std::invalid_argument(
-          "RegistrationFactor requires symmetric information");
+    if (W(1, 0) != W(0, 1) || W(2, 0) != W(0, 2) || W(2, 1) != W(1, 2)) {
+      if (!W.isApprox(W.transpose(), 1e-12)) {
+        throw std::invalid_argument(
+            "RegistrationFactor requires symmetric information");
+      }
+      W = (0.5 * W + 0.5 * W.transpose()).eval();
     }
-    W = (0.5 * W + 0.5 * W.transpose()).eval();
-    // Most GICP weights are positive definite. Cholesky tests that common case
-    // without an eigendecomposition; singular or indefinite weights fall back
-    // to the eigenvalue test, which also handles projector roundoff.
+    // Sylvester's criterion certifies well-conditioned GICP weights using
+    // three leading principal minors. Guard against cancellation and extreme
+    // scales. Borderline cases still use Cholesky and the eigenvalue test.
+    const double scale = W.cwiseAbs().maxCoeff();
+    const double margin = 1e-12 * scale;
+    const double determinantMargin = margin * scale * scale;
+    if (std::isnormal(determinantMargin) && W(0, 0) > margin &&
+        W.topLeftCorner<2, 2>().determinant() > margin * scale &&
+        W.determinant() > determinantMargin)
+      continue;
     if (Eigen::LLT<Matrix3>(W).info() == Eigen::Success) continue;
     Eigen::SelfAdjointEigenSolver<Matrix3> solver(W, Eigen::EigenvaluesOnly);
     if (solver.info() != Eigen::Success ||
@@ -106,9 +115,10 @@ Pose3 RegistrationFactor::relativePose(const Values& values,
 
 double RegistrationFactor::error(const Values& values) const {
   const Pose3 delta = relativePose(values);
+  const Matrix3 R = delta.rotation().matrix();
   double cost = 0;
   for (const auto& match : correspondences_) {
-    const Vector3 r = delta.transformFrom(match.source) - match.target;
+    const Vector3 r = R * match.source + delta.translation() - match.target;
     const double squared = r.dot(match.information * r);
     cost += kernel_ ? kernel_->loss(distanceFromSquared(squared))
                     : 0.5 * squared;
@@ -120,12 +130,13 @@ std::shared_ptr<GaussianFactor> RegistrationFactor::linearize(
     const Values& values) const {
   Matrix6 Htarget;
   const Pose3 delta = relativePose(values, Htarget);
-  Matrix6 G = Matrix6::Zero();
-  Vector6 g = Vector6::Zero();
+  const Matrix3 R = delta.rotation().matrix();
+  Matrix3 Grr = Matrix3::Zero(), Grt = Matrix3::Zero(), Gtt = Matrix3::Zero();
+  Vector3 gr = Vector3::Zero(), gt = Vector3::Zero();
   double f = 0;
   for (const auto& match : correspondences_) {
-    Matrix36 J;
-    const Vector3 r = delta.transformFrom(match.source, J) - match.target;
+    const Vector3 q = R * match.source;
+    const Vector3 r = q + delta.translation() - match.target;
     Vector3 Wr = match.information * r;
     const double squared = r.dot(Wr);
     Matrix3 W = match.information;
@@ -139,9 +150,28 @@ std::shared_ptr<GaussianFactor> RegistrationFactor::linearize(
     } else {
       f += squared;
     }
-    G.noalias() += J.transpose() * W * J;
-    g.noalias() -= J.transpose() * Wr;
+    // J = [-skew(q), I] diag(R, R). Accumulate the three distinct
+    // blocks in target axes and apply the shared rotation once per batch.
+    Matrix3 SW;
+    SW.col(0) = q.cross(W.col(0));
+    SW.col(1) = q.cross(W.col(1));
+    SW.col(2) = q.cross(W.col(2));
+    Grr.col(0) += q.y() * SW.col(2) - q.z() * SW.col(1);
+    Grr.col(1) += q.z() * SW.col(0) - q.x() * SW.col(2);
+    Grr.col(2) += q.x() * SW.col(1) - q.y() * SW.col(0);
+    Grt += SW;
+    Gtt += W;
+    gr -= q.cross(Wr);
+    gt -= Wr;
   }
+
+  Matrix6 G;
+  G.topLeftCorner<3, 3>() = R.transpose() * Grr * R;
+  G.topRightCorner<3, 3>() = R.transpose() * Grt * R;
+  G.bottomLeftCorner<3, 3>() = G.topRightCorner<3, 3>().transpose();
+  G.bottomRightCorner<3, 3>() = R.transpose() * Gtt * R;
+  Vector6 g;
+  g << R.transpose() * gr, R.transpose() * gt;
 
   // With right perturbations, the source derivative of between is identity.
   if (size() == 1) return std::make_shared<HessianFactor>(back(), G, g, f);

@@ -314,6 +314,22 @@ TEST(RegistrationFactor, PsdRoundoff) {
                   std::invalid_argument);
 }
 
+// A positive determinant alone does not imply positive definiteness.
+TEST(RegistrationFactor, PrincipalMinors) {
+  const Point3 origin = Point3::Zero();
+  for (double scale : {1e-130, 1.0, 1e130}) {
+    const Matrix3 indefinite = Vector3(scale, -scale, -scale).asDiagonal();
+    CHECK_EXCEPTION(RegistrationFactor(Pose3(), 2,
+                                       {{origin, origin, indefinite}}),
+                    std::invalid_argument);
+    const Matrix3 valid = scale * Matrix3::Identity();
+    const RegistrationFactor factor(Pose3(), 2, {{origin, origin, valid}});
+    Values values;
+    values.insert(2, Pose3(Rot3(), Point3(1, 0, 0)));
+    EXPECT_DOUBLES_EQUAL(0.5, factor.error(values) / scale, 1e-12);
+  }
+}
+
 // A copy preserves all measurements, and equality distinguishes keys and
 // weights.
 TEST(RegistrationFactor, Clone) {
