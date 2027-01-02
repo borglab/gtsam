@@ -734,9 +734,19 @@ double Unit::logDetR() const { return 0.0; }
 size_t Robust::checkedDimension(const NoiseModel::shared_ptr& noise) {
   if (!noise) throw std::invalid_argument("Robust requires a noise model.");
   if (noise->isConstrained()) {
-    throw std::invalid_argument(
-        "Robust cannot wrap a constrained noise model. Use separate factors "
-        "for hard constraints and robust measurements.");
+    // Diagonal::Sigmas can select Constrained for small positive sigmas.
+    const auto* constrained = dynamic_cast<const Constrained*>(noise.get());
+    if (!constrained) {
+      throw std::invalid_argument(
+          "Robust cannot identify hard rows in this constrained noise model.");
+    }
+    for (size_t i = 0; i < noise->dim(); ++i) {
+      if (constrained->constrained(i)) {
+        throw std::invalid_argument(
+            "Robust cannot wrap hard constraints. Use separate factors "
+            "for hard constraints and robust measurements.");
+      }
+    }
   }
   return noise->dim();
 }

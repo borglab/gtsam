@@ -796,9 +796,12 @@ namespace gtsam {
       /**
        * Apply a robust estimator to a whitened measurement.
        * @param robust M-estimator used for reweighting.
-       * @param noise Inner noise model for the soft measurement rows.
-       * @throws std::invalid_argument for a null or constrained noise model.
+       * @param noise Inner noise model with only soft measurement rows.
+       * A Constrained model is valid if every row is soft, as can occur when
+       * Diagonal::Sigmas selects it for small positive standard deviations.
        * Put hard constraints in a separate factor to preserve their row mask.
+       * @throws std::invalid_argument if noise is null, contains a hard row,
+       * or reports constraints without exposing the Constrained row mask.
        */
       Robust(const RobustModel::shared_ptr robust, const NoiseModel::shared_ptr noise)
           : Base(checkedDimension(noise)), robust_(robust), noise_(noise) {}

@@ -299,6 +299,25 @@ TEST(Serialization, ISAM2) {
   EXPECT(assert_equal(p1, p2));
 }
 
+// Loading preserves soft rows in both smart and explicit Constrained models.
+TEST(Serialization, RobustLoadsSoftConstrainedRows) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.0);
+  const SharedDiagonal smart = noiseModel::Diagonal::Sigmas(Vector2{1e-9, 2.});
+  const SharedDiagonal soft =
+      noiseModel::Constrained::MixedSigmas(Vector2{1., 2.});
+  for (const auto& noise : {smart, soft}) {
+    CHECK(noise->isConstrained());
+    const noiseModel::Robust original(huber, noise);
+    noiseModel::Robust loaded;
+    deserializeFromString(serializeToString(original), loaded);
+    EXPECT(loaded.equals(original));
+    const noiseModel::Robust diagonal(
+        huber, noiseModel::Diagonal::Sigmas(noise->sigmas(), false));
+    const Vector2 residual = noise->sigmas().cwiseProduct(Vector2{3., 4.});
+    EXPECT(assert_equal(diagonal.whiten(residual), loaded.whiten(residual)));
+  }
+}
+
 // Simulate an archive written before Robust rejected hard constraints.
 TEST(Serialization, RobustRejectsArchivedConstraints) {
   struct LegacyRobust : noiseModel::Robust {
