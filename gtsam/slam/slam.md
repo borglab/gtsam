@@ -35,18 +35,29 @@ for plane and line projectors. A fixed anisotropic weight can also represent
 an inverse covariance computed outside the factor. Supply enough independent
 constraints to determine the pose and anchor the graph when both poses vary.
 
-Linearization accumulates a 6-by-6 system for the relative pose and maps it
-to the pose keys once per batch. Correspondence search and weight updates
-belong to the caller. If either changes, replace the factor rather than
-modifying it in place. With iSAM2, remove the old factor by index and add a
-new one in the same update. A factor already marginalized out by a fixed-lag
-smoother cannot be replaced this way.
+To limit the influence of outliers, pass a shared loss function as the last
+argument. The factor applies it independently to each match.
 
-This factor stores weighted squared distances directly rather than a
-`NoiseModelFactor` noise model. Applications can supply robust weights through
-the fixed per-correspondence information matrices. GNC does not reweight
-this factor internally; using it in a GNC graph requires
-`allowNonNoiseModelFactors`.
+```cpp
+auto kernel = gtsam::noiseModel::mEstimator::Cauchy::Create(1.0);
+graph.add(RegistrationFactor(targetKey, sourceKey, matches, kernel));
+```
+
+For each match, the kernel receives the Mahalanobis distance
+`d = sqrt(r.dot(W * r))`. The factor sums `loss(d)` and recomputes one
+`weight(d)` for all three coordinates of each match at every linearization.
+The kernel scale uses the same units as `d`. When using Boost serialization,
+register the concrete kernel type with the archive.
+
+Linearization accumulates a 6-by-6 system for the relative pose and maps it
+to the pose keys once per batch. The caller owns correspondence search and
+updates to the information matrices. When either changes, replace the factor.
+With iSAM2, remove the old factor by index and add a new one in the same
+update. A factor already marginalized out by a fixed-lag smoother cannot be
+replaced this way.
+
+GNC does not reweight this factor internally. Using it in a GNC graph
+requires `allowNonNoiseModelFactors`.
 
 ## Visual SLAM/SfM Factors
 

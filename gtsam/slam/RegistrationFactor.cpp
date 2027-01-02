@@ -19,12 +19,19 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <utility>
 
 namespace gtsam {
 namespace {
+
+// A rank-deficient projection can yield a slightly negative quadratic form.
+double distanceFromSquared(double squared) {
+  return std::sqrt(std::max(squared, 0.0));
+}
 
 RegistrationFactor::Correspondences checked(
     RegistrationFactor::Correspondences matches) {
@@ -72,9 +79,10 @@ RegistrationFactor::Correspondences checked(
 }  // namespace
 
 RegistrationFactor::RegistrationFactor(Key targetKey, Key sourceKey,
-                                       Correspondences matches)
+                                       Correspondences matches, Kernel kernel)
     : NonlinearFactor(KeyVector{targetKey, sourceKey}),
-      correspondences_(checked(std::move(matches))) {
+      correspondences_(checked(std::move(matches))),
+      kernel_(std::move(kernel)) {
   if (targetKey == sourceKey) {
     throw std::invalid_argument(
         "RegistrationFactor requires distinct pose keys");
@@ -82,10 +90,12 @@ RegistrationFactor::RegistrationFactor(Key targetKey, Key sourceKey,
 }
 
 RegistrationFactor::RegistrationFactor(const Pose3& fixedTargetPose,
-                                       Key sourceKey, Correspondences matches)
+                                       Key sourceKey, Correspondences matches,
+                                       Kernel kernel)
     : NonlinearFactor(KeyVector{sourceKey}),
       fixedTargetPose_(fixedTargetPose),
-      correspondences_(checked(std::move(matches))) {}
+      correspondences_(checked(std::move(matches))),
+      kernel_(std::move(kernel)) {}
 
 Pose3 RegistrationFactor::relativePose(const Values& values,
                                        OptionalJacobian<6, 6> Htarget) const {
@@ -99,9 +109,11 @@ double RegistrationFactor::error(const Values& values) const {
   double cost = 0;
   for (const auto& match : correspondences_) {
     const Vector3 r = delta.transformFrom(match.source) - match.target;
-    cost += r.dot(match.information * r);
+    const double squared = r.dot(match.information * r);
+    cost += kernel_ ? kernel_->loss(distanceFromSquared(squared))
+                    : 0.5 * squared;
   }
-  return 0.5 * cost;
+  return cost;
 }
 
 std::shared_ptr<GaussianFactor> RegistrationFactor::linearize(
@@ -114,10 +126,21 @@ std::shared_ptr<GaussianFactor> RegistrationFactor::linearize(
   for (const auto& match : correspondences_) {
     Matrix36 J;
     const Vector3 r = delta.transformFrom(match.source, J) - match.target;
-    const Vector3 Wr = match.information * r;
-    G.noalias() += J.transpose() * match.information * J;
+    Vector3 Wr = match.information * r;
+    const double squared = r.dot(Wr);
+    Matrix3 W = match.information;
+    if (kernel_) {
+      const double distance = distanceFromSquared(squared);
+      const double weight = kernel_->weight(distance);
+      W *= weight;
+      Wr *= weight;
+      // HessianFactor evaluates 0.5 * f at zero increment.
+      f += 2.0 * kernel_->loss(distance);
+    } else {
+      f += squared;
+    }
+    G.noalias() += J.transpose() * W * J;
     g.noalias() -= J.transpose() * Wr;
-    f += r.dot(Wr);
   }
 
   // With right perturbations, the source derivative of between is identity.
@@ -139,6 +162,11 @@ bool RegistrationFactor::equals(const NonlinearFactor& other,
       dim() != factor->dim() ||
       !fixedTargetPose_.equals(factor->fixedTargetPose_, tol))
     return false;
+  if (kernel_ != factor->kernel_ &&
+      (!kernel_ || !factor->kernel_ ||
+       !kernel_->equals(*factor->kernel_, tol) ||
+       !factor->kernel_->equals(*kernel_, tol)))
+    return false;
   for (size_t i = 0; i < correspondences_.size(); ++i) {
     const auto& a = correspondences_[i];
     const auto& b = factor->correspondences_[i];
@@ -154,6 +182,7 @@ void RegistrationFactor::print(const std::string& s,
                                const KeyFormatter& formatter) const {
   printKeys(s + "RegistrationFactor", formatter);
   std::cout << "  matches: " << correspondences_.size() << '\n';
+  if (kernel_) kernel_->print("  per-match kernel: ");
   if (size() == 1) fixedTargetPose_.print("  world_T_target");
 }
 

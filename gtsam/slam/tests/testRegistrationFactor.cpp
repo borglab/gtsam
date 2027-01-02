@@ -24,10 +24,13 @@
 #include <gtsam/base/serializationTestHelpers.h>
 #endif
 
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
+BOOST_CLASS_EXPORT_GUID(gtsam::noiseModel::mEstimator::Cauchy,
+                        "gtsam_noiseModel_mEstimator_Cauchy")
 BOOST_CLASS_EXPORT_GUID(gtsam::RegistrationFactor, "gtsam::RegistrationFactor")
 #endif
 
@@ -105,6 +108,60 @@ TEST(RegistrationFactor, FixedTarget) {
   EXPECT_DOUBLES_EQUAL(0.5 * expected(6, 6), factor.error(values), 1e-10);
   EXPECT(assert_equal(expected,
                       factor.linearize(values)->augmentedInformation(), 1e-7));
+}
+
+// A distant match must not downweight a coincident match in the same factor.
+TEST(RegistrationFactor, PerMatchCauchy) {
+  const Point3 origin = Point3::Zero();
+  const Point3 outlier(3, 4, 0);
+  const RegistrationFactor::Correspondences points{
+      {origin, origin}, {outlier, origin, 4 * Matrix3::Identity()}};
+  const auto kernel = noiseModel::mEstimator::Cauchy::Create(1.0);
+  const RegistrationFactor factor(Pose3(), 2, points, kernel);
+  Values values;
+  values.insert(2, Pose3());
+  const Matrix H = factor.linearize(values)->augmentedInformation();
+  const double weight = 1.0 / 101.0;
+  EXPECT_DOUBLES_EQUAL(0.5 * std::log1p(100.0), factor.error(values), 1e-12);
+  EXPECT_DOUBLES_EQUAL(2 * factor.error(values), H(6, 6), 1e-12);
+  EXPECT_DOUBLES_EQUAL(1 + 4 * weight, H(3, 3), 1e-12);
+  EXPECT_DOUBLES_EQUAL(12 * weight, H(3, 6), 1e-12);
+  EXPECT_DOUBLES_EQUAL(16 * weight, H(4, 6), 1e-12);
+
+  // Moving the source swaps which match has zero residual.
+  values.update(2, Pose3(Rot3(), outlier));
+  const Matrix moved = factor.linearize(values)->augmentedInformation();
+  EXPECT_DOUBLES_EQUAL(4 + 1.0 / 26, moved(3, 3), 1e-12);
+  EXPECT_DOUBLES_EQUAL(-3.0 / 26, moved(3, 6), 1e-12);
+  EXPECT_DOUBLES_EQUAL(std::log1p(25.0), moved(6, 6), 1e-12);
+  EXPECT(factor.equals(*factor.clone()));
+  EXPECT(!factor.equals(RegistrationFactor(Pose3(), 2, points)));
+  EXPECT(!factor.equals(RegistrationFactor(
+      Pose3(), 2, points, noiseModel::mEstimator::Cauchy::Create(2.0))));
+}
+
+// Verify Huber curvature, cross terms and negative gradient for two poses.
+TEST(RegistrationFactor, BinaryHuber) {
+  const auto huber = noiseModel::mEstimator::Huber::Create(1.0);
+  const RegistrationFactor factor(9, 2, matches(), huber);
+  Values values;
+  values.insert(9, target);
+  values.insert(2, source);
+  auto weighted = matches();
+  double cost = 0.0;
+  for (auto& match : weighted) {
+    const Vector3 r =
+        target.transformTo(source.transformFrom(match.source)) - match.target;
+    const double d = std::sqrt(r.dot(match.information * r));
+    cost += d > 1 ? d - 0.5 : 0.5 * d * d;
+    if (d > 1) match.information /= d;
+  }
+  Matrix expected = RegistrationFactor(9, 2, weighted)
+                        .linearize(values)->augmentedInformation();
+  expected(12, 12) = 2 * cost;
+  EXPECT_DOUBLES_EQUAL(cost, factor.error(values), 1e-10);
+  EXPECT(assert_equal(expected,
+                      factor.linearize(values)->augmentedInformation(), 1e-9));
 }
 
 // Translation along a plane or line leaves its projected cost unchanged.
@@ -295,7 +352,9 @@ TEST(RegistrationFactor, Serialization) {
   const RegistrationFactor fixed(target, 2, matches());
   // Direct round trips into valid factors avoid exposing a public empty
   // constructor solely for serialization.
-  for (const auto* factor : {&binary, &fixed}) {
+  const RegistrationFactor robust(
+      target, 2, matches(), noiseModel::mEstimator::Cauchy::Create(1.5));
+  for (const auto* factor : {&binary, &fixed, &robust}) {
     for (const auto mode : {0, 1, 2}) {
       RegistrationFactor loaded(Pose3(), 1, matches());
       if (mode == 0)
@@ -317,6 +376,7 @@ TEST(RegistrationFactor, Serialization) {
   NonlinearFactorGraph graph;
   graph.add(binary);
   graph.add(fixed);
+  graph.add(robust);
   for (const auto mode : {0, 1, 2}) {
     NonlinearFactorGraph loaded;
     if (mode == 0)
