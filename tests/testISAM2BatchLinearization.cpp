@@ -81,6 +81,23 @@ class SelectivePrior : public CountingPrior {
     return values.at<double>(key()) > 0.5;
   }
 };
+
+// Build one step of the nonlinear Pose3 graph used for cache parity checks.
+void addPose3TestFactors(Key k, NonlinearFactorGraph* graph, Values* values) {
+  const auto model = noiseModel::Isotropic::Sigma(6, 0.1);
+  const double t = static_cast<double>(k);
+  const Pose3 pose(Rot3::Ypr(0.02 * t, 0.01 * t, -0.02 * t),
+                   Point3(t, 0.2 * t, 0.1 * t));
+  values->insert(k, pose.retract(Vector6::Constant(0.03)));
+  if (k == 0) {
+    graph->addPrior(k, pose, model);
+  } else {
+    graph->emplace_shared<BetweenFactor<Pose3>>(
+        k - 1, k, Pose3(Rot3::Ypr(0.02, 0.01, -0.02), Point3(1, 0.2, 0.1)),
+        model);
+    if (k > 3) graph->emplace_shared<BetweenFactor<Pose3>>(0, k, pose, model);
+  }
+}
 }  // namespace
 
 // Reuse unchanged linear factors only when caching is enabled.
@@ -94,7 +111,8 @@ TEST(ISAM2, BatchRetainsUnchangedLinearization) {
     Values initial;
     std::vector<std::shared_ptr<CountingPrior>> priors;
     for (Key k = 0; k < 4; ++k) {
-      priors.push_back(std::make_shared<CountingPrior>(k, static_cast<double>(k)));
+      priors.push_back(
+          std::make_shared<CountingPrior>(k, static_cast<double>(k)));
       factors.add(priors.back());
       initial.insert(k, static_cast<double>(k) + 0.25);
     }
@@ -106,7 +124,8 @@ TEST(ISAM2, BatchRetainsUnchangedLinearization) {
     EXPECT_LONGS_EQUAL(calls + (useCache ? 0 : 1), priors[0]->calls);
     EXPECT((before == isam.cached()[0]) == useCache);
     for (Key k = 0; k < 4; ++k)
-      EXPECT_DOUBLES_EQUAL(static_cast<double>(k), isam.calculateEstimate<double>(k), 1e-9);
+      EXPECT_DOUBLES_EQUAL(static_cast<double>(k),
+                           isam.calculateEstimate<double>(k), 1e-9);
   }
 }
 
@@ -336,25 +355,20 @@ TEST(ISAM2, BatchCachedAndUncachedPose3Parity) {
     for (Key k = 0; k < 9; ++k) {
       NonlinearFactorGraph graph;
       Values v;
-      auto model = noiseModel::Isotropic::Sigma(6, 0.1);
-      Pose3 pose(Rot3::Ypr(0.02*k,0.01*k,-0.02*k),Point3(k,0.2*k,0.1*k));
-      v.insert(k, pose.retract(Vector6::Constant(0.03)));
-      if (k == 0) graph.addPrior(k,pose,model);
-      else {
-        graph.emplace_shared<BetweenFactor<Pose3>>(k-1,k,
-          Pose3(Rot3::Ypr(0.02,0.01,-0.02),Point3(1,0.2,0.1)),model);
-        if(k>3) graph.emplace_shared<BetweenFactor<Pose3>>(0,k,pose,model);
-      }
+      addPose3TestFactors(k, &graph, &v);
       keys.push_back(k);
       ISAM2UpdateParams update;
-      update.extraReelimKeys = FastList<Key>(keys.begin(),keys.end());
-      cached.update(graph,v,update);
-      uncached.update(graph,v,update);
-      for(int j=0;j<3;++j) {
-        auto a=cached.update({}, {}, update), b=uncached.update({}, {}, update);
+      update.extraReelimKeys = FastList<Key>(keys.begin(), keys.end());
+      cached.update(graph, v, update);
+      uncached.update(graph, v, update);
+      for (int j = 0; j < 3; ++j) {
+        const auto a = cached.update({}, {}, update);
+        const auto b = uncached.update({}, {}, update);
         EXPECT(a.batchReorderTriggered && b.batchReorderTriggered);
-        EXPECT(assert_equal(uncached.calculateEstimate(),cached.calculateEstimate(),1e-8));
-        EXPECT(assert_equal(uncached.getLinearizationPoint(),cached.getLinearizationPoint(),1e-8));
+        EXPECT(assert_equal(uncached.calculateEstimate(),
+                            cached.calculateEstimate(), 1e-8));
+        EXPECT(assert_equal(uncached.getLinearizationPoint(),
+                            cached.getLinearizationPoint(), 1e-8));
         for (Key key : keys) {
           EXPECT(assert_equal(uncached.marginalCovariance(key),
                               cached.marginalCovariance(key), 1e-8));
