@@ -1,3 +1,14 @@
+/* ----------------------------------------------------------------------------
+
+ * GTSAM Copyright 2010, Georgia Tech Research Corporation,
+ * Atlanta, Georgia 30332-0415
+ * All Rights Reserved
+ * Authors: Frank Dellaert, et al. (see THANKS for the full author list)
+
+ * See LICENSE for the license information
+
+ * -------------------------------------------------------------------------- */
+
 #include "python/gtsam/errors_pybind.h"
 
 /* Please refer to:
@@ -12,6 +23,3 @@
  * Without this they will be automatically converted to a Python object, and all
  * mutations on Python side will not be reflected on C++.
  */
-
-// linear.cpp's generated exports supply the noise-model keys themselves.
-#define GTSAM_PYTHON_GENERATED_NOISE_MODEL_EXPORTS

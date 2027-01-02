@@ -19,41 +19,19 @@
 // each exported class for XML and binary archives.
 #include "gtsam/base/textSerialization.h"
 #include "gtsam/base/utilities.h"  // for RedirectCout.
-#include "python/gtsam/noise_model_serialization.h"
+#if GTSAM_ENABLE_BOOST_SERIALIZATION
+#include <gtsam/linear/NoiseModel.h>
+#include "linear_boost_keys.h"
+#endif
 
 // These are the included headers listed in `gtsam_unstable.i`
 {includes}
-#if GTSAM_ENABLE_BOOST_SERIALIZATION
-#include <boost/serialization/export.hpp>
-#include <gtsam/linear/NoiseModel.h>
-#endif
 
 {boost_class_export}
 
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-// Instantiate exports for the noise models serialized by unstable factors.
-// Keep these dependencies synchronized with the serializable noise models in
-// gtsam/linear/linear.i so unstable factors can serialize their polymorphic
-// SharedNoiseModel members.
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::Gaussian)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::Diagonal)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::Constrained)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::Isotropic)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::Unit)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::Robust)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::Null)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::Fair)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::Huber)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::Cauchy)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::Tukey)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::Welsch)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::GemanMcClure)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::TruncatedLeastSquares)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::DCS)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::L2WithDeadZone)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::AsymmetricTukey)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::AsymmetricCauchy)
-BOOST_CLASS_EXPORT_IMPLEMENT(gtsam::noiseModel::mEstimator::Custom)
+// Unstable factors also need local registrations with static Boost.
+#include "linear_boost_implement.h"
 #endif
 
 #include "python/gtsam_unstable/preamble.h"
