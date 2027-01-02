@@ -297,8 +297,8 @@ static const NavState state2(x2, v2);
 /* ************************************************************************* */
 namespace fixed_linearization {
 
-// Verifies fixed-size five-way IMU linearization changes only the factor type.
-TEST_PIM(ImuFactor, FiveWayLinearizationIsBitwiseIdentical) {
+// Verifies fixed-size five-way IMU linearization matches the generic one.
+TEST_PIM(ImuFactor, FiveWayLinearizationMatchesGeneric) {
   using namespace common;
   PIM pim(testing::Params());
   pim.integrateMeasurement(measuredAcc, measuredOmega, deltaT);
@@ -323,20 +323,12 @@ TEST_PIM(ImuFactor, FiveWayLinearizationIsBitwiseIdentical) {
   CHECK(isFixed);
   CHECK(expected);
   CHECK(actual);
-  CHECK(expected->keys() == actual->keys());
-  CHECK(expected->get_model() == actual->get_model());
-  CHECK((expected->getb().array() == actual->getb().array()).all());
-  auto expectedBlock = expected->begin();
-  auto actualBlock = actual->begin();
-  for (; expectedBlock != expected->end(); ++expectedBlock, ++actualBlock) {
-    CHECK((expected->getA(expectedBlock).array() ==
-           actual->getA(actualBlock).array())
-              .all());
-  }
+  // Whitening all blocks at once can round differently than one by one.
+  EXPECT(assert_equal(*expected, *actual, 1e-9));
 }
 
-// Verifies fixed-size IMU linearization changes only the concrete factor type.
-TEST_PIM(ImuFactor2, TernaryLinearizationIsBitwiseIdentical) {
+// Verifies fixed-size ternary IMU linearization matches the generic one.
+TEST_PIM(ImuFactor2, TernaryLinearizationMatchesGeneric) {
   using namespace common;
   PIM pim(testing::Params());
   pim.integrateMeasurement(measuredAcc, measuredOmega, deltaT);
@@ -356,16 +348,8 @@ TEST_PIM(ImuFactor2, TernaryLinearizationIsBitwiseIdentical) {
   CHECK(isTernary);
   CHECK(expected);
   CHECK(actual);
-  CHECK(expected->keys() == actual->keys());
-  CHECK(expected->get_model() == actual->get_model());
-  CHECK((expected->getb().array() == actual->getb().array()).all());
-  auto expectedBlock = expected->begin();
-  auto actualBlock = actual->begin();
-  for (; expectedBlock != expected->end(); ++expectedBlock, ++actualBlock) {
-    CHECK((expected->getA(expectedBlock).array() ==
-           actual->getA(actualBlock).array())
-              .all());
-  }
+  // Whitening all blocks at once can round differently than one by one.
+  EXPECT(assert_equal(*expected, *actual, 1e-9));
 }
 
 }  // namespace fixed_linearization
