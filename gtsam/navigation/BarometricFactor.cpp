@@ -45,9 +45,14 @@ bool BarometricFactor::equals(const NonlinearFactor& expected,
 Vector1 BarometricFactor::evaluateError(const Pose3& p, const double& bias,
                                         OptionalJacobian<1, 6> H,
                                         OptionalJacobian<1, 1> H2) const {
-  Matrix36 Dtranslation;
-  const double altitude = p.translation(H ? &Dtranslation : nullptr).z();
-  if (H) *H = Dtranslation.row(2);
+  double altitude;
+  if (H) {
+    Matrix36 Dtranslation;
+    altitude = p.translation(Dtranslation).z();
+    *H = Dtranslation.row(2);
+  } else {
+    altitude = p.z();
+  }
   if (H2) H2->setIdentity();
   return Vector1(altitude + bias - nT_);
 }
