@@ -1,25 +1,31 @@
 """Annotations supported by wrapper interface files."""
 
-from pyparsing import Regex
+from pyparsing import Regex, ZeroOrMore
 
 from .diagnostics import semantic_error
 from .template import Template
 
 
 PYBIND_LAMBDA = Regex(r"@pybind_lambda(?![A-Za-z0-9_])")
+RELEASE_GIL = Regex(r"@release_gil(?![A-Za-z0-9_])")
+# In any order
+CALLABLE_ANNOTATIONS = ZeroOrMore(
+    PYBIND_LAMBDA("pybind_lambda") | RELEASE_GIL("release_gil"))
 
 
 def _reject_annotation(source, location, tokens):
     """Raise a useful error for unknown or misplaced annotations."""
     annotation = tokens[0]
     context = "callable annotation"
-    if annotation == "@pybind_lambda":
+    if annotation in ("@pybind_lambda", "@release_gil"):
+        constructor = ("" if annotation == "@pybind_lambda" else
+                       "constructor, ")
         message = (
-            "annotation '@pybind_lambda' can only be applied to a method, "
-            "static method, or global function"
+            f"annotation '{annotation}' can only be applied to a "
+            f"{constructor}method, static method, or global function"
         )
         hint = (
-            "place '@pybind_lambda' after any template declaration and "
+            f"place '{annotation}' after any template declaration and "
             "immediately before the callable declaration"
         )
     elif annotation == "@serializable":
@@ -32,8 +38,8 @@ def _reject_annotation(source, location, tokens):
     else:
         message = f"malformed or unknown annotation '{annotation}'"
         hint = (
-            "use a supported annotation such as '@pybind_lambda' or "
-            "'@serializable' in its documented position"
+            "use a supported annotation such as '@pybind_lambda', "
+            "'@release_gil' or '@serializable' in its documented position"
         )
 
     raise semantic_error(

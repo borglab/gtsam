@@ -26,15 +26,13 @@
 // These are the included headers listed in `gtsam.i`
 {includes}
 #if GTSAM_ENABLE_BOOST_SERIALIZATION
-#include <boost/serialization/export.hpp>
+// Every translation unit needs the same keys before instantiating archives.
+#include <gtsam/linear/NoiseModel.h>
+#include "linear_boost_keys.h"
 #endif
 
-// Preamble for STL classes and serialization keys used by this translation unit.
+// Preamble for STL classes used by this translation unit.
 #include "python/gtsam/preamble/{module_name}.h"
-
-#ifndef GTSAM_PYTHON_GENERATED_NOISE_MODEL_EXPORTS
-#include "python/gtsam/noise_model_serialization.h"
-#endif
 
 // Export classes for serialization
 {boost_class_export}

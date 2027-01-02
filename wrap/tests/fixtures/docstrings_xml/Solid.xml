@@ -1,0 +1,41 @@
+<doxygen>
+  <compounddef kind="struct">
+    <compoundname>shapes::Solid</compoundname>
+    <sectiondef kind="public-attrib">
+      <memberdef kind="variable">
+        <type>double</type>
+        <name>weight</name>
+        <initializer>= 1.0</initializer>
+        <briefdescription>
+          <para>In kilograms.</para>
+        </briefdescription>
+      </memberdef>
+    </sectiondef>
+    <sectiondef kind="public-func">
+      <memberdef kind="function" const="yes">
+        <type>double</type>
+        <name>scaledWeight</name>
+        <param>
+          <type>double</type>
+          <declname>factor</declname>
+        </param>
+        <briefdescription>
+          <para>Multiply the weight.</para>
+        </briefdescription>
+      </memberdef>
+    </sectiondef>
+    <briefdescription>
+      <para>Something with a weight, such as a &quot;cube&quot; of 5&#160;cm.</para>
+    </briefdescription>
+    <listofallmembers>
+      <member>
+        <scope>shapes::Solid</scope>
+        <name>scaledWeight</name>
+      </member>
+      <member>
+        <scope>shapes::Solid</scope>
+        <name>weight</name>
+      </member>
+    </listofallmembers>
+  </compounddef>
+</doxygen>

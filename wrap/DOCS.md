@@ -98,6 +98,33 @@ A name that is a Python keyword gets an underscore in Python, e.g. `lambda_` or 
     - Supported operators are the intersection of those supported in C++ and in Python.
     - Operator overloading definitions have to be marked as `const` methods.
 
+- Containers (Python only)
+    - These special methods let Python code use a C++ container like its own. They call the
+      functions in the comments, which don't have to be in the interface file.
+
+    ```cpp
+    class FactorGraph {
+      __len__();                       // size() if it exists, otherwise std::distance()
+      __iter__();
+      __getitem__(size_t i);           // at(i)
+    };
+
+    class VectorValues {
+      __len__();                       // size()
+      __contains__(gtsam::Key j);      // find(j) if it exists, otherwise std::find()
+      __iter__();                      // begin() and end()
+      __getitem__(gtsam::Key j);       // at(j)
+    };
+    ```
+    - If `__getitem__` takes a `size_t`, the container is a sequence. Like in a Python list,
+      `graph[-1]` is the last element, a wrong index raises an `IndexError`, and a loop may
+      change the container.
+    - If `__getitem__` takes any other type, the container is a map. Like in a Python dictionary,
+      a loop runs over the keys, and may not add or remove any. A missing key raises a `KeyError`.
+      For that, `at()` has to throw `std::out_of_range`.
+    - `__getitem__` returns a copy of the element, and a NumPy array is read-only. If the elements
+      are shared pointers, it returns the same object as the container has.
+
 - Pointer types
     - To declare a simple/raw pointer, simply add an `@` to the class name, e.g.`Pose3@`.
     - To declare a shared pointer (e.g. `gtsam::noiseModel::Base::shared_ptr`), use an asterisk (i.e. `*`). E.g. `gtsam::noiseModel::Base*` to define the wrapping for the `Base` noise model shared pointer.
@@ -228,9 +255,34 @@ A name that is a Python keyword gets an underscore in Python, e.g. `lambda_` or 
             - Must not be an abstract base class.
             - The class must have an actual boost.serialization `serialize()` function.
 
+         In Python, the class can then be copied and pickled. Derived classes need their own
+         declaration for that. Without it, `copy` and `pickle` raise a `TypeError`.
+
        - Add `void serializable()` to a class if you only want the class to be serialized as a
          part of a container (such as `noiseModel`). This version does not require a publicly
          accessible default constructor.
+
+    - To share polymorphic exports across Python extensions, append these
+      arguments to the producing `pybind_wrap` call after the serialization flag:
+
+      ```cmake
+      BOOST_EXPORTS_FROM "${CMAKE_CURRENT_SOURCE_DIR}/model.i"
+      BOOST_EXPORT_NAMESPACE example::model
+      ```
+
+      Use the same interface path as in the input list. With serialization enabled,
+      wrap emits `model_boost_keys.h` and `model_boost_implement.h` beside
+      `model.cpp` for the serializable types in that namespace and its children.
+      The producer includes the implementation automatically. Other exports stay local.
+
+      Include the type definitions and key header before instantiating serialization
+      in each affected translation unit. In one source per additional extension
+      needing its own registrations, include the implementation header after the
+      archive headers. It includes the keys too. Guard these includes when Boost
+      is optional. Add a build dependency on `pybind_wrap_<producer module name>`
+      and put the producer's binary directory on the consumer's private include path.
+      These headers register types only. The existing archive and pickle code still
+      runs in each extension.
 
 - Forward declarations and class definitions for **Pybind**:
     - Need to specify the base class (both this forward class and base class are declared in an external Pybind header)
@@ -352,6 +404,40 @@ comparing the `.i` declaration with the C++ header or after diagnosing a
 generated-code compilation error. Unknown annotations and annotations on
 constructors, properties, classes, enums, or other unsupported declarations are
 parser errors.
+
+## Long Calls and Python Threads
+
+While a call into C++ runs, all other Python threads have to wait for Python's
+global interpreter lock (GIL). Add `@release_gil` to a constructor, method,
+static method, or global function that can take long, so that they can run in
+the meantime:
+
+```cpp
+class Optimizer {
+  @release_gil
+  Optimizer(const Graph& graph);
+
+  @release_gil
+  Values optimize() const;
+};
+```
+
+The binding then gets `py::call_guard<py::gil_scoped_release>()`. pybind11
+still holds the lock while it converts the arguments and the result, and takes
+it again whenever C++ calls a Python function through a `std::function`.
+
+Place the annotation like `@pybind_lambda`. The two can be combined in any
+order. `@release_gil` has no effect on `print`, which writes to Python's
+`sys.stdout`, on serialization, and in MATLAB.
+
+Use it only for a callable that
+
+- doesn't work with Python objects itself;
+- usually takes a millisecond or longer, and calls few Python functions. If
+  another thread runs Python code, it can take 5 ms
+  (`sys.getswitchinterval()`) each time to get the lock back; and
+- may run while other threads use the same C++ objects. The lock no longer
+  prevents that, so the Python code has to.
 
 ### TODO
 - Handle `gtsam::Rot3M` conversions to quaternions.

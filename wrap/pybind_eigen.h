@@ -175,7 +175,10 @@ struct DirectEigenCaster {
   template <typename CType>
   static handle viewOf(CType& value, handle parent) {
     array values = createArray(value, value.data());
-    npy_api::get().PyArray_SetBaseObject_(values.ptr(), parent.inc_ref().ptr());
+    // This takes over the reference to `parent`, even if it fails.
+    const int status = npy_api::get().PyArray_SetBaseObject_(
+        values.ptr(), parent.inc_ref().ptr());
+    if (status < 0) throw error_already_set();
     const handle result = values.release();
     return std::is_const<CType>::value ? readOnly(result) : result;
   }

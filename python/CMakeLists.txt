@@ -170,6 +170,8 @@ pybind_wrap(${GTSAM_PYTHON_TARGET} # target
             gtsam # libs
             "gtsam;gtsam_header" # dependencies
             ${GTSAM_ENABLE_BOOST_SERIALIZATION} # use_boost_serialization
+            BOOST_EXPORTS_FROM "${PROJECT_SOURCE_DIR}/gtsam/linear/linear.i"
+            BOOST_EXPORT_NAMESPACE gtsam::noiseModel
             )
 
 SET_PYTHON_TARGET_PROPERTIES(${GTSAM_PYTHON_TARGET} ${GTSAM_OUTPUT_NAME} "${GTSAM_PYTHON_BUILD_DIRECTORY}/gtsam")
@@ -343,6 +345,8 @@ if(GTSAM_UNSTABLE_BUILD_PYTHON)
     endif()
 
     if(GTSAM_ENABLE_BOOST_SERIALIZATION)
+        # linear.i supplies the noise-model headers used by both extensions.
+        add_dependencies(${GTSAM_PYTHON_UNSTABLE_TARGET} pybind_wrap_gtsam)
         # Boost 1.87 emits deprecated-header pragma messages through serialization
         # internals; limit suppression to wrapper compilation.
         target_compile_definitions(${GTSAM_PYTHON_UNSTABLE_TARGET} PRIVATE BOOST_ALLOW_DEPRECATED_HEADERS)

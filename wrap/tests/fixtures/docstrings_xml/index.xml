@@ -1,0 +1,17 @@
+<doxygenindex>
+  <compound refid="Box" kind="class">
+    <name>shapes::Box</name>
+  </compound>
+  <compound refid="Solid" kind="struct">
+    <name>shapes::Solid</name>
+  </compound>
+  <compound refid="Stack" kind="class">
+    <name>shapes::Stack</name>
+  </compound>
+  <compound refid="VectorStack" kind="class">
+    <name>shapes::Stack&lt; std::vector&lt; T &gt; &gt;</name>
+  </compound>
+  <compound refid="shapes" kind="namespace">
+    <name>shapes</name>
+  </compound>
+</doxygenindex>

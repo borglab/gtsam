@@ -12,6 +12,7 @@ Author: Duy Nguyen Ta, Fan Jiang, Matthew Sklar, Varun Agrawal, and Frank Dellae
 
 # pylint: disable=too-many-arguments, too-many-instance-attributes, no-self-use, no-else-return, too-many-arguments, unused-format-string-argument, line-too-long, consider-using-f-string
 
+import json
 import keyword
 import re
 from pathlib import Path
@@ -49,6 +50,67 @@ pybind11::arg py_arg(const char* name) {
 }  // namespace gtwrap
 """
 
+    CONTAINER_SUPPORT = """
+#include <algorithm>
+#include <iterator>
+#include <stdexcept>
+
+namespace gtwrap {
+namespace internal {
+
+// Most containers know their size. The others have to count.
+template <typename Container>
+auto container_size(Container& container, int) -> decltype(container.size()) {
+  return container.size();
+}
+
+template <typename Container>
+size_t container_size(Container& container, long) {
+  return std::distance(container.begin(), container.end());
+}
+
+// Sets and maps have their own find(), which is faster than std::find().
+template <typename Container, typename Key>
+auto container_contains(Container& container, const Key& key, int)
+    -> decltype(container.find(key) != container.end()) {
+  return container.find(key) != container.end();
+}
+
+template <typename Container, typename Key>
+bool container_contains(Container& container, const Key& key, long) {
+  return std::find(container.begin(), container.end(), key) != container.end();
+}
+
+// Python counts negative indices from the end.
+inline size_t container_index(pybind11::ssize_t index, size_t size) {
+  if (index < 0) index += static_cast<pybind11::ssize_t>(size);
+  if (index < 0 || static_cast<size_t>(index) >= size) {
+    throw pybind11::index_error("index out of range");
+  }
+  return static_cast<size_t>(index);
+}
+
+// This copy stays valid if the container changes. Because it's const, pybind11
+// makes an array read-only. Otherwise, a change of it would get lost silently.
+template <typename Element>
+const Element container_element(const Element& element) {
+  return element;
+}
+
+// Python's iterator for sequences calls __getitem__. Unlike a C++ iterator, it
+// stays valid if the loop changes the container.
+template <typename Container>
+auto container_iterator(pybind11::handle self)
+    -> decltype(pybind11::make_iterator(std::declval<Container&>())) {
+  using Iterator =
+      decltype(pybind11::make_iterator(std::declval<Container&>()));
+  return pybind11::reinterpret_steal<Iterator>(PySeqIter_New(self.ptr()));
+}
+
+}  // namespace internal
+}  // namespace gtwrap
+"""
+
     VARIABLE_BINDING_SUPPORT = """
 #include <pybind11/functional.h>
 
@@ -78,24 +140,54 @@ void bind_variable(pybind11::module_& module, const char* name,
 }  // namespace gtwrap
 """
 
+    INHERITED_PICKLE_SUPPORT = """
+namespace gtwrap {
+namespace internal {
+
+// A class without serialize() inherits the pickling of its base. That would
+// only save the base, and pybind11 ends the process when it is restored.
+inline void disable_inherited_pickle(pybind11::handle module,
+                                     const char* class_name) {
+  const pybind11::object cls = module.attr(class_name);
+  if (!pybind11::hasattr(cls, "__setstate__")) return;
+  const pybind11::cpp_function error(
+      [](pybind11::handle self, const pybind11::args&) {
+        throw pybind11::type_error(std::string("cannot pickle '") +
+                                   Py_TYPE(self.ptr())->tp_name + "' object");
+      },
+      pybind11::name("__getstate__"), pybind11::is_method(cls));
+  cls.attr("__getstate__") = error;
+  cls.attr("__setstate__") = error;
+}
+
+}  // namespace internal
+}  // namespace gtwrap
+"""
+
     def __init__(self,
                  module_name,
                  top_module_namespaces='',
                  use_boost_serialization=False,
                  ignore_classes=(),
                  module_template="",
-                 xml_source=""):
+                 xml_source="",
+                 boost_export_namespace=None):
         self.module_name = module_name
         self.top_module_namespaces = top_module_namespaces
         self.use_boost_serialization = use_boost_serialization
         self.ignore_classes = ignore_classes
         self._serializing_classes = []
+        if boost_export_namespace is not None:
+            if not use_boost_serialization:
+                raise ValueError("Boost exports require serialization enabled")
+            if not re.fullmatch(r"\w+(?:::\w+)*", boost_export_namespace):
+                raise ValueError("Expected a C++ namespace such as example::models")
+        self.boost_export_namespace = boost_export_namespace
+        self.boost_headers = {}
         self.module_template = module_template
         self.python_keywords = keyword.kwlist
         self.xml_source = xml_source
         self.xml_parser = XMLDocParser()
-
-        self.dunder_methods = ('len', 'contains', 'iter')
 
         # amount of indentation to add before each function/method declaration.
         self.method_indent = '\n' + (' ' * 8)
@@ -177,6 +269,19 @@ void bind_variable(pybind11::module_& module, const char* name,
         return f' -> {declared}'
 
     @staticmethod
+    def _call_guard(callable_):
+        """
+        Let other Python threads run during a call of a `@release_gil` callable.
+        pybind11 converts the arguments before that, and the result afterwards.
+        """
+        # This method writes to Python's sys.stdout.
+        is_print = (isinstance(callable_, parser.Method)
+                    and callable_.name == 'print')
+        if not callable_.release_gil or is_print:
+            return ''
+        return ', py::call_guard<py::gil_scoped_release>()'
+
+    @staticmethod
     def _full_signature_cast(cpp_target,
                              return_type,
                              args,
@@ -192,14 +297,38 @@ void bind_variable(pybind11::module_& module, const char* name,
                             f'({cpp_args}){const_qualifier}')
         return f'static_cast<{pointer_type}>({cpp_target})'
 
+    def _docstring(self, extract, *args):
+        """
+        Return the last argument of a binding, which sets its docstring.
+
+        Args:
+            extract: The method of the XML parser that finds the text.
+            args: Its arguments after the XML folder.
+        """
+        text = extract(self.xml_source, *args) if self.xml_source else ""
+        # JSON strings are valid in C++. The escapes of repr() are not, because
+        # C++ would read the letters after \xa0 as more digits.
+        return f', {json.dumps(text, ensure_ascii=False)}' if text else ""
+
+    def _callable_docstring(self, scope, cpp_name, callable_):
+        """Return the docstring argument of a method, function or constructor."""
+        return self._docstring(self.xml_parser.extract_docstring, scope,
+                               cpp_name, callable_.args.names(),
+                               callable_.args.to_cpp(),
+                               bool(getattr(callable_, "is_const", False)))
+
     def wrap_ctors(self, my_class):
         """Wrap the constructors."""
         res = ""
+        cpp_class = my_class.to_cpp()
         for ctor in my_class.ctors:
-            res += (self.method_indent + '.def(py::init<{args_cpp_types}>()'
+            res += (self.method_indent +
+                    '.def(py::init<{args_cpp_types}>(){call_guard}'
                     '{py_args_names})'.format(
+                        call_guard=self._call_guard(ctor),
                         args_cpp_types=", ".join(ctor.args.to_cpp()),
-                        py_args_names=self._py_args_names(ctor.args),
+                        py_args_names=self._py_args_names(ctor.args) +
+                        self._callable_docstring(cpp_class, "", ctor),
                     ))
         return res
 
@@ -267,6 +396,7 @@ void bind_variable(pybind11::module_& module, const char* name,
     def _wrap_dunder(self,
                      method,
                      cpp_class,
+                     container,
                      prefix,
                      suffix,
                      method_suffix=""):
@@ -279,32 +409,54 @@ void bind_variable(pybind11::module_& module, const char* name,
         - __contains__(T x)
         - __len__()
         - __iter__()
+        - __getitem__(size_t i), for a sequence
+        - __getitem__(T key), for a map
+
+        If the class has `__getitem__`, `container` is "sequence" or "map".
         """
         py_method = method.name + method_suffix
         args_names = method.args.names()
         py_args_names = self._py_args_names(method.args)
         args_signature_with_names = self._method_args_signature(method.args)
+        self_signature = f"{cpp_class}* self"
+        returns = ' -> decltype(auto)' if method.name == 'getitem' else ''
 
         if method.name == 'len':
-            function_call = "return std::distance(self->begin(), self->end());"
+            function_call = "return gtwrap::internal::container_size(*self, 0);"
         elif method.name == 'contains':
-            function_call = f"return std::find(self->begin(), self->end(), {method.args.args_list[0].name}) != self->end();"
+            function_call = f"return gtwrap::internal::container_contains(*self, {args_names[0]}, 0);"
+        elif method.name == 'iter' and container == 'sequence':
+            self_signature = "py::handle self"
+            function_call = f"return gtwrap::internal::container_iterator<{cpp_class}>(self);"
         elif method.name == 'iter':
-            function_call = "return py::make_iterator(self->begin(), self->end());"
+            make_iterator = 'make_key_iterator' if container == 'map' else 'make_iterator'
+            function_call = f"return py::{make_iterator}(self->begin(), self->end());"
             # The iterator points into the container. Without this, the container
             # in `for key in graph.keys()` is gone when the loop starts.
             py_args_names += ', py::keep_alive<0, 1>()'
+        elif method.name == 'getitem' and container == 'sequence':
+            args_signature_with_names = f"py::ssize_t {args_names[0]}"
+            function_call = f"return gtwrap::internal::container_element(self->at(gtwrap::internal::container_index({args_names[0]}, self->size())));"
+        elif method.name == 'getitem':
+            function_call = (
+                f"try {{return gtwrap::internal::container_element(self->at({args_names[0]}));}} "
+                "catch (const std::out_of_range& e) {throw py::key_error(e.what());}"
+            )
+        else:
+            raise ValueError(
+                f"Cannot wrap __{py_method}__ of class {cpp_class}.")
 
         ret = ('{prefix}.def("__{py_method}__",'
-               '[]({self}{opt_comma}{args_signature_with_names}){{'
+               '[]({self}{opt_comma}{args_signature_with_names}){returns}{{'
                '{function_call}'
                '}}'
                '{py_args_names}){suffix}'.format(
                    prefix=prefix,
                    py_method=py_method,
-                   self=f"{cpp_class}* self",
+                   self=self_signature,
                    opt_comma=', ' if args_names else '',
                    args_signature_with_names=args_signature_with_names,
+                   returns=returns,
                    function_call=function_call,
                    py_args_names=py_args_names,
                    suffix=suffix,
@@ -369,15 +521,7 @@ void bind_variable(pybind11::module_& module, const char* name,
             lambda_ret = self._adapter_return(method)
             ref_policy = ''
 
-        # Try to get the function's docstring from the Doxygen XML.
-        # If extract_docstring errors or fails to find a docstring, it just prints a warning.
-        # The incantation repr(...)[1:-1].replace('"', r'\"') replaces newlines with \n
-        # and " with \" so that the docstring can be put into a C++ string on a single line.
-        docstring = (', "' + repr(
-            self.xml_parser.extract_docstring(
-                self.xml_source, cpp_class, cpp_method,
-                method.args.names()))[1:-1].replace('"', r'\"') + '"'
-                     if self.xml_source != "" else "")
+        docstring = self._callable_docstring(cpp_class, cpp_method, method)
 
         requires_lambda = (method.force_pybind_lambda
                            or self._is_specialized_callable(method)
@@ -414,12 +558,13 @@ void bind_variable(pybind11::module_& module, const char* name,
                 and bool(getattr(method, 'is_const', False)),
             )
 
-        result = ('{prefix}.{cdef}("{py_method}",{callable_binding}'
+        result = ('{prefix}.{cdef}("{py_method}",{callable_binding}{call_guard}'
                   '{ref_policy}{py_args_names}{docstring}){suffix}'.format(
                       prefix=prefix,
                       cdef="def_static" if is_static else "def",
                       py_method=py_method,
                       callable_binding=callable_binding,
+                      call_guard=self._call_guard(method),
                       ref_policy=ref_policy,
                       py_args_names=py_args_names,
                       docstring=docstring,
@@ -440,10 +585,18 @@ void bind_variable(pybind11::module_& module, const char* name,
                             cpp_class,
                             prefix='\n' + ' ' * 8,
                             suffix=''):
+        container = ""
+        for method in methods:
+            if method.name == 'getitem':
+                # An index is a `size_t`. Keys have their own type.
+                container = ('sequence' if method.args.to_cpp() == ['size_t']
+                             else 'map')
+
         res = ""
         for method in methods:
             res += self._wrap_dunder(method=method,
                                      cpp_class=cpp_class,
+                                     container=container,
                                      prefix=prefix,
                                      suffix=suffix)
 
@@ -509,14 +662,18 @@ void bind_variable(pybind11::module_& module, const char* name,
         """Wrap all the properties in the `cpp_class`."""
         res = ""
         for prop in properties:
+            docstring = self._docstring(
+                self.xml_parser.extract_variable_docstring, cpp_class,
+                prop.name)
             res += ('{prefix}.def_{property}("{python_name}", '
-                    '&{cpp_class}::{property_name})'.format(
+                    '&{cpp_class}::{property_name}{docstring})'.format(
                         prefix=prefix,
                         property="readonly"
                         if prop.ctype.is_const else "readwrite",
                         cpp_class=cpp_class,
                         python_name=self._python_name(prop.name),
                         property_name=prop.name,
+                        docstring=docstring,
                     ))
         return res
 
@@ -555,14 +712,21 @@ void bind_variable(pybind11::module_& module, const char* name,
             # If class_name is provided, add that as the namespace
             cpp_class = class_name + "::" + cpp_class
 
-        res = '{prefix}py::enum_<{cpp_class}>({module}, "{enum.name}", py::arithmetic())'.format(
-            prefix=prefix, module=module, enum=enum, cpp_class=cpp_class)
+        extract = self.xml_parser.extract_enum_docstring
+        res = '{prefix}py::enum_<{cpp_class}>({module}, "{enum.name}", py::arithmetic(){docstring})'.format(
+            prefix=prefix,
+            module=module,
+            enum=enum,
+            cpp_class=cpp_class,
+            docstring=self._docstring(extract, cpp_class))
         for enumerator in enum.enumerators:
-            res += '\n{prefix}    .value("{python_name}", {cpp_class}::{enumerator.name})'.format(
+            res += '\n{prefix}    .value("{python_name}", {cpp_class}::{enumerator.name}{docstring})'.format(
                 prefix=prefix,
                 python_name=self._python_name(enumerator.name),
                 enumerator=enumerator,
-                cpp_class=cpp_class)
+                cpp_class=cpp_class,
+                docstring=self._docstring(extract, cpp_class,
+                                          enumerator.name))
         res += ";\n\n"
         return res
 
@@ -615,23 +779,28 @@ void bind_variable(pybind11::module_& module, const char* name,
             return ""
         class_type = self._class_binding_type(instantiated_class)
         class_var = self._class_var(instantiated_class)
+        docstring = self._docstring(self.xml_parser.extract_class_docstring,
+                                    cpp_class)
 
         # Nested enums need the owning Python class object as their scope.
         if instantiated_class.enums:
             declaration = (
-                '\n    {class_type} {class_var}({module_var}, "{class_name}");'
+                '\n    {class_type} {class_var}({module_var}, "{class_name}"'
+                '{docstring});'
             ).format(class_type=class_type,
                      class_var=class_var,
                      module_var=module_var,
-                     class_name=instantiated_class.name)
+                     class_name=instantiated_class.name,
+                     docstring=docstring)
             declaration += self.wrap_enums(instantiated_class.enums,
                                            instantiated_class, class_var)
             return declaration
 
-        return ('\n    {class_type}({module_var}, "{class_name}");\n').format(
-            class_type=class_type,
-            module_var=module_var,
-            class_name=instantiated_class.name)
+        return ('\n    {class_type}({module_var}, "{class_name}"{docstring});\n'
+                ).format(class_type=class_type,
+                         module_var=module_var,
+                         class_name=instantiated_class.name,
+                         docstring=docstring)
 
     def bind_instantiated_class(
             self, instantiated_class: instantiator.InstantiatedClass):
@@ -664,6 +833,20 @@ void bind_variable(pybind11::module_& module, const char* name,
                 module_var=module_var,
                 class_name=instantiated_class.name,
                 wrapped_members=wrapped_members)
+
+    def disable_inherited_pickle(
+            self, instantiated_class: instantiator.InstantiatedClass):
+        """Don't let a class without `serialize()` use the one of its base."""
+        if (not self.use_boost_serialization
+                or not instantiated_class.parent_class
+                or instantiated_class.to_cpp() in self.ignore_classes
+                or any(method.name in ("serialize", "serializable")
+                       for method in instantiated_class.methods)):
+            return ""
+
+        module_var = self._gen_module_var(instantiated_class.namespaces())
+        return ('\n    gtwrap::internal::disable_inherited_pickle('
+                f'{module_var}, "{instantiated_class.name}");\n')
 
     def declare_instantiated_declaration(
             self, instantiated_decl: instantiator.InstantiatedDeclaration):
@@ -742,7 +925,9 @@ void bind_variable(pybind11::module_& module, const char* name,
             is_static = isinstance(function, parser.StaticMethod)
             return_void = function.return_type.is_void()
             args_names = function.args.names()
-            py_args_names = self._py_args_names(function.args)
+            py_args_names = (
+                self._py_args_names(function.args) +
+                self._callable_docstring(namespace, cpp_method, function))
             args_signature = self._method_args_signature(function.args)
 
             caller = namespace + "::"
@@ -770,11 +955,12 @@ void bind_variable(pybind11::module_& module, const char* name,
                     cpp_target, function.return_type, function.args)
 
             ret = ('{prefix}.{cdef}("{function_name}",{callable_binding}'
-                   '{py_args_names}){suffix}'.format(
+                   '{call_guard}{py_args_names}){suffix}'.format(
                        prefix=prefix,
                        cdef="def_static" if is_static else "def",
                        function_name=function_name,
                        callable_binding=callable_binding,
+                       call_guard=self._call_guard(function),
                        py_args_names=py_args_names,
                        suffix=suffix))
 
@@ -869,6 +1055,7 @@ void bind_variable(pybind11::module_& module, const char* name,
                 elif isinstance(element, instantiator.InstantiatedClass):
                     declarations += self.declare_instantiated_class(element)
                     bindings += self.bind_instantiated_class(element)
+                    bindings += self.disable_inherited_pickle(element)
 
                 elif isinstance(element, instantiator.InstantiatedDeclaration):
                     declarations += self.declare_instantiated_declaration(
@@ -899,6 +1086,43 @@ void bind_variable(pybind11::module_& module, const char* name,
             )
 
         return declarations, bindings, includes
+
+    def _boost_exports(self, stem):
+        """Optionally share a namespace's keys and implementations with other modules."""
+        namespace = self.boost_export_namespace
+        local, keys, implementations = [], [], []
+        names = {}
+        for cpp_class in self._serializing_classes:
+            # Keep the historical archive name for types containing macro commas.
+            name = cpp_class
+            alias = ""
+            if ',' in cpp_class:
+                name = re.sub("[,:<> ]", "", cpp_class)
+                alias = f"typedef {cpp_class} {name};\n"
+            if namespace and name in names and names[name] != cpp_class:
+                raise ValueError(f"Conflicting Boost export name {name} for "
+                                 f"{names[name]} and {cpp_class}")
+            names[name] = cpp_class
+            if namespace and cpp_class.startswith(namespace + "::"):
+                keys.append(f"{alias}BOOST_CLASS_EXPORT_KEY({name})\n")
+                implementations.append(f"BOOST_CLASS_EXPORT_IMPLEMENT({name})\n")
+            else:
+                local.append(f"{alias}BOOST_CLASS_EXPORT({name})\n")
+
+        if namespace:
+            if not keys:
+                raise ValueError(f"No serializable classes in {stem} for {namespace}")
+            key_header = f"{stem}_boost_keys.h"
+            impl_header = f"{stem}_boost_implement.h"
+            preamble = "// Generated by gtwrap. Do not edit.\n#pragma once\n"
+            self.boost_headers = {
+                key_header: preamble + "#include <boost/serialization/export.hpp>\n"
+                + "".join(keys),
+                impl_header: preamble + f'#include "{key_header}"\n'
+                + "".join(implementations),
+            }
+            local.insert(0, f'#include "{impl_header}"\n')
+        return "".join(local)
 
     def wrap_file(self,
                   content,
@@ -943,18 +1167,7 @@ void bind_variable(pybind11::module_& module, const char* name,
         if self.use_boost_serialization:
             includes += "#include <boost/serialization/export.hpp>"
 
-            # Export classes for serialization.
-            boost_class_export = ""
-            for cpp_class in self._serializing_classes:
-                new_name = cpp_class
-                # The boost's macro doesn't like commas, so we have to typedef.
-                if ',' in cpp_class:
-                    new_name = re.sub("[,:<> ]", "", cpp_class)
-                    boost_class_export += "typedef {cpp_class} {new_name};\n".format(  # noqa
-                        cpp_class=cpp_class, new_name=new_name)
-
-                boost_class_export += "BOOST_CLASS_EXPORT({new_name})\n".format(
-                    new_name=new_name, )
+            boost_class_export = self._boost_exports(Path(source_name).stem)
         else:
             boost_class_export = ""
 
@@ -997,8 +1210,12 @@ void bind_variable(pybind11::module_& module, const char* name,
             ])
 
         includes += self.ARG_POLICY_SUPPORT
+        if 'gtwrap::internal::container_' in wrapped_bindings:
+            includes += self.CONTAINER_SUPPORT
         if 'gtwrap::internal::bind_variable(' in wrapped_bindings:
             includes += self.VARIABLE_BINDING_SUPPORT
+        if 'gtwrap::internal::disable_inherited_pickle(' in wrapped_bindings:
+            includes += self.INHERITED_PICKLE_SUPPORT
 
         return self.module_template.format(
             module_def=module_def,

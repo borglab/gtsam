@@ -14,7 +14,7 @@ from typing import Any, Iterable, List, Union
 
 from pyparsing import Literal, Optional, ParseResults, DelimitedList
 
-from .annotations import PYBIND_LAMBDA
+from .annotations import CALLABLE_ANNOTATIONS
 from .template import Template
 from .tokens import (COMMA, DEFAULT_ARG, EQUAL, IDENT, LOPBRACK, LPAREN, PAIR,
                      RAW_POINTER, REF, ROPBRACK, RPAREN, SEMI_COLON,
@@ -161,7 +161,7 @@ class GlobalFunction:
     """
     rule = (
         Optional(Template.rule("template"))  #
-        + Optional(PYBIND_LAMBDA("pybind_lambda"))  #
+        + CALLABLE_ANNOTATIONS  #
         + ReturnType.rule("return_type")  #
         + IDENT("name")  #
         + LPAREN  #
@@ -174,6 +174,7 @@ class GlobalFunction:
         t.args_list,
         t.template,
         force_pybind_lambda=bool(t.pybind_lambda),
+        release_gil=bool(t.release_gil),
     ))
 
     def __init__(self,
@@ -182,12 +183,14 @@ class GlobalFunction:
                  args_list: ArgumentList,
                  template: Template,
                  parent: Any = '',
-                 force_pybind_lambda: bool = False):
+                 force_pybind_lambda: bool = False,
+                 release_gil: bool = False):
         self.name = name
         self.return_type = return_type
         self.args = args_list
         self.template = template
         self.force_pybind_lambda = force_pybind_lambda
+        self.release_gil = release_gil
 
         self.parent = parent
         self.return_type.parent = self

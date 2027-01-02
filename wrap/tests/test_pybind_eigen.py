@@ -213,6 +213,18 @@ class TestPybindEigen(unittest.TestCase):
                                                  np.zeros(shape)),
                             ValueError)  # assignment to a read-only array
 
+    def test_error_of_view(self):
+        """If NumPy can't keep the owner of a view, its exception is raised."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            module = load_module('broken', folder, '-DGTWRAP_TEST_DIRECT')
+        holder = module.Vector3([1.0, 2.0, 3.0])
+        module.break_views()
+        references = sys.getrefcount(holder)
+        with self.assertRaisesRegex(ValueError, 'no base'):
+            holder.view()
+        self.assertEqual(sys.getrefcount(holder), references)
+        np.testing.assert_array_equal(holder.value(), [1.0, 2.0, 3.0])
+
     def test_assign_member(self):
 
         def assign(module, name, values):
