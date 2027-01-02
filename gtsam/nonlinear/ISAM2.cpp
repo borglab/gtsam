@@ -49,6 +49,16 @@ static double pivotTolerance(const ISAM2Params& params) {
              : GaussianBayesNet::choleskyPivotTolerance;
 }
 
+// Existing smart factors whose keys were extended must be relinearized in
+// both the incremental and batch paths.
+static void invalidateAugmentedFactorCache(const ISAM2UpdateParams& updateParams,
+                                           GaussianFactorGraph* linearFactors) {
+  if (!updateParams.newAffectedKeys) return;
+  for (const auto& factorAddedKeys : *updateParams.newAffectedKeys) {
+    linearFactors->at(factorAddedKeys.first).reset();
+  }
+}
+
 // Instantiate base class
 template class BayesTree<ISAM2Clique>;
 
@@ -666,13 +676,7 @@ ISAM2Result ISAM2::update(const NonlinearFactorGraph& newFactors,
   update.augmentVariableIndex(newFactors, result.newFactorsIndices,
                               &variableIndex_);
 
-  // Existing smart factors whose keys were extended must be relinearized
-  // regardless of whether recalculate() takes the incremental or batch path.
-  if (updateParams.newAffectedKeys) {
-    for (const auto& factorAddedKeys : *updateParams.newAffectedKeys) {
-      linearFactors_.at(factorAddedKeys.first).reset();
-    }
-  }
+  invalidateAugmentedFactorCache(updateParams, &linearFactors_);
 
   // 8. Check whether adaptive reorder should force a batch recalculation.
   // If fill-in has grown past the threshold, mark all keys so that
