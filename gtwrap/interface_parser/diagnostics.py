@@ -188,9 +188,9 @@ def track_rule(rule: ParserElement, context: str, priority: int) -> None:
     """Record failures of a meaningful grammar rule while parsing a module."""
 
     def record_failure(_source: str, location: int, _expression: ParserElement,
-                       exception: ParseBaseException) -> None:
+                       exception: Exception) -> None:
         active = _ACTIVE_CONTEXT.get()
-        if active is not None:
+        if active is not None and isinstance(exception, ParseBaseException):
             active.record(context, location, exception, priority)
 
     rule.set_fail_action(record_failure)
@@ -256,7 +256,8 @@ def _readable_expectation(
         expected = expected[len("Expected "):]
     expected = expected.replace("string_end", "end of file")
 
-    if expected.startswith(("{", "[", "Forward:")) or "W:(" in expected:
+    if (expected.startswith(("{", "[", "Forward:", "Re:("))
+            or "W:(" in expected):
         expected = context
 
     if expected == "';'":

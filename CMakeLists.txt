@@ -78,8 +78,9 @@ endif()
 install(PROGRAMS scripts/pybind_wrap.py scripts/matlab_wrap.py
         DESTINATION "${GTWRAP_BIN_INSTALL_DIR}")
 
-# Install the matlab.h file to `CMAKE_INSTALL_PREFIX/lib/gtwrap/matlab.h`.
-install(FILES matlab.h DESTINATION "${GTWRAP_INCLUDE_INSTALL_DIR}")
+# Install the headers to `CMAKE_INSTALL_PREFIX/include/gtwrap`.
+install(FILES matlab.h pybind_eigen.h
+        DESTINATION "${GTWRAP_INCLUDE_INSTALL_DIR}")
 
 string(ASCII 27 Esc)
 set(gtwrap "${Esc}[1;36mgtwrap${Esc}[m")

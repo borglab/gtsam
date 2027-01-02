@@ -150,6 +150,16 @@ class Foo {
             ),
         )
 
+    def test_syntax_error_after_annotation(self):
+        """The annotation is fine, so the error is the typo behind it."""
+        self.assert_parse_error(
+            "class Foo {\n  @pybind_lambda void bar() cnst;\n};\n",
+            line=2,
+            column=29,
+            context="method declaration",
+            expected="expected ';' after method declaration",
+        )
+
     def test_nested_namespace_failure(self):
         self.assert_parse_error(
             "namespace ns { class Foo { void bar(???); }; }",
